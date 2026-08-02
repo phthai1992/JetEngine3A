@@ -1,0 +1,34 @@
+# CMake and IDE output
+/out/
+/Build/
+/.vs/
+/.vscode/
+CMakeUserPresets.json
+*.sln
+*.vcxproj
+*.vcxproj.filters
+
+# Compiler output
+*.obj
+*.o
+*.lib
+*.a
+*.dll
+*.so
+*.dylib
+*.exe
+*.pdb
+
+# Per-project generated data
+Projects/*/Binaries/
+Projects/*/Intermediate/
+Projects/*/DerivedData/
+Projects/*/Saved/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS files
+.DS_Store
+Thumbs.db

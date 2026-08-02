@@ -1,0 +1,3 @@
+[submodule "Engine/Foundation/TheForge"]
+	path = Engine/Foundation/TheForge
+	url = https://github.com/ConfettiFX/The-Forge.git
