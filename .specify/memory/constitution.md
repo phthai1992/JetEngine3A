@@ -1,20 +1,14 @@
 <!--
 Sync Impact Report
-- Version change: Template (unratified) -> 1.0.0
-- Modified principles: None; this is the initial ratification.
-- Added principles:
-  - I. Dependencies Flow Toward the Engine
-  - II. The Forge Is Contained by ForgeBackend
-  - III. Core Remains Foundational
-  - IV. Cross-Module Architecture Requires an ADR
-  - V. Public Contracts State Ownership and Lifetime
-  - VI. Implementation Includes Proportional Verification
-  - VII. Generated Output Is Never Source
-- Added sections:
-  - Architectural Constraints
-  - Development Workflow and Quality Gates
-- Removed sections: None; template placeholders were replaced.
-- Follow-up TODOs: None.
+- Version change: 1.0.0 -> 2.0.0
+- Modified principles:
+  - II. The Forge Is Contained by ForgeBackend -> II. The Forge Is Contained by
+    Approved Private Integration Boundaries
+- Added sections: None.
+- Removed sections: None.
+- Follow-up TODOs:
+  - ADR-0004 and affected architecture documents must land before any
+    FoundationHost implementation.
 -->
 
 # JetEngine Constitution
@@ -31,14 +25,19 @@ upward. Projects are consumers of Engine and Framework contracts and MUST remain
 without changes to either product area. This direction keeps technical runtime policy, reusable
 game semantics, and game-specific behavior independently understandable and testable.
 
-### II. The Forge Is Contained by ForgeBackend
+### II. The Forge Is Contained by Approved Private Integration Boundaries
 
-Of all JetEngine modules, only `ForgeBackend` MAY include The Forge headers directly. The Forge
-types MUST NOT appear in any JetEngine public header or contract. `GraphicsRHI` MUST expose
-engine-owned descriptors, identifiers, handles, and errors, while `ForgeBackend` privately
-translates those contracts to The Forge. Framework and Projects MUST NOT depend on
-`ForgeBackend`, access native renderer objects, or retain backend pointers. This boundary
-contains upstream change and preserves an engine-owned graphics vocabulary.
+Only `ForgeBackend` and
+`Engine/Source/Programs/Launcher/Private/FoundationHost/**` MAY include The Forge
+headers directly. The latter path exists solely to adapt `IApp`, invoke the
+application-entry macro, translate host lifecycle values, and use the host controls
+needed by the accepted entry lifecycle; it MUST NOT define a public contract or
+expose a Forge type. `ForgeBackend` remains the only graphics translation module.
+The Forge types MUST NOT appear in any JetEngine public header or contract.
+`GraphicsRHI` MUST expose engine-owned descriptors, identifiers, handles, and
+errors. Framework and Projects MUST NOT depend on `ForgeBackend`, access native
+renderer objects, or retain backend pointers. This boundary contains upstream
+change and preserves an engine-owned graphics vocabulary.
 
 ### III. Core Remains Foundational
 
@@ -158,4 +157,4 @@ public-header boundaries, tests, documentation, and ignored generated directorie
 automatically; until automation exists, reviewers MUST verify them explicitly. Compliance review
 MUST use the current constitution and the authority order defined above.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-08-02
+**Version**: 2.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-08-02

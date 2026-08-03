@@ -28,4 +28,8 @@ The Forge is stored as a Git submodule at `Engine/Foundation/TheForge`.
 git submodule update --init --recursive
 ```
 
-JetEngine-owned source must never be added inside the submodule. Only the future `ForgeBackend` integration module may expose direct compile-time knowledge of The Forge, and those types must remain private to the module.
+JetEngine-owned source must never be added inside the submodule. The future
+`ForgeBackend` graphics integration module and the private
+`Programs/Launcher/Private/FoundationHost` application adapter are the only
+approved locations with direct compile-time knowledge of The Forge. Those types
+must never appear in a public contract.

@@ -1,0 +1,199 @@
+[CmdletBinding()]
+param(
+    [ValidateRange(20, 100)]
+    [int]$CycleCount = 20,
+
+    [ValidateRange(15, 600)]
+    [int]$TimeoutSeconds = 120,
+
+    [ValidateSet('Debug', 'Release', 'Automation')]
+    [string]$Configuration = 'Debug',
+
+    [string]$SolutionPath,
+    [string]$ExecutablePath,
+    [string]$LifecycleReportPath,
+
+    [switch]$SkipBuild,
+    [switch]$ValidateOnly
+)
+
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$generateSolution = Join-Path $repoRoot 'Scripts\Build\Windows\GenerateJetEngineSolution.ps1'
+if (-not $SolutionPath) { $SolutionPath = Join-Path $repoRoot 'Build\Windows\JetEngine.sln' }
+if (-not $ExecutablePath) {
+    $ExecutablePath = Join-Path $repoRoot "Binaries\Win64\$Configuration\JetEngineSandbox.exe"
+}
+
+$SolutionPath = [System.IO.Path]::GetFullPath($SolutionPath)
+$ExecutablePath = [System.IO.Path]::GetFullPath($ExecutablePath)
+$stagedDirectory = Split-Path -Parent $ExecutablePath
+if (-not $LifecycleReportPath) {
+    $LifecycleReportPath = Join-Path $stagedDirectory 'Lifecycle\entry-lifecycle.json'
+} elseif (-not [System.IO.Path]::IsPathRooted($LifecycleReportPath)) {
+    $LifecycleReportPath = Join-Path $stagedDirectory $LifecycleReportPath
+}
+$LifecycleReportPath = [System.IO.Path]::GetFullPath($LifecycleReportPath)
+
+function Get-MSBuildPath {
+    $command = Get-Command 'msbuild.exe' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+
+    $vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) `
+        'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere) {
+        $candidate = & $vswhere -products * -latest -requires Microsoft.Component.MSBuild `
+            -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+        if ($candidate -and (Test-Path -LiteralPath $candidate)) { return $candidate }
+    }
+    throw 'MSBuild was not found.'
+}
+
+function Invoke-AutomationBuild {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $generateSolution
+    if ($LASTEXITCODE -ne 0) { throw "Solution generation failed with exit code $LASTEXITCODE." }
+    $msbuild = Get-MSBuildPath
+    & $msbuild $SolutionPath '/t:JetEngineSandbox' `
+        "/p:Configuration=$Configuration;Platform=x64" '/m' '/nologo'
+    if ($LASTEXITCODE -ne 0) { throw "$Configuration build failed with exit code $LASTEXITCODE." }
+}
+
+function Get-PropertyValue {
+    param([Parameter(Mandatory = $true)]$Object, [Parameter(Mandatory = $true)][string]$Name)
+    $property = $Object.PSObject.Properties | Where-Object Name -ieq $Name | Select-Object -First 1
+    if ($property) { return $property.Value }
+    return $null
+}
+
+function Assert-ReloadReport {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Lifecycle report was not produced: $Path"
+    }
+    try { $document = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json }
+    catch { throw "Lifecycle report is not valid JSON: $($_.Exception.Message)" }
+
+    $events = @(Get-PropertyValue -Object $document -Name 'events')
+    if ($events.Count -eq 0) { throw 'Lifecycle report contains no events.' }
+    $failures = @($events | Where-Object { [string]$_.outcome -ieq 'Failure' })
+    if ($failures.Count -ne 0) { throw "Lifecycle report contains $($failures.Count) failure event(s)." }
+
+    $sessionGenerations = @($events | ForEach-Object { [uint64]$_.sessionGeneration } |
+        Where-Object { $_ -gt 0 } | Sort-Object -Unique)
+    if ($sessionGenerations.Count -ne 1) {
+        throw "Resize must preserve one game session; observed generations: $($sessionGenerations -join ', ')."
+    }
+
+    $resizeUnloads = @($events | Where-Object {
+        [string]$_.stage -ieq 'UnloadRenderSurface' -and [string]$_.reason -ieq 'Resize'
+    })
+    $resizeLoads = @($events | Where-Object {
+        [string]$_.stage -ieq 'LoadRenderSurface' -and [string]$_.reason -ieq 'Resize'
+    })
+    if ($resizeUnloads.Count -lt $CycleCount -or $resizeLoads.Count -lt $CycleCount) {
+        throw "Expected at least $CycleCount resize unload/load pairs; observed $($resizeUnloads.Count)/$($resizeLoads.Count)."
+    }
+
+    $loads = @($events | Where-Object { [string]$_.stage -ieq 'LoadRenderSurface' })
+    $previousGeneration = [uint64]0
+    foreach ($load in $loads) {
+        $generation = [uint64]$load.surfaceGeneration
+        if ($generation -le $previousGeneration) {
+            throw "Surface generations must strictly increase; observed $generation after $previousGeneration."
+        }
+        $previousGeneration = $generation
+    }
+
+    $lastResizeLoad = $resizeLoads[-1]
+    $lastGeneration = [uint64]$lastResizeLoad.surfaceGeneration
+    $lastLoadIndex = [Array]::IndexOf($events, $lastResizeLoad)
+    $resumed = $false
+    for ($index = $lastLoadIndex + 1; $index -lt $events.Count; ++$index) {
+        if ([string]$events[$index].stage -ieq 'RenderFrame' -and
+            [uint64]$events[$index].surfaceGeneration -eq $lastGeneration -and
+            [string]$events[$index].outcome -ieq 'Success') {
+            $resumed = $true
+            break
+        }
+    }
+    if (-not $resumed) { throw "Rendering did not resume on final surface generation $lastGeneration." }
+
+    return [pscustomobject]@{
+        CyclesRequested = $CycleCount
+        ResizeUnloads = $resizeUnloads.Count
+        ResizeLoads = $resizeLoads.Count
+        SessionGeneration = $sessionGenerations[0]
+        FinalSurfaceGeneration = $lastGeneration
+        LifecycleReport = $Path
+    }
+}
+
+if (-not $ValidateOnly) {
+    if (-not $SkipBuild) { Invoke-AutomationBuild }
+    if (-not (Test-Path -LiteralPath $ExecutablePath -PathType Leaf)) {
+        throw "Automation executable was not found: $ExecutablePath"
+    }
+
+    if (-not ('JetEngineReloadWindow' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class JetEngineReloadWindow {
+    [DllImport("user32.dll", SetLastError=true)]
+    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y,
+        int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr hWnd, int command);
+    [DllImport("user32.dll")]
+    public static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll", SetLastError=true)]
+    public static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+}
+'@
+    }
+
+    Remove-Item -LiteralPath $LifecycleReportPath -Force -ErrorAction SilentlyContinue
+    $process = Start-Process -FilePath $ExecutablePath -WorkingDirectory $stagedDirectory -PassThru
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $window = [IntPtr]::Zero
+        while ($window -eq [IntPtr]::Zero -and $timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+            if ($process.HasExited) { throw "JetEngine exited early with code $($process.ExitCode)." }
+            $process.Refresh()
+            $window = $process.MainWindowHandle
+            if ($window -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
+        }
+        if ($window -eq [IntPtr]::Zero) { throw 'Timed out waiting for the JetEngine window.' }
+
+        for ($cycle = 0; $cycle -lt $CycleCount; ++$cycle) {
+            $width = 960 + (($cycle % 4) * 64)
+            $height = 540 + (($cycle % 3) * 48)
+            if (-not [JetEngineReloadWindow]::SetWindowPos($window, [IntPtr]::Zero, 0, 0,
+                    $width, $height, 0x0002 -bor 0x0004)) {
+                throw "SetWindowPos failed during cycle $($cycle + 1)."
+            }
+            Start-Sleep -Milliseconds 250
+            [void][JetEngineReloadWindow]::ShowWindow($window, 6)  # SW_MINIMIZE: zero drawable extent
+            Start-Sleep -Milliseconds 250
+            [void][JetEngineReloadWindow]::ShowWindow($window, 9)  # SW_RESTORE
+            Start-Sleep -Milliseconds 350
+            if ($process.HasExited) { throw "JetEngine exited during cycle $($cycle + 1)." }
+        }
+
+        [void][JetEngineReloadWindow]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        $remainingMilliseconds = [Math]::Max(1000, [int](($TimeoutSeconds - $timer.Elapsed.TotalSeconds) * 1000))
+        if (-not $process.WaitForExit($remainingMilliseconds)) { throw 'JetEngine did not exit after WM_CLOSE.' }
+        if ($process.ExitCode -ne 0) { throw "JetEngine exited with code $($process.ExitCode)." }
+    } finally {
+        if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        $process.Dispose()
+    }
+}
+
+$result = Assert-ReloadReport -Path $LifecycleReportPath
+Write-Host ("[PASS] {0} scripted cycles preserved session {1}; final surface generation {2}." -f `
+    $CycleCount, $result.SessionGeneration, $result.FinalSurfaceGeneration)
+Write-Output $result

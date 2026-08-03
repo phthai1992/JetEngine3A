@@ -40,7 +40,7 @@ The Framework modules beyond `GameFramework` are optional planning boundaries. T
 | `ProjectTool` | Create, discover, validate, and inspect projects |
 | `AssetCooker` | Convert source content into platform runtime data |
 | `ShaderCompiler` | Invoke the FSL pipeline and manage shader build metadata |
-| `Launcher` | Select a project, construct EngineRuntime, and start its game module |
+| `Launcher` | Select a project, construct EngineRuntime, start its game module, and privately host the sole The Forge IApp entry through `FoundationHost` |
 
 Programs consume Engine modules. Runtime modules must never depend on Programs.
 

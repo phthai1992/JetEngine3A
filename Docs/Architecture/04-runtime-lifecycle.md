@@ -2,11 +2,31 @@
 
 ## Status
 
-- Maturity: conceptual lifecycle
+- Maturity: implemented and validation-backed
 - Scope: EngineRuntime, Framework, and Projects
 - Last reviewed: 2026-08-02
 
-This document describes ownership and ordering. It intentionally does not prescribe final class names or function signatures.
+`JetEngineApp` owns the application run and one current `EngineRuntime`; each
+runtime owns one game client/World session and borrows the host-owned graphics
+device. All callbacks run serially on the application main thread. Debug and
+Automation validate that thread affinity; Release trusts the private host contract
+and compiles the thread-id tracking out.
+
+## Build-profile instrumentation
+
+| Capability | Debug | Release | Automation |
+|---|---:|---:|---:|
+| Lifecycle state correctness | yes | yes | yes |
+| Compiler/linker debug symbols | yes | no | yes (optimized) |
+| Main-thread validation | yes | no | yes |
+| In-memory lifecycle diagnostics | yes | no | yes |
+| Failure injection, finite runs, screenshots | no | no | yes |
+
+`BuildConfig.h` is the single C++ view of these authored build switches. Release
+retains state validation and human-readable returned failures, but allocates no
+diagnostic event vector and emits no lifecycle JSON or automation screenshot code.
+JetEngine currently has no separate verbose logger; operational failures remain
+explicit `RuntimeResult` values in every profile instead of hidden log-only errors.
 
 ## Startup
 
@@ -26,20 +46,38 @@ sequenceDiagram
     World->>Game: Begin play
 ```
 
-Startup failure must unwind only the successfully initialized stages, in reverse order.
+Startup failure returns its named stage, stops frame processing, and tears down only
+the services whose ownership flags show successful initialization. Automation exposes deterministic
+`Initialize` and `LoadRenderSurface` injection seams for this contract.
+
+## Foundation host and device reset
+
+The private Launcher FoundationHost is the only non-ForgeBackend source that adapts
+the The Forge IApp lifecycle. It owns no game rules or World storage. For normal
+resize, the host unloads and reloads only surface-dependent resources, so the
+current game session and World survive.
+
+For a The Forge device reset, the upstream Windows host performs a full lifecycle:
+
+```text
+Unload(all) -> Exit -> recreate window -> Init -> Load
+```
+
+JetEngine treats that sequence as the end of one runtime session followed by the
+start of a new one. During the full Unload callback, JetEngine first ends gameplay
+and World state, then releases surface resources. Exit finalizes durable services.
+The new Init creates a new World. JetEngine does not add a second device-recovery
+loop.
 
 ## Frame phases
 
-The initial runtime should remain single-threaded and explicit:
+The current runtime is single-threaded and explicit:
 
-1. Poll platform events and raw input.
-2. Convert raw input into gameplay input state.
-3. Run zero or more fixed simulation steps.
-4. Run variable-rate world update.
-5. Resolve transforms and late updates.
-6. Extract an immutable render-scene snapshot.
-7. Build and submit the render frame.
-8. Present and retire completed resources.
+1. The private host converts foundation input to `InputSnapshot`.
+2. EngineRuntime invokes game tick (and records the phase only when diagnostics are enabled).
+3. EngineRuntime begins render extraction and acquires a call-scoped frame lease.
+4. The game/renderer records commands through `ICommandList`.
+5. The graphics backend submits and presents, invalidating the lease.
 
 The renderer must operate on extracted render data, not directly on Actor or component storage. This keeps a future render thread possible without changing the gameplay API.
 
@@ -58,13 +96,9 @@ Persistent data belongs to the game instance or an explicitly persistent subsyst
 ## Shutdown
 
 ```text
-Game EndPlay
--> destroy World
--> stop project module
--> flush rendering and resource work
--> stop engine subsystems in reverse dependency order
--> destroy platform application
--> process exit
+BeginShutdown -> graphics idle -> Game EndPlay/destroy World
+-> UnloadRenderSurface(Shutdown) -> FinalizeShutdown
+-> destroy platform application -> process exit
 ```
 
 ## Threading policy

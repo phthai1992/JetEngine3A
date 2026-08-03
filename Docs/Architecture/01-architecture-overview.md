@@ -27,6 +27,8 @@ flowchart TD
     RenderCore --> RHI["GraphicsRHI"]
     RHI --> ForgeBackend["ForgeBackend"]
     ForgeBackend --> TheForge["Foundation / The Forge"]
+    Launcher["Launcher / FoundationHost"] --> Runtime
+    Launcher --> TheForge
     Runtime --> Asset["Asset"]
     Runtime --> Platform["Platform and Application"]
     Asset --> Core["Core"]
@@ -96,7 +98,7 @@ Project code must not include The Forge headers or access native renderer object
 ## Guiding principles
 
 1. **Dependency direction is more important than folder naming.**
-2. **The Forge types stop at ForgeBackend.**
+2. **The Forge types stop at approved private integration boundaries.**
 3. **Core stays independent of graphics and gameplay.**
 4. **Framework uses Engine contracts, never backend implementations.**
 5. **Game projects are consumers, not extensions made by editing the engine.**

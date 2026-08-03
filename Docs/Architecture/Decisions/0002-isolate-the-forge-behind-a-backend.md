@@ -1,11 +1,11 @@
 # 0002: Isolate The Forge behind a backend
 
-- Status: Accepted
+- Status: Accepted (partially superseded)
 - Date: 2026-08-02
 - Decision owners: JetEngine project
 - Scope: Engine graphics integration
 - Supersedes: none
-- Superseded by: none
+- Superseded by: 0004 for the private FoundationHost application-entry exception only
 
 ## Context
 
@@ -26,7 +26,11 @@ The Forge supplies the intended graphics foundation, but exposing its types acro
 
 ## Decision
 
-Store The Forge at `Engine/Foundation/TheForge`. Only `ForgeBackend` may include its headers directly. Public JetEngine APIs use engine-owned descriptors, identifiers, handles, and error types.
+Store The Forge at Engine/Foundation/TheForge. ForgeBackend is the only graphics
+translation module that may include its headers directly. ADR-0004 adds the sole
+private FoundationHost application-entry exception; it does not permit any other
+module to include The Forge. Public JetEngine APIs use engine-owned descriptors,
+identifiers, handles, and error types.
 
 ## Consequences
 
@@ -48,7 +52,9 @@ Store The Forge at `Engine/Foundation/TheForge`. Only `ForgeBackend` may include
 
 ## Validation
 
-Automated checks should eventually reject The Forge includes outside `ForgeBackend`. Public-header review must confirm that no Forge types cross the boundary.
+Automated checks should reject The Forge includes outside ForgeBackend/Private/**
+and the ADR-0004 FoundationHost path. Public-header review must confirm that no
+Forge types cross the boundary.
 
 ## Revisit conditions
 

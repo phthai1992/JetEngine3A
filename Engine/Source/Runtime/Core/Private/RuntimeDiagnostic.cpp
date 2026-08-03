@@ -1,0 +1,22 @@
+#include "RuntimeDiagnostic.h"
+
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+#include <utility>
+
+namespace JetEngine::Core {
+
+void DiagnosticRecorder::Record(const char* stage, DiagnosticOutcome outcome,
+                                std::uint64_t sessionGeneration, std::uint64_t surfaceGeneration,
+                                const char* message) {
+    events_.push_back(RuntimeDiagnostic{nextSequence_++, stage ? stage : "Unknown", outcome,
+                                        sessionGeneration, surfaceGeneration,
+                                        message ? message : ""});
+}
+
+void DiagnosticRecorder::Clear() noexcept {
+    events_.clear();
+    nextSequence_ = 1;
+}
+
+} // namespace JetEngine::Core
+#endif

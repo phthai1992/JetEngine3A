@@ -1,0 +1,25 @@
+#include "Triangle.srt.h"
+
+STRUCT(TriangleVertexInput)
+{
+    DATA(float2, Position, POSITION);
+    DATA(float3, Color, COLOR0);
+};
+
+STRUCT(TriangleVertexOutput)
+{
+    DATA(float4, Position, SV_Position);
+    DATA(float3, Color, COLOR0);
+};
+
+ROOT_SIGNATURE(DefaultRootSignature)
+TriangleVertexOutput VS_MAIN(TriangleVertexInput In)
+{
+    INIT_MAIN;
+
+    TriangleVertexOutput Out;
+    Out.Position = float4(In.Position, 0.0f, 1.0f);
+    Out.Color = In.Color;
+
+    RETURN(Out);
+}

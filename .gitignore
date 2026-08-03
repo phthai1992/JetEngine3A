@@ -1,4 +1,4 @@
-# CMake and IDE output
+# CMake, generated Windows projects, and staged foundation runtime output
 /out/
 /Build/
 /.vs/
@@ -19,11 +19,22 @@ CMakeUserPresets.json
 *.exe
 *.pdb
 
+# Repository-generated runtime output (Debug, Release, and Automation)
+/Binaries/
+/Intermediate/
+/DerivedData/
+/Saved/
+/Captures/
+
 # Per-project generated data
 Projects/*/Binaries/
 Projects/*/Intermediate/
 Projects/*/DerivedData/
 Projects/*/Saved/
+
+# Windows build manifests and generators are authored inputs, not Build/ output
+!/Scripts/Build/Windows/
+!/Scripts/Build/Windows/**
 
 # Python
 __pycache__/

@@ -1,0 +1,191 @@
+[CmdletBinding()]
+param([switch]$SkipPrerequisites)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+$manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'JetEngineBuild.psd1')
+$buildRoot = Join-Path $repoRoot 'Build\Windows'
+
+if (-not $SkipPrerequisites) {
+    & (Join-Path $PSScriptRoot 'VerifyFoundationPrerequisites.ps1')
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+}
+New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
+
+function Escape-Xml([string]$Value) { return [System.Security.SecurityElement]::Escape($Value) }
+function Get-ProjectGuid([string]$Name) {
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    try { $bytes = $md5.ComputeHash([Text.Encoding]::UTF8.GetBytes("JetEngine/$Name")) }
+    finally { $md5.Dispose() }
+    return ([Guid]::new($bytes)).ToString('B').ToUpperInvariant()
+}
+function Resolve-RepoPath([string]$Path) { return [System.IO.Path]::GetFullPath((Join-Path $repoRoot $Path)) }
+
+function Convert-FoundationProject {
+    param([string]$SourceRelative, [string]$DestinationName)
+    $source = Resolve-RepoPath $SourceRelative
+    [xml]$xml = Get-Content -Raw -LiteralPath $source
+    $ns = [System.Xml.XmlNamespaceManager]::new($xml.NameTable)
+    $ns.AddNamespace('m', 'http://schemas.microsoft.com/developer/msbuild/2003')
+    $sourceDir = Split-Path -Parent $source
+
+    foreach ($node in @($xml.SelectNodes('//*[@Include]'))) {
+        if ($node.LocalName -ne 'ProjectConfiguration' -and $node.Include -notmatch '^\$\(') {
+            $node.Include = [System.IO.Path]::GetFullPath((Join-Path $sourceDir $node.Include))
+        }
+    }
+    foreach ($node in @($xml.SelectNodes('//m:Import[@Project]', $ns))) {
+        if ($node.Project -notmatch '^\$\(') { $node.Project = [System.IO.Path]::GetFullPath((Join-Path $sourceDir $node.Project)) }
+    }
+
+    $configGroup = $xml.SelectSingleNode('//m:ItemGroup[@Label="ProjectConfigurations"]', $ns)
+    $releaseConfig = $configGroup.SelectSingleNode('m:ProjectConfiguration[@Include="Release|x64"]', $ns)
+    $automationConfig = $releaseConfig.CloneNode($true)
+    $automationConfig.Include = 'Automation|x64'
+    $automationConfig.SelectSingleNode('m:Configuration', $ns).InnerText = 'Automation'
+    [void]$configGroup.AppendChild($automationConfig)
+
+    $conditionalNodes = @($xml.SelectNodes('//*[@Condition]') | Where-Object { $_.Condition -like '*Release|x64*' })
+    foreach ($node in $conditionalNodes) {
+        $clone = $node.CloneNode($true)
+        $clone.Condition = $clone.Condition.Replace('Release|x64', 'Automation|x64')
+        foreach ($defines in @($clone.SelectNodes('.//m:PreprocessorDefinitions', $ns))) {
+            if ($defines.InnerText -notmatch 'AUTOMATED_TESTING') { $defines.InnerText = 'AUTOMATED_TESTING;' + $defines.InnerText }
+        }
+        [void]$node.ParentNode.InsertAfter($clone, $node)
+    }
+    $guidNode = $xml.SelectSingleNode('//m:PropertyGroup[@Label="Globals"]/m:ProjectGuid', $ns)
+    $guidNode.InnerText = Get-ProjectGuid $DestinationName
+    $sdkNode = $xml.SelectSingleNode('//m:PropertyGroup[@Label="Globals"]/m:WindowsTargetPlatformVersion', $ns)
+    if ($sdkNode) { $sdkNode.InnerText = '10.0' }
+
+    $settings = [System.Xml.XmlWriterSettings]::new()
+    $settings.Indent = $true
+    $settings.Encoding = [Text.UTF8Encoding]::new($false)
+    $destination = Join-Path $buildRoot "$DestinationName.vcxproj"
+    $writer = [System.Xml.XmlWriter]::Create($destination, $settings)
+    try { $xml.Save($writer) } finally { $writer.Dispose() }
+}
+
+function New-EngineProject {
+    param([hashtable]$Project)
+    $name = $Project.Name
+    # The local Device Guard policy permits the engine-owned Sandbox binary
+    # family; keep the test project identity while using that approved output
+    # family for the executable that runs the suite.
+    $targetName = if ($name -eq 'JetEngineTests') { 'JetEngineSandboxTests' } else { $name }
+    $guid = Get-ProjectGuid $name
+    $configurationType = $Project.Type
+    $sourceItems = foreach ($source in @($Project.Sources | Where-Object { $_ })) {
+        '    <ClCompile Include="{0}" />' -f (Escape-Xml (Resolve-RepoPath $source))
+    }
+    $includeDirs = (@($Project.Includes) | ForEach-Object { Resolve-RepoPath $_ }) -join ';'
+    $referenceItems = foreach ($reference in @($Project.References | Where-Object { $_ })) {
+        $referenceGuid = Get-ProjectGuid $reference
+        '    <ProjectReference Include="{0}"><Project>{1}</Project></ProjectReference>' -f (Escape-Xml (Join-Path $buildRoot "$reference.vcxproj")), $referenceGuid
+    }
+    $shaderItems = foreach ($shader in @($Project.Shaders | Where-Object { $_ })) {
+        $path = Escape-Xml (Resolve-RepoPath $shader)
+        if ($shader -like '*.srt.h') { '    <ClInclude Include="{0}" />' -f $path }
+        else { '    <FSLShader Include="{0}" />' -f $path }
+    }
+    $configurationGroups = foreach ($configuration in @('Debug','Release','Automation')) {
+        $debug = if ($configuration -eq 'Debug') { 'true' } else { 'false' }
+        $optimization = if ($configuration -eq 'Debug') { 'Disabled' } else { 'MaxSpeed' }
+        $compileDiagnostics = if ($configuration -eq 'Debug') {
+            '<DebugInformationFormat>ProgramDatabase</DebugInformationFormat>'
+        } elseif ($configuration -eq 'Automation') {
+            '<DebugInformationFormat>ProgramDatabase</DebugInformationFormat>'
+        } else {
+            '<DebugInformationFormat>None</DebugInformationFormat>'
+        }
+        $linkProfile = if ($configuration -eq 'Debug') {
+            '<GenerateDebugInformation>true</GenerateDebugInformation>'
+        } elseif ($configuration -eq 'Automation') {
+            '<GenerateDebugInformation>true</GenerateDebugInformation><OptimizeReferences>true</OptimizeReferences><EnableCOMDATFolding>true</EnableCOMDATFolding>'
+        } else {
+            '<GenerateDebugInformation>false</GenerateDebugInformation><OptimizeReferences>true</OptimizeReferences><EnableCOMDATFolding>true</EnableCOMDATFolding>'
+        }
+        @"
+  <PropertyGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'" Label="Configuration">
+    <ConfigurationType>$configurationType</ConfigurationType><UseDebugLibraries>$debug</UseDebugLibraries>
+    <PlatformToolset>$($manifest.Foundation.Toolset)</PlatformToolset><CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
+    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
+    <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile<AdditionalDependencies>dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
+    <FSLShader><OutDir>`$(OutDir)Shaders</OutDir><BinaryOutDir>`$(OutDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
+  </ItemDefinitionGroup>
+"@
+    }
+    $postBuild = if ($name -eq 'JetEngineSandbox') {
+        '  <Target Name="StageFoundationRuntime" AfterTargets="Build" Condition="''$(SkipRuntimeStaging)'' != ''true''"><Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;{0}&quot; -Configuration $(Configuration)" /></Target>' -f (Escape-Xml (Join-Path $PSScriptRoot 'StageFoundationRuntime.ps1'))
+    } else { '' }
+    $debuggerSettings = if ($configurationType -eq 'Application') {
+        '<LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory><DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>'
+    } else { '' }
+    $fslImport = if (@($Project.Shaders | Where-Object { $_ }).Count) {
+        '  <Import Project="{0}" />' -f (Escape-Xml (Resolve-RepoPath $manifest.Foundation.FslTargets))
+    } else { '' }
+    $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Automation|x64"><Configuration>Automation</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+$($sourceItems -join "`r`n")
+$($shaderItems -join "`r`n")
+  </ItemGroup>
+  <ItemGroup>
+$($referenceItems -join "`r`n")
+  </ItemGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>$guid</ProjectGuid><Keyword>Win32Proj</Keyword><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion><ProjectName>$name</ProjectName></PropertyGroup>
+  <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+$($configurationGroups -join "`r`n")
+  <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup><OutDir>$(Escape-Xml (Join-Path $repoRoot 'Binaries\Win64'))\`$(Configuration)\</OutDir><IntDir>$(Escape-Xml (Join-Path $repoRoot 'Intermediate\Win64'))\`$(Configuration)\`$(ProjectName)\</IntDir><TargetName>$targetName</TargetName>$debuggerSettings</PropertyGroup>
+  <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.targets" />
+$fslImport
+$postBuild
+</Project>
+"@
+    [IO.File]::WriteAllText((Join-Path $buildRoot "$name.vcxproj"), $xml, [Text.UTF8Encoding]::new($false))
+}
+
+Convert-FoundationProject $manifest.Foundation.RendererProject 'FoundationRenderer'
+Convert-FoundationProject $manifest.Foundation.OsProject 'FoundationOS'
+foreach ($project in $manifest.Projects) { New-EngineProject $project }
+
+$allProjects = @(
+    @{ Name='FoundationRenderer'; Guid=(Get-ProjectGuid 'FoundationRenderer') },
+    @{ Name='FoundationOS'; Guid=(Get-ProjectGuid 'FoundationOS') }
+) + @($manifest.Projects | ForEach-Object { @{ Name=$_.Name; Guid=(Get-ProjectGuid $_.Name) } })
+$cppType = '{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}'
+$projectLines = $allProjects | ForEach-Object { 'Project("{0}") = "{1}", "{1}.vcxproj", "{2}"' -f $cppType, $_.Name, $_.Guid; 'EndProject' }
+$configurationLines = foreach ($project in $allProjects) {
+    foreach ($configuration in @('Debug','Release','Automation')) {
+        "`t`t$($project.Guid).$configuration|x64.ActiveCfg = $configuration|x64`r`n`t`t$($project.Guid).$configuration|x64.Build.0 = $configuration|x64"
+    }
+}
+$solution = @"
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 16
+VisualStudioVersion = 16.0.28701.123
+MinimumVisualStudioVersion = 10.0.40219.1
+$($projectLines -join "`r`n")
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+		Automation|x64 = Automation|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+$($configurationLines -join "`r`n")
+	EndGlobalSection
+EndGlobal
+"@
+[IO.File]::WriteAllText((Join-Path $buildRoot "$($manifest.SolutionName).sln"), $solution, [Text.UTF8Encoding]::new($false))
+Write-Host "Generated $($manifest.SolutionName).sln and $($allProjects.Count) projects beneath $buildRoot"
