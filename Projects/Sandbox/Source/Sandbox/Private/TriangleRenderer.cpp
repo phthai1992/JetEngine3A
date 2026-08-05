@@ -46,8 +46,8 @@ Core::RuntimeResult TriangleRenderer::LoadSurface(
     if (pipeline_.IsValid()) { device_->DestroyGraphicsPipeline(pipeline_); pipeline_ = {}; }
 
     GraphicsRHI::GraphicsPipelineDesc pipelineDesc{};
-    pipelineDesc.vertexShader = "triangle.vert";
-    pipelineDesc.fragmentShader = "triangle.frag";
+    pipelineDesc.vertexShader = "Triangle.vert";
+    pipelineDesc.fragmentShader = "Triangle.frag";
     pipelineDesc.colorFormat = surface.colorFormat;
     pipelineDesc.vertexStride = sizeof(TriangleVertex);
     pipelineDesc.vertexAttributes[0] = {0, GraphicsRHI::GraphicsFormat::R32G32Float, 0};

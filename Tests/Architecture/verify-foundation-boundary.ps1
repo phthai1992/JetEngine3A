@@ -26,7 +26,7 @@ if ($RunFixtureTests) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
         -FixtureRoot (Join-Path $fixtureBase 'valid')
     if ($LASTEXITCODE -ne 0) { throw 'The valid public-contract fixture was rejected.' }
-    foreach ($invalid in @('invalid-include', 'invalid-symbol')) {
+    foreach ($invalid in @('invalid-include', 'invalid-symbol', 'invalid-android-native')) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
@@ -39,7 +39,7 @@ if ($RunFixtureTests) {
 }
 
 $foundationInclude = '(?im)^\s*#\s*include\s*[<"][^>"]*(?:TheForge|Common_3/(?:Application|Graphics|OS|Resources)|IApp\.h|IGraphics\.h|IOperatingSystem\.h)[^>"]*[>"]'
-$publicForbiddenSymbol = '\b(?:IApp|ReloadDesc|WindowDesc|SwapChain)\b|\b(?:Renderer|RenderTarget|Cmd)\s*[*&]|\b(?:ID3D12[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|Vk[A-Z][A-Za-z0-9_]*)\b'
+$publicForbiddenSymbol = '\b(?:IApp|ReloadDesc|WindowDesc|SwapChain|ANativeWindow|ANativeActivity|android_app)\b|\b(?:Renderer|RenderTarget|Cmd)\s*[*&]|\b(?:ID3D12[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|Vk[A-Z][A-Za-z0-9_]*)\b'
 
 foreach ($file in $files) {
     $path = [System.IO.Path]::GetFullPath($file.FullName)

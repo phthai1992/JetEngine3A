@@ -1,0 +1,201 @@
+@{
+    SchemaVersion = 3
+
+    Target = @{
+        Name = 'JetEngineSandbox'
+        Configurations = @('Debug', 'Release')
+        BuildSystem = 'GradleExternalNativeBuildCMake'
+        CMakeVersion = '3.22.1'
+        CMakeGenerator = 'Ninja'
+        NativeAbi = 'arm64-v8a'
+        Renderer = 'Vulkan'
+        MinimumApi = 31
+        TargetApi = 31
+        CompileApi = 31
+        NdkRevision = '21.4.7075529'
+    }
+
+    Identity = @{
+        ApplicationId = 'com.jetengine.sandbox'
+        DebugApplicationIdSuffix = '.debug'
+        ActivityClass = 'com.forge.unittest.ForgeBaseActivity'
+        NativeLibraryName = 'ForgeGame'
+        NativeLibraryFileName = 'libForgeGame.so'
+        ApplicationEntry = 'JetEngineApp'
+        ApplicationEntrySource = 'Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp'
+    }
+
+    Configurations = @{
+        Debug = @{
+            Optimize = $false
+            Defines = @(
+                'JETENGINE_DEBUG'
+                'JETENGINE_ENABLE_THREAD_VALIDATION=1'
+                'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0'
+                'JETENGINE_ENABLE_AUTOMATION=0'
+                'JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS=1'
+            )
+        }
+        Release = @{
+            Optimize = $true
+            Defines = @(
+                'JETENGINE_RELEASE'
+                'NDEBUG'
+                'JETENGINE_ENABLE_THREAD_VALIDATION=0'
+                'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0'
+                'JETENGINE_ENABLE_AUTOMATION=0'
+                'JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS=0'
+            )
+        }
+    }
+
+    Foundation = @{
+        Commit = '7443530ef7e888771f307de74b7872becfd64450'
+        JavaMajorVersion = 17
+        GradleWrapperVersion = '7.4'
+        AndroidGradlePluginVersion = '7.3.0'
+        JavaDependencies = @(
+            'androidx.annotation:annotation:1.1.0'
+            'androidx.games:games-controller:2.0.1'
+        )
+        PrefabEnabled = $false
+        OsProject = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/Android_VS2019/Libraries/OS/OS.vcxproj'
+        RendererProject = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/Android_VS2019/Libraries/Renderer/Renderer.vcxproj'
+        OzzBaseProject = 'Engine/Foundation/TheForge/Common_3/Resources/AnimationSystem/ThirdParty/OpenSource/ozz-animation/AndroidVisualStudio2019/src/base/ozz_base/ozz_base.vcxproj'
+        OzzAnimationProject = 'Engine/Foundation/TheForge/Common_3/Resources/AnimationSystem/ThirdParty/OpenSource/ozz-animation/AndroidVisualStudio2019/src/animation/runtime/ozz_animation/ozz_animation.vcxproj'
+        AndroidProperties = 'Engine/Foundation/TheForge/Examples_3/Build_Props/VS/Android.arm64.v8a.props'
+        FslScript = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/fsl.py'
+        FslHelper = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/VS/fsl_vs_call_helper.py'
+        EmbeddedPython = 'Engine/Foundation/TheForge/Tools/python-3.6.0-embed-amd64/python.exe'
+        PackagingScaffold = 'Engine/Foundation/TheForge/Common_3/OS/Android/Packaging'
+        ActivitySource = 'Engine/Foundation/TheForge/Common_3/OS/Android/Packaging/app/src/main/java/ForgeBaseActivity.java'
+        NativeAppGlueSource = 'Engine/Foundation/TheForge/Common_3/OS/Android/android_native_app_glue.c'
+        GpuDataSource = 'Engine/Foundation/TheForge/Common_3/OS/Android/android_gpu.data'
+    }
+
+    Projects = @(
+        @{
+            Name = 'JetEngineCore'
+            Type = 'StaticLibrary'
+            Sources = @('Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp')
+            Includes = @('Engine/Source/Runtime/Core/Public')
+        }
+        @{
+            Name = 'GameFramework'
+            Type = 'StaticLibrary'
+            Sources = @('Framework/Source/GameFramework/Private/World.cpp')
+            Includes = @('Framework/Source/GameFramework/Public')
+        }
+        @{
+            Name = 'JetEngineRuntime'
+            Type = 'StaticLibrary'
+            Sources = @('Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp')
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/Application/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/EngineRuntime/Public'
+                'Engine/Source/Runtime/EngineRuntime/Private'
+            )
+            References = @('JetEngineCore'; 'GameFramework')
+        }
+        @{
+            Name = 'ForgeBackend'
+            Type = 'StaticLibrary'
+            Sources = @(
+                'Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp'
+                'Engine/Source/Runtime/ForgeBackend/Private/ForgeCommandList.cpp'
+                'Engine/Source/Runtime/ForgeBackend/Private/ForgeResourceRegistry.cpp'
+            )
+            DebugOnlySources = @(
+                'Engine/Source/Runtime/ForgeBackend/Private/AndroidVulkanPresentDiagnostics.cpp'
+            )
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/ForgeBackend/Public'
+                'Engine/Source/Runtime/ForgeBackend/Private'
+                'Engine/Foundation/TheForge'
+            )
+            References = @('JetEngineCore'; 'FoundationRenderer'; 'FoundationOS')
+        }
+        @{
+            Name = 'Sandbox'
+            Type = 'StaticLibrary'
+            Sources = @(
+                'Projects/Sandbox/Source/Sandbox/Private/TriangleRenderer.cpp'
+                'Projects/Sandbox/Source/Sandbox/Private/SandboxGameModule.cpp'
+            )
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/Application/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/EngineRuntime/Public'
+                'Framework/Source/GameFramework/Public'
+                'Projects/Sandbox/Source/Sandbox/Public'
+                'Projects/Sandbox/Source/Sandbox/Private'
+            )
+            References = @('JetEngineCore'; 'GameFramework'; 'JetEngineRuntime')
+        }
+        @{
+            Name = 'JetEngineSandbox'
+            Type = 'Application'
+            Sources = @(
+                'Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp'
+                'Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.cpp'
+            )
+            ExcludedSources = @(
+                'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+            )
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/Application/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/EngineRuntime/Public'
+                'Engine/Source/Runtime/ForgeBackend/Public'
+                'Framework/Source/GameFramework/Public'
+                'Projects/Sandbox/Source/Sandbox/Public'
+                'Engine/Source/Programs/Launcher/Private'
+                'Engine/Source/Programs/Launcher/Private/FoundationHost'
+                'Engine/Foundation/TheForge'
+            )
+            References = @(
+                'JetEngineCore'
+                'GameFramework'
+                'JetEngineRuntime'
+                'ForgeBackend'
+                'Sandbox'
+                'FoundationRenderer'
+                'FoundationOS'
+            )
+        }
+    )
+
+    Shaders = @{
+        Language = 'ANDROID_VULKAN'
+        SourceRoot = 'Projects/Sandbox/Content/Shaders/Triangle'
+        Sources = @(
+            'Projects/Sandbox/Content/Shaders/Triangle/Triangle.vert.fsl'
+            'Projects/Sandbox/Content/Shaders/Triangle/Triangle.frag.fsl'
+            'Projects/Sandbox/Content/Shaders/Triangle/Triangle.srt.h'
+            'Projects/Sandbox/Content/Shaders/Triangle/shaders.list'
+        )
+        RequiredStages = @('Vertex'; 'Fragment')
+    }
+
+    Outputs = @{
+        BuildRoot = 'Build/Android'
+        TopLevelCMake = 'Build/Android/CMakeLists.txt'
+        CMakeFragmentRoot = 'Build/Android/generated'
+        IntermediateRoot = 'Intermediate/Android'
+        PackagingRoot = 'Intermediate/Android/Packaging'
+        ShaderOutputRoot = 'Intermediate/Android/CompiledShaders'
+        StagingRoot = 'Intermediate/Android/Staging'
+        BinaryRoot = 'Binaries/Android/arm64-v8a'
+        ApkName = 'JetEngineSandbox.apk'
+        Apks = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk'
+            Release = 'Binaries/Android/arm64-v8a/Release/JetEngineSandbox.apk'
+        }
+    }
+}

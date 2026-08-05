@@ -4,7 +4,7 @@
 
 - Maturity: required rules
 - Scope: all source modules
-- Last reviewed: 2026-08-02
+- Last reviewed: 2026-08-03
 
 ## Allowed direction
 
@@ -38,6 +38,18 @@ This is a simplified ordering. A module may skip layers and use an approved lowe
 11. `Tests/Architecture/verify-foundation-boundary.ps1` and the public-contract
     compile target are build gates; exactly one production entry must reside in
     `Launcher/Private/FoundationHost`.
+12. `ANativeWindow`, `ANativeActivity`, `android_app`, and other Android native
+    types follow the same rule as The Forge types: they may appear only inside
+    approved private platform adaptation and must not enter a public contract.
+13. The public ForgeBackend surface adapter uses engine-owned types
+    (`IGraphicsDevice`, `RuntimeResult`, and an integer-sized borrowed value).
+    Native conversion and lifetime state remain private to ForgeBackend.
+14. JetEngine must not own an Android Java/Kotlin Activity or place game/runtime
+    ownership in Java/JNI. Generated packaging copies the pinned upstream
+    `ForgeBaseActivity` unchanged and launches the existing native `JetEngineApp`.
+15. Android build metadata and tooling are opt-in under
+    `Scripts/Build/Android/**`. Windows generation and build code must not import
+    that manifest, probe Android/JDK/NDK/Gradle tools, or require their variables.
 
 ## The Forge boundary
 
@@ -62,10 +74,24 @@ If The Forge lacks a capability, first decide whether the capability belongs in:
 Do not expose a Forge type simply to avoid writing a translation layer.
 
 FoundationHost may adapt the selected application lifecycle, including The Forge
-device-reset lifecycle, but it must not expose a host API or a graphics API. A
-device reset ends the current JetEngine runtime session and lets The Forge recreate
-the window and invoke Init/Load for a new session; normal resize preserves the
-existing session.
+device-reset and Android surface lifecycles, but it must not expose a host API or
+a graphics API. A Windows device reset ends the current JetEngine runtime session
+and lets The Forge recreate the window and invoke Init/Load for a new session;
+normal resize preserves the existing session. Android `TERM_WINDOW` is different:
+it unloads and clears only window-bound resources with `SurfaceRecreated`, then a
+later `INIT_WINDOW` binds and loads a new surface while the same runtime session
+and Sandbox World remain alive. Final `Exit()` is the Android session-shutdown
+authority.
+
+The Android integration edges are therefore exactly:
+
+- `Launcher/Private/FoundationHost` to The Forge application callbacks and the
+  public EngineRuntime/ForgeBackend adapters;
+- `ForgeBackend/Private` to The Forge renderer and platform window conversion;
+- generated packaging to the upstream Activity/scaffold as copied inputs.
+
+There is no edge from Android or The Forge into Core, Framework, Projects, or a
+public Runtime contract.
 
 ## Data crossing layers
 

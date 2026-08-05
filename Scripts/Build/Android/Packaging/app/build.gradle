@@ -1,0 +1,110 @@
+apply plugin: 'com.android.application'
+
+def jetEngineStaging = project.findProperty('JETENGINE_STAGING_ROOT')
+def jetEngineCMakeFile = project.findProperty('JETENGINE_CMAKE_FILE')
+def jetEngineRepository = project.findProperty('JETENGINE_REPOSITORY_ROOT')
+if (jetEngineStaging == null || jetEngineStaging.trim().isEmpty()) {
+    throw new GradleException('JETENGINE_STAGING_ROOT must identify generated Android staging.')
+}
+if (jetEngineCMakeFile == null || jetEngineCMakeFile.trim().isEmpty()) {
+    throw new GradleException('JETENGINE_CMAKE_FILE must identify the generated top-level CMakeLists.txt.')
+}
+if (jetEngineRepository == null || jetEngineRepository.trim().isEmpty()) {
+    throw new GradleException('JETENGINE_REPOSITORY_ROOT must identify the JetEngine checkout.')
+}
+
+android {
+    compileSdkVersion 31
+    ndkVersion '21.4.7075529'
+
+    defaultConfig {
+        applicationId 'com.jetengine.sandbox'
+        minSdkVersion 31
+        targetSdkVersion 31
+        versionCode 1
+        versionName '1.0'
+
+        resValue 'string', 'app_name', 'JetEngine Sandbox'
+        resValue 'string', 'lib_name', 'ForgeGame'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                targets 'ForgeGame'
+                arguments '-DANDROID_STL=c++_shared', '-DJETENGINE_ANDROID_MVP=ON'
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ["${jetEngineStaging}/assets"]
+            jniLibs.srcDirs = ["${jetEngineStaging}/jniLibs"]
+        }
+    }
+
+    signingConfigs {
+        debugOnly { initWith signingConfigs.debug }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+            debuggable true
+            jniDebuggable true
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.debugOnly
+            ndk { abiFilters 'arm64-v8a' }
+        }
+        release {
+            debuggable false
+            jniDebuggable false
+            minifyEnabled false
+            shrinkResources false
+            // This keeps the optimized validation APK locally installable. It is
+            // deliberately not production signing or a store-delivery contract.
+            signingConfig signingConfigs.debugOnly
+            ndk { abiFilters 'arm64-v8a' }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file(jetEngineCMakeFile)
+            version '3.22.1'
+        }
+    }
+
+    // Native AGDK libraries are selected and linked by the generated CMake graph.
+    // Keep Prefab disabled so the Java Paddleboat bridge does not import a second
+    // native/static-STL graph from the AndroidX AAR.
+    buildFeatures { prefab false }
+
+    aaptOptions { noCompress '.bin', '.gltf', '.svt', '.ktx', '.zip', '.buny', '.spv' }
+    applicationVariants.all { variant ->
+        variant.outputs.all { outputFileName = 'JetEngineSandbox.apk' }
+    }
+}
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.1.0'
+    implementation 'androidx.games:games-controller:2.0.1'
+}
+
+buildDir = project.findProperty('JETENGINE_GRADLE_BUILD_ROOT') ?: buildDir
+
+def jetEngineCompileShaders = tasks.register('jetEngineCompileShaders', Exec) {
+    workingDir jetEngineRepository
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', "${jetEngineRepository}/Scripts/Build/Android/CompileAndroidShaders.ps1",
+        '-RepositoryRoot', jetEngineRepository
+}
+def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
+    dependsOn jetEngineCompileShaders
+    workingDir jetEngineRepository
+    commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', "${jetEngineRepository}/Scripts/Build/Android/StageAndroidRuntime.ps1",
+        '-RepositoryRoot', jetEngineRepository, '-AssetsOnly'
+}
+tasks.named('preBuild').configure { dependsOn jetEngineStageRuntime }

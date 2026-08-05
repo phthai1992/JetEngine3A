@@ -7,6 +7,20 @@
 #include <utility>
 
 namespace JetEngine::EngineRuntime {
+namespace {
+
+bool EndsRuntimeSession(Application::ReloadReason reason) noexcept {
+    switch (reason) {
+    case Application::ReloadReason::InitialLoad:
+    case Application::ReloadReason::Resize:
+    case Application::ReloadReason::RenderTargetChange:
+    case Application::ReloadReason::SurfaceRecreated: return false;
+    case Application::ReloadReason::Shutdown: return true;
+    }
+    return false;
+}
+
+} // namespace
 
 class EngineRuntime::Impl final {
 public:
@@ -123,7 +137,8 @@ public:
         if (!acquire.IsReady()) { return acquire.result; }
         Record("FrameAcquire");
 
-        auto result = client_->OnRenderFrame(GameRenderContext{frame});
+        GameRenderContext renderContext{frame};
+        auto result = client_->OnRenderFrame(renderContext);
         if (!result) {
             graphics_.DiscardFrame(frame);
             (void)BeginShutdown();
@@ -161,7 +176,7 @@ public:
         if (auto result = ValidateThread("UnloadRenderSurface"); !result) { return result; }
         if (!surfaceLoaded_) { return Core::RuntimeResult::Success(); }
 
-        const bool shutdown = reason == Application::ReloadReason::Shutdown;
+        const bool shutdown = EndsRuntimeSession(reason);
         if ((shutdown && state_ != RuntimeSessionState::ShuttingDown) ||
             (!shutdown && state_ != RuntimeSessionState::Running)) {
             return Invalid("UnloadRenderSurface", shutdown ? "ShuttingDown" : "Running");

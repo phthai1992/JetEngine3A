@@ -2,6 +2,7 @@
 #if JETENGINE_ENABLE_AUTOMATION
 #include "AutomationOptions.h"
 #endif
+#include "FoundationHostLifecyclePolicy.h"
 #include "LauncherProjectBootstrap.h"
 
 #include "EngineRuntime.h"
@@ -10,6 +11,7 @@
 #include "Common_3/Application/Interfaces/IApp.h"
 #include "Common_3/OS/Interfaces/IOperatingSystem.h"
 #include "Common_3/Utilities/Interfaces/IFileSystem.h"
+#include "Common_3/Utilities/Interfaces/ILog.h"
 
 #include <cstdint>
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
@@ -18,8 +20,8 @@
 #include <fstream>
 #endif
 #include <memory>
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 #include <string>
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 #include <utility>
 #include <vector>
 #endif
@@ -27,16 +29,19 @@
 namespace JetEngine::Launcher::Private {
 namespace {
 
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 struct HostLifecycleEvent final {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::string stage;
     std::string reason;
     std::string outcome{"Success"};
     std::uint64_t sessionGeneration = 0;
     std::uint64_t surfaceGeneration = 0;
     std::uint64_t worldId = 0;
+#endif
 };
 
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || \
+    (defined(ANDROID) && defined(JETENGINE_DEBUG))
 std::string JsonEscape(const std::string& value) {
     std::string result;
     for (char character : value) {
@@ -47,11 +52,19 @@ std::string JsonEscape(const std::string& value) {
 }
 #endif
 
+constexpr FoundationHostPlatform CurrentHostPlatform() noexcept {
+#if defined(ANDROID)
+    return FoundationHostPlatform::Android;
+#else
+    return FoundationHostPlatform::Windows;
+#endif
+}
+
 } // namespace
 
 class JetEngineApp final : public IApp {
 public:
-    JetEngineApp() noexcept {
+    JetEngineApp() noexcept : lifecyclePolicy_(CurrentHostPlatform()) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         applicationConstructedAt_ = std::chrono::steady_clock::now();
 #endif
@@ -69,20 +82,19 @@ public:
 #endif
             bootstrapInitialized_ = true;
         }
-        ++sessionGeneration_;
+        const std::uint64_t nextSessionGeneration = lifecyclePolicy_.SessionGeneration() + 1;
 #if JETENGINE_ENABLE_AUTOMATION
         sessionFrames_ = 0;
 #endif
-        hasLoadedSurfaceThisSession_ = false;
+        presentationPending_ = false;
+        shutdownLifecycleRecorded_ = false;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        currentWorldId_ = 0;
         std::filesystem::create_directories("Captures");
         std::filesystem::create_directories("Lifecycle");
 #endif
         fsSetPathForResourceDir(pSystemFileIO, RD_SCREENSHOTS, "Captures/");
 
-        const auto window = reinterpret_cast<std::uintptr_t>(pWindow->handle.window);
-        graphics_ = ForgeBackend::CreateForgeGraphicsDevice(window);
+        graphics_ = ForgeBackend::CreateForgeGraphicsDevice();
 #if JETENGINE_ENABLE_AUTOMATION
         const auto failureStage = automation_.FailureStage() == AutomationFailureStage::Initialize
             ? EngineRuntime::RuntimeFailureStage::Initialize
@@ -93,26 +105,54 @@ public:
         constexpr auto failureStage = EngineRuntime::RuntimeFailureStage::None;
 #endif
         runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(*graphics_, bootstrap_.gameFactory,
-                                                                  sessionGeneration_,
+                                                                  nextSessionGeneration,
                                                                   EngineRuntime::RuntimeFailureInjection{failureStage});
         auto result = runtime_->Initialize(bootstrap_.launch);
         if (!result) {
             Record("Initialize", {}, "Failure");
+            RecordLifecycle("session.init", {}, "failure");
             (void)runtime_->FinalizeShutdown();
             WriteLifecycleReport();
             return false;
         }
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        currentWorldId_ = runtime_->GameWorldId();
-#endif
+        result = lifecyclePolicy_.CommitSessionInitialized(runtime_->GameWorldId());
+        if (!result) {
+            Record("Initialize", {}, "Failure");
+            RecordLifecycle("session.init", {}, "failure");
+            (void)runtime_->FinalizeShutdown();
+            WriteLifecycleReport();
+            return false;
+        }
+        RecordLifecycle("session.init", {}, "success");
         Record("Initialize");
         return true;
     }
 
     void Exit() override {
         if (runtime_) {
-            (void)runtime_->FinalizeShutdown();
+            if (lifecyclePolicy_.CanDraw()) {
+                (void)lifecyclePolicy_.BeginSurfaceUnload();
+                (void)runtime_->BeginShutdown();
+                const auto unload = runtime_->UnloadRenderSurface(Application::ReloadReason::Shutdown);
+                RecordLifecycle("surface.unload", "Shutdown",
+                                unload ? "success" : "failure");
+                if (unload) {
+                    const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+                    RecordLifecycle("surface.clear", "Shutdown",
+                                    clear ? "success" : "failure");
+                }
+            } else {
+                RecordLifecycle("surface.unload", "Shutdown", "skipped");
+                const auto clear = graphics_
+                                       ? ForgeBackend::ClearForgeApplicationWindow(*graphics_)
+                                       : Core::RuntimeResult::Success();
+                RecordLifecycle("surface.clear", "Shutdown",
+                                clear ? "skipped" : "failure");
+            }
+            const auto finalized = runtime_->FinalizeShutdown();
+            RecordSessionShutdown(finalized ? "success" : "failure");
             Record("FinalizeShutdown");
+            (void)lifecyclePolicy_.CommitFinalExit();
             runtime_.reset();
         }
         graphics_.reset();
@@ -120,41 +160,81 @@ public:
     }
 
     bool Load(ReloadDesc* reload) override {
-        if (!runtime_) { return false; }
-        const auto reason = hasLoadedSurfaceThisSession_ ? ToReloadReason(reload)
-                                                        : Application::ReloadReason::InitialLoad;
+        if (!runtime_ || !graphics_) { return false; }
+        const auto reason = lifecyclePolicy_.ClassifyLoad(ToReloadKind(reload));
+        const char* reasonName = ReasonName(reason);
         GraphicsRHI::RenderSurfaceDesc surface{};
         surface.width = static_cast<std::uint32_t>(mSettings.mWidth > 0 ? mSettings.mWidth : 0);
         surface.height = static_cast<std::uint32_t>(mSettings.mHeight > 0 ? mSettings.mHeight : 0);
-        surface.generation = ++surfaceGeneration_;
-        auto result = runtime_->LoadRenderSurface(reason, surface);
+        surface.generation = lifecyclePolicy_.SurfaceGeneration() + 1;
+        if (!surface.HasDrawableExtent()) {
+            Record("LoadRenderSurface.Skipped", reasonName, "Skipped");
+            return true;
+        }
+        const auto window = pWindow
+                                ? reinterpret_cast<std::uintptr_t>(pWindow->handle.window)
+                                : std::uintptr_t{0};
+        auto result = ForgeBackend::BindForgeApplicationWindow(*graphics_, window);
+        RecordLifecycle("surface.bind", reasonName, result ? "success" : "failure");
         if (!result) {
-            Record("LoadRenderSurface", ReasonName(reason), "Failure");
+            Record("BindRenderSurface", reasonName, "Failure");
+            return false;
+        }
+        result = runtime_->LoadRenderSurface(reason, surface);
+        if (!result) {
+            RecordLifecycle("surface.load", reasonName, "failure");
+            Record("LoadRenderSurface", reasonName, "Failure");
             Record("Game.Stop");
-            (void)runtime_->FinalizeShutdown();
+            const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+            RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
+            const auto finalized = runtime_->FinalizeShutdown();
+            RecordSessionShutdown(finalized ? "success" : "failure");
+            (void)lifecyclePolicy_.CommitFinalExit();
             WriteLifecycleReport();
             return false;
         }
-        hasLoadedSurfaceThisSession_ = true;
-        Record("LoadRenderSurface", ReasonName(reason));
+        result = lifecyclePolicy_.CommitSurfaceLoaded();
+        if (!result) {
+            (void)runtime_->UnloadRenderSurface(reason);
+            (void)ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+            RecordLifecycle("surface.load", reasonName, "failure");
+            return false;
+        }
+        presentationReason_ = reason;
+        presentationPending_ = true;
+        RecordLifecycle("surface.load", reasonName, "success");
+        Record("LoadRenderSurface", reasonName);
         return true;
     }
 
     void Unload(ReloadDesc* reload) override {
-        if (!runtime_) { return; }
-        const auto reason = ToUnloadReason(reload);
+        if (!runtime_ || !graphics_) { return; }
+        const auto reason = lifecyclePolicy_.ClassifyUnload(ToReloadKind(reload));
+        const char* reasonName = ReasonName(reason);
+        presentationPending_ = false;
+        if (!lifecyclePolicy_.CanDraw()) {
+            RecordLifecycle("surface.unload", reasonName, "skipped");
+            const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+            RecordLifecycle("surface.clear", reasonName, clear ? "skipped" : "failure");
+            return;
+        }
+        (void)lifecyclePolicy_.BeginSurfaceUnload();
         if (reason == Application::ReloadReason::Shutdown) {
             (void)runtime_->BeginShutdown();
             Record("Game.Stop");
             Record("BeginShutdown");
         }
-        (void)runtime_->UnloadRenderSurface(reason);
-        Record("GraphicsSurface.Unload", ReasonName(reason));
-        Record("UnloadRenderSurface", ReasonName(reason));
+        const auto unload = runtime_->UnloadRenderSurface(reason);
+        RecordLifecycle("surface.unload", reasonName, unload ? "success" : "failure");
+        if (!unload) { return; }
+        Record("GraphicsSurface.Unload", reasonName);
+        Record("UnloadRenderSurface", reasonName);
+        const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+        RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
     }
 
     void Update(float deltaTime) override {
-        if (!runtime_) { return; }
+        if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
         Application::InputSnapshot input{};
 #if JETENGINE_ENABLE_AUTOMATION
         input.sampleSequence = runState_.completedFrames;
@@ -165,7 +245,7 @@ public:
     }
 
     void Draw() override {
-        if (!runtime_) { return; }
+        if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
 #if JETENGINE_ENABLE_AUTOMATION
         const bool resetRunReady = !automation_.InjectDeviceReset() || runState_.postResetFrameObserved;
         if (automation_.Enabled() && automation_.CaptureTriangle() && resetRunReady &&
@@ -177,6 +257,10 @@ public:
         const auto result = runtime_->RenderFrame();
         Record("RenderFrame", {}, result ? "Success" : "Failure");
         if (!result) { mSettings.mQuit = true; return; }
+        if (presentationPending_) {
+            RecordLifecycle("presentation.first", ReasonName(presentationReason_), "success");
+            presentationPending_ = false;
+        }
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         if (firstTrianglePresentationMs_ < 0) {
             firstTrianglePresentationMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -194,7 +278,8 @@ public:
             requestReset(&reset);
             return;
         }
-        if (runState_.deviceResetInjected && sessionGeneration_ > 1 && sessionFrames_ >= 1) {
+        if (runState_.deviceResetInjected && lifecyclePolicy_.SessionGeneration() > 1 &&
+            sessionFrames_ >= 1) {
             runState_.postResetFrameObserved = true;
         }
         if (automation_.Enabled() && resetRunReady &&
@@ -208,20 +293,14 @@ public:
     const char* GetName() override { return "JetEngineSandbox"; }
 
 private:
-    Application::ReloadReason ToReloadReason(const ReloadDesc* reload) const noexcept {
-        if (reload && (reload->mType & RELOAD_TYPE_RESIZE)) { return Application::ReloadReason::Resize; }
-        if (reload && (reload->mType & RELOAD_TYPE_RENDERTARGET)) { return Application::ReloadReason::RenderTargetChange; }
-        return Application::ReloadReason::InitialLoad;
-    }
-
-    Application::ReloadReason ToUnloadReason(const ReloadDesc* reload) const noexcept {
+    static FoundationReloadKind ToReloadKind(const ReloadDesc* reload) noexcept {
         if (reload && reload->mType != RELOAD_TYPE_ALL && (reload->mType & RELOAD_TYPE_RESIZE)) {
-            return Application::ReloadReason::Resize;
+            return FoundationReloadKind::Resize;
         }
         if (reload && reload->mType != RELOAD_TYPE_ALL && (reload->mType & RELOAD_TYPE_RENDERTARGET)) {
-            return Application::ReloadReason::RenderTargetChange;
+            return FoundationReloadKind::RenderTarget;
         }
-        return Application::ReloadReason::Shutdown;
+        return FoundationReloadKind::All;
     }
 
     static const char* ReasonName(Application::ReloadReason reason) noexcept {
@@ -229,16 +308,45 @@ private:
         case Application::ReloadReason::InitialLoad: return "InitialLoad";
         case Application::ReloadReason::Resize: return "Resize";
         case Application::ReloadReason::RenderTargetChange: return "RenderTargetChange";
+        case Application::ReloadReason::SurfaceRecreated: return "SurfaceRecreated";
         case Application::ReloadReason::Shutdown: return "Shutdown";
         }
         return "Unknown";
+    }
+
+    void RecordLifecycle(const char* stage, const char* reason, const char* outcome) const {
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+        const std::string safeStage = JsonEscape(stage ? stage : "session.shutdown");
+        const std::string safeReason = JsonEscape(reason ? reason : "");
+        const std::string safeOutcome = JsonEscape(outcome ? outcome : "failure");
+        std::string message = "JetEngineLifecycle {\"schema\":1,\"stage\":\"" + safeStage +
+                              "\",\"reason\":\"" + safeReason + "\",\"outcome\":\"" +
+                              safeOutcome + "\",\"sessionGeneration\":" +
+                              std::to_string(lifecyclePolicy_.SessionGeneration()) +
+                              ",\"surfaceGeneration\":" +
+                              std::to_string(lifecyclePolicy_.SurfaceGeneration()) +
+                              ",\"worldId\":" +
+                              std::to_string(lifecyclePolicy_.WorldId()) + "}";
+        RAW_LOGF(eINFO, "%s", message.c_str());
+#else
+        (void)stage;
+        (void)reason;
+        (void)outcome;
+#endif
+    }
+
+    void RecordSessionShutdown(const char* outcome) {
+        if (shutdownLifecycleRecorded_) { return; }
+        RecordLifecycle("session.shutdown", "Shutdown", outcome);
+        shutdownLifecycleRecorded_ = true;
     }
 
     void Record(const char* stage, const char* reason = "", const char* outcome = "Success") {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         events_.push_back({stage ? stage : "Unknown", reason ? reason : "",
                            outcome ? outcome : "Unknown",
-                           sessionGeneration_, surfaceGeneration_, currentWorldId_});
+                           lifecyclePolicy_.SessionGeneration(),
+                           lifecyclePolicy_.SurfaceGeneration(), lifecyclePolicy_.WorldId()});
 #else
         (void)stage;
         (void)reason;
@@ -274,21 +382,21 @@ private:
 #endif
     std::unique_ptr<GraphicsRHI::IGraphicsDevice> graphics_;
     std::unique_ptr<EngineRuntime::EngineRuntime> runtime_;
+    FoundationHostLifecyclePolicy lifecyclePolicy_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::vector<HostLifecycleEvent> events_;
     std::chrono::steady_clock::time_point applicationConstructedAt_;
 #endif
-    std::uint64_t sessionGeneration_ = 0;
-    std::uint64_t surfaceGeneration_ = 0;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-    std::uint64_t currentWorldId_ = 0;
     std::int64_t firstTrianglePresentationMs_ = -1;
 #endif
 #if JETENGINE_ENABLE_AUTOMATION
     std::uint32_t sessionFrames_ = 0;
 #endif
     bool bootstrapInitialized_ = false;
-    bool hasLoadedSurfaceThisSession_ = false;
+    bool presentationPending_ = false;
+    bool shutdownLifecycleRecorded_ = false;
+    Application::ReloadReason presentationReason_ = Application::ReloadReason::InitialLoad;
 };
 
 } // namespace JetEngine::Launcher::Private

@@ -9,6 +9,8 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0001](0001-separate-engine-framework-and-projects.md) | Accepted | Separate Engine, Framework, and game Projects |
 | [0002](0002-isolate-the-forge-behind-a-backend.md) | Accepted | Isolate The Forge behind ForgeBackend |
 | [0003](0003-document-architecture-before-implementation.md) | Accepted | Establish architecture documentation before implementation |
+| [0004](0004-use-foundation-application-host.md) | Accepted | Use The Forge application host at a private Launcher boundary |
+| [0005](0005-foundation-android-host.md) | Accepted | Reuse the foundation Android host with late-bound presentation surfaces |
 
 ## Numbering
 

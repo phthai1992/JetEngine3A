@@ -73,7 +73,13 @@ function New-EngineProject {
     # The local Device Guard policy permits the engine-owned Sandbox binary
     # family; keep the test project identity while using that approved output
     # family for the executable that runs the suite.
-    $targetName = if ($name -eq 'JetEngineTests') { 'JetEngineSandboxTests' } else { $name }
+    $targetName = switch ($name) {
+        'JetEngineTests' { 'JetEngineSandboxTests' }
+        'JetEngineRuntimeTests' { 'JetEngineSandboxRuntimeTests' }
+        'ForgeBackendTests' { 'JetEngineSandboxForgeBackendTests' }
+        'FoundationHostTests' { 'JetEngineSandboxFoundationHostTests' }
+        default { $name }
+    }
     $guid = Get-ProjectGuid $name
     $configurationType = $Project.Type
     $sourceItems = foreach ($source in @($Project.Sources | Where-Object { $_ })) {

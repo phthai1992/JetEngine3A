@@ -1,7 +1,11 @@
 #include "ForgeGraphicsDevice.h"
 
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+#include "AndroidVulkanPresentDiagnostics.h"
+#endif
 #include "ForgeCommandList.h"
 #include "ForgeResourceRegistry.h"
+#include "ForgeSurfaceBindingState.h"
 
 #include "Common_3/Graphics/Interfaces/IGraphics.h"
 #include "Common_3/Graphics/FSL/defaults.h"
@@ -49,16 +53,32 @@ Core::RuntimeResult GraphicsFailure(const char* stage, const char* message) {
 
 class ForgeGraphicsDevice final : public GraphicsRHI::IGraphicsDevice {
 public:
-    explicit ForgeGraphicsDevice(std::uintptr_t window) noexcept
-        : applicationWindow_(window), commandList_(resources_) {}
+    ForgeGraphicsDevice() noexcept : commandList_(resources_) {}
     ~ForgeGraphicsDevice() override { Shutdown(); }
 
     Core::RuntimeResult Initialize() override {
+        if (auto thread = binding_.ValidateOwnerThread("Graphics.Initialize"); !thread) {
+            return thread;
+        }
         if (renderer_) { return Core::RuntimeResult::Success(); }
         RendererDesc rendererDesc = {};
         initGPUConfiguration(rendererDesc.pExtendedSettings);
         initRenderer("JetEngineSandbox", &rendererDesc, &renderer_);
-        if (!renderer_) { return GraphicsFailure("Graphics.Initialize", "The Forge could not initialize a D3D12 renderer."); }
+        if (!renderer_) {
+#if defined(ANDROID)
+            return GraphicsFailure("Graphics.Initialize",
+                                   "The Forge could not initialize the Android Vulkan renderer.");
+#elif defined(_WINDOWS)
+            return GraphicsFailure("Graphics.Initialize",
+                                   "The Forge could not initialize the Windows D3D12 renderer.");
+#else
+            return GraphicsFailure("Graphics.Initialize",
+                                   "The Forge could not initialize the selected platform renderer.");
+#endif
+        }
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+        ConfigureAndroidVulkanPresentDiagnostics();
+#endif
         QueueDesc queueDesc = {};
         queueDesc.mType = QUEUE_TYPE_GRAPHICS;
         initQueue(renderer_, &queueDesc, &queue_);
@@ -84,9 +104,16 @@ public:
     }
 
     void Shutdown() noexcept override {
-        if (!renderer_) { return; }
+        if (!renderer_) {
+            binding_.ResetAfterDependentResourcesAreGone();
+            return;
+        }
         if (queue_) { waitQueueIdle(queue_); }
-        if (swapChain_) { removeSwapChain(renderer_, swapChain_); swapChain_ = nullptr; }
+        if (swapChain_) {
+            removeSwapChain(renderer_, swapChain_);
+            swapChain_ = nullptr;
+            (void)binding_.CommitSurfaceUnload();
+        }
         if (initialized_) {
 #if JETENGINE_ENABLE_AUTOMATION
             exitScreenshotCapturer();
@@ -100,16 +127,27 @@ public:
         exitRenderer(renderer_); renderer_ = nullptr;
         exitGPUConfiguration();
         resources_.Clear(); initialized_ = false; surface_ = {};
+        binding_.ResetAfterDependentResourcesAreGone();
     }
 
     Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
-        if (!renderer_ || !surface.HasDrawableExtent() || !applicationWindow_) {
-            return GraphicsFailure("LoadRenderSurface", "Renderer, Win32 window, and drawable extent are required.");
+        if (auto bound = binding_.PrepareSurfaceLoad(); !bound) { return bound; }
+        if (!renderer_ || !surface.HasDrawableExtent()) {
+            return GraphicsFailure("LoadRenderSurface",
+                                   "An initialized renderer and drawable extent are required.");
         }
         if (swapChain_) { return GraphicsFailure("LoadRenderSurface", "A render surface is already loaded."); }
         WindowHandle handle = {};
+#if defined(ANDROID)
+        handle.type = WINDOW_HANDLE_TYPE_ANDROID;
+        handle.window = reinterpret_cast<ANativeWindow*>(binding_.WindowValue());
+#elif defined(_WINDOWS)
         handle.type = WINDOW_HANDLE_TYPE_WIN32;
-        handle.window = reinterpret_cast<HWND>(applicationWindow_);
+        handle.window = reinterpret_cast<HWND>(binding_.WindowValue());
+#else
+        return GraphicsFailure("LoadRenderSurface",
+                               "The selected platform has no Forge window conversion.");
+#endif
         SwapChainDesc desc = {};
         desc.mWindowHandle = handle;
         desc.mPresentQueueCount = 1;
@@ -124,17 +162,36 @@ public:
         if (!swapChain_) { return GraphicsFailure("LoadRenderSurface", "The Forge could not create the swapchain."); }
         surface.colorFormat = FromNativeFormat(swapChain_->ppRenderTargets[0]->mFormat);
         surface.imageCount = swapChain_->mImageCount;
+        if (!surface.IsUsable()) {
+            removeSwapChain(renderer_, swapChain_);
+            swapChain_ = nullptr;
+            return GraphicsFailure("LoadRenderSurface",
+                                   "The created swapchain has an unsupported format.");
+        }
         surface_ = surface;
-        return surface.IsUsable() ? Core::RuntimeResult::Success()
-                                  : GraphicsFailure("LoadRenderSurface", "The created swapchain has an unsupported format.");
+        if (auto committed = binding_.CommitSurfaceLoad(); !committed) {
+            removeSwapChain(renderer_, swapChain_);
+            swapChain_ = nullptr;
+            surface_ = {};
+            return committed;
+        }
+        return Core::RuntimeResult::Success();
     }
 
     void UnloadRenderSurface(std::uint64_t generation) noexcept override {
+        if (!binding_.ValidateOwnerThread("ForgeSurface.Unload")) { return; }
         if (!swapChain_ || generation != surface_.generation) { return; }
         waitQueueIdle(queue_);
         removeSwapChain(renderer_, swapChain_);
         swapChain_ = nullptr; surface_ = {};
+        (void)binding_.CommitSurfaceUnload();
     }
+
+    Core::RuntimeResult BindApplicationWindow(std::uintptr_t window) {
+        return binding_.Bind(window, initialized_);
+    }
+
+    Core::RuntimeResult ClearApplicationWindow() { return binding_.Clear(); }
 
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc& desc, const void* initialData,
                                      std::size_t initialDataSize, GraphicsRHI::BufferHandle& outBuffer) override {
@@ -267,7 +324,7 @@ public:
 #endif
 
 private:
-    std::uintptr_t applicationWindow_ = 0;
+    ForgeSurfaceBindingState binding_;
     Renderer* renderer_ = nullptr;
     Queue* queue_ = nullptr;
     GpuCmdRing commandRing_{};
@@ -287,8 +344,29 @@ private:
 
 namespace JetEngine::ForgeBackend {
 
-std::unique_ptr<GraphicsRHI::IGraphicsDevice> CreateForgeGraphicsDevice(std::uintptr_t applicationWindow) {
-    return std::make_unique<Private::ForgeGraphicsDevice>(applicationWindow);
+std::unique_ptr<GraphicsRHI::IGraphicsDevice> CreateForgeGraphicsDevice() {
+    return std::make_unique<Private::ForgeGraphicsDevice>();
+}
+
+Core::RuntimeResult BindForgeApplicationWindow(GraphicsRHI::IGraphicsDevice& device,
+                                               std::uintptr_t applicationWindow) {
+    auto* forge = dynamic_cast<Private::ForgeGraphicsDevice*>(&device);
+    if (!forge) {
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::InvalidArgument, "ForgeSurface.Bind",
+            "The graphics device is not a ForgeBackend device.");
+    }
+    return forge->BindApplicationWindow(applicationWindow);
+}
+
+Core::RuntimeResult ClearForgeApplicationWindow(GraphicsRHI::IGraphicsDevice& device) {
+    auto* forge = dynamic_cast<Private::ForgeGraphicsDevice*>(&device);
+    if (!forge) {
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::InvalidArgument, "ForgeSurface.Clear",
+            "The graphics device is not a ForgeBackend device.");
+    }
+    return forge->ClearApplicationWindow();
 }
 
 #if JETENGINE_ENABLE_AUTOMATION

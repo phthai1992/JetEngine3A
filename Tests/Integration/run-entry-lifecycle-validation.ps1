@@ -38,7 +38,7 @@ Invoke-Step 'Generate solution' {
 $msbuild = Get-MSBuildPath
 foreach ($configuration in @('Debug', 'Release', 'Automation')) {
     Invoke-Step "$configuration build" {
-        & $msbuild $solution '/t:JetEngineSandbox;JetEngineTests;SandboxPublicContractCompile' `
+        & $msbuild $solution '/t:JetEngineSandbox;JetEngineTests;JetEngineRuntimeTests;ForgeBackendTests;FoundationHostTests;SandboxPublicContractCompile' `
             "/p:Configuration=$configuration;Platform=x64" '/m' '/nologo' '/v:minimal'
     }
 }
@@ -46,6 +46,15 @@ foreach ($configuration in @('Debug', 'Release', 'Automation')) {
 # Unit tests use the diagnostics-rich Debug profile. Automation-specific behavior
 # is exercised by the production Sandbox integration runs below.
 Invoke-Step 'Unit tests' { & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxTests.exe') }
+Invoke-Step 'Runtime surface lifecycle tests' {
+    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxRuntimeTests.exe')
+}
+Invoke-Step 'ForgeBackend surface binding tests' {
+    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxForgeBackendTests.exe')
+}
+Invoke-Step 'Foundation host policy tests' {
+    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxFoundationHostTests.exe')
+}
 Invoke-Step 'Three clean triangle/timing launches' {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass `
         -File (Join-Path $PSScriptRoot 'entry-lifecycle-smoke.ps1') `

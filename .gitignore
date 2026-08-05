@@ -36,6 +36,15 @@ Projects/*/Saved/
 !/Scripts/Build/Windows/
 !/Scripts/Build/Windows/**
 
+# Android build manifests, generators, and packaging overlays are authored inputs
+!/Scripts/Build/Android/
+!/Scripts/Build/Android/**
+
+# Repository-generated Android projects, intermediates, native output, and packages
+/Build/Android/**
+/Intermediate/Android/**
+/Binaries/Android/**
+
 # Python
 __pycache__/
 *.pyc

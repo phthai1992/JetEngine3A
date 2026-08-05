@@ -60,6 +60,8 @@ public:
     }
 
     void OnStop() noexcept override { ++gGameObservation->stopCalls; }
+
+    std::uint64_t StableWorldId() const noexcept override { return 9001; }
 };
 
 EngineRuntime::GameRuntimeClientPtr CreateObservedGame() {
@@ -219,6 +221,45 @@ JET_TEST("A zero-sized surface suppresses frame acquisition until restore") {
     JET_CHECK(game.renderCalls == 2);
 
     JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Surface recreation preserves the runtime session and World") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 61);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.GameWorldId() == 9001);
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Running);
+
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::SurfaceRecreated));
+    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Initialized);
+    JET_CHECK(runtime.SessionGeneration() == 61);
+    JET_CHECK(runtime.GameWorldId() == 9001);
+    JET_CHECK(game.factoryCalls == 1);
+    JET_CHECK(game.startCalls == 1);
+    JET_CHECK(game.stopCalls == 0);
+    JET_CHECK(game.unloadReasons.back() == Application::ReloadReason::SurfaceRecreated);
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::SurfaceRecreated,
+                                        Surface(1280, 720, 2)));
+    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Running);
+    JET_CHECK(runtime.SessionGeneration() == 61);
+    JET_CHECK(runtime.SurfaceGeneration() == 2);
+    JET_CHECK(runtime.GameWorldId() == 9001);
+    JET_CHECK(game.factoryCalls == 1);
+    JET_CHECK(game.startCalls == 1);
+    JET_CHECK(game.stopCalls == 0);
+    JET_CHECK(game.loadReasons.back() == Application::ReloadReason::SurfaceRecreated);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Terminated);
+    JET_CHECK(game.stopCalls == 1);
+    JET_CHECK(runtime.FinalizeShutdown());
+    JET_CHECK(game.stopCalls == 1);
 }
 
 } // namespace

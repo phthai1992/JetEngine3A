@@ -4,7 +4,7 @@
 
 - Maturity: implemented and validation-backed
 - Scope: EngineRuntime, Framework, and Projects
-- Last reviewed: 2026-08-02
+- Last reviewed: 2026-08-03
 
 `JetEngineApp` owns the application run and one current `EngineRuntime`; each
 runtime owns one game client/World session and borrows the host-owned graphics
@@ -69,6 +69,48 @@ and World state, then releases surface resources. Exit finalizes durable service
 The new Init creates a new World. JetEngine does not add a second device-recovery
 loop.
 
+## Replaceable Android presentation surface
+
+Android separates the process/runtime session from the native presentation
+window. The private foundation host initializes one `JetEngineApp`, graphics
+device, EngineRuntime, Sandbox game, and World before a window is necessarily
+available. A valid window is borrowed only around one surface generation:
+
+```text
+Runtime Constructed -> Initialized
+  -> bind window -> Load(InitialLoad) -> Running
+  -> Unload(SurfaceRecreated) -> clear window -> Initialized
+  -> bind replacement -> Load(SurfaceRecreated) -> Running
+  -> FinalizeShutdown -> Terminated
+```
+
+`SurfaceRecreated` is platform-neutral and means presentation resources are
+replaced without ending gameplay. It preserves the EngineRuntime session
+generation, game-client instance, and World identity. The surface generation is
+zero before the first committed surface and advances once after each successful
+surface load; it does not advance for bind, unload, clear, skipped cleanup, or a
+failed load.
+
+The pinned Android foundation callback map is:
+
+| Android/foundation event | Host/runtime action | Ownership effect |
+|---|---|---|
+| `Init()` | Create graphics without a window and initialize EngineRuntime | Session/game/World created once; surface absent |
+| first `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind current window and load `InitialLoad` | First surface generation becomes drawable |
+| `APP_CMD_TERM_WINDOW` -> `Unload(RELOAD_TYPE_ALL)` | Mark non-drawable, unload `SurfaceRecreated`, then clear binding | Window-dependent resources end; session/game/World survive |
+| later `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind replacement and load `SurfaceRecreated` | Later surface generation becomes drawable |
+| pause/focus loss without window loss | Follow foundation scheduling | No ownership transition |
+| `Exit()` | Idempotent final shutdown and reverse-order release | Session/game/World terminate exactly once |
+
+The observable pinned-foundation evidence for `APP_CMD_TERM_WINDOW` is logcat tag
+`the-forge-app` with exact message `term window`; it is not a literal callback
+token in the log. A bounded device run that never observes that marker and the
+correlated `SurfaceRecreated` sequence is inconclusive rather than passing.
+
+No tick, extraction, acquire, submit, or present may occur while the host has no
+committed drawable surface. Duplicate unload/clear and final shutdown are safe,
+but a missing required load is never converted into a successful no-op.
+
 ## Frame phases
 
 The current runtime is single-threaded and explicit:
@@ -100,6 +142,13 @@ BeginShutdown -> graphics idle -> Game EndPlay/destroy World
 -> UnloadRenderSurface(Shutdown) -> FinalizeShutdown
 -> destroy platform application -> process exit
 ```
+
+On Android, `Exit()` is the final-shutdown authority even when a prior
+`SurfaceRecreated` transition already removed the native window. It begins
+shutdown when needed, unloads any remaining surface with `Shutdown`, clears a
+residual binding only after dependent resources are gone, and releases
+EngineRuntime before its graphics dependency. Windows retains ADR-0004's full
+unload/device-reset session restart.
 
 ## Threading policy
 

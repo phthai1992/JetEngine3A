@@ -1,0 +1,549 @@
+[CmdletBinding()]
+param(
+    [string]$DeviceSerial,
+    [string]$AdbPath,
+    [ValidateRange(1, 30)][int]$ShortBackgroundSeconds = 2,
+    [ValidateRange(1, 60)][int]$LongBackgroundSeconds = 10,
+    [ValidateRange(1, 30)][int]$SettingsSeconds = 2,
+    [ValidateRange(1, 30)][int]$ResumeTimeoutSeconds = 5,
+    [switch]$RunSelfTests
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$applicationId = 'com.jetengine.sandbox.debug'
+$activity = 'com.forge.unittest.ForgeBaseActivity'
+$component = "$applicationId/$activity"
+$lifecyclePrefix = 'JetEngineLifecycle '
+$allowedStages = @(
+    'session.init', 'surface.bind', 'surface.load', 'presentation.first',
+    'surface.unload', 'surface.clear', 'session.shutdown'
+)
+$allowedReasons = @(
+    '', 'InitialLoad', 'Resize', 'RenderTargetChange', 'SurfaceRecreated', 'Shutdown'
+)
+$allowedOutcomes = @('success', 'failure', 'skipped')
+
+function Stop-ResumeValidation([string]$Stage, [string]$Message) {
+    throw "[$Stage] $Message"
+}
+
+function Resolve-AdbExecutable([string]$Requested) {
+    if ($Requested) {
+        $resolved = [IO.Path]::GetFullPath($Requested)
+        if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) {
+            Stop-ResumeValidation 'Device.Connection' "adb does not exist: $resolved"
+        }
+        return $resolved
+    }
+    $command = Get-Command adb.exe -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $sdkRoot = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $env:ANDROID_HOME }
+    if ($sdkRoot) {
+        $candidate = Join-Path $sdkRoot 'platform-tools\adb.exe'
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return [IO.Path]::GetFullPath($candidate)
+        }
+    }
+    Stop-ResumeValidation 'Device.Connection' `
+        'adb.exe was not found; install Android platform-tools or pass -AdbPath.'
+}
+
+function Invoke-Adb([string[]]$Arguments) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $output = (& $script:ResolvedAdb @Arguments 2>&1 | Out-String).Trim()
+        $exitCode = $LASTEXITCODE
+    } catch {
+        $timer.Stop()
+        Stop-ResumeValidation 'Device.Connection' `
+            "adb invocation failed for '$($Arguments -join ' ')': $($_.Exception.Message)"
+    }
+    $timer.Stop()
+    return [pscustomobject]@{
+        Output = $output
+        ExitCode = $exitCode
+        ElapsedMs = [int]$timer.ElapsedMilliseconds
+    }
+}
+
+function Invoke-DeviceAdb([string]$Serial, [string[]]$Arguments) {
+    return Invoke-Adb (@('-s', $Serial) + $Arguments)
+}
+
+function Assert-AdbSuccess($Result, [string]$Stage, [string]$Action) {
+    if ($Result.ExitCode -ne 0) {
+        $resolvedStage = if ($Result.Output -match '(?i)device (?:offline|unauthorized|not found)|no devices|disconnected|closed') {
+            'Device.Connection'
+        } else { $Stage }
+        Stop-ResumeValidation $resolvedStage "$Action failed: $($Result.Output)"
+    }
+}
+
+function ConvertFrom-Logcat([string]$Text) {
+    $events = @()
+    $index = 0
+    foreach ($line in ($Text -split "`r?`n")) {
+        ++$index
+        $processId = $null
+        $tag = ''
+        $message = $line
+        if ($line -match '^\S+\s+\S+\s+(\d+)\s+\d+\s+[VDIWEF]\s+([^:]+):\s?(.*)$') {
+            $processId = [int64]$matches[1]
+            $tag = $matches[2].Trim()
+            $message = $matches[3]
+        } elseif ($line -match '^[VDIWEF]/([^\(]+)\(\s*(\d+)\):\s?(.*)$') {
+            $tag = $matches[1].Trim()
+            $processId = [int64]$matches[2]
+            $message = $matches[3]
+        }
+        $events += [pscustomobject]@{
+            Index = $index
+            Pid = $processId
+            Tag = $tag
+            Message = $message
+            Raw = $line
+        }
+    }
+    return $events
+}
+
+function ConvertFrom-LifecycleEvent($LogEvent) {
+    if (-not $LogEvent.Message.StartsWith($lifecyclePrefix, [StringComparison]::Ordinal)) {
+        return $null
+    }
+    $json = $LogEvent.Message.Substring($lifecyclePrefix.Length)
+    if (-not $json -or $json -match "[`r`n]") {
+        Stop-ResumeValidation 'Device.Resume' `
+            "lifecycle record at log line $($LogEvent.Index) is not one compact line."
+    }
+    try { $record = $json | ConvertFrom-Json }
+    catch {
+        Stop-ResumeValidation 'Device.Resume' `
+            "malformed lifecycle JSON at log line $($LogEvent.Index): $($_.Exception.Message)"
+    }
+    foreach ($field in @('schema','stage','reason','outcome','sessionGeneration','surfaceGeneration','worldId')) {
+        if ($record.PSObject.Properties.Name -notcontains $field) {
+            Stop-ResumeValidation 'Device.Resume' `
+                "lifecycle record at log line $($LogEvent.Index) is missing '$field'."
+        }
+    }
+    if ($record.schema -ne 1) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "unsupported lifecycle schema at log line $($LogEvent.Index): $($record.schema)"
+    }
+    if ($allowedStages -notcontains [string]$record.stage) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "unknown lifecycle stage at log line $($LogEvent.Index): $($record.stage)"
+    }
+    if ($allowedReasons -notcontains [string]$record.reason) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "unknown lifecycle reason at log line $($LogEvent.Index): $($record.reason)"
+    }
+    if ($allowedOutcomes -notcontains [string]$record.outcome) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "unknown lifecycle outcome at log line $($LogEvent.Index): $($record.outcome)"
+    }
+    if ($record.stage -eq 'session.init' -and $record.reason -ne '') {
+        Stop-ResumeValidation 'Device.Resume' 'session.init must use an empty reason.'
+    }
+    if ($record.stage -ne 'session.init' -and $record.reason -eq '') {
+        Stop-ResumeValidation 'Device.Resume' `
+            "stage '$($record.stage)' must have a contract reason."
+    }
+    if ($record.outcome -eq 'skipped' -and
+        @('surface.unload','surface.clear','session.shutdown') -notcontains $record.stage) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "skipped is not valid for stage '$($record.stage)'."
+    }
+    $numeric = @{}
+    foreach ($field in @('sessionGeneration','surfaceGeneration','worldId')) {
+        [uint64]$value = 0
+        if (-not [uint64]::TryParse([string]$record.$field, [ref]$value)) {
+            Stop-ResumeValidation 'Device.Resume' `
+                "lifecycle field '$field' is not unsigned at log line $($LogEvent.Index)."
+        }
+        $numeric[$field] = $value
+    }
+    return [pscustomobject]@{
+        Index = $LogEvent.Index
+        Pid = $LogEvent.Pid
+        Stage = [string]$record.stage
+        Reason = [string]$record.reason
+        Outcome = [string]$record.outcome
+        SessionGeneration = $numeric.sessionGeneration
+        SurfaceGeneration = $numeric.surfaceGeneration
+        WorldId = $numeric.worldId
+        Json = $json
+    }
+}
+
+function Get-LifecycleEvents([object[]]$LogEvents) {
+    $records = @()
+    foreach ($event in $LogEvents) {
+        $record = ConvertFrom-LifecycleEvent $event
+        if ($null -ne $record) { $records += $record }
+    }
+    return $records
+}
+
+function Assert-SameProcess([string]$Before, [string]$After) {
+    if (-not $Before -or -not $After -or $Before.Trim() -ne $After.Trim()) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "Sandbox PID changed across resume: before='$Before' after='$After'."
+    }
+}
+
+function Assert-SurfaceRecreation([object[]]$LogEvents, [uint64]$ExpectedPid,
+                                  $BeforeRecord, [int]$ResumeMilliseconds) {
+    if ($ResumeMilliseconds -gt ($ResumeTimeoutSeconds * 1000)) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "resume exceeded $ResumeTimeoutSeconds seconds: ${ResumeMilliseconds}ms."
+    }
+    $marker = @($LogEvents | Where-Object {
+        $_.Pid -eq $ExpectedPid -and $_.Tag -ceq 'the-forge-app' -and $_.Message.Trim() -ceq 'term window'
+    } | Select-Object -First 1)
+    if ($marker.Count -eq 0) {
+        return [pscustomobject]@{ Status='Inconclusive'; Reason='exact the-forge-app / term window marker was not observed' }
+    }
+
+    $allLifecycle = @(Get-LifecycleEvents $LogEvents)
+    $afterMarker = @($allLifecycle | Where-Object {
+        $_.Pid -eq $ExpectedPid -and $_.Index -gt $marker[0].Index
+    })
+    if (@($afterMarker | Where-Object { $_.Stage -eq 'session.shutdown' }).Count -gt 0) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'session.shutdown occurred during native-surface recreation.'
+    }
+    $recreated = @($afterMarker | Where-Object { $_.Reason -eq 'SurfaceRecreated' })
+    $expectedStages = @(
+        'surface.unload', 'surface.clear', 'surface.bind', 'surface.load', 'presentation.first'
+    )
+    if ($recreated.Count -lt $expectedStages.Count) {
+        return [pscustomobject]@{
+            Status = 'Pending'
+            Reason = "mapped term-window marker lacks the complete SurfaceRecreated sequence: observed=$($recreated.Stage -join ',')"
+        }
+    }
+    $sequence = @($recreated | Select-Object -First $expectedStages.Count)
+    for ($index = 0; $index -lt $expectedStages.Count; ++$index) {
+        if ($sequence[$index].Stage -ne $expectedStages[$index] -or
+            $sequence[$index].Outcome -ne 'success') {
+            Stop-ResumeValidation 'Device.Resume' `
+                "invalid SurfaceRecreated sequence at position ${index}: expected=$($expectedStages[$index])/success observed=$($sequence[$index].Stage)/$($sequence[$index].Outcome)"
+        }
+    }
+    $unload = $sequence[0]
+    $clear = $sequence[1]
+    $bind = $sequence[2]
+    $load = $sequence[3]
+    $presentation = $sequence[4]
+    $betweenUnloadAndLoad = @($afterMarker | Where-Object {
+        $_.Index -gt $unload.Index -and $_.Index -lt $load.Index -and
+        $_.Stage -eq 'presentation.first' -and $_.Outcome -eq 'success'
+    })
+    if ($betweenUnloadAndLoad.Count) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'presentation occurred after unload and before the next successful load.'
+    }
+    foreach ($record in $sequence) {
+        if ($record.SessionGeneration -ne $BeforeRecord.SessionGeneration -or
+            $record.WorldId -ne $BeforeRecord.WorldId) {
+            Stop-ResumeValidation 'Device.Resume' `
+                'sessionGeneration/worldId changed across SurfaceRecreated.'
+        }
+    }
+    foreach ($record in @($unload,$clear,$bind)) {
+        if ($record.SurfaceGeneration -ne $BeforeRecord.SurfaceGeneration) {
+            Stop-ResumeValidation 'Device.Resume' `
+                "surfaceGeneration advanced before successful load at stage '$($record.Stage)'."
+        }
+    }
+    if ($load.SurfaceGeneration -ne ($BeforeRecord.SurfaceGeneration + 1) -or
+        $presentation.SurfaceGeneration -ne $load.SurfaceGeneration) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'surfaceGeneration did not advance exactly once at successful load.'
+    }
+    return [pscustomobject]@{
+        Status = 'Passed'
+        SessionGeneration = $load.SessionGeneration
+        PreviousSurfaceGeneration = $BeforeRecord.SurfaceGeneration
+        SurfaceGeneration = $load.SurfaceGeneration
+        WorldId = $load.WorldId
+        MarkerLine = $marker[0].Index
+        PresentationLine = $presentation.Index
+        ResumeMilliseconds = $ResumeMilliseconds
+    }
+}
+
+function Assert-FinalShutdown([object[]]$LifecycleEvents) {
+    $effective = @($LifecycleEvents | Where-Object {
+        $_.Stage -eq 'session.shutdown' -and $_.Reason -eq 'Shutdown' -and $_.Outcome -eq 'success'
+    })
+    if ($effective.Count -ne 1) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "expected exactly one effective final shutdown; observed=$($effective.Count)."
+    }
+    $shutdown = $effective[0]
+    $laterProduction = @($LifecycleEvents | Where-Object {
+        $_.Index -gt $shutdown.Index -and $_.Stage -in @('surface.bind','surface.load','presentation.first')
+    })
+    if ($laterProduction.Count) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'surface work occurred after effective final shutdown.'
+    }
+    return $shutdown
+}
+
+function Save-ResumeLog([string]$Serial, [string]$Content, [int]$Attempt) {
+    $root = Join-Path $repoRoot 'Saved\AndroidValidation'
+    New-Item -ItemType Directory -Force -Path $root | Out-Null
+    $safeSerial = $Serial -replace '[^A-Za-z0-9_.-]', '_'
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
+    $path = Join-Path $root "surface-resume-attempt$Attempt-$safeSerial-$stamp.log"
+    [IO.File]::WriteAllText($path, $Content, [Text.UTF8Encoding]::new($false))
+    return $path
+}
+
+function Get-CurrentPid([string]$Serial) {
+    $result = Invoke-DeviceAdb $Serial @('shell','pidof',$applicationId)
+    Assert-AdbSuccess $result 'Device.Connection' 'reading Sandbox PID'
+    if ($result.Output.Trim() -notmatch '^\d+$') {
+        Stop-ResumeValidation 'Device.Resume' "Sandbox process is not running: $($result.Output)"
+    }
+    return $result.Output.Trim()
+}
+
+function Get-LatestPresentation([string]$Serial, [uint64]$ExpectedPid) {
+    $log = Invoke-DeviceAdb $Serial @('logcat','-d','-v','threadtime')
+    Assert-AdbSuccess $log 'Device.Connection' 'collecting baseline lifecycle log'
+    $records = @(Get-LifecycleEvents @(ConvertFrom-Logcat $log.Output) | Where-Object {
+        $_.Pid -eq $ExpectedPid -and $_.Stage -eq 'presentation.first' -and $_.Outcome -eq 'success'
+    })
+    if ($records.Count -eq 0) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'no successful baseline presentation record exists for the running PID.'
+    }
+    return $records[-1]
+}
+
+function Invoke-BackgroundStep([string]$Serial, [int]$Attempt) {
+    if ($Attempt -eq 1 -or $Attempt -eq 2) {
+        $home = Invoke-DeviceAdb $Serial @('shell','input','keyevent','KEYCODE_HOME')
+        Assert-AdbSuccess $home 'Device.Resume' 'backgrounding Sandbox'
+        Start-Sleep -Seconds $(if ($Attempt -eq 1) { $ShortBackgroundSeconds } else { $LongBackgroundSeconds })
+    } else {
+        $settings = Invoke-DeviceAdb $Serial @('shell','am','start','-W','-a','android.settings.SETTINGS')
+        Assert-AdbSuccess $settings 'Device.Resume' 'foregrounding Android Settings'
+        Start-Sleep -Seconds $SettingsSeconds
+    }
+}
+
+function Invoke-SurfaceResume([string]$Serial) {
+    $script:ResolvedAdb = Resolve-AdbExecutable $AdbPath
+    if (-not $Serial) {
+        Stop-ResumeValidation 'Device.Selection' `
+            '-DeviceSerial is required for deterministic physical-device lifecycle validation.'
+    }
+    $beforePid = Get-CurrentPid $Serial
+    $beforeRecord = Get-LatestPresentation $Serial ([uint64]$beforePid)
+    $preservedLogs = @()
+
+    for ($attempt = 1; $attempt -le 3; ++$attempt) {
+        $clear = Invoke-DeviceAdb $Serial @('logcat','-c')
+        Assert-AdbSuccess $clear 'Device.Connection' 'clearing logcat before resume attempt'
+        Invoke-BackgroundStep $Serial $attempt
+        $resumeTimer = [Diagnostics.Stopwatch]::StartNew()
+        $resume = Invoke-DeviceAdb $Serial @('shell','am','start','-W','-n',$component)
+        Assert-AdbSuccess $resume 'Device.Resume' 'returning to Sandbox'
+        $afterPid = Get-CurrentPid $Serial
+        Assert-SameProcess $beforePid $afterPid
+
+        $logText = ''
+        $evaluation = $null
+        $logEvents = @()
+        do {
+            $currentPid = Get-CurrentPid $Serial
+            Assert-SameProcess $beforePid $currentPid
+            $log = Invoke-DeviceAdb $Serial @('logcat','-d','-v','threadtime')
+            Assert-AdbSuccess $log 'Device.Connection' 'collecting surface-resume log'
+            $logText = $log.Output
+            if ($logText -match '(?im)FATAL EXCEPTION|AndroidRuntime.*FATAL|Fatal signal|SIGSEGV|ANR in|JetEngineLifecycle .*"outcome":"failure"') {
+                $saved = Save-ResumeLog $Serial $logText $attempt
+                Stop-ResumeValidation 'Device.Resume' `
+                    "fatal/failing lifecycle log during resume; preserved log: $saved"
+            }
+            $logEvents = @(ConvertFrom-Logcat $logText)
+            $evaluation = Assert-SurfaceRecreation $logEvents `
+                ([uint64]$beforePid) $beforeRecord ([int]$resumeTimer.ElapsedMilliseconds)
+            if ($evaluation.Status -eq 'Passed') { break }
+            if ($resumeTimer.Elapsed.TotalSeconds -lt $ResumeTimeoutSeconds) {
+                Start-Sleep -Milliseconds 250
+            }
+        } while ($resumeTimer.Elapsed.TotalSeconds -lt $ResumeTimeoutSeconds)
+        $resumeTimer.Stop()
+
+        $preservedLogs += Save-ResumeLog $Serial $logText $attempt
+        if ($evaluation.Status -eq 'Passed') {
+            return [pscustomobject]@{
+                Status = 'Passed'
+                Serial = $Serial
+                Pid = $beforePid
+                Attempt = $attempt
+                SessionGeneration = $evaluation.SessionGeneration
+                PreviousSurfaceGeneration = $evaluation.PreviousSurfaceGeneration
+                SurfaceGeneration = $evaluation.SurfaceGeneration
+                WorldId = $evaluation.WorldId
+                ResumeMilliseconds = $evaluation.ResumeMilliseconds
+                EvidenceLog = $preservedLogs[-1]
+                ManualTriangleConfirmationRequired = $true
+            }
+        }
+        if ($evaluation.Status -eq 'Pending') {
+            Stop-ResumeValidation 'Device.Resume' `
+                "$($evaluation.Reason); preserved log: $($preservedLogs[-1])"
+        }
+        $latestPresentation = @(Get-LifecycleEvents $logEvents | Where-Object {
+            $_.Pid -eq [uint64]$beforePid -and
+            $_.Stage -eq 'presentation.first' -and $_.Outcome -eq 'success'
+        } | Select-Object -Last 1)
+        if ($latestPresentation.Count) {
+            if ($latestPresentation[0].SessionGeneration -ne $beforeRecord.SessionGeneration -or
+                $latestPresentation[0].WorldId -ne $beforeRecord.WorldId -or
+                $latestPresentation[0].SurfaceGeneration -lt $beforeRecord.SurfaceGeneration) {
+                Stop-ResumeValidation 'Device.Resume' `
+                    'session/world changed or surface generation regressed during bounded escalation.'
+            }
+            $beforeRecord = $latestPresentation[0]
+        }
+    }
+    return [pscustomobject]@{
+        Status = 'Inconclusive'
+        Serial = $Serial
+        Pid = $beforePid
+        Reason = 'No bounded attempt observed exact the-forge-app / term window followed by canonical SurfaceRecreated records.'
+        EvidenceLogs = $preservedLogs
+        ManualTriangleConfirmationRequired = $true
+    }
+}
+
+function New-LogLine([int]$Index, [int]$ProcessId, [string]$Tag, [string]$Message) {
+    return ('08-03 12:00:{0:00}.000 {1,5} {1,5} I {2}: {3}' -f $Index,$ProcessId,$Tag,$Message)
+}
+
+function New-LifecycleJson([string]$Stage, [string]$Reason, [string]$Outcome,
+                           [uint64]$Session, [uint64]$Surface, [uint64]$World) {
+    return $lifecyclePrefix + ('{{"schema":1,"stage":"{0}","reason":"{1}","outcome":"{2}","sessionGeneration":{3},"surfaceGeneration":{4},"worldId":{5}}}' `
+        -f $Stage,$Reason,$Outcome,$Session,$Surface,$World)
+}
+
+function Assert-ExpectedFailure([scriptblock]$Action) {
+    $failed = $false
+    try { & $Action | Out-Null }
+    catch { $failed = $_.Exception.Message -match '^\[Device\.Resume\]' }
+    if (-not $failed) { throw 'Expected Device.Resume failure was not observed.' }
+}
+
+function Invoke-SelfTests {
+    $processId = 321
+    $beforeEvent = [pscustomobject]@{
+        Index=1; Pid=[int64]$processId; Stage='presentation.first'; Reason='InitialLoad'; Outcome='success';
+        SessionGeneration=[uint64]1; SurfaceGeneration=[uint64]7; WorldId=[uint64]99
+    }
+    $lines = @(
+        (New-LogLine 1 $processId 'the-forge-app' 'term window'),
+        (New-LogLine 2 $processId 'JetEngine' (New-LifecycleJson 'surface.unload' 'SurfaceRecreated' 'success' 1 7 99)),
+        (New-LogLine 3 $processId 'JetEngine' (New-LifecycleJson 'surface.clear' 'SurfaceRecreated' 'success' 1 7 99)),
+        (New-LogLine 4 $processId 'JetEngine' (New-LifecycleJson 'surface.bind' 'SurfaceRecreated' 'success' 1 7 99)),
+        (New-LogLine 5 $processId 'JetEngine' (New-LifecycleJson 'surface.load' 'SurfaceRecreated' 'success' 1 8 99)),
+        (New-LogLine 6 $processId 'JetEngine' (New-LifecycleJson 'presentation.first' 'SurfaceRecreated' 'success' 1 8 99))
+    )
+    $events = @(ConvertFrom-Logcat ($lines -join "`n"))
+    $result = Assert-SurfaceRecreation $events $processId $beforeEvent 400
+    if ($result.Status -ne 'Passed' -or $result.SurfaceGeneration -ne 8) {
+        throw 'canonical SurfaceRecreated validation failed.'
+    }
+    Assert-ExpectedFailure {
+        Assert-SurfaceRecreation $events $processId $beforeEvent `
+            (($ResumeTimeoutSeconds * 1000) + 1)
+    }
+    $withoutMarker = @($events | Where-Object { $_.Tag -ne 'the-forge-app' })
+    if ((Assert-SurfaceRecreation $withoutMarker $processId $beforeEvent 400).Status -ne 'Inconclusive') {
+        throw 'missing callback marker must be Inconclusive.'
+    }
+    Assert-ExpectedFailure { Assert-SameProcess '321' '322' }
+
+    $badVocabulary = New-LogLine 1 $processId 'JetEngine' `
+        ($lifecyclePrefix + '{"schema":1,"stage":"surface.magic","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+    Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badVocabulary) }
+    $badOutcome = New-LogLine 1 $processId 'JetEngine' `
+        ($lifecyclePrefix + '{"schema":1,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"begin","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+    Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badOutcome) }
+    $badSchema = New-LogLine 1 $processId 'JetEngine' `
+        ($lifecyclePrefix + '{"schema":2,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+    Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badSchema) }
+
+    $wrongOrder = @($lines)
+    $wrongOrder[2] = New-LogLine 3 $processId 'JetEngine' `
+        (New-LifecycleJson 'surface.bind' 'SurfaceRecreated' 'success' 1 7 99)
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($wrongOrder -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $earlyPresentation = @($lines[0..1]) + @(
+        (New-LogLine 3 $processId 'JetEngine' (New-LifecycleJson 'presentation.first' 'Resize' 'success' 1 7 99))) +
+        @($lines[2..5])
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($earlyPresentation -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $changedWorld = @($lines)
+    $changedWorld[4] = New-LogLine 5 $processId 'JetEngine' `
+        (New-LifecycleJson 'surface.load' 'SurfaceRecreated' 'success' 1 8 100)
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($changedWorld -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $doubleAdvance = @($lines)
+    $doubleAdvance[4] = New-LogLine 5 $processId 'JetEngine' `
+        (New-LifecycleJson 'surface.load' 'SurfaceRecreated' 'success' 1 9 99)
+    $doubleAdvance[5] = New-LogLine 6 $processId 'JetEngine' `
+        (New-LifecycleJson 'presentation.first' 'SurfaceRecreated' 'success' 1 9 99)
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($doubleAdvance -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $shutdownDuring = @($lines[0..2]) + @(
+        (New-LogLine 4 $processId 'JetEngine' (New-LifecycleJson 'session.shutdown' 'Shutdown' 'success' 1 7 99))) +
+        @($lines[3..5])
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($shutdownDuring -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $shutdownLines = @(
+        (New-LogLine 1 $processId 'JetEngine' (New-LifecycleJson 'surface.unload' 'Shutdown' 'success' 1 8 99)),
+        (New-LogLine 2 $processId 'JetEngine' (New-LifecycleJson 'surface.clear' 'Shutdown' 'success' 1 8 99)),
+        (New-LogLine 3 $processId 'JetEngine' (New-LifecycleJson 'session.shutdown' 'Shutdown' 'success' 1 8 99))
+    )
+    [void](Assert-FinalShutdown @(Get-LifecycleEvents @(ConvertFrom-Logcat ($shutdownLines -join "`n"))))
+    $duplicateShutdown = $shutdownLines + @(
+        (New-LogLine 4 $processId 'JetEngine' (New-LifecycleJson 'session.shutdown' 'Shutdown' 'success' 1 8 99)))
+    Assert-ExpectedFailure { Assert-FinalShutdown @(Get-LifecycleEvents `
+        @(ConvertFrom-Logcat ($duplicateShutdown -join "`n"))) }
+    $workAfterShutdown = $shutdownLines + @(
+        (New-LogLine 4 $processId 'JetEngine' (New-LifecycleJson 'surface.bind' 'SurfaceRecreated' 'success' 1 8 99)))
+    Assert-ExpectedFailure { Assert-FinalShutdown @(Get-LifecycleEvents `
+        @(ConvertFrom-Logcat ($workAfterShutdown -join "`n"))) }
+
+    Write-Host 'Android surface-resume lifecycle positive/negative self-tests passed.' -ForegroundColor Green
+}
+
+if ($RunSelfTests) {
+    Invoke-SelfTests
+    return
+}
+
+$surfaceResult = Invoke-SurfaceResume $DeviceSerial
+$surfaceResult | Format-List
+$json = $surfaceResult | ConvertTo-Json -Compress -Depth 5
+Write-Output "SurfaceResumeResult $json"
+if ($surfaceResult.Status -eq 'Inconclusive') {
+    Write-Error $surfaceResult.Reason
+    exit 2
+}
+Write-Host 'Android same-process surface recreation passed; manual triangle confirmation remains required.' -ForegroundColor Green

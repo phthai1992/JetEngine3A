@@ -4,7 +4,7 @@
 
 - Maturity: proposed module boundaries
 - Scope: Engine and Framework
-- Last reviewed: 2026-08-02
+- Last reviewed: 2026-08-03
 
 ## Engine modules
 
@@ -15,7 +15,7 @@
 | `Application` | Process lifecycle, window lifecycle, event pump, raw input boundary | `Core`, `Platform` | World, Actor, GameMode |
 | `Asset` | Asset identifiers, registry, loading/caching contracts, cooking boundary | `Core`, `Platform` | Gameplay components and rendering policy |
 | `GraphicsRHI` | Engine-owned GPU resource and command contracts | `Core` | The Forge public types and scene rendering |
-| `ForgeBackend` | Translation from `GraphicsRHI` contracts to The Forge | `Core`, `GraphicsRHI`, The Forge | Gameplay, asset policy, public Forge types |
+| `ForgeBackend` | Translation from `GraphicsRHI` contracts to The Forge; private late-bound presentation-surface binding | `Core`, `GraphicsRHI`; The Forge and platform window types in `Private/**` only | Gameplay, asset policy, public Forge/Android types, native-window ownership |
 | `RenderCore` | Shaders, materials, meshes, render resources, render-scene data | `Core`, `Asset`, `GraphicsRHI` | World and game rules |
 | `Renderer` | Frame construction, visibility, lighting, shadow, post-processing | `RenderCore`, `GraphicsRHI` | Actors and game-specific components |
 | `PhysicsCore` | Physics-world and query interfaces, backend boundary | `Core` | Character rules and gameplay damage |
@@ -40,9 +40,37 @@ The Framework modules beyond `GameFramework` are optional planning boundaries. T
 | `ProjectTool` | Create, discover, validate, and inspect projects |
 | `AssetCooker` | Convert source content into platform runtime data |
 | `ShaderCompiler` | Invoke the FSL pipeline and manage shader build metadata |
-| `Launcher` | Select a project, construct EngineRuntime, start its game module, and privately host the sole The Forge IApp entry through `FoundationHost` |
+| `Launcher` | Select a project, construct EngineRuntime, start its game module, and privately host the sole cross-platform The Forge `IApp` entry (`JetEngineApp`) through `FoundationHost` |
 
 Programs consume Engine modules. Runtime modules must never depend on Programs.
+
+## Android host and generated build flow
+
+Android is an additive private host/backend integration, not a new Engine or
+Framework dependency. The Android framework and the copied, unmodified upstream
+`ForgeBaseActivity` reach the existing `JetEngineApp` through The Forge's
+NativeActivity/native-app-glue and Android OS layer. `JetEngineApp` owns the
+runtime session and borrows the current surface value only during the
+foundation callback interval. It passes that value across the narrow
+engine-owned scalar adapter; only `ForgeBackend/Private` converts it to
+`ANativeWindow*` and constructs Vulkan presentation resources.
+
+```mermaid
+flowchart LR
+    Android["Android framework"] --> Activity["Generated upstream ForgeBaseActivity copy"]
+    Activity --> Native["The Forge NativeActivity / native-app-glue"]
+    Native --> Host["Launcher private JetEngineApp"]
+    Host --> Runtime["EngineRuntime + Sandbox World"]
+    Host -->|"borrowed uintptr_t surface value"| Backend["ForgeBackend private binding"]
+    Backend --> Vulkan["The Forge Android Vulkan renderer"]
+```
+
+The Activity, solution/projects, Gradle workspace, shader output, staging tree,
+native libraries, and APK are generated below ignored build roots. Authored
+Android ownership is limited to the build manifest/generator, Gradle/manifest
+overlays, staging logic, private host policy, private backend adapter, tests,
+and documentation. Core, Framework, Projects, and public Runtime contracts gain
+no Android or The Forge dependency.
 
 ## Project module
 
