@@ -5,7 +5,13 @@
 - Decision owners: JetEngine project
 - Scope: Windows process entry, FoundationHost, and device-reset lifecycle
 - Supersedes: 0002 only for the permitted The Forge include path
-- Superseded by: none
+- Superseded by: 0006 only for the exact Core public math gateway and eight alias-only types
+
+> Lineage note (2026-08-06): ADR-0006 partially supersedes only this ADR's
+> absolute public-Forge-type wording for the exact
+> `Engine/Source/Runtime/Core/Public/Math.h` exception. FoundationHost remains a
+> private application/lifecycle boundary, and every ownership, lifetime,
+> Windows host, reset, and shutdown decision below remains authoritative.
 
 ## Context
 

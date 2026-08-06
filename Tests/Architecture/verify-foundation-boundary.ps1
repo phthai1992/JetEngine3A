@@ -11,9 +11,21 @@ $scanRoot = if ($FixtureRoot) { [System.IO.Path]::GetFullPath($FixtureRoot) } el
 $violations = [System.Collections.Generic.List[string]]::new()
 $extensions = @('.h','.hpp','.c','.cc','.cpp','.cxx')
 $allowedFoundation = @(
-    [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'Engine\Source\Runtime\ForgeBackend\Private')),
-    [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'Engine\Source\Programs\Launcher\Private\FoundationHost'))
+    [System.IO.Path]::GetFullPath((Join-Path $scanRoot 'Engine\Source\Runtime\ForgeBackend\Private')),
+    [System.IO.Path]::GetFullPath((Join-Path $scanRoot 'Engine\Source\Programs\Launcher\Private\FoundationHost'))
 )
+$mathGateway = [System.IO.Path]::GetFullPath((Join-Path $scanRoot 'Engine\Source\Runtime\Core\Public\Math.h'))
+$mathHeader = 'Common_3/Utilities/Math/MathTypes.h'
+$requiredAliases = [ordered]@{
+    Vec2 = 'vec2'
+    Vec3 = 'vec3'
+    Vec4 = 'vec4'
+    Quaternion = 'Quat'
+    Mat3 = 'mat3'
+    Mat4 = 'mat4'
+    MatrixTransform = 'Transform3'
+    Transform = 'AffineTransform'
+}
 
 $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
     $extensions -contains $_.Extension.ToLowerInvariant() -and
@@ -23,10 +35,18 @@ $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
-        -FixtureRoot (Join-Path $fixtureBase 'valid')
-    if ($LASTEXITCODE -ne 0) { throw 'The valid public-contract fixture was rejected.' }
-    foreach ($invalid in @('invalid-include', 'invalid-symbol', 'invalid-android-native')) {
+    foreach ($valid in @('valid', 'valid-math-gateway')) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
+            -FixtureRoot (Join-Path $fixtureBase $valid)
+        if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
+    }
+    foreach ($invalid in @(
+        'invalid-include',
+        'invalid-symbol',
+        'invalid-android-native',
+        'invalid-direct-math-include',
+        'invalid-raw-math-consumer'
+    )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
@@ -38,26 +58,60 @@ if ($RunFixtureTests) {
     Write-Host 'Foundation boundary fixture tests passed.'
 }
 
-$foundationInclude = '(?im)^\s*#\s*include\s*[<"][^>"]*(?:TheForge|Common_3/(?:Application|Graphics|OS|Resources)|IApp\.h|IGraphics\.h|IOperatingSystem\.h)[^>"]*[>"]'
+$includeDirective = '(?im)^\s*#\s*include\s*[<"](?<Target>[^>"]+)[>"]'
 $publicForbiddenSymbol = '\b(?:IApp|ReloadDesc|WindowDesc|SwapChain|ANativeWindow|ANativeActivity|android_app)\b|\b(?:Renderer|RenderTarget|Cmd)\s*[*&]|\b(?:ID3D12[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|Vk[A-Z][A-Za-z0-9_]*)\b'
+$publicUpstreamMathSymbol = '(?<![A-Za-z0-9_:])(?:::)?(?:vec2|vec3|vec4|Quat|mat2|mat3|mat4|Transform3|AffineTransform|Point3|Vector2|Vector3|Vector4|Matrix2|Matrix3|Matrix4|IVec[234]|UVec[234]|DVec[234]|Soa[A-Za-z0-9_]*)\b'
 
 foreach ($file in $files) {
     $path = [System.IO.Path]::GetFullPath($file.FullName)
     $content = Get-Content -Raw -LiteralPath $path
     $codeOnly = [Text.RegularExpressions.Regex]::Replace($content, '/\*.*?\*/', '', [Text.RegularExpressions.RegexOptions]::Singleline)
     $codeOnly = [Text.RegularExpressions.Regex]::Replace($codeOnly, '//.*$', '', [Text.RegularExpressions.RegexOptions]::Multiline)
-    $isAllowed = $false
+    $isPrivateFoundationBoundary = $false
     foreach ($allowed in $allowedFoundation) {
         if ($path.StartsWith($allowed + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
-            $isAllowed = $true; break
+            $isPrivateFoundationBoundary = $true; break
         }
     }
-    if ($content -match $foundationInclude -and -not $isAllowed) {
-        $violations.Add("Foundation include outside approved private boundary: $path")
+    $isMathGateway = $path.Equals($mathGateway, [StringComparison]::OrdinalIgnoreCase)
+    $foundationIncludes = @()
+    foreach ($match in [Text.RegularExpressions.Regex]::Matches($content, $includeDirective)) {
+        $target = $match.Groups['Target'].Value.Replace('\', '/')
+        if ($target -match '(?i)(?:TheForge|Common_3/|(?:^|/)MathTypes\.h$|(?:^|/)IApp\.h$|(?:^|/)IGraphics\.h$|(?:^|/)IOperatingSystem\.h$)') {
+            $foundationIncludes += $target
+            $isExactMathInclude = $target.Equals($mathHeader, [StringComparison]::Ordinal)
+            if (-not $isPrivateFoundationBoundary -and -not ($isMathGateway -and $isExactMathInclude)) {
+                $violations.Add("Foundation include outside approved boundary: $path ($target)")
+            }
+        }
+    }
+    if ($isMathGateway) {
+        if ($foundationIncludes.Count -ne 1 -or -not $foundationIncludes[0].Equals($mathHeader, [StringComparison]::Ordinal)) {
+            $violations.Add("Math gateway must contain exactly one approved foundation include '$mathHeader': $path")
+        }
+        $declaredAliases = @([Text.RegularExpressions.Regex]::Matches(
+            $codeOnly,
+            '(?m)^\s*using\s+(?<Name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*::(?<Type>[A-Za-z_][A-Za-z0-9_]*)\s*;'
+        ))
+        if ($declaredAliases.Count -ne $requiredAliases.Count) {
+            $violations.Add("Math gateway must expose exactly eight aliases; found $($declaredAliases.Count): $path")
+        }
+        foreach ($alias in $requiredAliases.GetEnumerator()) {
+            $expected = '(?m)^\s*using\s+' + [regex]::Escape($alias.Key) + '\s*=\s*::' + [regex]::Escape($alias.Value) + '\s*;'
+            if (-not [regex]::IsMatch($codeOnly, $expected)) {
+                $violations.Add("Math gateway is missing exact alias '$($alias.Key) = ::$($alias.Value)': $path")
+            }
+        }
     }
     $isPublic = $path -match '[\\/]Public[\\/]' -or $path -match '[\\/](Framework|Projects)[\\/].*\.(h|hpp)$'
     if ($isPublic -and $codeOnly -match $publicForbiddenSymbol) {
         $violations.Add("Foundation/native symbol leaked into a public header: $path ($($Matches[0]))")
+    }
+    if ($isPublic -and -not $isMathGateway) {
+        $upstreamMatch = [regex]::Match($codeOnly, $publicUpstreamMathSymbol)
+        if ($upstreamMatch.Success) {
+            $violations.Add("Raw or non-allowlisted upstream math spelling leaked into a public header: $path ($($upstreamMatch.Value))")
+        }
     }
 }
 

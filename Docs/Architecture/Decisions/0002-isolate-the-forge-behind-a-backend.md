@@ -5,7 +5,13 @@
 - Decision owners: JetEngine project
 - Scope: Engine graphics integration
 - Supersedes: none
-- Superseded by: 0004 for the private FoundationHost application-entry exception only
+- Superseded by: 0004 for the private FoundationHost application-entry exception; 0006 only for the exact Core public math gateway and eight alias-only types
+
+> Lineage note (2026-08-06): ADR-0006 partially supersedes only this ADR's
+> absolute public-Forge-type and sole-private-include wording for the exact
+> `Engine/Source/Runtime/Core/Public/Math.h` exception. This accepted decision's
+> graphics translation, backend ownership, and all non-math containment rules
+> remain authoritative.
 
 ## Context
 

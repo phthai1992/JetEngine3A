@@ -7,10 +7,23 @@ Architecture Decision Records capture choices that materially affect module boun
 | ADR | Status | Decision |
 |---|---|---|
 | [0001](0001-separate-engine-framework-and-projects.md) | Accepted | Separate Engine, Framework, and game Projects |
-| [0002](0002-isolate-the-forge-behind-a-backend.md) | Accepted | Isolate The Forge behind ForgeBackend |
+| [0002](0002-isolate-the-forge-behind-a-backend.md) | Accepted; partially superseded by 0004 and 0006 | Isolate The Forge behind ForgeBackend |
 | [0003](0003-document-architecture-before-implementation.md) | Accepted | Establish architecture documentation before implementation |
-| [0004](0004-use-foundation-application-host.md) | Accepted | Use The Forge application host at a private Launcher boundary |
-| [0005](0005-foundation-android-host.md) | Accepted | Reuse the foundation Android host with late-bound presentation surfaces |
+| [0004](0004-use-foundation-application-host.md) | Accepted; partially superseded by 0006 | Use The Forge application host at a private Launcher boundary |
+| [0005](0005-foundation-android-host.md) | Accepted; partially superseded by 0006 | Reuse the foundation Android host with late-bound presentation surfaces |
+| [0006](0006-public-forge-math-gateway.md) | Accepted | Expose pinned Forge math through one Core gateway |
+
+ADR-0006 supersedes only the absolute public-Forge-type clauses in ADR-0002,
+ADR-0004, and ADR-0005. Their graphics translation, application-host, Android,
+lifecycle, ownership, and non-math containment decisions remain authoritative.
+
+The active exception is the exact
+`Engine/Source/Runtime/Core/Public/Math.h` gateway including only
+`Common_3/Utilities/Math/MathTypes.h` and exposing `Vec2`, `Vec3`, `Vec4`,
+`Quaternion`, `Mat3`, `Mat4`, `MatrixTransform`, and `Transform` under
+`JetEngine::Math`. Graphics, renderer, resource, command, swapchain, window,
+Android-native, application-host, and all other non-math Forge types remain
+forbidden from general public contracts.
 
 ## Numbering
 

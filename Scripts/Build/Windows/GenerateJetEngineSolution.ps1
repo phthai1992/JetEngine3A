@@ -21,6 +21,20 @@ function Get-ProjectGuid([string]$Name) {
 }
 function Resolve-RepoPath([string]$Path) { return [System.IO.Path]::GetFullPath((Join-Path $repoRoot $Path)) }
 
+function Find-UcrtIncludeDirectory {
+    $includeRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include'
+    $candidate = Get-ChildItem -LiteralPath $includeRoot -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'ucrt\math.h') -PathType Leaf } |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if (-not $candidate) {
+        throw 'Windows UCRT math.h is required before Core/Public on the include path so the public Math.h gateway cannot shadow the C runtime header.'
+    }
+    return [IO.Path]::GetFullPath((Join-Path $candidate.FullName 'ucrt'))
+}
+
+$ucrtIncludeDirectory = Find-UcrtIncludeDirectory
+
 function Convert-FoundationProject {
     param([string]$SourceRelative, [string]$DestinationName)
     $source = Resolve-RepoPath $SourceRelative
@@ -85,7 +99,19 @@ function New-EngineProject {
     $sourceItems = foreach ($source in @($Project.Sources | Where-Object { $_ })) {
         '    <ClCompile Include="{0}" />' -f (Escape-Xml (Resolve-RepoPath $source))
     }
-    $includeDirs = (@($Project.Includes) | ForEach-Object { Resolve-RepoPath $_ }) -join ';'
+    $authoredIncludes = @($Project.Includes)
+    if ($Project.UsesFoundationMath) {
+        $mathIncludeRoot = [string]$manifest.Foundation.MathIncludeRoot
+        if (-not $mathIncludeRoot) {
+            throw "Project '$name' requests the foundation math capability, but Foundation.MathIncludeRoot is missing."
+        }
+        $mathGatewayIncludeRoot = [string]$manifest.Foundation.MathGatewayIncludeRoot
+        if (-not $mathGatewayIncludeRoot) {
+            throw "Project '$name' requests the foundation math capability, but Foundation.MathGatewayIncludeRoot is missing."
+        }
+        $authoredIncludes += @($mathGatewayIncludeRoot, $mathIncludeRoot)
+    }
+    $includeDirs = (@($authoredIncludes | Select-Object -Unique) | ForEach-Object { Resolve-RepoPath $_ }) -join ';'
     $referenceItems = foreach ($reference in @($Project.References | Where-Object { $_ })) {
         $referenceGuid = Get-ProjectGuid $reference
         '    <ProjectReference Include="{0}"><Project>{1}</Project></ProjectReference>' -f (Escape-Xml (Join-Path $buildRoot "$reference.vcxproj")), $referenceGuid
@@ -118,7 +144,7 @@ function New-EngineProject {
     <PlatformToolset>$($manifest.Foundation.Toolset)</PlatformToolset><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
-    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
+    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
     <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile<AdditionalDependencies>dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
     <FSLShader><OutDir>`$(OutDir)Shaders</OutDir><BinaryOutDir>`$(OutDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
   </ItemDefinitionGroup>

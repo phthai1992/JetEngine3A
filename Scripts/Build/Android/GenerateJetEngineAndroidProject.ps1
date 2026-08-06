@@ -80,6 +80,38 @@ function Format-CMakeValues([string[]]$Values) {
     return (@($Values) | ForEach-Object { '  "{0}"' -f $_ }) -join "`n"
 }
 
+function Get-ProjectIncludes($Project) {
+    $includes = @($Project.Includes | ForEach-Object {
+        ConvertTo-CMakePath (Resolve-RepoPath $_)
+    } | Where-Object { $_ -ne (ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime/Core/Public')) })
+    if ($Project.UsesFoundationMath) {
+        $mathIncludeRoot = [string]$manifest.Foundation.MathIncludeRoot
+        if (-not $mathIncludeRoot) {
+            throw "[Generate.CMake] project '$($Project.Name)' requests foundation math, but Foundation.MathIncludeRoot is missing."
+        }
+        $mathGatewayIncludeRoot = [string]$manifest.Foundation.MathGatewayIncludeRoot
+        if (-not $mathGatewayIncludeRoot) {
+            throw "[Generate.CMake] project '$($Project.Name)' requests foundation math, but Foundation.MathGatewayIncludeRoot is missing."
+        }
+        $includes += @(
+            ConvertTo-CMakePath (Resolve-RepoPath $mathGatewayIncludeRoot)
+            ConvertTo-CMakePath (Resolve-RepoPath $mathIncludeRoot)
+        )
+    }
+    return @($includes | Select-Object -Unique)
+}
+
+function Get-ProjectQuoteIncludes($Project) {
+    $corePublic = ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime/Core/Public')
+    return @($Project.Includes | ForEach-Object {
+        ConvertTo-CMakePath (Resolve-RepoPath $_)
+    } | Where-Object { $_ -eq $corePublic } | Select-Object -Unique)
+}
+
+function Format-CMakeQuoteIncludeOptions([object[]]$Paths) {
+    return (($Paths | ForEach-Object { '  "-iquote' + $_ + '"' }) -join "`n")
+}
+
 if (-not $SkipPrerequisites) {
     & (Join-Path $PSScriptRoot 'VerifyAndroidPrerequisites.ps1') -RepositoryRoot $RepositoryRoot
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -219,7 +251,8 @@ foreach ($name in @('JetEngineCore','GameFramework','JetEngineRuntime','ForgeBac
     $project = $projectMap[$name]
     if (-not $project) { throw "[Generate.CMake] manifest project is missing: $name" }
     $sources = @($project.Sources | ForEach-Object { Resolve-RepoPath $_ })
-    $includes = @($project.Includes | ForEach-Object { ConvertTo-CMakePath (Resolve-RepoPath $_) })
+    $includes = @(Get-ProjectIncludes $project)
+    $quoteIncludes = @(Get-ProjectQuoteIncludes $project)
     [void]$engineLines.Add("add_library($name STATIC")
     [void]$engineLines.Add((Format-CMakePaths $sources))
     [void]$engineLines.Add(')')
@@ -228,6 +261,11 @@ foreach ($name in @('JetEngineCore','GameFramework','JetEngineRuntime','ForgeBac
     [void]$engineLines.Add(')')
     [void]$engineLines.Add("target_compile_features($name PUBLIC cxx_std_17)")
     [void]$engineLines.Add("target_compile_definitions($name PRIVATE`n  `${JETENGINE_CONFIGURATION_DEFINITIONS}`n$(Format-CMakeValues $commonDefinitions)`n)")
+    if ($quoteIncludes.Count) {
+        # Core/Public contains the approved Math.h gateway. Quote-only lookup
+        # preserves project-header includes without shadowing libc++ <math.h>.
+        [void]$engineLines.Add("target_compile_options($name PRIVATE`n$(Format-CMakeQuoteIncludeOptions $quoteIncludes)`n)")
+    }
     if ($name -in @('ForgeBackend')) {
         [void]$engineLines.Add("target_compile_options($name PRIVATE -include `"$(ConvertTo-CMakePath $foundationOverrideHeader)`")")
     }
@@ -239,7 +277,19 @@ foreach ($name in @('JetEngineCore','GameFramework','JetEngineRuntime','ForgeBac
 
 $application = $projectMap.JetEngineSandbox
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @($nativeGlue)
-$applicationIncludes = @($application.Includes | ForEach-Object { ConvertTo-CMakePath (Resolve-RepoPath $_) })
+$applicationIncludes = @(Get-ProjectIncludes $application)
+$applicationQuoteIncludes = @(Get-ProjectQuoteIncludes $application)
+$mathTests = $projectMap.JetEngineCoreMathTests
+if (-not $mathTests -or $mathTests.Type -ne 'NativeExecutable') {
+    throw '[Generate.CMake] JetEngineCoreMathTests NativeExecutable metadata is missing.'
+}
+$mathTestSources = @($mathTests.Sources | ForEach-Object { Resolve-RepoPath $_ })
+$mathTestIncludes = @(Get-ProjectIncludes $mathTests)
+$mathTestQuoteIncludes = @(Get-ProjectQuoteIncludes $mathTests)
+$mathTestReferences = @($mathTests.References)
+if ($mathTestReferences.Count -ne 1 -or $mathTestReferences[0] -ne 'JetEngineCore') {
+    throw '[Generate.CMake] JetEngineCoreMathTests must link only JetEngineCore.'
+}
 $agdkLibraries = @(
     (Join-Path $agdkRoot 'libs\arm64-v8a_cpp_static_Release\libmemory_advice_static.a'),
     (Join-Path $agdkRoot 'libs\arm64-v8a_cpp_static_Release\libswappy_static.a'),
@@ -254,6 +304,25 @@ $engineFragment = @"
 # Generated JetEngine Android targets. Do not edit.
 # FSL language contract: ANDROID_VULKAN
 $($engineLines -join "`n")
+# Standalone Core math contract executable; never linked into ForgeGame or an APK.
+add_executable(JetEngineCoreMathTests
+$(Format-CMakePaths $mathTestSources)
+)
+target_include_directories(JetEngineCoreMathTests PRIVATE
+$(Format-CMakeValues $mathTestIncludes)
+  "`${ANDROID_NDK}/sources/android/native_app_glue"
+)
+target_compile_features(JetEngineCoreMathTests PRIVATE cxx_std_17)
+target_compile_definitions(JetEngineCoreMathTests PRIVATE
+  `${JETENGINE_CONFIGURATION_DEFINITIONS}
+$(Format-CMakeValues $commonDefinitions)
+)
+target_compile_options(JetEngineCoreMathTests PRIVATE
+$(Format-CMakeQuoteIncludeOptions $mathTestQuoteIncludes)
+)
+target_link_libraries(JetEngineCoreMathTests PRIVATE $($mathTestReferences -join ' '))
+set_target_properties(JetEngineCoreMathTests PROPERTIES OUTPUT_NAME "$($mathTests.OutputName)")
+
 add_library(ForgeGame SHARED
 $(Format-CMakePaths $applicationSources)
 )
@@ -261,12 +330,15 @@ target_include_directories(ForgeGame PRIVATE
 $(Format-CMakeValues $applicationIncludes)
   "`${ANDROID_NDK}/sources/android/native_app_glue"
 )
+target_compile_options(ForgeGame PRIVATE
+$(Format-CMakeQuoteIncludeOptions $applicationQuoteIncludes)
+  -include "$(ConvertTo-CMakePath $foundationOverrideHeader)"
+)
 target_compile_features(ForgeGame PRIVATE cxx_std_17)
 target_compile_definitions(ForgeGame PRIVATE
   `${JETENGINE_CONFIGURATION_DEFINITIONS}
 $(Format-CMakeValues $commonDefinitions)
 )
-target_compile_options(ForgeGame PRIVATE -include "$(ConvertTo-CMakePath $foundationOverrideHeader)")
 target_link_options(ForgeGame PRIVATE
   "-Wl,-u,ANativeActivity_onCreate"
 )

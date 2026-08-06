@@ -4,13 +4,13 @@
 
 - Maturity: proposed module boundaries
 - Scope: Engine and Framework
-- Last reviewed: 2026-08-03
+- Last reviewed: 2026-08-06
 
 ## Engine modules
 
 | Module | Owns | May depend on | Must not own |
 |---|---|---|---|
-| `Core` | Fundamental types, diagnostics, memory policy, serialization primitives, jobs | Standard library and explicitly approved small foundations | Graphics, windowing, gameplay, assets |
+| `Core` | Fundamental types, diagnostics, memory policy, serialization primitives, jobs, and the exact public math alias gateway | Standard library; pinned `Common_3/Utilities/Math/MathTypes.h` only through `Core/Public/Math.h`; explicitly approved small foundations | Graphics, renderer/resource/command/swapchain types, windowing, application host, Android-native types, gameplay, assets, wrapper math storage or conversion layers |
 | `Platform` | OS, filesystem, time, threads, process abstraction | `Core`; private platform implementations | Renderer and gameplay policy |
 | `Application` | Process lifecycle, window lifecycle, event pump, raw input boundary | `Core`, `Platform` | World, Actor, GameMode |
 | `Asset` | Asset identifiers, registry, loading/caching contracts, cooking boundary | `Core`, `Platform` | Gameplay components and rendering policy |
@@ -32,6 +32,25 @@
 | `ScriptingFramework` | Script component lifecycle and gameplay API exposure | `GameFramework`, approved scripting runtime boundary | Engine internals and raw backend types |
 
 The Framework modules beyond `GameFramework` are optional planning boundaries. They should only become build targets when implementation pressure justifies the split.
+
+### Core math dependency
+
+The approved edge is one-way:
+
+```text
+Engine / Framework / Projects / programs / tests
+  -> Engine/Source/Runtime/Core/Public/Math.h
+      -> pinned Common_3/Utilities/Math/MathTypes.h
+```
+
+The gateway exposes only `Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`,
+`MatrixTransform`, and `Transform` under `JetEngine::Math`.
+
+Only authored targets that compile the gateway or an approved consumer receive
+the foundation math include-root capability. `ForgeBackend` and
+`FoundationHost` remain private adapters for graphics and application lifecycle;
+the Core math edge does not depend on either adapter and does not authorize their
+types in public contracts.
 
 ## Programs
 
@@ -69,8 +88,10 @@ The Activity, solution/projects, Gradle workspace, shader output, staging tree,
 native libraries, and APK are generated below ignored build roots. Authored
 Android ownership is limited to the build manifest/generator, Gradle/manifest
 overlays, staging logic, private host policy, private backend adapter, tests,
-and documentation. Core, Framework, Projects, and public Runtime contracts gain
-no Android or The Forge dependency.
+and documentation. Core gains only the ADR-0006 pinned math-header dependency;
+Framework, Projects, and public Runtime contracts consume its alias gateway.
+None gains an Android, graphics, renderer, host, resource, command, swapchain,
+window, or other non-math The Forge dependency.
 
 ## Project module
 

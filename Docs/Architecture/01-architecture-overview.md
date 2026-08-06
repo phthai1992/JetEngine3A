@@ -4,7 +4,7 @@
 
 - Maturity: initial architecture
 - Scope: repository-wide
-- Last reviewed: 2026-08-02
+- Last reviewed: 2026-08-06
 
 ## Purpose
 
@@ -34,6 +34,8 @@ flowchart TD
     Asset --> Core["Core"]
     Platform --> Core
     RHI --> Core
+    Core --> MathGateway["Core public Math.h gateway"]
+    MathGateway --> ForgeMath["Pinned The Forge MathTypes.h"]
 ```
 
 The diagram shows compile-time knowledge, not ownership at runtime. A higher layer may depend on a lower layer. A lower layer must not include or link against a higher layer.
@@ -76,7 +78,25 @@ Each project owns everything unique to one game:
 - game configuration and input mappings;
 - project-specific tests, packaging metadata, and saved-data schema.
 
-Project code must not include The Forge headers or access native renderer objects.
+Project code must not include The Forge headers or access native renderer
+objects. It may consume the eight approved `JetEngine::Math` aliases only through
+`Engine/Source/Runtime/Core/Public/Math.h`.
+
+## Controlled foundation math exception
+
+ADR-0006 authorizes one Core-owned public exception to the otherwise private The
+Forge boundary. The exact file
+`Engine/Source/Runtime/Core/Public/Math.h` may include only
+`Common_3/Utilities/Math/MathTypes.h` and expose only `Vec2`, `Vec3`, `Vec4`,
+`Quaternion`, `Mat3`, `Mat4`, `MatrixTransform`, and `Transform` under
+`JetEngine::Math`. These are same-type aliases over the pinned foundation values;
+Core owns no replacement math storage, wrapper, conversion layer, or algorithm.
+
+The exception does not grant general visibility to The Forge. Graphics,
+renderer, render-target, resource, command, swapchain, descriptor, OS/window,
+Android-native, application-host, and lifecycle types remain confined to their
+accepted private integration boundaries. Engine, Framework, Projects, programs,
+and tests include the Core gateway rather than a foundation header directly.
 
 ## Architectural goals
 
@@ -98,7 +118,7 @@ Project code must not include The Forge headers or access native renderer object
 ## Guiding principles
 
 1. **Dependency direction is more important than folder naming.**
-2. **The Forge types stop at approved private integration boundaries.**
+2. **The Forge stops at approved private integration boundaries, except for the exact Core math gateway and its eight alias-only values.**
 3. **Core stays independent of graphics and gameplay.**
 4. **Framework uses Engine contracts, never backend implementations.**
 5. **Game projects are consumers, not extensions made by editing the engine.**

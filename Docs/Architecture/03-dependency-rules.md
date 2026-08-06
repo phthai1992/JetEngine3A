@@ -4,7 +4,7 @@
 
 - Maturity: required rules
 - Scope: all source modules
-- Last reviewed: 2026-08-03
+- Last reviewed: 2026-08-06
 
 ## Allowed direction
 
@@ -22,12 +22,23 @@ This is a simplified ordering. A module may skip layers and use an approved lowe
 
 ## Hard rules
 
-1. Only `ForgeBackend/Private/**` and
-   `Programs/Launcher/Private/FoundationHost/**` may include The Forge headers
-   directly. FoundationHost is limited to private IApp/application-entry adaptation;
-   ForgeBackend remains the only graphics translator.
-2. The Forge types may not appear in any JetEngine public header.
-3. `Core` may not depend on another JetEngine runtime module.
+1. Direct foundation includes are allowed only at three canonical boundaries:
+   `ForgeBackend/Private/**` for graphics translation,
+   `Programs/Launcher/Private/FoundationHost/**` for private
+   IApp/application-entry adaptation, and the exact file
+   `Engine/Source/Runtime/Core/Public/Math.h`, which may include only
+   `Common_3/Utilities/Math/MathTypes.h`.
+2. The exact Core gateway exposes only `JetEngine::Math::Vec2`, `Vec3`, `Vec4`,
+   `Quaternion`, `Mat3`, `Mat4`, `MatrixTransform`, and `Transform`. Public
+   consumers must include `Math.h` and use those aliases; they may not expose raw
+   or non-allowlisted upstream spellings even when transitively declared.
+   Graphics, renderer, resource, command, swapchain, window, Android-native,
+   application-host, and lifecycle types remain forbidden from general public
+   contracts.
+3. `Core` may not depend on another JetEngine runtime module. Its sole Forge
+   dependency is the pinned header-only math capability through the exact
+   gateway; it must not add wrapper storage, conversions, graphics, host,
+   platform, Framework, or Project dependencies.
 4. Engine modules may not depend on Framework.
 5. Engine and Framework modules may not depend on a game project.
 6. A game project may only consume public module headers.
@@ -60,9 +71,17 @@ flowchart LR
     PublicAPI["GraphicsRHI public contracts"] --> Adapter["ForgeBackend private translation"]
     Adapter --> Forge["The Forge API"]
     Host["Launcher private FoundationHost"] --> Forge
+    Consumers["Engine / Framework / Projects / tests"] --> MathGateway["Core public Math.h"]
+    MathGateway --> MathHeader["Pinned MathTypes.h"]
     Game["Framework and Projects"] --> PublicAPI
     Game -. forbidden .-> Forge
 ```
+
+The math edge is an exact-file, exact-header, alias-only exception. Scanners must
+canonicalize paths and reject every other include containing `TheForge`, any
+`Common_3/**` path, or bare `MathTypes.h`. A directory-wide Core allowance must
+not be inferred. The gateway's transitive declarations are not a supported
+surface.
 
 If The Forge lacks a capability, first decide whether the capability belongs in:
 
@@ -71,7 +90,9 @@ If The Forge lacks a capability, first decide whether the capability belongs in:
 - a high-level renderer feature;
 - or an upstream contribution to The Forge.
 
-Do not expose a Forge type simply to avoid writing a translation layer.
+Do not expose a Forge type simply to avoid writing a translation layer. The sole
+exception is the approved type-identical math allowlist, where adding wrapper
+storage or conversions is itself forbidden by ADR-0006.
 
 FoundationHost may adapt the selected application lifecycle, including The Forge
 device-reset and Android surface lifecycles, but it must not expose a host API or
@@ -90,8 +111,9 @@ The Android integration edges are therefore exactly:
 - `ForgeBackend/Private` to The Forge renderer and platform window conversion;
 - generated packaging to the upstream Activity/scaffold as copied inputs.
 
-There is no edge from Android or The Forge into Core, Framework, Projects, or a
-public Runtime contract.
+There is no edge from Android or any non-math The Forge capability into Core,
+Framework, Projects, or a public Runtime contract. The only foundation edge into
+Core is the pinned math header through the exact public gateway.
 
 ## Data crossing layers
 

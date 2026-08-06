@@ -41,13 +41,27 @@ if (-not $AndroidSdkRoot) {
 if (-not $JavaHome -or -not $AndroidSdkRoot) {
     throw '[Build.ExternalNativeBuild] JDK 17 and Android SDK roots must be selected by parameters or environment.'
 }
+$expectedNdkRevision = [string]$manifest.Target.NdkRevision
+$expectedCMakeVersion = [string]$manifest.Target.CMakeVersion
+if (-not $NdkRoot) { $NdkRoot = Join-Path $AndroidSdkRoot "ndk\$expectedNdkRevision" }
+if (-not $CMakeRoot) { $CMakeRoot = Join-Path $AndroidSdkRoot "cmake\$expectedCMakeVersion" }
+$NdkRoot = [IO.Path]::GetFullPath($NdkRoot)
+$CMakeRoot = [IO.Path]::GetFullPath($CMakeRoot)
+$cmakeExe = Join-Path $CMakeRoot 'bin\cmake.exe'
+$ninjaExe = Join-Path $CMakeRoot 'bin\ninja.exe'
+$toolchainFile = Join-Path $NdkRoot 'build\cmake\android.toolchain.cmake'
+foreach ($requiredTool in @($cmakeExe, $ninjaExe, $toolchainFile)) {
+    if (-not (Test-Path -LiteralPath $requiredTool -PathType Leaf)) {
+        throw "[Build.CoreMathTests] required Android native build input is missing: $requiredTool"
+    }
+}
 $env:JAVA_HOME = [IO.Path]::GetFullPath($JavaHome)
 $env:ANDROID_SDK_ROOT = [IO.Path]::GetFullPath($AndroidSdkRoot)
 $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
 
 & (Join-Path $PSScriptRoot 'GenerateJetEngineAndroidProject.ps1') `
     -RepositoryRoot $RepositoryRoot -SkipPrerequisites
-if ($LASTEXITCODE -ne 0) { throw '[Generate.CMake] Android project generation failed.' }
+if (-not $?) { throw '[Generate.CMake] Android project generation failed.' }
 
 $packagingRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.PackagingRoot))
 $gradlew = Join-Path $packagingRoot 'gradlew.bat'
@@ -88,6 +102,45 @@ $stableApk = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $stableRelativeAp
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stableApk) | Out-Null
 Copy-Item -LiteralPath $gradleApk -Destination $stableApk -Force
 
+$mathTarget = 'JetEngineCoreMathTests'
+$mathBuildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
+    "Intermediate\Android\CoreMathTests\$Configuration"))
+New-Item -ItemType Directory -Force -Path $mathBuildRoot | Out-Null
+$cmakeSourceRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
+# NDK r21e exposes native APIs through 30; 'latest' selects that pinned
+# ceiling while the authored APK manifest retains its API-31 install floor.
+& $cmakeExe -S $cmakeSourceRoot -B $mathBuildRoot -G Ninja `
+    "-DCMAKE_MAKE_PROGRAM=$ninjaExe" `
+    "-DCMAKE_TOOLCHAIN_FILE=$toolchainFile" `
+    "-DANDROID_ABI=$($manifest.Target.NativeAbi)" `
+    "-DANDROID_PLATFORM=$($manifest.Target.NativePlatform)" `
+    '-DANDROID_STL=c++_shared' `
+    "-DCMAKE_BUILD_TYPE=$Configuration"
+if ($LASTEXITCODE -ne 0) {
+    throw "[Build.CoreMathTests] CMake configure failed for $Configuration with exit code $LASTEXITCODE."
+}
+& $cmakeExe --build $mathBuildRoot --target $mathTarget --parallel 4
+if ($LASTEXITCODE -ne 0) {
+    throw "[Build.CoreMathTests] native test build failed for $Configuration with exit code $LASTEXITCODE."
+}
+$mathCandidates = @(Get-ChildItem -LiteralPath $mathBuildRoot -File -Recurse |
+    Where-Object { $_.Name -eq $mathTarget })
+if ($mathCandidates.Count -ne 1 -or $mathCandidates[0].Length -eq 0) {
+    throw "[Build.CoreMathTests] expected one non-empty $mathTarget output; found=$($mathCandidates.Count)."
+}
+$stableRelativeMath = [string]$manifest.Outputs.CoreMathTests[$Configuration]
+if (-not $stableRelativeMath) {
+    throw "[Build.CoreMathTests] manifest has no stable test-binary path for $Configuration."
+}
+$stableMath = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $stableRelativeMath))
+$binaryRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BinaryRoot))
+if (-not $stableMath.StartsWith($binaryRoot + [IO.Path]::DirectorySeparatorChar,
+        [StringComparison]::OrdinalIgnoreCase)) {
+    throw "[Build.CoreMathTests] stable output must remain below $binaryRoot; resolved=$stableMath"
+}
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stableMath) | Out-Null
+Copy-Item -LiteralPath $mathCandidates[0].FullName -Destination $stableMath -Force
+
 [pscustomobject]@{
     Configuration = $Configuration
     Abi = 'arm64-v8a'
@@ -95,5 +148,7 @@ Copy-Item -LiteralPath $gradleApk -Destination $stableApk -Force
     BuildSystem = 'GradleExternalNativeBuildCMake'
     Apk = $stableApk
     ApkBytes = (Get-Item -LiteralPath $stableApk).Length
+    CoreMathTests = $stableMath
+    CoreMathTestsBytes = (Get-Item -LiteralPath $stableMath).Length
 } | Format-List
 Write-Host "Android $Configuration APK build passed." -ForegroundColor Green

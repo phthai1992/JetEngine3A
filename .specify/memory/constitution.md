@@ -1,17 +1,93 @@
 <!--
+CONSTITUTION 3.0.0 AMENDMENT -- APPROVED AND AUTHORITATIVE
+
 Sync Impact Report
-- Version change: 1.0.0 -> 2.0.0
+- Amendment status: Approved by the Codex task requester for every listed
+  affected-owner scope on 2026-08-06; explicit review evidence: `approve`.
+- Version change: 2.0.0 -> 3.0.0 (major amendment)
+- Motivation: Reuse the pinned foundation's existing math types through one
+  exact Core-owned public gateway without duplicating storage or weakening any
+  non-math Forge containment rule.
 - Modified principles:
-  - II. The Forge Is Contained by ForgeBackend -> II. The Forge Is Contained by
-    Approved Private Integration Boundaries
-- Added sections: None.
+  - II. The Forge Is Contained by Approved Private Integration Boundaries ->
+    II. The Forge Is Contained Except for the Exact Core Math Gateway
+  - III. Core Remains Foundational (clarifies the sole approved pinned math
+    dependency and preserves all higher-level exclusions)
+- Modified quality gates:
+  - Review gate 2 now checks the exact alias-only math exception and continuing
+    non-math Forge prohibition instead of claiming an absolute prohibition.
+- Compatibility impact: MAJOR. The proposal incompatibly narrows the 2.0.0
+  guarantee that no Forge type may appear in any public JetEngine contract.
+- Migration plan: accept ADR-0006 and this amendment only after affected-owner
+  approval; synchronize the named architecture sources and automated boundary
+  policy; pass the governance/boundary checkpoint; then add the exact gateway
+  and authored platform build capabilities. Rollback removes dependent consumers
+  and the exact exception through a superseding ADR and constitution amendment.
+- Required authoritative-architecture updates:
+  - Docs/Architecture/Decisions/0002-isolate-the-forge-behind-a-backend.md
+  - Docs/Architecture/Decisions/0004-use-foundation-application-host.md
+  - Docs/Architecture/Decisions/0005-foundation-android-host.md
+  - Docs/Architecture/Decisions/README.md
+  - Docs/Architecture/01-architecture-overview.md
+  - Docs/Architecture/02-module-map.md
+  - Docs/Architecture/03-dependency-rules.md
+  - Docs/Architecture/07-core-engine-roadmap.md
+  - Engine/Foundation/README.md
+  - Engine/Source/Runtime/Core/README.md
+  - Engine/Source/Runtime/README.md
+  - Framework/README.md
+  - Tests/README.md
+- Added sections: Proposed Amendment Record.
 - Removed sections: None.
 - Follow-up TODOs:
-  - ADR-0004 and affected architecture documents must land before any
-    FoundationHost implementation.
+  - Synchronize every listed source and pass governance plus
+    boundary validation before any gateway or build-manifest implementation.
 -->
 
 # JetEngine Constitution
+
+> **CONSTITUTION 3.0.0 -- AUTHORITATIVE.** The Codex task requester approved the
+> actual ADR-0006 and Constitution 3.0.0 amendment for every affected-owner scope
+> with the explicit response `approve` on 2026-08-06. ADR-0006 is accepted.
+> Architecture synchronization and the governance/boundary checkpoint still
+> precede gateway source or build-manifest implementation.
+
+## Amendment Record
+
+- **Status**: Approved and authoritative as of 2026-08-06
+- **Motivation**: JetEngine should reuse the pinned The Forge math implementation
+  through one Core-owned public gateway instead of creating duplicate math
+  storage and conversion layers, while keeping all graphics, resource, host,
+  window, Android-native, and lifecycle capabilities contained.
+- **Affected principles**: Principle II changes from an absolute public-Forge-type
+  prohibition to one exact alias-only math exception. Principle III names that
+  pinned math header as an approved small Core foundation without expanding
+  Core's ownership. Review gate 2 changes accordingly.
+- **Compatibility impact**: This is a major, incompatible narrowing of a 2.0.0
+  governance guarantee. Public contracts may expose only the eight approved
+  aliases through `Engine/Source/Runtime/Core/Public/Math.h`; no other Forge
+  public surface becomes compatible or authorized.
+- **Migration plan**: After all approvals are recorded, accept ADR-0006 and make
+  this amendment authoritative; update every source listed in the Sync Impact
+  Report; implement and pass the governance/boundary audit; only then introduce
+  the gateway and authored build capabilities. A future removal or replacement
+  requires a superseding ADR, consumer migration, removal of authored build
+  capabilities and the exact-file exception, and another constitution amendment.
+- **Required authoritative-architecture updates**: ADR lineage and index,
+  architecture overview, module map, dependency rules, Core roadmap, Foundation,
+  Core/runtime, Framework, and test documentation listed in the Sync Impact
+  Report must agree before the gateway checkpoint can pass.
+
+| Affected owner scope | Approver | Approval date | Evidence |
+|---|---|---|---|
+| Core public contract | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Foundation integration and ForgeBackend containment | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Launcher/FoundationHost lifecycle containment | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Framework consumers | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Project/product consumers | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Windows authored build graph | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Android authored build graph | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
+| Architecture and test policy | Codex task requester | 2026-08-06 | Explicit response `approve` in the Codex task after both actual proposals were presented |
 
 ## Core Principles
 
@@ -25,28 +101,47 @@ upward. Projects are consumers of Engine and Framework contracts and MUST remain
 without changes to either product area. This direction keeps technical runtime policy, reusable
 game semantics, and game-specific behavior independently understandable and testable.
 
-### II. The Forge Is Contained by Approved Private Integration Boundaries
+### II. The Forge Is Contained Except for the Exact Core Math Gateway
 
-Only `ForgeBackend` and
-`Engine/Source/Programs/Launcher/Private/FoundationHost/**` MAY include The Forge
-headers directly. The latter path exists solely to adapt `IApp`, invoke the
-application-entry macro, translate host lifecycle values, and use the host controls
-needed by the accepted entry lifecycle; it MUST NOT define a public contract or
-expose a Forge type. `ForgeBackend` remains the only graphics translation module.
-The Forge types MUST NOT appear in any JetEngine public header or contract.
-`GraphicsRHI` MUST expose engine-owned descriptors, identifiers, handles, and
-errors. Framework and Projects MUST NOT depend on `ForgeBackend`, access native
-renderer objects, or retain backend pointers. This boundary contains upstream
-change and preserves an engine-owned graphics vocabulary.
+Direct The Forge includes are permitted only at three explicitly reviewed
+boundaries. `Engine/Source/Runtime/ForgeBackend/Private/**` MAY include the
+graphics implementation headers required for backend translation.
+`Engine/Source/Programs/Launcher/Private/FoundationHost/**` MAY include the
+application-host headers required to adapt `IApp`, invoke the application-entry
+macro, translate host lifecycle values, and use the controls required by the
+accepted entry lifecycle. The exact file
+`Engine/Source/Runtime/Core/Public/Math.h` MAY include only
+`Common_3/Utilities/Math/MathTypes.h` and MAY expose only the eight same-type
+aliases `JetEngine::Math::Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`,
+`MatrixTransform`, and `Transform` authorized by ADR-0006.
+
+Every other Engine, Framework, Project, program, and test source MUST consume
+approved math through that Core gateway and MUST NOT include The Forge,
+`Common_3/**`, or `MathTypes.h` directly. Public consumers MUST use the approved
+`JetEngine::Math` spellings and MUST NOT expose raw or non-allowlisted upstream
+math names. `ForgeBackend` remains the only graphics translation module, and
+FoundationHost remains a private application/lifecycle adapter. Renderer, render
+target, resource, command, swapchain, descriptor, application-host,
+operating-system/window, Android-native, and every other non-math Forge type MUST
+NOT appear in a general JetEngine public header or contract. `GraphicsRHI` MUST
+expose engine-owned descriptors, identifiers, handles, and errors. Framework and
+Projects MUST NOT depend on `ForgeBackend`, access native renderer objects, or
+retain backend pointers. This exact-file exception preserves an engine-owned
+graphics and platform vocabulary while making the finite math coupling auditable.
 
 ### III. Core Remains Foundational
 
-`Core` MUST remain independent of graphics and gameplay. It MUST NOT depend on another JetEngine
-runtime module or own graphics, windowing, gameplay, or asset policy. Its dependencies are limited
-to the standard library and explicitly approved small foundations. Code that needs a higher-level
-concept MUST live in the module that owns that concept instead of expanding `Core`. A small,
-one-way foundation prevents dependency cycles and keeps low-level facilities usable by every
-runtime configuration, including headless tools.
+`Core` MUST remain independent of graphics and gameplay. It MUST NOT depend on
+another JetEngine runtime module, Framework, Projects, ForgeBackend,
+FoundationHost, graphics initialization, application startup, or own graphics,
+windowing, gameplay, or asset policy. Its dependencies are limited to the
+standard library and explicitly approved small foundations. ADR-0006 approves
+only the pinned header-only math capability through the exact Core gateway and
+does not approve wrapper storage, conversion layers, another foundation header,
+or another Forge subsystem. Code that needs a higher-level concept MUST live in
+the module that owns that concept instead of expanding `Core`. A small, one-way
+foundation prevents dependency cycles and keeps low-level facilities usable by
+every runtime configuration, including headless tools.
 
 ### IV. Cross-Module Architecture Requires an ADR
 
@@ -124,7 +219,10 @@ has deferred.
 Reviews of architecture-affecting work MUST:
 
 1. cite the governing constitution principles and relevant architecture documents or ADRs;
-2. confirm dependency direction and absence of The Forge leakage;
+2. confirm dependency direction; verify the exact Core math gateway/header and
+   eight alias-only surface when applicable; and confirm absence of direct
+   foundation includes, raw/non-allowlisted upstream math spellings, and all
+   non-math Forge leakage elsewhere;
 3. verify ownership, lifetime, failure, shutdown, and threading rules where applicable;
 4. confirm proportional automated tests or a documented repeatable substitute;
 5. update architecture, module, and user-facing documentation in the same change; and
@@ -141,10 +239,12 @@ plans, templates, or local convention conflict with this constitution, the const
 
 Amendments MUST be proposed as a reviewed documentation change that states the motivation,
 affected principles, compatibility impact, migration plan, and required updates to authoritative
-architecture. Approval MUST include the owners of every affected module or product area. A change
-to an accepted architectural decision MUST add a superseding ADR; accepted ADR history MUST NOT
-be rewritten semantically. The constitution and affected architecture documents MUST land before
-or with, never after, dependent implementation.
+architecture. Approval MUST include the owners of every affected module or product area and MUST
+be recorded with approver identity, date, and review evidence in the actual amendment before it
+becomes authoritative. A proposed amendment has no authority to permit dependent implementation.
+A change to an accepted architectural decision MUST add a superseding ADR; accepted ADR history
+MUST NOT be rewritten semantically. The constitution and affected architecture documents MUST
+land before or with, never after, dependent implementation.
 
 Constitution versions use semantic versioning. A MAJOR increment removes or incompatibly
 redefines a principle or governance guarantee. A MINOR increment adds a principle or materially
@@ -157,4 +257,4 @@ public-header boundaries, tests, documentation, and ignored generated directorie
 automatically; until automation exists, reviewers MUST verify them explicitly. Compliance review
 MUST use the current constitution and the authority order defined above.
 
-**Version**: 2.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-08-02
+**Version**: 3.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-08-06

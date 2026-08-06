@@ -5,7 +5,13 @@
 - Decision owners: JetEngine project
 - Scope: Android application entry, private FoundationHost, EngineRuntime surface lifecycle, and ForgeBackend window binding
 - Supersedes: none; extends ADR-0004 for Android while preserving its Windows lifecycle decision
-- Superseded by: none
+- Superseded by: 0006 only for the exact Core public math gateway and eight alias-only types
+
+> Lineage note (2026-08-06): ADR-0006 partially supersedes only this ADR's
+> absolute public-Forge-type wording for the exact
+> `Engine/Source/Runtime/Core/Public/Math.h` exception. Android host ownership,
+> native-window containment, lifecycle, surface binding, failure cleanup,
+> threading, package, and generated-output decisions below remain authoritative.
 
 > Governance gate satisfied: the affected owner reviewed and approved this ADR
 > on 2026-08-03. That approval authorized dependent implementation; completion

@@ -12,6 +12,7 @@
         MinimumApi = 31
         TargetApi = 31
         CompileApi = 31
+        NativePlatform = 'latest'
         NdkRevision = '21.4.7075529'
     }
 
@@ -51,6 +52,8 @@
 
     Foundation = @{
         Commit = '7443530ef7e888771f307de74b7872becfd64450'
+        MathIncludeRoot = 'Engine/Foundation/TheForge'
+        MathGatewayIncludeRoot = 'Engine/Source/Runtime'
         JavaMajorVersion = 17
         GradleWrapperVersion = '7.4'
         AndroidGradlePluginVersion = '7.3.0'
@@ -79,6 +82,7 @@
             Type = 'StaticLibrary'
             Sources = @('Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp')
             Includes = @('Engine/Source/Runtime/Core/Public')
+            UsesFoundationMath = $true
         }
         @{
             Name = 'GameFramework'
@@ -118,6 +122,22 @@
                 'Engine/Foundation/TheForge'
             )
             References = @('JetEngineCore'; 'FoundationRenderer'; 'FoundationOS')
+        }
+        @{
+            Name = 'JetEngineCoreMathTests'
+            Type = 'NativeExecutable'
+            OutputName = 'JetEngineCoreMathTests'
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
+                'Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+            )
+            References = @('JetEngineCore')
+            UsesFoundationMath = $true
         }
         @{
             Name = 'Sandbox'
@@ -193,6 +213,10 @@
         StagingRoot = 'Intermediate/Android/Staging'
         BinaryRoot = 'Binaries/Android/arm64-v8a'
         ApkName = 'JetEngineSandbox.apk'
+        CoreMathTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests'
+        }
         Apks = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk'
             Release = 'Binaries/Android/arm64-v8a/Release/JetEngineSandbox.apk'

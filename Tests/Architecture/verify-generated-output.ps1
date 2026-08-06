@@ -21,6 +21,8 @@ $probePaths = @(
     'Build/Android/JetEngineAndroid.sln',
     'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk',
     'Binaries/Android/arm64-v8a/Release/JetEngineSandbox.apk',
+    'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests',
+    'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests',
     'Intermediate/Android/CompiledShaders/VULKAN/Triangle.vert.spv',
     'Intermediate/Android/Staging/assets/PathStatement.txt'
 )
@@ -30,6 +32,14 @@ foreach ($relative in $probePaths) {
         git -C $repoRoot check-ignore -q -- $relative
         if ($LASTEXITCODE -ne 0) { throw "Generated path is not ignored: $relative" }
     }
+}
+
+foreach ($relative in @(
+    'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests',
+    'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests'
+)) {
+    git -C $repoRoot check-ignore -q -- $relative
+    if ($LASTEXITCODE -ne 0) { throw "Stable Android math-test output is not ignored: $relative" }
 }
 
 $authoredBuildInputs = @(
@@ -169,6 +179,38 @@ function Assert-GeneratedAndroidBuildGraph {
     if ($cmakeText -notmatch 'add_library\(ForgeGame\s+SHARED') {
         throw 'Generated CMake graph must expose one shared ForgeGame target.'
     }
+    $mathTargetMatch = [regex]::Match(
+        $cmakeText,
+        '(?s)add_executable\(JetEngineCoreMathTests(?<body>.*?)set_target_properties\(JetEngineCoreMathTests\s+PROPERTIES\s+OUTPUT_NAME\s+"JetEngineCoreMathTests"\)'
+    )
+    if (-not $mathTargetMatch.Success) {
+        throw 'Generated CMake graph must expose the standalone JetEngineCoreMathTests executable.'
+    }
+    $mathTargetBody = $mathTargetMatch.Groups['body'].Value
+    foreach ($required in @(
+        'Engine[/\\]Tests[/\\]TestMain\.cpp',
+        'Engine[/\\]Source[/\\]Runtime[/\\]Core[/\\]Tests[/\\]MathPublicContractCompile\.cpp',
+        'Engine[/\\]Source[/\\]Runtime[/\\]Core[/\\]Tests[/\\]ForgeMathConventionTests\.cpp',
+        'Engine[/\\]Foundation[/\\]TheForge',
+        'ANDROID_ARM_NEON',
+        'cxx_std_17',
+        'target_link_libraries\(JetEngineCoreMathTests\s+PRIVATE\s+JetEngineCore\)'
+    )) {
+        if ($mathTargetBody -notmatch $required) {
+            throw "Generated JetEngineCoreMathTests target is missing required contract text: $required"
+        }
+    }
+    if ($mathTargetBody -match 'FoundationRenderer|FoundationOS|ForgeBackend|ForgeGame|JetEngineApp\.cpp') {
+        throw 'JetEngineCoreMathTests must remain Core-only and independent of graphics/application-host targets.'
+    }
+    $forgeGameMatch = [regex]::Match(
+        $cmakeText,
+        '(?s)add_library\(ForgeGame\s+SHARED(?<body>.*?)set_target_properties\(ForgeGame\s+PROPERTIES'
+    )
+    if (-not $forgeGameMatch.Success -or
+        $forgeGameMatch.Groups['body'].Value -match 'JetEngineCoreMathTests|MathPublicContractCompile\.cpp|ForgeMathConventionTests\.cpp|TestMain\.cpp') {
+        throw 'Android math-test sources or target entered the ForgeGame/APK lifecycle graph.'
+    }
     foreach ($required in @(
         'JetEngineApp\.cpp', 'AndroidVulkanPresentDiagnostics\.cpp',
         'android_native_app_glue\.c', '--wrap=SwappyVk_queuePresent',
@@ -236,6 +278,49 @@ function Assert-GeneratedAndroidBuildGraph {
     if ($gradleText -match '(?im)^\s*(?:profile|automation)\s*\{' -or
         $gradleText -match '(?i)x86|armeabi-v7a|ReloadServer|bundleRelease|\.aab') {
         throw 'Generated Gradle module includes an unsupported build type, ABI, bundle, or ReloadServer.'
+    }
+}
+
+function Assert-GeneratedWindowsMathBuildGraph {
+    $generator = Join-Path $repoRoot 'Scripts\Build\Windows\GenerateJetEngineSolution.ps1'
+    & $generator -SkipPrerequisites
+    if ($LASTEXITCODE -ne 0) { throw 'Windows generation failed while validating the math build graph.' }
+
+    $foundationRoot = [IO.Path]::GetFullPath((Join-Path $repoRoot 'Engine\Foundation\TheForge'))
+    $mathSource = [IO.Path]::GetFullPath((Join-Path $repoRoot `
+        'Engine\Source\Runtime\Core\Tests\MathPublicContractCompile.cpp'))
+    $conventionSource = [IO.Path]::GetFullPath((Join-Path $repoRoot `
+        'Engine\Source\Runtime\Core\Tests\ForgeMathConventionTests.cpp'))
+    foreach ($projectName in @('JetEngineCore', 'JetEngineTests', 'SandboxPublicContractCompile')) {
+        $projectPath = Join-Path $repoRoot "Build\Windows\$projectName.vcxproj"
+        if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
+            throw "Generated Windows math consumer project is missing: $projectName"
+        }
+        $projectText = Get-Content -Raw -LiteralPath $projectPath
+        if (-not $projectText.Contains($foundationRoot)) {
+            throw "Generated Windows project lacks the authored foundation math include capability: $projectName"
+        }
+        if ($projectName -ne 'JetEngineCore' -and -not $projectText.Contains($mathSource)) {
+            throw "Generated Windows project lacks MathPublicContractCompile.cpp: $projectName"
+        }
+    }
+    foreach ($projectPath in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Build\Windows') `
+        -Filter '*.vcxproj' -File) {
+        if ($projectPath.BaseName -in @('JetEngineTests', 'SandboxPublicContractCompile')) { continue }
+        if ((Get-Content -Raw -LiteralPath $projectPath.FullName).Contains($mathSource)) {
+            throw "MathPublicContractCompile.cpp entered an unauthorized Windows project: $($projectPath.BaseName)"
+        }
+    }
+    $windowsTests = Get-Content -Raw -LiteralPath `
+        (Join-Path $repoRoot 'Build\Windows\JetEngineTests.vcxproj')
+    if (-not $windowsTests.Contains($conventionSource)) {
+        throw 'Generated JetEngineTests project lacks ForgeMathConventionTests.cpp.'
+    }
+    foreach ($projectPath in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Build\Windows') `
+        -Filter '*.vcxproj' -File | Where-Object { $_.BaseName -ne 'JetEngineTests' }) {
+        if ((Get-Content -Raw -LiteralPath $projectPath.FullName).Contains($conventionSource)) {
+            throw "ForgeMathConventionTests.cpp entered an unauthorized Windows project: $($projectPath.BaseName)"
+        }
     }
 }
 
@@ -332,6 +417,8 @@ $foundationStatus = @(git -C $foundationRoot status --short)
 if ($foundationStatus.Count) {
     throw "Foundation submodule is dirty before Android generation: $($foundationStatus -join ', ')"
 }
+
+Assert-GeneratedWindowsMathBuildGraph
 
 $authoredBefore = Get-AuthoredSnapshot
 $staleBuild = Join-Path $repoRoot 'Build\Android\stale.generated.sentinel'
