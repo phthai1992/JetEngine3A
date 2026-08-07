@@ -37,6 +37,7 @@ struct HostLifecycleEvent final {
     std::uint64_t sessionGeneration = 0;
     std::uint64_t surfaceGeneration = 0;
     std::uint64_t worldId = 0;
+    std::uint64_t worldGeneration = 0;
 #endif
 };
 
@@ -88,6 +89,7 @@ public:
 #endif
         presentationPending_ = false;
         shutdownLifecycleRecorded_ = false;
+        worldCloseLifecycleRecorded_ = false;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         std::filesystem::create_directories("Captures");
         std::filesystem::create_directories("Lifecycle");
@@ -111,6 +113,7 @@ public:
         if (!result) {
             Record("Initialize", {}, "Failure");
             RecordLifecycle("session.init", {}, "failure");
+            RecordWorldCloseBeforeShutdown();
             (void)runtime_->FinalizeShutdown();
             WriteLifecycleReport();
             return false;
@@ -119,12 +122,14 @@ public:
         if (!result) {
             Record("Initialize", {}, "Failure");
             RecordLifecycle("session.init", {}, "failure");
+            RecordWorldCloseBeforeShutdown();
             (void)runtime_->FinalizeShutdown();
             WriteLifecycleReport();
             return false;
         }
         RecordLifecycle("session.init", {}, "success");
         Record("Initialize");
+        RecordWorldOpen();
         return true;
     }
 
@@ -149,6 +154,7 @@ public:
                 RecordLifecycle("surface.clear", "Shutdown",
                                 clear ? "skipped" : "failure");
             }
+            RecordWorldCloseBeforeShutdown();
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
             Record("FinalizeShutdown");
@@ -187,6 +193,7 @@ public:
             Record("Game.Stop");
             const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
             RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
+            RecordWorldCloseBeforeShutdown();
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
             (void)lifecyclePolicy_.CommitFinalExit();
@@ -314,6 +321,14 @@ private:
         return "Unknown";
     }
 
+    // The World's current generation, or 0 if none is open. Live-queried, so
+    // this is only correct to call while the World reported is still open --
+    // capture it into a local before an operation that might close the World
+    // (e.g. FinalizeShutdown) rather than querying after the fact.
+    [[nodiscard]] std::uint64_t CurrentWorldGeneration() const noexcept {
+        return (runtime_ && runtime_->CurrentWorld()) ? runtime_->CurrentWorld()->Generation() : 0;
+    }
+
     void RecordLifecycle(const char* stage, const char* reason, const char* outcome) const {
 #if defined(ANDROID) && defined(JETENGINE_DEBUG)
         const std::string safeStage = JsonEscape(stage ? stage : "session.shutdown");
@@ -326,7 +341,9 @@ private:
                               ",\"surfaceGeneration\":" +
                               std::to_string(lifecyclePolicy_.SurfaceGeneration()) +
                               ",\"worldId\":" +
-                              std::to_string(lifecyclePolicy_.WorldId()) + "}";
+                              std::to_string(lifecyclePolicy_.WorldId()) +
+                              ",\"worldGeneration\":" +
+                              std::to_string(CurrentWorldGeneration()) + "}";
         RAW_LOGF(eINFO, "%s", message.c_str());
 #else
         (void)stage;
@@ -346,12 +363,58 @@ private:
         events_.push_back({stage ? stage : "Unknown", reason ? reason : "",
                            outcome ? outcome : "Unknown",
                            lifecyclePolicy_.SessionGeneration(),
-                           lifecyclePolicy_.SurfaceGeneration(), lifecyclePolicy_.WorldId()});
+                           lifecyclePolicy_.SurfaceGeneration(), lifecyclePolicy_.WorldId(),
+                           CurrentWorldGeneration()});
 #else
         (void)stage;
         (void)reason;
         (void)outcome;
 #endif
+    }
+
+    // Explicit-value variant for the world.open/world.close pair. world.open
+    // can use the live CurrentWorldGeneration() query (the World still
+    // exists); world.close cannot -- by the time shutdown completes the
+    // World is already gone -- so its caller captures the identity and
+    // generation before calling FinalizeShutdown and passes them here.
+    void RecordWorldEvent(const char* stage, std::uint64_t worldId, std::uint64_t worldGeneration) {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        events_.push_back({stage, "", "Success", lifecyclePolicy_.SessionGeneration(),
+                           lifecyclePolicy_.SurfaceGeneration(), worldId, worldGeneration});
+#endif
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+        const std::string safeStage = JsonEscape(stage);
+        std::string message = "JetEngineLifecycle {\"schema\":1,\"stage\":\"" + safeStage +
+                              "\",\"reason\":\"\",\"outcome\":\"success\",\"sessionGeneration\":" +
+                              std::to_string(lifecyclePolicy_.SessionGeneration()) +
+                              ",\"surfaceGeneration\":" +
+                              std::to_string(lifecyclePolicy_.SurfaceGeneration()) +
+                              ",\"worldId\":" + std::to_string(worldId) +
+                              ",\"worldGeneration\":" + std::to_string(worldGeneration) + "}";
+        RAW_LOGF(eINFO, "%s", message.c_str());
+#else
+        (void)stage;
+        (void)worldId;
+        (void)worldGeneration;
+#endif
+    }
+
+    void RecordWorldOpen() {
+        RecordWorldEvent("world.open", runtime_ ? runtime_->GameWorldId() : 0,
+                         CurrentWorldGeneration());
+    }
+
+    // Captures the World's identity/generation and records world.close
+    // before the caller runs FinalizeShutdown (which closes the World).
+    // Idempotent per session, mirroring RecordSessionShutdown. A no-op when
+    // no World is currently open (e.g. startup failed before the startup
+    // World opened) -- there is nothing to report closing.
+    void RecordWorldCloseBeforeShutdown() {
+        if (worldCloseLifecycleRecorded_) { return; }
+        const std::uint64_t worldId = runtime_ ? runtime_->GameWorldId() : 0;
+        if (worldId == 0) { return; }
+        RecordWorldEvent("world.close", worldId, CurrentWorldGeneration());
+        worldCloseLifecycleRecorded_ = true;
     }
 
     void WriteLifecycleReport() const {
@@ -365,7 +428,8 @@ private:
             if (!event.reason.empty()) { output << ",\"reason\":\"" << JsonEscape(event.reason) << "\""; }
             output << ",\"outcome\":\"" << event.outcome << "\",\"sessionGeneration\":"
                    << event.sessionGeneration << ",\"surfaceGeneration\":" << event.surfaceGeneration
-                   << ",\"worldId\":" << event.worldId << '}';
+                   << ",\"worldId\":" << event.worldId
+                   << ",\"worldGeneration\":" << event.worldGeneration << '}';
             output << (index + 1 == events_.size() ? "\n" : ",\n");
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -396,6 +460,7 @@ private:
     bool bootstrapInitialized_ = false;
     bool presentationPending_ = false;
     bool shutdownLifecycleRecorded_ = false;
+    bool worldCloseLifecycleRecorded_ = false;
     Application::ReloadReason presentationReason_ = Application::ReloadReason::InitialLoad;
 };
 

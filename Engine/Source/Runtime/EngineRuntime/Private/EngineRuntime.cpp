@@ -5,6 +5,7 @@
 #include "WorldContext.h"
 
 #include <cmath>
+#include <optional>
 #if JETENGINE_ENABLE_THREAD_VALIDATION
 #include <thread>
 #endif
@@ -82,9 +83,10 @@ public:
         }
         result = worldContext_.RequestOpenWorld(std::move(startupWorld));
         if (!result) { return CleanupFailure(result); }
-        Record("WorldTransition.Begin", Core::DiagnosticOutcome::Success, nullptr,
-               FramePhase::WorldTransition);
+        EnterPhase(FramePhase::WorldTransition);
+        Record("WorldTransition.Begin");
         result = worldContext_.ApplyPendingTransition(*gameInstance_);
+        ClearPhase();
         if (!result) { return CleanupFailure(result); }
 
         sessionState_ = SessionState::Running;
@@ -135,14 +137,17 @@ public:
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Tick",
                                                 "Delta time must be finite and non-negative.");
         }
-        Record("BeginFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::BeginFrame);
-        Record("InputSnapshot", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Input);
+        EnterPhase(FramePhase::BeginFrame);
+        Record("BeginFrame");
+        EnterPhase(FramePhase::Input);
+        Record("InputSnapshot");
 
+        EnterPhase(FramePhase::WorldTransition);
         auto transition = worldContext_.ApplyPendingTransition(*gameInstance_);
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
                                              : Core::DiagnosticOutcome::Failure,
-               transition ? nullptr : transition.Message().c_str(), FramePhase::WorldTransition);
-        if (!transition) { return transition; }
+               transition ? nullptr : transition.Message().c_str());
+        if (!transition) { ClearPhase(); return transition; }
 
         Application::FrameTime time{};
         time.realDeltaSeconds = realDeltaSeconds;
@@ -150,21 +155,22 @@ public:
         time.tickIndex = tickIndex_;
         time.frameIndex = frameIndex_;
         time.paused = paused_;
+        EnterPhase(FramePhase::Tick);
         worldContext_.TickCurrentWorld(time);
         if (const auto* world = worldContext_.CurrentWorld()) {
             time.worldTimeSeconds = world->TimeSeconds();
         }
-        Record("World.Tick", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Tick);
+        Record("World.Tick");
         auto gameResult = gameInstance_->OnTick(GameUpdateContext{time, input});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
-                                       : Core::DiagnosticOutcome::Failure,
-               nullptr, FramePhase::Tick);
-        if (!gameResult) { (void)BeginShutdown(); return gameResult; }
+                                       : Core::DiagnosticOutcome::Failure);
+        if (!gameResult) { ClearPhase(); (void)BeginShutdown(); return gameResult; }
         ++tickIndex_;
 
+        EnterPhase(FramePhase::DeferredRelease);
         worldContext_.FlushCurrentWorldRelease();
-        Record("DeferredRelease", Core::DiagnosticOutcome::Success, nullptr,
-               FramePhase::DeferredRelease);
+        Record("DeferredRelease");
+        ClearPhase();
         return Core::RuntimeResult::Success();
     }
 
@@ -172,36 +178,46 @@ public:
         if (auto result = ValidateThread("RenderFrame"); !result) { return result; }
         if (!IsTransitionAllowed(LifecycleOperation::RenderFrame, sessionState_, surfaceState_) ||
             !surface_.IsUsable()) {
-            Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped, nullptr,
-                   FramePhase::Present);
+            EnterPhase(FramePhase::Present);
+            Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped);
+            ClearPhase();
             return Core::RuntimeResult::Success();
         }
 
-        Record("Extract", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Extract);
+        EnterPhase(FramePhase::Extract);
+        Record("Extract");
+
+        EnterPhase(FramePhase::Render);
         GraphicsRHI::FrameContext frame;
         const auto acquire = graphics_.AcquireFrame(frameIndex_, frame);
         if (acquire.WasSkipped()) {
-            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped, nullptr,
-                   FramePhase::Present);
+            EnterPhase(FramePhase::Present);
+            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped);
+            ClearPhase();
             return Core::RuntimeResult::Success();
         }
-        if (!acquire.IsReady()) { return acquire.result; }
-        Record("Graphics.AcquireFrame", Core::DiagnosticOutcome::Success, nullptr,
-               FramePhase::Render);
+        if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
+        Record("Graphics.AcquireFrame");
 
         GameRenderContext renderContext{frame};
         auto result = gameInstance_->OnRenderFrame(renderContext);
         if (!result) {
             graphics_.DiscardFrame(frame);
+            ClearPhase();
             (void)BeginShutdown();
             return result;
         }
-        Record("Game.RenderFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Render);
+        Record("Game.RenderFrame");
+
+        EnterPhase(FramePhase::Present);
         result = graphics_.SubmitFrame(frame);
-        if (!result) { return result; }
-        Record("Present", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Present);
+        if (!result) { ClearPhase(); return result; }
+        Record("Present");
         ++frameIndex_;
-        Record("EndFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::EndFrame);
+
+        EnterPhase(FramePhase::EndFrame);
+        Record("EndFrame");
+        ClearPhase();
         return Core::RuntimeResult::Success();
     }
 
@@ -365,28 +381,24 @@ private:
         return failure;
     }
 
+    // The single source of truth for "what phase is actually executing right
+    // now". Record() reads this rather than accepting a phase literal at the
+    // call site, so a diagnostic event's phase can never drift from where it
+    // was actually recorded. Empty (nullopt) outside the Tick/RenderFrame
+    // frame-phase sequence (e.g. during Initialize or shutdown).
+    void EnterPhase(FramePhase phase) noexcept { currentPhase_ = phase; }
+    void ClearPhase() noexcept { currentPhase_.reset(); }
+
     void Record(const char* stage, Core::DiagnosticOutcome outcome = Core::DiagnosticOutcome::Success,
                 const char* message = nullptr) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message, "",
+        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message,
+                            currentPhase_ ? FramePhaseName(*currentPhase_) : "",
                             worldContext_.Generation());
 #else
         (void)stage;
         (void)outcome;
         (void)message;
-#endif
-    }
-
-    void Record(const char* stage, Core::DiagnosticOutcome outcome, const char* message,
-                FramePhase phase) {
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message,
-                            FramePhaseName(phase), worldContext_.Generation());
-#else
-        (void)stage;
-        (void)outcome;
-        (void)message;
-        (void)phase;
 #endif
     }
 
@@ -409,6 +421,7 @@ private:
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     Core::DiagnosticRecorder diagnostics_;
 #endif
+    std::optional<FramePhase> currentPhase_;
     double timeDilation_ = 1.0;
     bool graphicsInitialized_ = false;
     bool gameInitialized_ = false;
