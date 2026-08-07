@@ -2,9 +2,7 @@
 
 #include "EngineRuntime.h"
 #include "IGraphicsDevice.h"
-#include "ReloadReason.h"
-#include "RenderSurfaceDesc.h"
-#include "SandboxGameModule.h"
+#include "SandboxGameInstance.h"
 #include "World.h"
 
 #include <cstddef>
@@ -14,7 +12,11 @@ namespace {
 
 using namespace JetEngine;
 
-class SandboxGraphics final : public GraphicsRHI::IGraphicsDevice {
+// EngineRuntime::EngineRuntime requires a graphics device to construct even
+// though the game contract no longer sees one; this stand-in exists only to
+// give GameInstanceContext a valid EngineRuntime& while unit-testing
+// SandboxGameInstance in isolation.
+class NoopGraphics final : public GraphicsRHI::IGraphicsDevice {
 public:
     Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
     Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
@@ -23,23 +25,16 @@ public:
         return Core::RuntimeResult::Success();
     }
     void UnloadRenderSurface(std::uint64_t) noexcept override {}
-
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{1, 1};
+                                     GraphicsRHI::BufferHandle&) override {
         return Core::RuntimeResult::Success();
     }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override { ++destroyedBuffers; }
-
+    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{nextPipeline++, 1};
+                                               GraphicsRHI::PipelineHandle&) override {
         return Core::RuntimeResult::Success();
     }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {
-        ++destroyedPipelines;
-    }
-
+    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
     GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,
                                                   GraphicsRHI::FrameContext&) override {
         return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
@@ -48,57 +43,34 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
-
-    std::uint32_t nextPipeline = 1;
-    std::uint32_t destroyedBuffers = 0;
-    std::uint32_t destroyedPipelines = 0;
 };
-
-GraphicsRHI::RenderSurfaceDesc LoadedSurface(std::uint32_t width, std::uint32_t height,
-                                             std::uint64_t generation) {
-    return {width, height, GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm, 2, generation};
-}
 
 EngineRuntime::GameInstancePtr NoopGameFactory() { return nullptr; }
 
-JET_TEST("Sandbox preserves its playing World across a resize surface reload") {
-    SandboxGraphics graphics;
-    // Never Initialize()'d; exists only to give GameInstanceContext a valid
-    // EngineRuntime& while unit-testing Sandbox in isolation.
+JET_TEST("SandboxGameInstance's World identity survives population and closing") {
+    NoopGraphics graphics;
+    // Never Initialize()'d; see NoopGraphics comment above.
     EngineRuntime::EngineRuntime engineForContext(graphics, &NoopGameFactory, 0);
-    Sandbox::SandboxGameModule sandbox;
+    Sandbox::SandboxGameInstance sandbox;
     World::World world(World::WorldId{1}, 1);
 
-    JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engineForContext, graphics}));
+    JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engineForContext}));
+    JET_CHECK(!sandbox.IsWorldPlaying());
+    JET_CHECK(sandbox.CurrentWorldId().Value() == 0);
+
     const auto desc = sandbox.StartupWorld();
+    JET_CHECK(desc.IsUsable());
     JET_CHECK(sandbox.OnWorldOpening(world, desc));
     const World::WorldId worldId = sandbox.CurrentWorldId();
     JET_CHECK(worldId.Value() != 0);
     JET_CHECK(sandbox.IsWorldPlaying());
 
-    const auto initialSurface = LoadedSurface(1280, 720, 1);
-    JET_CHECK(sandbox.OnRenderSurfaceLoaded(EngineRuntime::GameRenderSurfaceContext{
-        Application::ReloadReason::InitialLoad, initialSurface}));
-
-    sandbox.OnRenderSurfaceUnloading(EngineRuntime::GameRenderSurfaceContext{
-        Application::ReloadReason::Resize, initialSurface});
-    JET_CHECK(sandbox.CurrentWorldId() == worldId);
-    JET_CHECK(sandbox.IsWorldPlaying());
-    JET_CHECK(graphics.destroyedPipelines == 1);
-    JET_CHECK(graphics.destroyedBuffers == 0);
-
-    const auto restoredSurface = LoadedSurface(1024, 640, 2);
-    JET_CHECK(sandbox.OnRenderSurfaceLoaded(EngineRuntime::GameRenderSurfaceContext{
-        Application::ReloadReason::Resize, restoredSurface}));
-    JET_CHECK(sandbox.CurrentWorldId() == worldId);
-    JET_CHECK(sandbox.IsWorldPlaying());
-
     sandbox.OnWorldClosing(world);
-    sandbox.OnShutdown();
     JET_CHECK(!sandbox.IsWorldPlaying());
     JET_CHECK(sandbox.CurrentWorldId().Value() == 0);
-    JET_CHECK(graphics.destroyedPipelines == 2);
-    JET_CHECK(graphics.destroyedBuffers == 1);
+
+    sandbox.OnShutdown();
+    JET_CHECK(!sandbox.IsWorldPlaying());
 }
 
 } // namespace

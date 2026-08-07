@@ -38,19 +38,6 @@ public:
     void OnWorldClosing(World::World&) noexcept override {
         gObservation->events.emplace_back("OnWorldClosing");
     }
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        gObservation->events.emplace_back("OnRenderSurfaceLoaded");
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
-        gObservation->events.emplace_back("OnRenderFrame");
-        return Core::RuntimeResult::Success();
-    }
-    void OnRenderSurfaceUnloading(
-        const EngineRuntime::GameRenderSurfaceContext&) noexcept override {
-        gObservation->events.emplace_back("OnRenderSurfaceUnloading");
-    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         gObservation->events.emplace_back("OnTick");
         return Core::RuntimeResult::Success();

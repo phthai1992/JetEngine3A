@@ -1,5 +1,6 @@
 #include "EngineRuntime.h"
 
+#include "BuiltinTriangle.h"
 #include "FrameTime.h"
 #include "LifecycleTransitionTable.h"
 #include "WorldContext.h"
@@ -70,7 +71,7 @@ public:
         }
 
         Record("Game.Init");
-        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(), graphics_});
+        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner()});
         if (!result) { return RollbackFailedInitialize(result); }
         gameInitialized_ = true;
         sessionState_ = SessionState::Initialized;
@@ -122,9 +123,12 @@ public:
         surfaceGeneration_ = surface.generation;
         surfaceState_ = SurfaceState::Loaded;
 
-        Record("Game.SurfaceLoaded");
-        result = gameInstance_->OnRenderSurfaceLoaded(GameRenderSurfaceContext{reason, surface_});
+        Record("BuiltinTriangle.SurfaceLoaded");
+        result = builtinTriangleLoaded_ ? builtinTriangle_.LoadSurface(surface_)
+                                        : builtinTriangle_.Initialize(graphics_, surface_);
         if (!result) { return CleanupFailure(result); }
+        builtinTriangleLoaded_ = true;
+        (void)reason;
         Record("LoadRenderSurface.Complete");
         return Core::RuntimeResult::Success();
     }
@@ -199,14 +203,13 @@ public:
         if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
         Record("Graphics.AcquireFrame");
 
-        GameRenderContext renderContext{frame};
-        auto result = gameInstance_->OnRenderFrame(renderContext);
+        auto result = builtinTriangle_.Render(frame);
         if (!result) {
             graphics_.DiscardFrame(frame);
             ClearPhase();
             return result;
         }
-        Record("Game.RenderFrame");
+        Record("BuiltinTriangle.RenderFrame");
 
         EnterPhase(FramePhase::Present);
         result = graphics_.SubmitFrame(frame);
@@ -254,10 +257,8 @@ public:
 
         const bool shutdown = EndsRuntimeSession(reason);
         Record("UnloadRenderSurface.Begin");
-        if (gameInstance_) {
-            Record("Game.SurfaceUnloading");
-            gameInstance_->OnRenderSurfaceUnloading(GameRenderSurfaceContext{reason, surface_});
-        }
+        Record("BuiltinTriangle.SurfaceUnloading");
+        builtinTriangle_.UnloadSurface(surface_.generation);
         if (!shutdown || !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
             auto result = graphics_.WaitIdle();
@@ -287,6 +288,8 @@ public:
         gameInstance_.reset();
         gameInitialized_ = false;
         if (graphicsInitialized_) {
+            builtinTriangle_.Shutdown();
+            builtinTriangleLoaded_ = false;
             Record("EngineServices.Finalize");
             graphics_.Shutdown();
             graphicsInitialized_ = false;
@@ -431,6 +434,7 @@ private:
     GameInstanceFactory factory_ = nullptr;
     GameInstancePtr gameInstance_;
     WorldContext worldContext_;
+    Private::BuiltinTriangle builtinTriangle_;
     GraphicsRHI::RenderSurfaceDesc surface_{};
     RuntimeSessionGeneration sessionGeneration_ = 0;
     std::uint64_t surfaceGeneration_ = 0;
@@ -453,6 +457,7 @@ private:
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
     bool paused_ = false;
+    bool builtinTriangleLoaded_ = false;
 };
 
 EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,

@@ -29,15 +29,6 @@ public:
         return Core::RuntimeResult::Success();
     }
     void OnWorldClosing(World::World&) noexcept override {}
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void OnRenderSurfaceUnloading(const EngineRuntime::GameRenderSurfaceContext&) noexcept override {
-    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         return Core::RuntimeResult::Success();
     }
@@ -70,12 +61,14 @@ public:
     }
     void UnloadRenderSurface(std::uint64_t) noexcept override { activeSurfaceGeneration = 0; }
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle&) override {
+                                     GraphicsRHI::BufferHandle& outBuffer) override {
+        outBuffer = GraphicsRHI::BufferHandle{1, 1};
         return Core::RuntimeResult::Success();
     }
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle&) override {
+                                               GraphicsRHI::PipelineHandle& outPipeline) override {
+        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
         return Core::RuntimeResult::Success();
     }
     void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}

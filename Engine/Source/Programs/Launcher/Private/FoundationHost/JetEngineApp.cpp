@@ -137,6 +137,7 @@ public:
         if (runtime_) {
             if (lifecyclePolicy_.CanDraw()) {
                 (void)lifecyclePolicy_.BeginSurfaceUnload();
+                RecordWorldCloseBeforeShutdown();
                 (void)runtime_->BeginShutdown();
                 const auto unload = runtime_->UnloadRenderSurface(Application::ReloadReason::Shutdown);
                 RecordLifecycle("surface.unload", "Shutdown",
@@ -227,6 +228,7 @@ public:
         }
         (void)lifecyclePolicy_.BeginSurfaceUnload();
         if (reason == Application::ReloadReason::Shutdown) {
+            RecordWorldCloseBeforeShutdown();
             (void)runtime_->BeginShutdown();
             Record("Game.Stop");
             Record("BeginShutdown");

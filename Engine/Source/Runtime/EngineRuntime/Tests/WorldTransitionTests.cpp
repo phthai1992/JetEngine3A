@@ -50,15 +50,6 @@ public:
         gObservation->events.push_back({WorldEvent::Kind::Closing, world.Id().Value()});
     }
 
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void OnRenderSurfaceUnloading(const EngineRuntime::GameRenderSurfaceContext&) noexcept override {
-    }
     void OnShutdown() noexcept override {}
 };
 

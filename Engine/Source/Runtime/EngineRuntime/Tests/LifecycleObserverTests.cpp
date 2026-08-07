@@ -22,8 +22,6 @@ struct LifecycleObservation final {
     EngineRuntime::RuntimeSessionGeneration sessionGeneration = 0;
     World::WorldId worldId{0};
     std::uint64_t inputSequence = 0;
-    bool renderFrameWasValid = false;
-    bool worldClosedBeforeSurfaceUnloadCallback = false;
 };
 
 LifecycleObservation* gObservation = nullptr;
@@ -166,13 +164,6 @@ public:
 
     void OnWorldClosing(World::World&) noexcept override {
         observation_.events.emplace_back("World.Closing");
-        worldClosed_ = true;
-    }
-
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        observation_.events.emplace_back("Game.SurfaceLoaded");
-        return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
@@ -181,24 +172,10 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext& context) override {
-        observation_.events.emplace_back("Game.RenderFrame");
-        observation_.renderFrameWasValid = context.frame.IsValid();
-        return Core::RuntimeResult::Success();
-    }
-
-    void OnRenderSurfaceUnloading(
-        const EngineRuntime::GameRenderSurfaceContext& context) noexcept override {
-        observation_.events.emplace_back("Game.SurfaceUnloading");
-        observation_.worldClosedBeforeSurfaceUnloadCallback =
-            context.reason == Application::ReloadReason::Shutdown && worldClosed_;
-    }
-
     void OnShutdown() noexcept override { observation_.events.emplace_back("Game.Shutdown"); }
 
 private:
     LifecycleObservation& observation_;
-    bool worldClosed_ = false;
 };
 
 EngineRuntime::GameInstancePtr CreateLifecycleObserverInstance() {
@@ -239,22 +216,22 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
     JET_CHECK(observation.sessionGeneration == 17);
     JET_CHECK(observation.worldId.Value() != 0);
     JET_CHECK(observation.inputSequence == 9);
-    JET_CHECK(observation.renderFrameWasValid);
-    JET_CHECK(observation.worldClosedBeforeSurfaceUnloadCallback);
 
+    // Rendering is engine-owned (BuiltinTriangle) since 004's US6: the game
+    // observes World and Tick events only, never surface/frame events --
+    // those show up here only through the graphics device's own
+    // instrumentation (Graphics.SurfaceLoad/AcquireFrame/SubmitFrame/
+    // SurfaceUnload), not through any Game.* callback.
     const std::vector<const char*> requiredOrder = {
         "Graphics.Initialize",
         "Game.Init",
         "World.Opening",
         "Graphics.SurfaceLoad",
-        "Game.SurfaceLoaded",
         "Game.Tick",
         "Graphics.AcquireFrame",
-        "Game.RenderFrame",
         "Graphics.SubmitFrame",
         "Graphics.WaitIdle",
         "World.Closing",
-        "Game.SurfaceUnloading",
         "Graphics.SurfaceUnload",
         "Game.Shutdown",
         "Game.InstanceDestroyed",

@@ -1,9 +1,9 @@
 #include "TestFramework.h"
 
+#include "BuiltinTriangle.h"
 #include "FrameContext.h"
 #include "ICommandList.h"
 #include "IGraphicsDevice.h"
-#include "TriangleRenderer.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -126,14 +126,14 @@ public:
     bool receivedInitialData{false};
 };
 
-JET_TEST("TriangleRenderer records clear, bindings, and a three-vertex draw in order")
+JET_TEST("BuiltinTriangle records clear, bindings, and a three-vertex draw in order")
 {
     FakeGraphicsDevice graphics;
-    Sandbox::Private::TriangleRenderer renderer;
+    EngineRuntime::Private::BuiltinTriangle triangle;
     const GraphicsRHI::RenderSurfaceDesc surface{
         1280, 720, GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm, 2, 1};
 
-    JET_CHECK(renderer.Initialize(graphics, surface));
+    JET_CHECK(triangle.Initialize(graphics, surface));
     JET_CHECK(graphics.bufferDesc.IsValid());
     JET_CHECK(graphics.pipelineDesc.IsValid());
     JET_CHECK(graphics.receivedInitialData);
@@ -142,7 +142,7 @@ JET_TEST("TriangleRenderer records clear, bindings, and a three-vertex draw in o
     const GraphicsRHI::RenderTargetHandle renderTarget{3, 1};
     GraphicsRHI::FrameContext frame{surface.generation, 1, &commandList, renderTarget};
 
-    JET_CHECK(renderer.Render(frame));
+    JET_CHECK(triangle.Render(frame));
     JET_CHECK(commandList.records.size() == 4);
     JET_CHECK(commandList.records[0].command == RecordedCommand::ClearRenderTarget);
     JET_CHECK(commandList.records[0].renderTarget == renderTarget);
@@ -155,8 +155,8 @@ JET_TEST("TriangleRenderer records clear, bindings, and a three-vertex draw in o
     JET_CHECK(commandList.records[3].vertexCount == 3);
     JET_CHECK(commandList.records[3].firstVertex == 0);
 
-    renderer.UnloadSurface(surface.generation);
-    renderer.Shutdown();
+    triangle.UnloadSurface(surface.generation);
+    triangle.Shutdown();
 }
 
 } // namespace

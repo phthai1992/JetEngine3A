@@ -22,15 +22,6 @@ public:
         return Core::RuntimeResult::Success();
     }
     void OnWorldClosing(World::World&) noexcept override {}
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void OnRenderSurfaceUnloading(const EngineRuntime::GameRenderSurfaceContext&) noexcept override {
-    }
     void OnShutdown() noexcept override {}
 };
 

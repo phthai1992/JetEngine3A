@@ -100,6 +100,7 @@
             Sources = @(
                 'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
                 'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
+                'Engine/Source/Runtime/EngineRuntime/Private/BuiltinTriangle.cpp'
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
@@ -151,13 +152,11 @@
             Name = 'Sandbox'
             Type = 'StaticLibrary'
             Sources = @(
-                'Projects/Sandbox/Source/Sandbox/Private/TriangleRenderer.cpp'
-                'Projects/Sandbox/Source/Sandbox/Private/SandboxGameModule.cpp'
+                'Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp'
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
-                'Engine/Source/Runtime/GraphicsRHI/Public'
                 'Engine/Source/Runtime/World/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Projects/Sandbox/Source/Sandbox/Public'

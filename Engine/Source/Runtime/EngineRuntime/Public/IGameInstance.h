@@ -15,10 +15,6 @@ namespace JetEngine::World {
 class World;
 } // namespace JetEngine::World
 
-namespace JetEngine::GraphicsRHI {
-class IGraphicsDevice;
-} // namespace JetEngine::GraphicsRHI
-
 namespace JetEngine::EngineRuntime {
 
 class EngineRuntime;
@@ -26,11 +22,10 @@ class EngineRuntime;
 // Borrowed for the play session's whole life (OnInit..OnShutdown); must not be
 // destroyed or retained beyond it. `engine` exists so a game can request a
 // World transition (EngineRuntime::RequestOpenWorld) from inside its own
-// callbacks. `graphicsDevice` is TEMPORARY -- see IGameInstance below.
+// callbacks.
 struct GameInstanceContext final {
     RuntimeSessionGeneration sessionGeneration = 0;
     EngineRuntime& engine;
-    GraphicsRHI::IGraphicsDevice& graphicsDevice;
 };
 
 // Borrowed for one OnTick callback only.
@@ -43,12 +38,10 @@ struct GameUpdateContext final {
 // every World the game opens and is the only place where state that must
 // survive a World change may be stored. A game must not create, destroy, or
 // sequence a World itself, and must not assume a World exists at any given
-// moment -- CurrentWorld() may be null.
-//
-// TEMPORARY: OnRenderSurfaceLoaded, OnRenderFrame, and OnRenderSurfaceUnloading,
-// and the graphics device in GameInstanceContext, are removed from this
-// contract once a Renderer module exists (roadmap 003.21-003.22); until then
-// the sample content is drawn through this seam. See EngineRuntime/README.md.
+// moment -- CurrentWorld() may be null. This contract exposes no graphics
+// device, frame, command-recording, or presentation-surface type; rendering
+// is an engine concern (see EngineRuntime/README.md for the sample's
+// temporary built-in path).
 class IGameInstance {
 public:
     virtual ~IGameInstance() = default;
@@ -88,12 +81,6 @@ public:
     // Once, during final teardown, after the last World is destroyed. Must be
     // idempotent.
     virtual void OnShutdown() noexcept = 0;
-
-    // TEMPORARY graphics members. See the class comment above.
-    [[nodiscard]] virtual Core::RuntimeResult OnRenderSurfaceLoaded(
-        const GameRenderSurfaceContext& context) = 0;
-    [[nodiscard]] virtual Core::RuntimeResult OnRenderFrame(GameRenderContext& context) = 0;
-    virtual void OnRenderSurfaceUnloading(const GameRenderSurfaceContext& context) noexcept = 0;
 
 protected:
     IGameInstance() = default;
