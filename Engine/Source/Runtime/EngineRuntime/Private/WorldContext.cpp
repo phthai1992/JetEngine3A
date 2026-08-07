@@ -5,6 +5,20 @@
 #include <utility>
 
 namespace JetEngine::EngineRuntime {
+namespace {
+
+// Process-wide, not per-WorldContext: a World's identity must stay unique
+// even across a full engine-session reset, which destroys the owning
+// WorldContext and EngineRuntime and constructs new ones (see the Windows
+// device-reset session restart in Docs/Architecture/04-runtime-lifecycle.md).
+// Single-threaded by design, so a plain static is sufficient -- see the
+// threading policy in the same document.
+World::WorldId NextProcessWorldId() {
+    static std::uint64_t nextValue = 1;
+    return World::WorldId{nextValue++};
+}
+
+} // namespace
 
 Core::RuntimeResult WorldContext::RequestOpenWorld(World::WorldDesc desc) {
     if (!desc.IsUsable()) {
@@ -25,8 +39,7 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
 
     // Step 4: create the replacement; the world generation advances only on
     // a successful open, so this candidate generation is provisional.
-    const World::WorldId id = nextWorldId_;
-    nextWorldId_ = World::WorldId{nextWorldId_.Value() + 1};
+    const World::WorldId id = NextProcessWorldId();
     auto world = std::make_unique<World::World>(id, generation_ + 1);
 
     // Step 5: ask the play session to populate it.

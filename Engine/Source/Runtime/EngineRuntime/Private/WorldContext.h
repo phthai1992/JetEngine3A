@@ -58,7 +58,6 @@ private:
     std::unique_ptr<World::World> world_;
     std::optional<World::WorldDesc> pendingRequest_;
     World::WorldGeneration generation_ = 0;
-    World::WorldId nextWorldId_{1};
 };
 
 } // namespace JetEngine::EngineRuntime

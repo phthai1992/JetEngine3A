@@ -4,7 +4,7 @@
 
 - Maturity: required rules
 - Scope: all source modules
-- Last reviewed: 2026-08-06
+- Last reviewed: 2026-08-07
 
 ## Allowed direction
 
@@ -61,6 +61,12 @@ This is a simplified ordering. A module may skip layers and use an approved lowe
 15. Android build metadata and tooling are opt-in under
     `Scripts/Build/Android/**`. Windows generation and build code must not import
     that manifest, probe Android/JDK/NDK/Gradle tools, or require their variables.
+16. A test-only host (for example `Engine/Tests/HeadlessHost`) must drive a
+    module through only its public contracts and must never link into a
+    shipping target. `Tests/Architecture/verify-foundation-boundary.ps1`
+    enforces this by reading the build manifests directly and failing if a
+    shipping target's `Sources` reference a test-only host or its test
+    doubles (for example `NullGraphicsDevice`).
 
 ## The Forge boundary
 

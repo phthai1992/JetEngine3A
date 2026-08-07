@@ -2,10 +2,10 @@
 
 ## Document metadata
 
-- Status: Proposed
-- Maturity: Concept
+- Status: Accepted
+- Maturity: Implemented (004-core-lifecycle-architecture)
 - Scope: `EngineRuntime`, the World lifetime seat, and the game-side entry contract
-- Last reviewed: 2026-08-06
+- Last reviewed: 2026-08-07
 - Related modules: `EngineRuntime`, `Core`, `Application`, `GameFramework`, `Launcher/FoundationHost`
 - Related ADRs: ADR-0001, ADR-0004, ADR-0005; requires new ADR-0007 and ADR-0008
 - Supersedes in part: the lifetime assumptions in `04-runtime-lifecycle.md`
@@ -376,6 +376,11 @@ sequenceDiagram
 The frame becomes a named sequence with stated invariants. This is the extension
 point that makes a subsystem framework additive later.
 
+> As implemented, `PreTick` and `PostTick` below are named `WorldTransition` and
+> `DeferredRelease` (`EngineRuntime/Public/FramePhase.h`) — clearer names for the
+> same two invariants. See [04-runtime-lifecycle.md](04-runtime-lifecycle.md) for
+> the authoritative, current phase list and names.
+
 | Phase | Runs | Invariant |
 |---|---|---|
 | `BeginFrame` | advance clock, apply dilation/pause, bump `tickIndex` | no gameplay state changes |
@@ -547,3 +552,4 @@ are the substance and depend on ADR-0007. Step 12 depends on ADR-0008.
 | Date | Change | Author |
 |---|---|---|
 | 2026-08-06 | Initial proposal | — |
+| 2026-08-07 | Accepted. Implemented in full by 004-core-lifecycle-architecture (US1-US6): ADR-0007 accepted and the `World` container moved to `Engine/Source/Runtime/World`; `SessionState`/`SurfaceState` split with a data-driven transition table; the nine frame phases shipped as `BeginFrame, Input, WorldTransition, Tick, DeferredRelease, Extract, Render, Present, EndFrame` (`PreTick`/`PostTick` above renamed `WorldTransition`/`DeferredRelease`); `IGameInstance` replaced `IGameRuntimeClient` and is free of every graphics/frame/surface type, with the sample triangle carried temporarily by `EngineRuntime::Private::BuiltinTriangle` pending the `Renderer` module; a `HeadlessHost` proves the full lifecycle runs with no GPU. ADR-0008 (the object model) remains unwritten and out of scope for this feature. | Thai Pham |

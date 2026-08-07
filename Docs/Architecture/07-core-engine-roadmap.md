@@ -5,7 +5,7 @@
 - Maturity: proposed implementation roadmap
 - Scope: next core-engine vertical slice after Windows/Android lifecycle support
 - Foundation policy: reuse The Forge capabilities instead of rebuilding equivalent systems
-- Last reviewed: 2026-08-05
+- Last reviewed: 2026-08-07
 
 This document divides the next core-engine work into small, independently
 buildable and testable steps. It is a roadmap, not an accepted architecture
@@ -17,11 +17,11 @@ supersede that rule through an ADR.
 | Area | Current state |
 |---|---|
 | Windows and Android hosts | Implemented |
-| Runtime and presentation-surface lifecycle | Implemented and validation-backed |
-| Raw input snapshot | Implemented |
+| Runtime and presentation-surface lifecycle | Implemented and validation-backed; three lifetime tiers (`EngineRuntime`/`IGameInstance`/`World`), two independent state axes, and nine named frame phases (004-core-lifecycle-architecture) |
+| Raw input snapshot | `InputSnapshot` contract type only. The production host constructs an empty snapshot every tick and does not yet translate real platform keyboard/mouse/pointer events into it (`JetEngineApp.cpp::Update`) |
 | GraphicsRHI | Basic vertex buffer, pipeline, frame, and draw contracts implemented |
 | ForgeBackend | Windows D3D12 and Android Vulkan surface integration implemented |
-| `World` | Stable identity and `BeginPlay`/`EndPlay` only |
+| `World` | Engine-owned module (moved from Framework per ADR-0007). Stable identity, `WorldPhase`, `BeginPlay`/`Tick`/`EndPlay`, and a deferred-release queue exercised only by a synthetic test token — no object model yet |
 | Public math foundation | ADR-0006 and Constitution 3.0.0 accepted; gateway implementation gated on synchronized governance/boundary validation |
 | Entity and transform storage | Not implemented |
 | RenderCore and Renderer | Planned only |
@@ -152,6 +152,17 @@ the raw memory of SIMD-aligned math types.
 Done when the same conventions pass on Windows/SSE and Android/NEON.
 
 ## Sequence 2: add World entities and transforms
+
+> **Superseded pending ADR-0008 (2026-08-07).** Items 003.06-003.13 describe
+> one specific object model (a generation-checked `EntityId` with an implicit
+> per-entity `TransformComponent`) without an accepted decision on Actor/Component
+> vs. entity storage — the choice the design in
+> [08-core-lifecycle-design.md](08-core-lifecycle-design.md) explicitly deferred
+> to ADR-0008 (see that document's migration-plan step 2 and its `World`'s
+> `ReleaseToken` production seam, which stands in for whatever this ADR
+> chooses). Do not implement 003.06-003.13 as written until ADR-0008 is
+> accepted; the accepted object model may replace this sequence outright
+> rather than refine it.
 
 ### 003.06 Add `EntityId`
 
