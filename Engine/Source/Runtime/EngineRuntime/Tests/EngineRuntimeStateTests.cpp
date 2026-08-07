@@ -12,17 +12,29 @@ using namespace JetEngine;
 
 std::vector<std::string>* gOrder = nullptr;
 
-class FakeGame final : public EngineRuntime::IGameRuntimeClient {
+class FakeGame final : public EngineRuntime::IGameInstance {
 public:
-    Core::RuntimeResult OnStart(const EngineRuntime::GameStartupContext&) override {
-        if (gOrder) { gOrder->push_back("Game.Start"); }
+    Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
+        if (gOrder) { gOrder->push_back("Game.Init"); }
         return Core::RuntimeResult::Success();
+    }
+    World::WorldDesc StartupWorld() const override {
+        World::WorldDesc desc;
+        desc.name = "Startup";
+        return desc;
+    }
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+        if (gOrder) { gOrder->push_back("World.Opening"); }
+        return Core::RuntimeResult::Success();
+    }
+    void OnWorldClosing(World::World&) noexcept override {
+        if (gOrder) { gOrder->push_back("World.Closing"); }
     }
     Core::RuntimeResult OnRenderSurfaceLoaded(
         const EngineRuntime::GameRenderSurfaceContext&) override {
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult OnTick(const EngineRuntime::GameTickContext&) override {
+    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
@@ -32,12 +44,12 @@ public:
         const EngineRuntime::GameRenderSurfaceContext&) noexcept override {
         if (gOrder) { gOrder->push_back("Game.SurfaceUnloading"); }
     }
-    void OnStop() noexcept override {
-        if (gOrder) { gOrder->push_back("Game.Stop"); }
+    void OnShutdown() noexcept override {
+        if (gOrder) { gOrder->push_back("Game.Shutdown"); }
     }
 };
 
-EngineRuntime::GameRuntimeClientPtr CreateFakeGame() {
+EngineRuntime::GameInstancePtr CreateFakeGame() {
     return std::make_unique<FakeGame>();
 }
 
@@ -89,13 +101,15 @@ GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
 JET_TEST("EngineRuntime accepts the basic initialize run shutdown path") {
     FakeGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 7);
-    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Constructed);
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Constructed);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
-    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Initialized);
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
+    JET_CHECK(runtime.CanTick());
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface()));
-    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Running);
+    JET_CHECK(runtime.Surface() == EngineRuntime::SurfaceState::Loaded);
+    JET_CHECK(runtime.CanRender());
     JET_CHECK(runtime.FinalizeShutdown());
-    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Terminated);
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Terminated);
 }
 
 JET_TEST("EngineRuntime rejects a surface load before initialization") {
@@ -115,7 +129,7 @@ JET_TEST("EngineRuntime finalization is idempotent") {
     JET_CHECK(graphics.shutdownCalls == 1);
 }
 
-JET_TEST("EngineRuntime stops game before releasing the surface on full shutdown") {
+JET_TEST("EngineRuntime stops the game before releasing the surface on full shutdown") {
     std::vector<std::string> order;
     gOrder = &order;
     FakeGraphics graphics;
@@ -125,11 +139,11 @@ JET_TEST("EngineRuntime stops game before releasing the surface on full shutdown
     JET_CHECK(runtime.BeginShutdown());
     JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Shutdown));
     JET_CHECK(runtime.FinalizeShutdown());
-    const auto gameStop = std::find(order.begin(), order.end(), "Game.Stop");
+    const auto worldClosing = std::find(order.begin(), order.end(), "World.Closing");
     const auto surfaceUnload = std::find(order.begin(), order.end(), "Graphics.SurfaceUnload");
-    JET_CHECK(gameStop != order.end());
+    JET_CHECK(worldClosing != order.end());
     JET_CHECK(surfaceUnload != order.end());
-    JET_CHECK(gameStop < surfaceUnload);
+    JET_CHECK(worldClosing < surfaceUnload);
     gOrder = nullptr;
 }
 

@@ -85,23 +85,31 @@
             UsesFoundationMath = $true
         }
         @{
-            Name = 'GameFramework'
+            Name = 'World'
             Type = 'StaticLibrary'
-            Sources = @('Framework/Source/GameFramework/Private/World.cpp')
-            Includes = @('Framework/Source/GameFramework/Public')
+            Sources = @('Engine/Source/Runtime/World/Private/World.cpp')
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/Application/Public'
+                'Engine/Source/Runtime/World/Public'
+            )
         }
         @{
             Name = 'JetEngineRuntime'
             Type = 'StaticLibrary'
-            Sources = @('Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp')
+            Sources = @(
+                'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
+                'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
+            )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/World/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Engine/Source/Runtime/EngineRuntime/Private'
             )
-            References = @('JetEngineCore'; 'GameFramework')
+            References = @('JetEngineCore'; 'World')
         }
         @{
             Name = 'ForgeBackend'
@@ -150,12 +158,12 @@
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/World/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
-                'Framework/Source/GameFramework/Public'
                 'Projects/Sandbox/Source/Sandbox/Public'
                 'Projects/Sandbox/Source/Sandbox/Private'
             )
-            References = @('JetEngineCore'; 'GameFramework'; 'JetEngineRuntime')
+            References = @('JetEngineCore'; 'World'; 'JetEngineRuntime')
         }
         @{
             Name = 'JetEngineSandbox'
@@ -171,9 +179,9 @@
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/World/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Engine/Source/Runtime/ForgeBackend/Public'
-                'Framework/Source/GameFramework/Public'
                 'Projects/Sandbox/Source/Sandbox/Public'
                 'Engine/Source/Programs/Launcher/Private'
                 'Engine/Source/Programs/Launcher/Private/FoundationHost'
@@ -181,7 +189,7 @@
             )
             References = @(
                 'JetEngineCore'
-                'GameFramework'
+                'World'
                 'JetEngineRuntime'
                 'ForgeBackend'
                 'Sandbox'

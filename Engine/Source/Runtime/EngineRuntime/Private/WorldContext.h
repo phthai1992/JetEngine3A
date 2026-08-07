@@ -1,0 +1,64 @@
+#pragma once
+
+#include "IGameInstance.h"
+#include "RuntimeResult.h"
+#include "World.h"
+#include "WorldDesc.h"
+#include "WorldId.h"
+
+#include <memory>
+#include <optional>
+
+namespace JetEngine::Application {
+struct FrameTime;
+} // namespace JetEngine::Application
+
+namespace JetEngine::EngineRuntime {
+
+// Engine-private World slot. Holds the current World, at most one pending
+// transition request, and the World generation counter. A transition is
+// applied entirely within one ApplyPendingTransition call, per the six-step
+// protocol in Docs/Architecture/Decisions/0007-engine-owned-world-lifetime.md
+// and contracts/world-lifetime-contract.md. The play session object is never
+// touched by any step other than the named notification calls.
+class WorldContext final {
+public:
+    // Records a request; never applies immediately. A second request recorded
+    // before the pending one is applied replaces it. Callers are expected to
+    // have already gated this call against SessionState (see
+    // LifecycleTransitionTable) -- this method only validates the descriptor.
+    [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
+
+    [[nodiscard]] bool HasPendingRequest() const noexcept { return pendingRequest_.has_value(); }
+    [[nodiscard]] const World::WorldDesc* PendingRequest() const noexcept {
+        return pendingRequest_ ? &*pendingRequest_ : nullptr;
+    }
+
+    // Applies the pending request, if any, entirely within this call: end play
+    // on the current World, notify closing, destroy it, create the
+    // replacement, populate it, begin play. `gameInstance` is borrowed for the
+    // call only. A no-op, successful call when no request is pending.
+    [[nodiscard]] Core::RuntimeResult ApplyPendingTransition(IGameInstance& gameInstance);
+
+    // Ends play on and destroys the current World without opening a
+    // replacement. Safe to call with no current World.
+    void CloseCurrentWorld(IGameInstance& gameInstance) noexcept;
+
+    // Pass-through to the engine-only World operations, safe to call with no
+    // current World. EngineRuntime is not a friend of World; only WorldContext
+    // is, so the Tick and DeferredRelease phases route through here.
+    void TickCurrentWorld(const Application::FrameTime& time);
+    void FlushCurrentWorldRelease();
+
+    [[nodiscard]] World::World* CurrentWorld() noexcept { return world_.get(); }
+    [[nodiscard]] const World::World* CurrentWorld() const noexcept { return world_.get(); }
+    [[nodiscard]] World::WorldGeneration Generation() const noexcept { return generation_; }
+
+private:
+    std::unique_ptr<World::World> world_;
+    std::optional<World::WorldDesc> pendingRequest_;
+    World::WorldGeneration generation_ = 0;
+    World::WorldId nextWorldId_{1};
+};
+
+} // namespace JetEngine::EngineRuntime

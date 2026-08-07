@@ -19,9 +19,10 @@ class IGraphicsDevice;
 
 namespace JetEngine::EngineRuntime {
 
-// RuntimeSession transitions are owned by EngineRuntime and occur only on the
-// application main thread. Game clients observe callbacks; they never drive this state.
-enum class RuntimeSessionState : std::uint8_t {
+// Session readiness. Says nothing about the presentation surface: a Running
+// session may have no drawable surface at all. Transitions are owned by
+// EngineRuntime and occur only on the application main thread.
+enum class SessionState : std::uint8_t {
     Constructed,
     Initialized,
     Running,
@@ -29,34 +30,39 @@ enum class RuntimeSessionState : std::uint8_t {
     Terminated,
 };
 
-// A generation identifies one complete game/runtime session. It changes after a
-// full host reset, but remains stable across resize and render-target reloads.
+// Presentation-surface readiness. Independent of SessionState; no operation may
+// infer one axis from the other.
+enum class SurfaceState : std::uint8_t {
+    None,   // no window bound
+    Bound,  // window bound, no GPU surface resources
+    Loaded, // drawable
+};
+
+[[nodiscard]] constexpr bool CanTick(SessionState session) noexcept {
+    return session == SessionState::Running;
+}
+
+[[nodiscard]] constexpr bool CanRender(SessionState session, SurfaceState surface) noexcept {
+    return CanTick(session) && surface == SurfaceState::Loaded;
+}
+
+// A generation identifies one complete engine session. It changes after a full
+// host reset, but remains stable across resize, render-target reloads, and
+// World transitions.
 using RuntimeSessionGeneration = std::uint64_t;
-
-struct GameStartupContext final {
-    RuntimeSessionGeneration sessionGeneration = 0;
-    // Borrowed for the client's complete OnStart..OnStop interval. The client may
-    // use public RHI contracts but must not destroy or retain the device afterward.
-    GraphicsRHI::IGraphicsDevice& graphicsDevice;
-};
-
-// Input is immutable and borrowed for this callback only. frameNumber is monotonic
-// within one RuntimeSession; deltaTimeSeconds must be finite and non-negative.
-struct GameTickContext final {
-    std::uint64_t frameNumber;
-    double deltaTimeSeconds;
-    const Application::InputSnapshot& input;
-};
 
 // Both values are borrowed for one callback. A client must release resources for
 // the described surface before the corresponding unloading callback returns.
+// TEMPORARY: presentation-surface callbacks are removed from the game contract
+// once a Renderer module exists (see EngineRuntime/README.md).
 struct GameRenderSurfaceContext final {
     Application::ReloadReason reason;
     const GraphicsRHI::RenderSurfaceDesc& surface;
 };
 
-// The frame and its command list/target handles are valid only until this callback
-// returns. A client must not retain any address or handle borrowed through it.
+// The frame and its command list/target handles are valid only until this
+// callback returns. A client must not retain any address or handle borrowed
+// through it. TEMPORARY: see GameRenderSurfaceContext.
 struct GameRenderContext final {
     GraphicsRHI::FrameContext& frame;
 };

@@ -1,0 +1,35 @@
+#pragma once
+
+#include "ApplicationLaunchDesc.h"
+#include "EngineRuntime.h"
+#include "InputSnapshot.h"
+#include "NullGraphicsDevice.h"
+
+namespace JetEngine::Tests {
+
+// Test-only host proving EngineRuntime does not depend on the foundation
+// application host. Drives the complete lifecycle -- initialize, update,
+// shutdown -- using only public Engine contracts and a non-rendering graphics
+// stand-in, with no GPU and no windowing system. Must never link into a
+// shipping target.
+class HeadlessHost final {
+public:
+    HeadlessHost(EngineRuntime::GameInstanceFactory factory,
+                 EngineRuntime::RuntimeSessionGeneration sessionGeneration,
+                 EngineRuntime::RuntimeFailureInjection failureInjection =
+                     EngineRuntime::RuntimeFailureInjection());
+
+    [[nodiscard]] Core::RuntimeResult Initialize(const Application::ApplicationLaunchDesc& launch);
+    [[nodiscard]] Core::RuntimeResult Tick(double realDeltaSeconds,
+                                           const Application::InputSnapshot& input = {});
+    [[nodiscard]] Core::RuntimeResult Shutdown();
+
+    [[nodiscard]] EngineRuntime::EngineRuntime& Runtime() noexcept { return runtime_; }
+    [[nodiscard]] NullGraphicsDevice& Graphics() noexcept { return graphics_; }
+
+private:
+    NullGraphicsDevice graphics_;
+    EngineRuntime::EngineRuntime runtime_;
+};
+
+} // namespace JetEngine::Tests

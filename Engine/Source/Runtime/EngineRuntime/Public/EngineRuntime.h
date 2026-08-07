@@ -2,27 +2,32 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "BuildConfig.h"
-#include "IGameRuntimeClient.h"
+#include "FramePhase.h"
+#include "IGameInstance.h"
 #include "IGraphicsDevice.h"
 #include "InputSnapshot.h"
 #include "ReloadReason.h"
 #include "RuntimeDiagnostic.h"
-#include "RuntimeLifecycleTypes.h"
 #include "RuntimeFailure.h"
+#include "RuntimeLifecycleTypes.h"
 #include "RuntimeResult.h"
+#include "World.h"
+#include "WorldDesc.h"
 
 #include <cstdint>
 #include <memory>
 
 namespace JetEngine::EngineRuntime {
 
-// Coordinates one runtime/game session. The private application host owns this
-// object and the referenced graphics device, both on the main thread. The game
-// client is created by the project factory and owned until FinalizeShutdown.
+// Coordinates one engine session: the play session (IGameInstance), the World
+// slot, frame phases, time, and calls into public graphics contracts. The
+// private application host owns this object and the referenced graphics
+// device, both on the main thread. The play session is created by the project
+// factory and owned until FinalizeShutdown; it survives every World this
+// engine session opens.
 class EngineRuntime final {
 public:
-    EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
-                  GameRuntimeClientFactory gameFactory,
+    EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, GameInstanceFactory gameFactory,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{});
     ~EngineRuntime();
@@ -33,16 +38,28 @@ public:
     [[nodiscard]] Core::RuntimeResult Initialize(const Application::ApplicationLaunchDesc& launch);
     [[nodiscard]] Core::RuntimeResult LoadRenderSurface(Application::ReloadReason reason,
                                                         GraphicsRHI::RenderSurfaceDesc surface);
-    [[nodiscard]] Core::RuntimeResult Tick(double deltaTimeSeconds,
+    [[nodiscard]] Core::RuntimeResult Tick(double realDeltaSeconds,
                                            const Application::InputSnapshot& input);
     [[nodiscard]] Core::RuntimeResult RenderFrame();
     [[nodiscard]] Core::RuntimeResult BeginShutdown();
     [[nodiscard]] Core::RuntimeResult UnloadRenderSurface(Application::ReloadReason reason);
     [[nodiscard]] Core::RuntimeResult FinalizeShutdown();
 
-    [[nodiscard]] RuntimeSessionState State() const noexcept;
+    // World -- the new operation. A request never applies immediately; it is
+    // applied at the start of the next frame's WorldTransition phase. A second
+    // request recorded before the pending one is applied replaces it.
+    [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
+    // Null between worlds and before the first successful open.
+    [[nodiscard]] World::World* CurrentWorld() noexcept;
+
+    [[nodiscard]] SessionState Session() const noexcept;
+    [[nodiscard]] SurfaceState Surface() const noexcept;
+    [[nodiscard]] bool CanTick() const noexcept;
+    [[nodiscard]] bool CanRender() const noexcept;
+
     [[nodiscard]] RuntimeSessionGeneration SessionGeneration() const noexcept;
     [[nodiscard]] std::uint64_t SurfaceGeneration() const noexcept;
+    // The identity of the current World, or 0 when no World is open.
     [[nodiscard]] std::uint64_t GameWorldId() const noexcept;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept;

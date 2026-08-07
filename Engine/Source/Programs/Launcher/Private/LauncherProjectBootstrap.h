@@ -5,13 +5,13 @@
 #if JETENGINE_ENABLE_AUTOMATION
 #include "AutomationOptions.h"
 #endif
-#include "IGameRuntimeClient.h"
+#include "IGameInstance.h"
 
 namespace JetEngine::Launcher::Private {
 
 struct LauncherProjectBootstrap final {
     Application::ApplicationLaunchDesc launch;
-    EngineRuntime::GameRuntimeClientFactory gameFactory = nullptr;
+    EngineRuntime::GameInstanceFactory gameFactory = nullptr;
 #if JETENGINE_ENABLE_AUTOMATION
     AutomationOptions automation;
 #endif

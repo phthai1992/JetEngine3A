@@ -1,5 +1,9 @@
 #include "EngineRuntime.h"
 
+#include "FrameTime.h"
+#include "LifecycleTransitionTable.h"
+#include "WorldContext.h"
+
 #include <cmath>
 #if JETENGINE_ENABLE_THREAD_VALIDATION
 #include <thread>
@@ -24,7 +28,7 @@ bool EndsRuntimeSession(Application::ReloadReason reason) noexcept {
 
 class EngineRuntime::Impl final {
 public:
-    Impl(GraphicsRHI::IGraphicsDevice& graphics, GameRuntimeClientFactory factory,
+    Impl(GraphicsRHI::IGraphicsDevice& graphics, GameInstanceFactory factory,
          RuntimeSessionGeneration generation, RuntimeFailureInjection failureInjection)
         : graphics_(graphics), factory_(factory), sessionGeneration_(generation),
           failureInjection_(failureInjection) {
@@ -32,7 +36,7 @@ public:
     }
 
     Core::RuntimeResult Initialize(const Application::ApplicationLaunchDesc& launch) {
-        if (auto result = ValidateCall("Initialize", RuntimeSessionState::Constructed); !result) {
+        if (auto result = ValidateOperation(LifecycleOperation::Initialize, "Initialize"); !result) {
             return result;
         }
         Record("Initialize.Begin");
@@ -54,21 +58,36 @@ public:
 
         if (!factory_) {
             return CleanupFailure(Core::RuntimeResult::Failure(
-                Core::RuntimeResultCode::GameFailure, "GameClient.Create",
-                "No game runtime client factory was supplied."));
+                Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
+                "No game instance factory was supplied."));
         }
-        client_ = factory_();
-        if (!client_) {
+        gameInstance_ = factory_();
+        if (!gameInstance_) {
             return CleanupFailure(Core::RuntimeResult::Failure(
-                Core::RuntimeResultCode::GameFailure, "GameClient.Create",
-                "The selected game factory returned no client."));
+                Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
+                "The selected game factory returned no instance."));
         }
 
-        Record("Game.Start");
-        result = client_->OnStart(GameStartupContext{sessionGeneration_, graphics_});
+        Record("Game.Init");
+        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(), graphics_});
         if (!result) { return CleanupFailure(result); }
-        gameStarted_ = true;
-        state_ = RuntimeSessionState::Initialized;
+        gameInitialized_ = true;
+        sessionState_ = SessionState::Initialized;
+
+        World::WorldDesc startupWorld = gameInstance_->StartupWorld();
+        if (!startupWorld.IsUsable()) {
+            return CleanupFailure(Core::RuntimeResult::Failure(
+                Core::RuntimeResultCode::InvalidArgument, "StartupWorld",
+                "The startup world descriptor is not usable."));
+        }
+        result = worldContext_.RequestOpenWorld(std::move(startupWorld));
+        if (!result) { return CleanupFailure(result); }
+        Record("WorldTransition.Begin", Core::DiagnosticOutcome::Success, nullptr,
+               FramePhase::WorldTransition);
+        result = worldContext_.ApplyPendingTransition(*gameInstance_);
+        if (!result) { return CleanupFailure(result); }
+
+        sessionState_ = SessionState::Running;
         Record("Initialize.Complete");
         return Core::RuntimeResult::Success();
     }
@@ -81,9 +100,11 @@ public:
                    "Surface has zero drawable extent.");
             return Core::RuntimeResult::Success();
         }
-        if (state_ != RuntimeSessionState::Initialized || surface.generation == 0 ||
-            surface.generation <= surfaceGeneration_) {
-            return Invalid("LoadRenderSurface", "Initialized with a newer non-zero surface generation");
+        if (!IsTransitionAllowed(LifecycleOperation::LoadRenderSurface, sessionState_,
+                                 surfaceState_) ||
+            surface.generation == 0 || surface.generation <= surfaceGeneration_) {
+            return Invalid("LoadRenderSurface",
+                           "Initialized or Running, with a newer non-zero surface generation");
         }
         Record("LoadRenderSurface.Begin");
         if (ConsumeFailure(RuntimeFailureStage::LoadRenderSurface)) {
@@ -97,95 +118,126 @@ public:
         if (!result) { return CleanupFailure(result); }
         surface_ = surface;
         surfaceGeneration_ = surface.generation;
-        surfaceLoaded_ = true;
+        surfaceState_ = SurfaceState::Loaded;
 
         Record("Game.SurfaceLoaded");
-        result = client_->OnRenderSurfaceLoaded(GameRenderSurfaceContext{reason, surface_});
+        result = gameInstance_->OnRenderSurfaceLoaded(GameRenderSurfaceContext{reason, surface_});
         if (!result) { return CleanupFailure(result); }
-        state_ = RuntimeSessionState::Running;
         Record("LoadRenderSurface.Complete");
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult Tick(double deltaTime, const Application::InputSnapshot& input) {
-        if (auto result = ValidateCall("Tick", RuntimeSessionState::Running); !result) { return result; }
-        if (!std::isfinite(deltaTime) || deltaTime < 0.0) {
+    Core::RuntimeResult Tick(double realDeltaSeconds, const Application::InputSnapshot& input) {
+        if (auto result = ValidateOperation(LifecycleOperation::Tick, "Tick"); !result) {
+            return result;
+        }
+        if (!std::isfinite(realDeltaSeconds) || realDeltaSeconds < 0.0) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Tick",
                                                 "Delta time must be finite and non-negative.");
         }
-        Record("InputSnapshot");
-        Record("Game.Tick");
-        auto result = client_->OnTick(GameTickContext{frameNumber_, deltaTime, input});
-        if (!result) { (void)BeginShutdown(); }
-        return result;
+        Record("BeginFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::BeginFrame);
+        Record("InputSnapshot", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Input);
+
+        auto transition = worldContext_.ApplyPendingTransition(*gameInstance_);
+        Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
+                                             : Core::DiagnosticOutcome::Failure,
+               transition ? nullptr : transition.Message().c_str(), FramePhase::WorldTransition);
+        if (!transition) { return transition; }
+
+        Application::FrameTime time{};
+        time.realDeltaSeconds = realDeltaSeconds;
+        time.deltaSeconds = realDeltaSeconds;
+        time.tickIndex = tickIndex_;
+        time.frameIndex = frameIndex_;
+        time.paused = false;
+        worldContext_.TickCurrentWorld(time);
+        if (const auto* world = worldContext_.CurrentWorld()) {
+            time.worldTimeSeconds = world->TimeSeconds();
+        }
+        Record("World.Tick", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Tick);
+        auto gameResult = gameInstance_->OnTick(GameUpdateContext{time, input});
+        Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
+                                       : Core::DiagnosticOutcome::Failure,
+               nullptr, FramePhase::Tick);
+        if (!gameResult) { (void)BeginShutdown(); return gameResult; }
+        ++tickIndex_;
+
+        worldContext_.FlushCurrentWorldRelease();
+        Record("DeferredRelease", Core::DiagnosticOutcome::Success, nullptr,
+               FramePhase::DeferredRelease);
+        return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult RenderFrame() {
         if (auto result = ValidateThread("RenderFrame"); !result) { return result; }
-        if (state_ != RuntimeSessionState::Running || !surfaceLoaded_ || !surface_.IsUsable()) {
-            Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped);
+        if (!(sessionState_ == SessionState::Running && surfaceState_ == SurfaceState::Loaded) ||
+            !surface_.IsUsable()) {
+            Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped, nullptr,
+                   FramePhase::Present);
             return Core::RuntimeResult::Success();
         }
 
-        Record("RenderExtraction");
+        Record("Extract", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Extract);
         GraphicsRHI::FrameContext frame;
-        const auto acquire = graphics_.AcquireFrame(frameNumber_, frame);
+        const auto acquire = graphics_.AcquireFrame(frameIndex_, frame);
         if (acquire.WasSkipped()) {
-            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped);
+            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped, nullptr,
+                   FramePhase::Present);
             return Core::RuntimeResult::Success();
         }
         if (!acquire.IsReady()) { return acquire.result; }
-        Record("FrameAcquire");
+        Record("Graphics.AcquireFrame", Core::DiagnosticOutcome::Success, nullptr,
+               FramePhase::Render);
 
         GameRenderContext renderContext{frame};
-        auto result = client_->OnRenderFrame(renderContext);
+        auto result = gameInstance_->OnRenderFrame(renderContext);
         if (!result) {
             graphics_.DiscardFrame(frame);
             (void)BeginShutdown();
             return result;
         }
-        Record("RenderCommands");
+        Record("Game.RenderFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Render);
         result = graphics_.SubmitFrame(frame);
         if (!result) { return result; }
-        Record("Submission");
-        ++frameNumber_;
+        Record("Present", Core::DiagnosticOutcome::Success, nullptr, FramePhase::Present);
+        ++frameIndex_;
+        Record("EndFrame", Core::DiagnosticOutcome::Success, nullptr, FramePhase::EndFrame);
         return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult BeginShutdown() {
         if (auto result = ValidateThread("BeginShutdown"); !result) { return result; }
-        if (state_ == RuntimeSessionState::Terminated || state_ == RuntimeSessionState::ShuttingDown) {
+        if (sessionState_ == SessionState::Terminated ||
+            sessionState_ == SessionState::ShuttingDown) {
             return Core::RuntimeResult::Success();
         }
 
-        state_ = RuntimeSessionState::ShuttingDown;
+        sessionState_ = SessionState::ShuttingDown;
         Record("BeginShutdown");
         Core::RuntimeResult result = Core::RuntimeResult::Success();
-        if (gameStarted_ && client_) {
+        if (gameInitialized_ && gameInstance_) {
             Record("Graphics.WaitIdle");
             result = graphics_.WaitIdle();
             graphicsIdleForShutdown_ = result.Succeeded();
-            Record("Game.Stop");
-            client_->OnStop();
-            gameStarted_ = false;
+            worldContext_.CloseCurrentWorld(*gameInstance_);
+            Record("World.Closed");
         }
         return result;
     }
 
     Core::RuntimeResult UnloadRenderSurface(Application::ReloadReason reason) {
         if (auto result = ValidateThread("UnloadRenderSurface"); !result) { return result; }
-        if (!surfaceLoaded_) { return Core::RuntimeResult::Success(); }
-
-        const bool shutdown = EndsRuntimeSession(reason);
-        if ((shutdown && state_ != RuntimeSessionState::ShuttingDown) ||
-            (!shutdown && state_ != RuntimeSessionState::Running)) {
-            return Invalid("UnloadRenderSurface", shutdown ? "ShuttingDown" : "Running");
+        if (surfaceState_ != SurfaceState::Loaded) { return Core::RuntimeResult::Success(); }
+        if (!IsTransitionAllowed(LifecycleOperation::UnloadRenderSurface, sessionState_,
+                                 surfaceState_)) {
+            return Invalid("UnloadRenderSurface", "not Terminated, with a loaded surface");
         }
 
+        const bool shutdown = EndsRuntimeSession(reason);
         Record("UnloadRenderSurface.Begin");
-        if (client_) {
+        if (gameInstance_) {
             Record("Game.SurfaceUnloading");
-            client_->OnRenderSurfaceUnloading(GameRenderSurfaceContext{reason, surface_});
+            gameInstance_->OnRenderSurfaceUnloading(GameRenderSurfaceContext{reason, surface_});
         }
         if (!shutdown || !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
@@ -194,46 +246,74 @@ public:
         }
         Record("GraphicsSurface.Unload");
         graphics_.UnloadRenderSurface(surface_.generation);
-        surfaceLoaded_ = false;
+        surfaceState_ = SurfaceState::None;
         surface_ = {};
-        if (!shutdown) { state_ = RuntimeSessionState::Initialized; }
         Record("UnloadRenderSurface.Complete");
         return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult FinalizeShutdown() {
         if (auto result = ValidateThread("FinalizeShutdown"); !result) { return result; }
-        if (state_ == RuntimeSessionState::Terminated) { return Core::RuntimeResult::Success(); }
+        if (sessionState_ == SessionState::Terminated) { return Core::RuntimeResult::Success(); }
 
         Core::RuntimeResult firstFailure = BeginShutdown();
-        if (surfaceLoaded_) {
+        if (surfaceState_ == SurfaceState::Loaded) {
             auto unload = UnloadRenderSurface(Application::ReloadReason::Shutdown);
             if (firstFailure && !unload) { firstFailure = std::move(unload); }
         }
-        client_.reset();
+        if (gameInitialized_ && gameInstance_) {
+            Record("Game.Shutdown");
+            gameInstance_->OnShutdown();
+        }
+        gameInstance_.reset();
+        gameInitialized_ = false;
         if (graphicsInitialized_) {
             Record("EngineServices.Finalize");
             graphics_.Shutdown();
             graphicsInitialized_ = false;
         }
-        state_ = RuntimeSessionState::Terminated;
+        sessionState_ = SessionState::Terminated;
         Record("FinalizeShutdown");
         return firstFailure;
     }
 
-    [[nodiscard]] RuntimeSessionState State() const noexcept { return state_; }
+    Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc) {
+        if (auto result = ValidateOperation(LifecycleOperation::RequestOpenWorld,
+                                            "RequestOpenWorld");
+            !result) {
+            return result;
+        }
+        return worldContext_.RequestOpenWorld(std::move(desc));
+    }
+
+    [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
+
+    [[nodiscard]] SessionState Session() const noexcept { return sessionState_; }
+    [[nodiscard]] SurfaceState Surface() const noexcept { return surfaceState_; }
+    [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running; }
+    [[nodiscard]] bool CanRender() const noexcept {
+        return CanTick() && surfaceState_ == SurfaceState::Loaded;
+    }
+
     [[nodiscard]] RuntimeSessionGeneration SessionGeneration() const noexcept {
         return sessionGeneration_;
     }
     [[nodiscard]] std::uint64_t SurfaceGeneration() const noexcept { return surfaceGeneration_; }
     [[nodiscard]] std::uint64_t GameWorldId() const noexcept {
-        return client_ ? client_->StableWorldId() : 0;
+        const auto* world = worldContext_.CurrentWorld();
+        return world ? world->Id().Value() : 0;
     }
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-    [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept { return diagnostics_; }
+    [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept {
+        return diagnostics_;
+    }
 #endif
 
+    void SetOwner(EngineRuntime* owner) noexcept { owner_ = owner; }
+
 private:
+    [[nodiscard]] EngineRuntime* Owner() const noexcept { return owner_; }
+
     Core::RuntimeResult ValidateThread(const char* stage) const {
 #if JETENGINE_ENABLE_THREAD_VALIDATION
         if (std::this_thread::get_id() != ownerThread_) {
@@ -247,10 +327,12 @@ private:
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult ValidateCall(const char* stage, RuntimeSessionState expected) const {
+    Core::RuntimeResult ValidateOperation(LifecycleOperation operation, const char* stage) const {
         if (auto result = ValidateThread(stage); !result) { return result; }
-        return state_ == expected ? Core::RuntimeResult::Success()
-                                  : Invalid(stage, "the required lifecycle state");
+        if (!IsTransitionAllowed(operation, sessionState_, surfaceState_)) {
+            return Invalid(stage, LifecycleOperationName(operation));
+        }
+        return Core::RuntimeResult::Success();
     }
 
     static Core::RuntimeResult Invalid(const char* stage, const char* expected) {
@@ -276,11 +358,11 @@ private:
         return failure;
     }
 
-    void Record(const char* stage,
-                Core::DiagnosticOutcome outcome = Core::DiagnosticOutcome::Success,
+    void Record(const char* stage, Core::DiagnosticOutcome outcome = Core::DiagnosticOutcome::Success,
                 const char* message = nullptr) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message);
+        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message, "",
+                            worldContext_.Generation());
 #else
         (void)stage;
         (void)outcome;
@@ -288,15 +370,32 @@ private:
 #endif
     }
 
+    void Record(const char* stage, Core::DiagnosticOutcome outcome, const char* message,
+                FramePhase phase) {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message,
+                            FramePhaseName(phase), worldContext_.Generation());
+#else
+        (void)stage;
+        (void)outcome;
+        (void)message;
+        (void)phase;
+#endif
+    }
+
     GraphicsRHI::IGraphicsDevice& graphics_;
-    GameRuntimeClientFactory factory_ = nullptr;
-    GameRuntimeClientPtr client_;
+    GameInstanceFactory factory_ = nullptr;
+    GameInstancePtr gameInstance_;
+    WorldContext worldContext_;
     GraphicsRHI::RenderSurfaceDesc surface_{};
     RuntimeSessionGeneration sessionGeneration_ = 0;
     std::uint64_t surfaceGeneration_ = 0;
-    std::uint64_t frameNumber_ = 0;
-    RuntimeSessionState state_ = RuntimeSessionState::Constructed;
+    std::uint64_t tickIndex_ = 0;
+    std::uint64_t frameIndex_ = 0;
+    SessionState sessionState_ = SessionState::Constructed;
+    SurfaceState surfaceState_ = SurfaceState::None;
     RuntimeFailureInjection failureInjection_{};
+    EngineRuntime* owner_ = nullptr;
 #if JETENGINE_ENABLE_THREAD_VALIDATION
     std::thread::id ownerThread_ = std::this_thread::get_id();
 #endif
@@ -304,18 +403,19 @@ private:
     Core::DiagnosticRecorder diagnostics_;
 #endif
     bool graphicsInitialized_ = false;
-    bool gameStarted_ = false;
-    bool surfaceLoaded_ = false;
+    bool gameInitialized_ = false;
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
 };
 
 EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
-                             GameRuntimeClientFactory gameFactory,
+                             GameInstanceFactory gameFactory,
                              RuntimeSessionGeneration sessionGeneration,
                              RuntimeFailureInjection failureInjection)
     : impl_(std::make_unique<Impl>(graphicsDevice, gameFactory, sessionGeneration,
-                                  failureInjection)) {}
+                                  failureInjection)) {
+    impl_->SetOwner(this);
+}
 
 EngineRuntime::~EngineRuntime() {
     if (impl_) { (void)impl_->FinalizeShutdown(); }
@@ -330,9 +430,9 @@ Core::RuntimeResult EngineRuntime::LoadRenderSurface(Application::ReloadReason r
     return impl_->LoadRenderSurface(reason, std::move(surface));
 }
 
-Core::RuntimeResult EngineRuntime::Tick(double deltaTimeSeconds,
+Core::RuntimeResult EngineRuntime::Tick(double realDeltaSeconds,
                                         const Application::InputSnapshot& input) {
-    return impl_->Tick(deltaTimeSeconds, input);
+    return impl_->Tick(realDeltaSeconds, input);
 }
 
 Core::RuntimeResult EngineRuntime::RenderFrame() { return impl_->RenderFrame(); }
@@ -343,7 +443,18 @@ Core::RuntimeResult EngineRuntime::UnloadRenderSurface(Application::ReloadReason
 }
 
 Core::RuntimeResult EngineRuntime::FinalizeShutdown() { return impl_->FinalizeShutdown(); }
-RuntimeSessionState EngineRuntime::State() const noexcept { return impl_->State(); }
+
+Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
+    return impl_->RequestOpenWorld(std::move(desc));
+}
+
+World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
+
+SessionState EngineRuntime::Session() const noexcept { return impl_->Session(); }
+SurfaceState EngineRuntime::Surface() const noexcept { return impl_->Surface(); }
+bool EngineRuntime::CanTick() const noexcept { return impl_->CanTick(); }
+bool EngineRuntime::CanRender() const noexcept { return impl_->CanRender(); }
+
 RuntimeSessionGeneration EngineRuntime::SessionGeneration() const noexcept {
     return impl_->SessionGeneration();
 }

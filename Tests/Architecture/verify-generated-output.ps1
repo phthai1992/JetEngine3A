@@ -171,7 +171,7 @@ function Assert-GeneratedAndroidBuildGraph {
     $cmakeText = ($cmakeFiles | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join "`n"
     foreach ($target in @(
         'FoundationOzzBase','FoundationOzzAnimation','FoundationOS','FoundationRenderer',
-        'JetEngineCore','GameFramework','JetEngineRuntime','ForgeBackend','Sandbox')) {
+        'JetEngineCore','World','JetEngineRuntime','ForgeBackend','Sandbox')) {
         if ($cmakeText -notmatch ("add_library\(" + [regex]::Escape($target) + "\s+STATIC")) {
             throw "Generated CMake graph is missing static target $target."
         }

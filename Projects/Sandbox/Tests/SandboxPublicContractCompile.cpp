@@ -2,7 +2,7 @@
 
 #include <type_traits>
 
-static_assert(std::is_base_of_v<JetEngine::EngineRuntime::IGameRuntimeClient,
+static_assert(std::is_base_of_v<JetEngine::EngineRuntime::IGameInstance,
                                 JetEngine::Sandbox::SandboxGameModule>);
 
 int main() {

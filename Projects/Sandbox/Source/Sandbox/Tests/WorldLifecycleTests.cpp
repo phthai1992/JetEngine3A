@@ -1,9 +1,11 @@
 #include "TestFramework.h"
 
+#include "EngineRuntime.h"
 #include "IGraphicsDevice.h"
 #include "ReloadReason.h"
 #include "RenderSurfaceDesc.h"
 #include "SandboxGameModule.h"
+#include "World.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -57,12 +59,20 @@ GraphicsRHI::RenderSurfaceDesc LoadedSurface(std::uint32_t width, std::uint32_t 
     return {width, height, GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm, 2, generation};
 }
 
+EngineRuntime::GameInstancePtr NoopGameFactory() { return nullptr; }
+
 JET_TEST("Sandbox preserves its playing World across a resize surface reload") {
     SandboxGraphics graphics;
+    // Never Initialize()'d; exists only to give GameInstanceContext a valid
+    // EngineRuntime& while unit-testing Sandbox in isolation.
+    EngineRuntime::EngineRuntime engineForContext(graphics, &NoopGameFactory, 0);
     Sandbox::SandboxGameModule sandbox;
+    World::World world(World::WorldId{1}, 1);
 
-    JET_CHECK(sandbox.OnStart(EngineRuntime::GameStartupContext{9, graphics}));
-    const GameFramework::WorldId worldId = sandbox.CurrentWorldId();
+    JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engineForContext, graphics}));
+    const auto desc = sandbox.StartupWorld();
+    JET_CHECK(sandbox.OnWorldOpening(world, desc));
+    const World::WorldId worldId = sandbox.CurrentWorldId();
     JET_CHECK(worldId.Value() != 0);
     JET_CHECK(sandbox.IsWorldPlaying());
 
@@ -83,7 +93,8 @@ JET_TEST("Sandbox preserves its playing World across a resize surface reload") {
     JET_CHECK(sandbox.CurrentWorldId() == worldId);
     JET_CHECK(sandbox.IsWorldPlaying());
 
-    sandbox.OnStop();
+    sandbox.OnWorldClosing(world);
+    sandbox.OnShutdown();
     JET_CHECK(!sandbox.IsWorldPlaying());
     JET_CHECK(sandbox.CurrentWorldId().Value() == 0);
     JET_CHECK(graphics.destroyedPipelines == 2);
