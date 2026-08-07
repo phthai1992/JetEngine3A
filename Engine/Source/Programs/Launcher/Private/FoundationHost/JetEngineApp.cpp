@@ -248,7 +248,13 @@ public:
 #endif
         const auto result = runtime_->Tick(deltaTime, input);
         Record("Tick", {}, result ? "Success" : "Failure");
-        if (!result) { mSettings.mQuit = true; }
+        // EngineRuntime never begins shutdown on its own from a Tick failure
+        // (FR-026); the host is the only place that decision is made, and it
+        // is made on severity: a Recoverable failure is reported and play
+        // continues, a Fatal one ends the session.
+        if (!result && result.Severity() == Core::RuntimeResultSeverity::Fatal) {
+            mSettings.mQuit = true;
+        }
     }
 
     void Draw() override {
@@ -263,7 +269,12 @@ public:
 
         const auto result = runtime_->RenderFrame();
         Record("RenderFrame", {}, result ? "Success" : "Failure");
-        if (!result) { mSettings.mQuit = true; return; }
+        if (!result) {
+            // Same severity-driven decision as Update(); EngineRuntime never
+            // begins shutdown on its own from a RenderFrame failure either.
+            if (result.Severity() == Core::RuntimeResultSeverity::Fatal) { mSettings.mQuit = true; }
+            return;
+        }
         if (presentationPending_) {
             RecordLifecycle("presentation.first", ReasonName(presentationReason_), "success");
             presentationPending_ = false;

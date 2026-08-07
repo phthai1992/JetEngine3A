@@ -13,10 +13,22 @@ using namespace JetEngine;
 
 std::vector<std::string>* gOrder = nullptr;
 
+struct FakeGameConfig final {
+    bool failOnInit = false;
+    bool failOnTick = false;
+    Core::RuntimeResultSeverity tickFailureSeverity = Core::RuntimeResultSeverity::Fatal;
+};
+
+FakeGameConfig* gFakeGameConfig = nullptr;
+
 class FakeGame final : public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
         if (gOrder) { gOrder->push_back("Game.Init"); }
+        if (gFakeGameConfig && gFakeGameConfig->failOnInit) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Game.Init",
+                                                "Configured to fail.");
+        }
         return Core::RuntimeResult::Success();
     }
     World::WorldDesc StartupWorld() const override {
@@ -36,6 +48,11 @@ public:
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
+        if (gFakeGameConfig && gFakeGameConfig->failOnTick) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Game.Tick",
+                                                "Configured to fail.",
+                                                gFakeGameConfig->tickFailureSeverity);
+        }
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext&) override {
@@ -66,6 +83,11 @@ public:
         if (gOrder) { gOrder->push_back("Graphics.Shutdown"); }
     }
     Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
+        if (failOnLoadSurface) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::SurfaceUnavailable,
+                                                "Graphics.LoadRenderSurface",
+                                                "Configured to fail.");
+        }
         surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
         surface.imageCount = 2;
         return Core::RuntimeResult::Success();
@@ -93,6 +115,7 @@ public:
     void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
 
     std::uint32_t shutdownCalls = 0;
+    bool failOnLoadSurface = false;
 };
 
 GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
@@ -243,6 +266,98 @@ JET_TEST("Operations attempted before Initialize return InvalidTransition and mu
     JET_CHECK(runtime.CurrentWorld() == nullptr);
 
     JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("A failed startup releases only the stages that succeeded, in reverse order, and does "
+        "not finalize itself") {
+    FakeGameConfig config;
+    config.failOnInit = true;
+    gFakeGameConfig = &config;
+    FakeGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 21);
+
+    const auto result = runtime.Initialize(Application::ApplicationLaunchDesc{});
+    JET_CHECK(!result);
+    // Graphics succeeded before the game-init failure, so it was rolled back;
+    // the session was never finalized -- it is back at Constructed, not
+    // Terminated, which is what makes a retry possible below.
+    JET_CHECK(graphics.shutdownCalls == 1);
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Constructed);
+
+    config.failOnInit = false;
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+    gFakeGameConfig = nullptr;
+}
+
+JET_TEST("A recoverable Tick failure does not begin shutdown, and the next Tick call succeeds") {
+    FakeGameConfig config;
+    config.failOnTick = true;
+    config.tickFailureSeverity = Core::RuntimeResultSeverity::Recoverable;
+    gFakeGameConfig = &config;
+    FakeGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 22);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+
+    const auto failed = runtime.Tick(1.0 / 60.0, Application::InputSnapshot{});
+    JET_CHECK(!failed);
+    JET_CHECK(failed.Severity() == Core::RuntimeResultSeverity::Recoverable);
+    // The engine did not begin shutdown on its own: the session is still
+    // Running, and further operations are accepted.
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
+
+    config.failOnTick = false;
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+    gFakeGameConfig = nullptr;
+}
+
+JET_TEST("Final teardown completes exactly once, including after failure at each injectable stage") {
+    // "Injectable stage" here means the stages this test double can be
+    // configured to fail at (Game.Init and Graphics.LoadRenderSurface), not
+    // literally EngineRuntime::RuntimeFailureInjection: that mechanism is
+    // compiled out under JETENGINE_ENABLE_AUTOMATION=0, which is how unit
+    // tests build, so it cannot be exercised from a JET_TEST case. The
+    // production Automation-config integration run
+    // (Tests/Integration/startup-failure-lifecycle.ps1) covers that path.
+    FakeGraphics graphics1;
+    EngineRuntime::EngineRuntime runtimeAfterGoodStartup(graphics1, &CreateFakeGame, 23);
+    JET_CHECK(runtimeAfterGoodStartup.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtimeAfterGoodStartup.FinalizeShutdown());
+    JET_CHECK(runtimeAfterGoodStartup.FinalizeShutdown());
+    JET_CHECK(runtimeAfterGoodStartup.FinalizeShutdown());
+    JET_CHECK(graphics1.shutdownCalls == 1);
+
+    FakeGameConfig config;
+    config.failOnInit = true;
+    gFakeGameConfig = &config;
+    FakeGraphics graphics2;
+    EngineRuntime::EngineRuntime runtimeAfterInitializeFailure(graphics2, &CreateFakeGame, 24);
+    JET_CHECK(!runtimeAfterInitializeFailure.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtimeAfterInitializeFailure.Session() == EngineRuntime::SessionState::Constructed);
+    JET_CHECK(runtimeAfterInitializeFailure.FinalizeShutdown());
+    JET_CHECK(runtimeAfterInitializeFailure.FinalizeShutdown());
+    JET_CHECK(runtimeAfterInitializeFailure.Session() == EngineRuntime::SessionState::Terminated);
+    JET_CHECK(graphics2.shutdownCalls == 1);
+    gFakeGameConfig = nullptr;
+
+    FakeGraphics graphics3;
+    graphics3.failOnLoadSurface = true;
+    EngineRuntime::EngineRuntime runtimeAfterSurfaceFailure(graphics3, &CreateFakeGame, 25);
+    JET_CHECK(runtimeAfterSurfaceFailure.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(!runtimeAfterSurfaceFailure.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                                            Surface()));
+    // LoadRenderSurface failure ownership is out of this feature's scope
+    // (T056/T057 cover only Initialize/Tick/RenderFrame); it still
+    // self-finalizes today.
+    JET_CHECK(runtimeAfterSurfaceFailure.Session() == EngineRuntime::SessionState::Terminated);
+    JET_CHECK(runtimeAfterSurfaceFailure.FinalizeShutdown());
+    JET_CHECK(runtimeAfterSurfaceFailure.FinalizeShutdown());
+    JET_CHECK(graphics3.shutdownCalls == 1);
 }
 
 } // namespace

@@ -18,12 +18,24 @@ enum class RuntimeResultCode {
     InjectedFailure,
 };
 
+// Set by the operation that fails, never derived from the code -- the same
+// code can be Fatal in one stage and Recoverable in another (a surface load
+// failure during startup versus during a resize is the clearest example).
+enum class RuntimeResultSeverity {
+    // The session is intact; the caller reports the failure and continues.
+    Recoverable,
+    // An invariant required by the session is broken; ordered teardown of
+    // whatever succeeded is warranted, in reverse order.
+    Fatal,
+};
+
 class RuntimeResult final {
 public:
     static RuntimeResult Success() { return {}; }
 
-    static RuntimeResult Failure(RuntimeResultCode code, std::string stage, std::string message) {
-        return RuntimeResult(code, std::move(stage), std::move(message));
+    static RuntimeResult Failure(RuntimeResultCode code, std::string stage, std::string message,
+                                 RuntimeResultSeverity severity = RuntimeResultSeverity::Fatal) {
+        return RuntimeResult(code, std::move(stage), std::move(message), severity);
     }
 
     [[nodiscard]] bool Succeeded() const noexcept { return code_ == RuntimeResultCode::Success; }
@@ -31,15 +43,19 @@ public:
     [[nodiscard]] RuntimeResultCode Code() const noexcept { return code_; }
     [[nodiscard]] const std::string& Stage() const noexcept { return stage_; }
     [[nodiscard]] const std::string& Message() const noexcept { return message_; }
+    // Meaningless on a successful result; always Fatal there by construction.
+    [[nodiscard]] RuntimeResultSeverity Severity() const noexcept { return severity_; }
 
 private:
     RuntimeResult() = default;
-    RuntimeResult(RuntimeResultCode code, std::string stage, std::string message)
-        : code_(code), stage_(std::move(stage)), message_(std::move(message)) {}
+    RuntimeResult(RuntimeResultCode code, std::string stage, std::string message,
+                 RuntimeResultSeverity severity)
+        : code_(code), stage_(std::move(stage)), message_(std::move(message)), severity_(severity) {}
 
     RuntimeResultCode code_ = RuntimeResultCode::Success;
     std::string stage_;
     std::string message_;
+    RuntimeResultSeverity severity_ = RuntimeResultSeverity::Fatal;
 };
 
 // Public APIs use Owned for transferred lifetime and Borrowed for call-scoped access.

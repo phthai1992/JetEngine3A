@@ -42,52 +42,52 @@ public:
         }
         Record("Initialize.Begin");
         if (ConsumeFailure(RuntimeFailureStage::Initialize)) {
-            return CleanupFailure(Core::RuntimeResult::Failure(
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::InjectedFailure, "Initialize",
                 "Automation injected a failure at Initialize."));
         }
         if (!launch.IsUsable()) {
-            return CleanupFailure(Core::RuntimeResult::Failure(
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::InvalidArgument, "Initialize",
                 "Application launch descriptor is not usable."));
         }
 
         Record("EngineServices.Initialize");
         auto result = graphics_.Initialize();
-        if (!result) { return CleanupFailure(result); }
+        if (!result) { return RollbackFailedInitialize(result); }
         graphicsInitialized_ = true;
 
         if (!factory_) {
-            return CleanupFailure(Core::RuntimeResult::Failure(
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
                 "No game instance factory was supplied."));
         }
         gameInstance_ = factory_();
         if (!gameInstance_) {
-            return CleanupFailure(Core::RuntimeResult::Failure(
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
                 "The selected game factory returned no instance."));
         }
 
         Record("Game.Init");
         result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(), graphics_});
-        if (!result) { return CleanupFailure(result); }
+        if (!result) { return RollbackFailedInitialize(result); }
         gameInitialized_ = true;
         sessionState_ = SessionState::Initialized;
 
         World::WorldDesc startupWorld = gameInstance_->StartupWorld();
         if (!startupWorld.IsUsable()) {
-            return CleanupFailure(Core::RuntimeResult::Failure(
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::InvalidArgument, "StartupWorld",
                 "The startup world descriptor is not usable."));
         }
         result = worldContext_.RequestOpenWorld(std::move(startupWorld));
-        if (!result) { return CleanupFailure(result); }
+        if (!result) { return RollbackFailedInitialize(result); }
         EnterPhase(FramePhase::WorldTransition);
         Record("WorldTransition.Begin");
         result = worldContext_.ApplyPendingTransition(*gameInstance_);
         ClearPhase();
-        if (!result) { return CleanupFailure(result); }
+        if (!result) { return RollbackFailedInitialize(result); }
 
         sessionState_ = SessionState::Running;
         Record("Initialize.Complete");
@@ -164,7 +164,7 @@ public:
         auto gameResult = gameInstance_->OnTick(GameUpdateContext{time, input});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
-        if (!gameResult) { ClearPhase(); (void)BeginShutdown(); return gameResult; }
+        if (!gameResult) { ClearPhase(); return gameResult; }
         ++tickIndex_;
 
         EnterPhase(FramePhase::DeferredRelease);
@@ -204,7 +204,6 @@ public:
         if (!result) {
             graphics_.DiscardFrame(frame);
             ClearPhase();
-            (void)BeginShutdown();
             return result;
         }
         Record("Game.RenderFrame");
@@ -378,6 +377,32 @@ private:
     Core::RuntimeResult CleanupFailure(const Core::RuntimeResult& failure) {
         Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
         (void)FinalizeShutdown();
+        return failure;
+    }
+
+    // Startup failure ownership (FR-025): releases only the stages that
+    // reported success, in reverse order, and leaves the session at
+    // Constructed rather than finalizing itself -- the host is the only
+    // caller of FinalizeShutdown. Constructed means Initialize can be
+    // retried. Mirrors CleanupFailure's teardown ordering without the
+    // ShuttingDown/Terminated transition or a surface-unload step (no
+    // surface can be loaded yet during Initialize).
+    Core::RuntimeResult RollbackFailedInitialize(const Core::RuntimeResult& failure) {
+        Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
+        if (gameInitialized_ && gameInstance_) {
+            // No-op if the startup World never opened.
+            worldContext_.CloseCurrentWorld(*gameInstance_);
+            Record("Game.Shutdown");
+            gameInstance_->OnShutdown();
+        }
+        gameInstance_.reset();
+        gameInitialized_ = false;
+        if (graphicsInitialized_) {
+            Record("EngineServices.Finalize");
+            graphics_.Shutdown();
+            graphicsInitialized_ = false;
+        }
+        sessionState_ = SessionState::Constructed;
         return failure;
     }
 
