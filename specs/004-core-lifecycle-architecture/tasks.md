@@ -1,0 +1,324 @@
+---
+description: "Task list for Core Lifecycle Architecture"
+---
+
+# Tasks: Core Lifecycle Architecture
+
+**Input**: Design documents from `/specs/004-core-lifecycle-architecture/`
+
+**Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md), [data-model.md](./data-model.md), [contracts/](./contracts/)
+
+**Tests**: Test tasks ARE included. The specification requests them explicitly — User Story 3 is entirely about verifiability, FR-034 through FR-036 mandate specific test infrastructure, SC-010 requires every stated rule to be covered, and Constitution principle VI forbids merging implementation without proportional verification.
+
+**Organization**: Tasks are grouped by user story. Because this feature is an architecture refactor, the shared skeleton is unusually large and lives in Phase 2; each user story phase then implements and verifies one behavior on top of it.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: Can run in parallel — different files with no dependencies, **or** independent additions to a shared file via this repo's self-registering `JET_TEST` macros (no shared state, no read-after-write ordering between the additions). Several test-task clusters below share one target test file for this reason; each task appends one independent `JET_TEST` block.
+- **[Story]**: Which user story this task belongs to (US1–US6)
+- Every task names its exact file path
+
+## Path Conventions
+
+Native modular engine layout per [plan.md](./plan.md):
+
+- Engine runtime modules: `Engine/Source/Runtime/<Module>/{Public,Private,Tests}/`
+- Test infrastructure: `Engine/Tests/`
+- Framework: `Framework/Source/GameFramework/`
+- Project: `Projects/Sandbox/Source/Sandbox/`
+- Build manifests: `Scripts/Build/Windows/JetEngineBuild.psd1`, `Scripts/Build/Android/JetEngineAndroidBuild.psd1`
+
+---
+
+## Phase 1: Setup (Governance and Scaffolding)
+
+**Purpose**: Clear the blocking governance gate and create the module skeleton
+
+**⚠️ GATE**: T001 must be accepted before any task from T005 onward may merge. This mirrors the ordering used by feature 003 and is required by Constitution principle IV.
+
+- [x] T001 Write ADR-0007 in `Docs/Architecture/Decisions/0007-engine-owned-world-lifetime.md` covering all four triggers: moving the world container from Framework to Engine, adding the `World` runtime module, changing the public runtime lifecycle, and removing graphics members from the public game contract. Include affected owners, dependency direction and lifetime, the three alternatives from [research.md](./research.md) R1, consequences, verification strategy, and migration plan
+- [x] T002 [P] Obtain affected-owner approval and record it in the status section of `Docs/Architecture/Decisions/0007-engine-owned-world-lifetime.md`
+- [x] T003 [P] Create the module skeleton at `Engine/Source/Runtime/World/` with `Public/`, `Private/`, `Tests/`, and `README.md` stating ownership, allowed dependencies, and the explicit exclusion of gameplay semantics
+- [x] T004 [P] Add `Docs/Architecture/08-core-lifecycle-design.md` to the index in `Docs/Architecture/README.md`
+
+**Checkpoint**: ADR-0007 accepted; module skeleton exists; nothing else may merge before this point
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: The shared lifecycle skeleton every user story is verified against
+
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete
+
+### Values and vocabulary
+
+- [x] T005 [P] Create `FrameTime` in `Engine/Source/Runtime/Application/Public/FrameTime.h` with `deltaSeconds`, `realDeltaSeconds`, `worldTimeSeconds`, `tickIndex`, `frameIndex`, and `paused`, per [data-model.md](./data-model.md)
+- [x] T006 [P] Create `FramePhase` in `Engine/Source/Runtime/EngineRuntime/Public/FramePhase.h` with the nine ordered phases and a `FramePhaseName` helper returning a stable `const char*`
+- [x] T007 [P] Create `WorldId` and `WorldGeneration` in `Engine/Source/Runtime/World/Public/WorldId.h` — explicit construction, equality, no arithmetic, zero meaning "no world"
+- [x] T008 [P] Create `WorldDesc` in `Engine/Source/Runtime/World/Public/WorldDesc.h` with `name` and an engine-uninterpreted `userTag`
+
+### World container
+
+- [x] T009 Create `World` and `WorldPhase` in `Engine/Source/Runtime/World/Public/World.h` and `Engine/Source/Runtime/World/Private/World.cpp`, exposing identity, generation, phase, and accumulated time publicly, with `BeginPlay`, `Tick`, `FlushPendingRelease`, and `EndPlay` reachable only by the engine (depends on T005, T007, T008). Construction itself is public (needed for World's own tests and WorldContext's ownership); only the four lifecycle operations are friend-restricted (to `WorldContext`, plus a narrow `WorldTestAccess` friend used only by `WorldLifetimeTests.cpp`).
+- [x] T010 Add the pending-release queue and its idempotent double-release behavior to `Engine/Source/Runtime/World/Private/World.cpp`, with a test-only synthetic request type so the mechanism is exercisable while the queue has no production consumer (depends on T009)
+
+### Session state
+
+- [x] T011 Split `RuntimeSessionState` into `SessionState` and `SurfaceState` in `Engine/Source/Runtime/EngineRuntime/Public/RuntimeLifecycleTypes.h`, and add the `CanTick` / `CanRender` derived predicates
+- [x] T012 Create the constant precondition table in `Engine/Source/Runtime/EngineRuntime/Private/LifecycleTransitionTable.h` covering all eight operations from [data-model.md](./data-model.md) (depends on T011)
+
+### Engine seats
+
+- [x] T013 Rename `IGameRuntimeClient.h` to `Engine/Source/Runtime/EngineRuntime/Public/IGameInstance.h` and reshape it to the six operations in [contracts/game-instance-contract.md](./contracts/game-instance-contract.md), keeping the graphics members temporarily; in the same task, update `Projects/Sandbox/Source/Sandbox/` to implement the six new operations (depends on T008, T009). Done together with T031's real population rather than a separate stub interval, since both landed in the same pass.
+- [x] T014 Create the world slot in `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.h` and `WorldContext.cpp` holding the current world, at most one pending request, and the world generation counter (depends on T009, T013)
+- [x] T015 Restructure `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` around the nine named phases, with every phase dispatched every frame and the extraction and rendering phases reserved and empty (depends on T006, T012, T014). `Tick` realizes BeginFrame..DeferredRelease; `RenderFrame` realizes Extract..EndFrame — matching the two host-driven entry points the frame was already split across.
+
+### Diagnostics and build
+
+- [x] T016 [P] Extend `Engine/Source/Runtime/Core/Public/RuntimeDiagnostic.h` and `Private/RuntimeDiagnostic.cpp` with a caller-supplied phase name and an integer world generation, adding no `Core` dependency per [research.md](./research.md) R3
+- [x] T017 Add the `World` module target and its test target to `Scripts/Build/Windows/JetEngineBuild.psd1` (depends on T009). The empty `GameFramework` project (all content moved to `World` per ADR-0007) was removed from the manifest, matching how other not-yet-populated modules (`Asset`, `Renderer`) are simply absent rather than carrying a zero-source project.
+- [x] T018 Add the same targets to `Scripts/Build/Android/JetEngineAndroidBuild.psd1` in the same contribution as T017 (depends on T017). Also fixed two hardcoded `GameFramework` references in `Scripts/Build/Android/GenerateJetEngineAndroidProject.ps1` and `Tests/Architecture/verify-generated-output.ps1` that were outside the manifest and would otherwise have broken Android generation.
+
+### Minimal test host
+
+- [x] T019 [P] Create `Engine/Tests/NullGraphicsDevice.h` implementing the graphics contract with no backend, reporting a loadable surface and always-skipped frame acquisition
+- [x] T020 Create the minimal `Engine/Tests/HeadlessHost.h` and `HeadlessHost.cpp` able to drive initialize, update, and shutdown using only public engine contracts and containing no foundation type (depends on T015, T019)
+- [x] T021 Register the headless test targets in `Scripts/Build/Windows/JetEngineBuild.psd1` and `Scripts/Build/Android/JetEngineAndroidBuild.psd1`, and confirm they are excluded from every shipping target (depends on T017, T018, T020). Registered as a new `HeadlessHostTests` Windows target (not shipped; Android has no per-module test targets today, matching existing precedent) with one smoke test (`HeadlessHostSmokeTests.cpp`) proving the host drives initialize/tick/shutdown; the full US3 suite arrives with T040 in Phase 5.
+
+**Checkpoint**: The skeleton compiles on Windows and Android, the sample still runs (rendering through its Phase 2 stub world population — real population arrives with T031), and the headless host can drive a trivial session
+
+---
+
+## Phase 3: User Story 1 — Replace the current world without ending the play session (Priority: P1) 🎯 MVP
+
+**Goal**: A world can be destroyed and replaced while the play session and everything stored on it stay alive
+
+**Independent Test**: Run a game that opens a startup world, requests a different world after several updates, and inspects its own retained state — the state and the play-session identity are unchanged, the world identity differs
+
+### Tests for User Story 1 ⚠️
+
+> Write these first and confirm they fail before implementing
+
+- [x] T022 [P] [US1] Play-session identity tests across three sequential transitions in `Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp`
+- [x] T023 [P] [US1] Six-step transition ordering test asserting the exact callback order in `Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp`
+- [x] T024 [P] [US1] Populate-failure test asserting no world, a live play session, and a named stage, in `Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp`. Create and begin-play failure are not covered: neither `World`'s constructor nor `BeginPlay` has a failure mode in this codebase today (no object model, no subsystems) — fabricating one would mean testing an unreachable path with a fake hook nothing else needs. The contract's failure-table rows for steps 4 and 6 are honored structurally in `WorldContext::ApplyPendingTransition` (see the `EndPlay` called only on a step-6-style failure, not a step-5 one) even though only step 5 is reachable to test today.
+- [x] T024a [P] [US1] Request-replacement test in `Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp` asserting a second `RequestOpenWorld` call within one frame replaces the pending request and is reported, and that a request during shutdown is rejected — covers the "two transitions requested in one update" edge case
+- [x] T025 [P] [US1] World phase-order tests in `Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp` asserting begin-play follows population and end-play precedes any release
+- [x] T025a [P] [US1] Double-release no-op test in `Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp` asserting a release requested twice in one frame for the same object is a safe no-op, using the synthetic request type from T010
+
+### Implementation for User Story 1
+
+- [x] T026 [US1] Implement the six-step transition protocol in `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp` per [contracts/world-lifetime-contract.md](./contracts/world-lifetime-contract.md) (depends on T014)
+- [x] T027 [US1] Add `RequestOpenWorld` and `CurrentWorld` to `Engine/Source/Runtime/EngineRuntime/Public/EngineRuntime.h` and its implementation, recording intent only and applying it in the transition phase (depends on T026)
+- [x] T028 [US1] Implement request replacement semantics in `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp` — a second request in the same frame replaces the pending one and is reported, requests are never queued into a chain, and a request during shutdown is rejected (depends on T027). Rejection during shutdown is enforced by `EngineRuntime`'s transition-table gate (`RequestOpenWorld` is only allowed from `Initialized`/`Running`) rather than a second check inside `WorldContext`.
+- [x] T029 [US1] Make `Initialize` in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` open the startup world selected by the play session, so a successful startup ends in the running state with a world playing (depends on T027)
+- [x] T030 [US1] Move `World` out of `Framework/Source/GameFramework/` and update `Framework/Source/GameFramework/README.md` to state that it owns gameplay semantics built on the Engine world contract (depends on T009)
+- [x] T031 [US1] Replace the Phase 2 stub from T013 with real world population in `Projects/Sandbox/Source/Sandbox/` — stop creating and owning a world, and populate the engine-owned world instead (depends on T013, T029)
+
+**Checkpoint reached**: A world can be replaced while the play session survives, proven by `WorldTransitionTests.cpp` and `WorldLifetimeTests.cpp` (all passing) and by the full Windows build — `World`, `JetEngineRuntime`, `Sandbox`, `JetEngineSandbox`, `JetEngineTests`, `JetEngineRuntimeTests`, `WorldTests`, `HeadlessHostTests`, `SandboxPublicContractCompile`, `ForgeBackendTests`, and `FoundationHostTests` all build and their test suites (34 `JET_TEST` cases total across the touched targets) pass on Debug/x64. `Tests/Architecture/verify-foundation-boundary.ps1` and `Tests/Architecture/verify-generated-output.ps1` (Windows + Android CMake generation) both pass. Android has not been compiled with the NDK toolchain in this pass (no Android build environment available here); only manifest/generator correctness was verified through the generated-output check.
+
+**Checkpoint**: A world can be replaced while the play session survives — the feature's core capability is demonstrable
+
+---
+
+## Phase 4: User Story 2 — Keep gameplay running when the presentation surface is gone (Priority: P1)
+
+**Goal**: Losing a window is a presentation event, not a gameplay event
+
+**Independent Test**: Drive surface load, loss, several updates with no surface, and restore — gameplay time and the update counter advance across the gap while the presented-frame counter does not
+
+### Tests for User Story 2 ⚠️
+
+- [ ] T032 [P] [US2] Surface-gap tests asserting the update counter advances and the presented-frame counter does not, in `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`
+- [ ] T033 [P] [US2] Identity-preservation test across surface loss and restore for world identity, world generation, play-session identity, and accumulated world time, in `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`
+- [ ] T034 [P] [US2] Transition-table rejection tests covering every operation from every disallowed state pair, asserting a named failure and zero observable change, in `Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp`
+- [ ] T034a [P] [US2] Pause and time-dilation tests in `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp` asserting `deltaSeconds` is zero while paused, `realDeltaSeconds` is unaffected by pause or dilation, and dilation scales only `deltaSeconds`
+
+### Implementation for User Story 2
+
+- [ ] T035 [US2] Apply the transition table to all eight operations in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`, removing the scattered per-method state checks (depends on T012, T015)
+- [ ] T036 [US2] Make the tick path independent of surface readiness and the render path require both axes, per [contracts/engine-session-lifecycle.md](./contracts/engine-session-lifecycle.md) (depends on T035)
+- [ ] T037 [US2] Implement independent advancement of `tickIndex` and `frameIndex`, and world-time accumulation that resets only on begin-play, in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` (depends on T005, T036)
+- [ ] T038 [US2] Add pause and time-dilation controls affecting the scaled delta only, in `Engine/Source/Runtime/EngineRuntime/Public/EngineRuntime.h` and `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` (depends on T037)
+- [ ] T039 [US2] Extend `Tests/Integration/android-surface-resume.ps1` to assert that world identity, world generation, and play-session identity survive a surface replacement, satisfying FR-036 (depends on T033)
+
+**Checkpoint**: Gameplay and presentation are fully decoupled on both platforms
+
+---
+
+## Phase 5: User Story 3 — Exercise the whole lifecycle without a GPU or a window (Priority: P1)
+
+**Goal**: The complete lifecycle is verifiable in ordinary automated tests, proving the engine session does not depend on the foundation application host
+
+**Independent Test**: Run the full session sequence from the test-only host on a machine with no graphics device and confirm every observable outcome matches the production host
+
+### Tests for User Story 3 ⚠️
+
+- [ ] T040 [P] [US3] Full-sequence headless test — initialize, open startup world, update, load surface, lose surface, keep updating, restore surface, open second world, shut down — in `Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp`
+- [ ] T041 [P] [US3] Host-parity test asserting the headless outcome sequence matches the production host's recorded lifecycle for the equivalent scenario, in `Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp`
+
+### Implementation for User Story 3
+
+- [ ] T042 [US3] Extend `Engine/Tests/HeadlessHost.cpp` to drive surface load and unload, world transitions, pause, and injected startup failures (depends on T020, T027, T036, T038)
+- [ ] T043 [US3] Extend `Engine/Tests/NullGraphicsDevice.h` with configurable surface loadability and frame-acquire outcomes so surface gaps and failures are reproducible without hardware (depends on T019)
+- [ ] T044 [US3] Add a boundary assertion to `Tests/Architecture/verify-foundation-boundary.ps1` confirming the headless host contains no foundation type and is absent from every shipping target (depends on T021)
+- [ ] T045 [US3] Port `Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp`, `LifecycleObserverTests.cpp`, and `RenderSurfaceLifecycleTests.cpp` onto the headless host so they no longer require a graphics device (depends on T042)
+
+**Checkpoint**: The whole lifecycle runs in CI with no GPU
+
+---
+
+## Phase 6: User Story 4 — Rely on a named, ordered frame sequence (Priority: P2)
+
+**Goal**: Frame ordering is a contract with enforced safe points, not a call-site convention
+
+**Independent Test**: Record the phase sequence of a running session and compare it against the documented order, including the reserved empty phases
+
+### Tests for User Story 4 ⚠️
+
+- [ ] T046 [P] [US4] Phase-order test asserting the exact nine-phase sequence and that only presentation may be skipped, in `Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp`
+- [ ] T047 [P] [US4] Safe-point tests asserting no world is created or destroyed outside the transition phase and no release occurs outside the release phase, in `Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp`
+- [ ] T048 [P] [US4] Read-only test asserting the reserved extraction and rendering phases modify no engine, world, or game state, in `Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp`
+
+### Implementation for User Story 4
+
+- [ ] T049 [US4] Add phase recording to the diagnostic path in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` so the recorded phase is the actual executing phase, not a literal passed at the call site, and confirm with a test that a recorded event's world generation matches the current world (depends on T015, T016)
+- [ ] T050 [US4] Enforce the release safe point across `Engine/Source/Runtime/World/Private/World.cpp` and `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` — a release requested during the tick phase takes effect in the same frame's release phase and never at request time (depends on T010, T015)
+- [ ] T051 [US4] Add `world.open` and `world.close` events and the world generation to the automation lifecycle artifact written by `Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp` (depends on T049)
+
+**Checkpoint**: Frame ordering is externally observable and enforced
+
+---
+
+## Phase 7: User Story 5 — Let the host own the decision to shut down (Priority: P2)
+
+**Goal**: Recoverable failures do not silently terminate a running game, and teardown happens once, by the host
+
+**Independent Test**: Inject a recoverable failure and a session-ending failure at defined stages; the session survives the first, ends after the second, and teardown runs exactly once in both cases
+
+### Tests for User Story 5 ⚠️
+
+- [ ] T052 [P] [US5] Startup-failure tests asserting reverse-order release of successful stages, the session left constructed, and no self-finalization, in `Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp`
+- [ ] T053 [P] [US5] Tick-failure test asserting the engine does not begin shutdown on its own, and that a subsequent `Tick` after a `Recoverable` failure succeeds — the play session remains alive and accepts further operations, in `Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp`
+- [ ] T054 [P] [US5] Idempotent-teardown test asserting exactly one completion across repeated requests and after failure at each injectable stage, in `Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp`
+
+### Implementation for User Story 5
+
+- [ ] T055 [US5] Add failure severity to `Engine/Source/Runtime/EngineRuntime/Public/RuntimeFailure.h`, set by the failing operation rather than derived from the result code, per [research.md](./research.md) R8
+- [ ] T056 [US5] Remove self-finalization from the startup path in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` so a failed initialize releases what succeeded and returns (depends on T055)
+- [ ] T057 [US5] Remove self-initiated shutdown from the tick and render failure paths in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` (depends on T055)
+- [ ] T058 [US5] Update `Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp` to own every teardown decision and to act on severity (depends on T056, T057)
+
+**Checkpoint**: Failure ownership sits with the host in every path
+
+---
+
+## Phase 8: User Story 6 — Implement a game without receiving graphics ownership (Priority: P3)
+
+**Goal**: A project cannot accumulate a graphics dependency the architecture intends to remove
+
+**Independent Test**: Compile the public game contract and confirm it exposes no graphics device, frame, or command concept, then run the sample and confirm unchanged output
+
+### Tests for User Story 6 ⚠️
+
+- [ ] T059 [P] [US6] Extend `Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp` to assert the game contract is reachable without any graphics header
+- [ ] T060 [P] [US6] Sample-parity check confirming identical rendered output before and after the move, driven by `Tests/Integration/entry-lifecycle-smoke.ps1`
+
+### Implementation for User Story 6
+
+- [ ] T061 [US6] Move the triangle's GPU ownership from `Projects/Sandbox/Source/Sandbox/Private/TriangleRenderer.*` to `Engine/Source/Runtime/EngineRuntime/Private/BuiltinTriangle.h` and `BuiltinTriangle.cpp`, marked temporary in a header comment naming roadmap items 003.21–003.22 as its removal path (depends on T015)
+- [ ] T062 [US6] Drive the built-in triangle from the rendering phase in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` so the sample renders without the game participating (depends on T061)
+- [ ] T063 [US6] Remove the graphics device, render-frame callback, and surface callbacks from `Engine/Source/Runtime/EngineRuntime/Public/IGameInstance.h` (depends on T062)
+- [ ] T064 [US6] Rename `SandboxGameModule` to `SandboxGameInstance` in `Projects/Sandbox/Source/Sandbox/` and remove every graphics member (depends on T063)
+- [ ] T065 [US6] Record the temporary ownership in `Engine/Source/Runtime/EngineRuntime/README.md` so it cannot become permanent by default (depends on T061)
+
+**Checkpoint**: The public game contract is free of graphics
+
+---
+
+## Phase 9: Polish and Cross-Cutting Concerns
+
+- [ ] T066 [P] Rewrite `Docs/Architecture/04-runtime-lifecycle.md` around the three lifetime tiers, the two state axes, and the nine frame phases
+- [ ] T067 [P] Update `Docs/Architecture/02-module-map.md` with the `World` module and the revised `GameFramework` ownership
+- [ ] T068 [P] Update `Docs/Architecture/03-dependency-rules.md` with the rule that test-only hosts must never link into a shipping target
+- [ ] T069 [P] Mark roadmap items 003.06–003.13 in `Docs/Architecture/07-core-engine-roadmap.md` as superseded pending ADR-0008, and correct the baseline row claiming raw input is implemented
+- [ ] T070 [P] Set `Docs/Architecture/08-core-lifecycle-design.md` status to Accepted and record the change history entry
+- [ ] T071 Regenerate both build graphs and run `Tests/Architecture/verify-generated-output.ps1` (depends on T017, T018, T021)
+- [ ] T072 Run the full validation flow in [quickstart.md](./quickstart.md) on Windows and on an Android device
+- [ ] T073 Confirm the per-frame path in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp` adds no heap allocation in any build profile, and that release builds still allocate no diagnostic storage in `Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp`
+
+---
+
+## Dependencies and Execution Order
+
+### Phase Dependencies
+
+- **Phase 1 Setup**: T001 blocks every merge from T005 onward. T003 and T004 may proceed in parallel with ADR review
+- **Phase 2 Foundational**: blocks all user stories. This phase is unusually large because the feature is a refactor: the skeleton is the deliverable that stories then verify
+- **Phase 3 (US1)** and **Phase 4 (US2)**: independent of each other after Phase 2, and may be staffed in parallel
+- **Phase 5 (US3)**: extends the minimal host from Phase 2. Best done after US1 and US2 exist so the full sequence has something to exercise, but its tasks depend only on Phase 2 plus T027, T036, and T038
+- **Phase 6 (US4)**: depends on the phase skeleton (T015) and the release queue (T010)
+- **Phase 7 (US5)**: independent of US1–US4; may start straight after Phase 2
+- **Phase 8 (US6)**: last, because it touches the contract every other story is verified against
+- **Phase 9 Polish**: after all stories
+
+### Critical Path
+
+```text
+T001 (ADR) -> T005/T007/T008 (values) -> T009 (World) -> T014 (WorldContext) -> T015 (phases)
+           -> T026/T027 (transition) -> T029 (startup world) -> T031 (Sandbox)
+```
+
+### Parallel Opportunities
+
+- T002, T003, T004 during ADR review
+- T005, T006, T007, T008 — four independent value types
+- T016, T019 alongside the world container work
+- All test tasks within a story phase (T022–T025, T024a, T025a, T032–T034, T034a, T040–T041, T046–T048, T052–T054, T059–T060)
+- T066–T070 — five independent documents
+
+### Deliberately Serial
+
+- T017 then T018: both build manifests change in the same contribution; splitting them breaks one platform
+- T061 → T062 → T063 → T064: the contract may not lose its graphics members before the sample is drawn by engine code
+
+---
+
+## Parallel Example: Phase 2 value types
+
+```text
+Task: "Create FrameTime in Engine/Source/Runtime/Application/Public/FrameTime.h"
+Task: "Create FramePhase in Engine/Source/Runtime/EngineRuntime/Public/FramePhase.h"
+Task: "Create WorldId in Engine/Source/Runtime/World/Public/WorldId.h"
+Task: "Create WorldDesc in Engine/Source/Runtime/World/Public/WorldDesc.h"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP scope
+
+**Phase 1 + Phase 2 + Phase 3 (US1).** That delivers the capability the refactor exists for: a world can be replaced while the play session survives. Everything after it is a guarantee protecting that capability, or a cleanup.
+
+### Incremental delivery
+
+1. Phase 1 + Phase 2 → skeleton compiles on both platforms, sample still runs
+2. + US1 → **MVP**: world transitions work
+3. + US2 → gameplay decoupled from presentation
+4. + US3 → the whole thing verifiable in CI without a GPU
+5. + US4 → frame ordering enforced and observable
+6. + US5 → failure ownership corrected
+7. + US6 → game contract free of graphics
+
+Each step leaves Windows and Android buildable, per the repository's sequencing rules.
+
+---
+
+## Notes
+
+- Every task leaves the Windows build green; any task touching a build manifest also updates the Android manifest in the same contribution
+- No task may merge before ADR-0007 is accepted, except T002, T003, and T004
+- The deferred-release queue and the extraction and rendering phases ship empty by design — see the Complexity Tracking table in [plan.md](./plan.md)
+- Commit after each task or logical group; stop at any checkpoint to validate a story independently
