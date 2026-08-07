@@ -20,12 +20,8 @@ using namespace JetEngine;
 struct LifecycleObservation final {
     std::vector<std::string> events;
     EngineRuntime::RuntimeSessionGeneration sessionGeneration = 0;
-    GameFramework::WorldId worldId{0};
-    std::uint64_t tickFrameNumber = 0;
+    World::WorldId worldId{0};
     std::uint64_t inputSequence = 0;
-    bool worldWasPlayingDuringTick = false;
-    bool renderFrameWasValid = false;
-    bool worldWasStoppedBeforeSurfaceUnloadCallback = false;
 };
 
 LifecycleObservation* gObservation = nullptr;
@@ -140,74 +136,62 @@ private:
     std::uint64_t surfaceGeneration_ = 0;
 };
 
-class LifecycleObserverClient final : public EngineRuntime::IGameRuntimeClient {
+class LifecycleObserverInstance final : public EngineRuntime::IGameInstance {
 public:
-    LifecycleObserverClient()
-        : observation_(*gObservation), world_(GameFramework::WorldId{41}) {}
+    explicit LifecycleObserverInstance() : observation_(*gObservation) {}
 
-    ~LifecycleObserverClient() override {
-        observation_.events.emplace_back("Game.ClientDestroyed");
+    ~LifecycleObserverInstance() override {
+        observation_.events.emplace_back("Game.InstanceDestroyed");
     }
 
-    Core::RuntimeResult OnStart(const EngineRuntime::GameStartupContext& context) override {
-        observation_.events.emplace_back("Game.Start");
+    Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override {
+        observation_.events.emplace_back("Game.Init");
         observation_.sessionGeneration = context.sessionGeneration;
-        observation_.worldId = world_.Id();
-        world_.BeginPlay();
-        observation_.events.emplace_back("World.BeginPlay");
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnRenderSurfaceLoaded(
-        const EngineRuntime::GameRenderSurfaceContext&) override {
-        observation_.events.emplace_back("Game.SurfaceLoaded");
+    World::WorldDesc StartupWorld() const override {
+        World::WorldDesc desc;
+        desc.name = "Observed";
+        return desc;
+    }
+
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+        observation_.events.emplace_back("World.Opening");
+        observation_.worldId = world.Id();
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnTick(const EngineRuntime::GameTickContext& context) override {
+    void OnWorldClosing(World::World&) noexcept override {
+        observation_.events.emplace_back("World.Closing");
+    }
+
+    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         observation_.events.emplace_back("Game.Tick");
-        observation_.tickFrameNumber = context.frameNumber;
         observation_.inputSequence = context.input.sampleSequence;
-        observation_.worldWasPlayingDuringTick = world_.IsPlaying();
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnRenderFrame(EngineRuntime::GameRenderContext& context) override {
-        observation_.events.emplace_back("Game.RenderFrame");
-        observation_.renderFrameWasValid = context.frame.IsValid();
-        return Core::RuntimeResult::Success();
-    }
-
-    void OnRenderSurfaceUnloading(
-        const EngineRuntime::GameRenderSurfaceContext& context) noexcept override {
-        observation_.events.emplace_back("Game.SurfaceUnloading");
-        observation_.worldWasStoppedBeforeSurfaceUnloadCallback =
-            context.reason == Application::ReloadReason::Shutdown && !world_.IsPlaying();
-    }
-
-    void OnStop() noexcept override {
-        observation_.events.emplace_back("Game.Stop");
-        world_.EndPlay();
-        observation_.events.emplace_back("World.EndPlay");
-    }
+    void OnShutdown() noexcept override { observation_.events.emplace_back("Game.Shutdown"); }
 
 private:
     LifecycleObservation& observation_;
-    GameFramework::World world_;
 };
 
-EngineRuntime::GameRuntimeClientPtr CreateLifecycleObserverClient() {
-    return std::make_unique<LifecycleObserverClient>();
+EngineRuntime::GameInstancePtr CreateLifecycleObserverInstance() {
+    return std::make_unique<LifecycleObserverInstance>();
 }
 
 JET_TEST("Lifecycle observer records normal launch tick render close and full unload order") {
     LifecycleObservation observation;
     gObservation = &observation;
     ObserverGraphicsDevice graphics(observation);
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateLifecycleObserverClient, 17);
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateLifecycleObserverInstance, 17);
 
     Application::ApplicationLaunchDesc launch;
     JET_CHECK(runtime.Initialize(launch));
+    JET_CHECK(runtime.CurrentWorld() != nullptr);
+    JET_CHECK(runtime.CurrentWorld()->Phase() == World::WorldPhase::Playing);
 
     GraphicsRHI::RenderSurfaceDesc surface;
     surface.width = 1280;
@@ -218,39 +202,39 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
     Application::InputSnapshot input;
     input.sampleSequence = 9;
     JET_CHECK(runtime.Tick(1.0 / 60.0, input));
+    JET_CHECK(runtime.CurrentWorld()->Phase() == World::WorldPhase::Playing);
     JET_CHECK(runtime.RenderFrame());
 
-    // A close is a full shutdown: game/World stop, then surface teardown, then
+    // A close is a full shutdown: World/game stop, then surface teardown, then
     // durable services and the runtime session finalize.
     JET_CHECK(runtime.BeginShutdown());
+    JET_CHECK(runtime.CurrentWorld() == nullptr);
     JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Shutdown));
     JET_CHECK(runtime.FinalizeShutdown());
-    JET_CHECK(runtime.State() == EngineRuntime::RuntimeSessionState::Terminated);
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Terminated);
 
     JET_CHECK(observation.sessionGeneration == 17);
-    JET_CHECK(observation.worldId == GameFramework::WorldId{41});
-    JET_CHECK(observation.tickFrameNumber == 0);
+    JET_CHECK(observation.worldId.Value() != 0);
     JET_CHECK(observation.inputSequence == 9);
-    JET_CHECK(observation.worldWasPlayingDuringTick);
-    JET_CHECK(observation.renderFrameWasValid);
-    JET_CHECK(observation.worldWasStoppedBeforeSurfaceUnloadCallback);
 
+    // Rendering is engine-owned (BuiltinTriangle) since 004's US6: the game
+    // observes World and Tick events only, never surface/frame events --
+    // those show up here only through the graphics device's own
+    // instrumentation (Graphics.SurfaceLoad/AcquireFrame/SubmitFrame/
+    // SurfaceUnload), not through any Game.* callback.
     const std::vector<const char*> requiredOrder = {
         "Graphics.Initialize",
-        "Game.Start",
-        "World.BeginPlay",
+        "Game.Init",
+        "World.Opening",
         "Graphics.SurfaceLoad",
-        "Game.SurfaceLoaded",
         "Game.Tick",
         "Graphics.AcquireFrame",
-        "Game.RenderFrame",
         "Graphics.SubmitFrame",
         "Graphics.WaitIdle",
-        "Game.Stop",
-        "World.EndPlay",
-        "Game.SurfaceUnloading",
+        "World.Closing",
         "Graphics.SurfaceUnload",
-        "Game.ClientDestroyed",
+        "Game.Shutdown",
+        "Game.InstanceDestroyed",
         "Graphics.Shutdown",
     };
 
@@ -262,35 +246,33 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
         }
     }
 
-    // This is the principal full-unload invariant: EndPlay/World end is complete
+    // This is the principal full-unload invariant: World end-play is complete
     // before the graphics presentation surface is released.
-    JET_CHECK(EventIndex(observation, "World.EndPlay") <
+    JET_CHECK(EventIndex(observation, "World.Closing") <
               EventIndex(observation, "Graphics.SurfaceUnload"));
 
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     const auto& diagnostics = runtime.Diagnostics();
     for (const char* stage : {
              "Initialize.Begin",
-             "Game.Start",
+             "Game.Init",
              "Game.Tick",
-             "RenderExtraction",
-             "Submission",
+             "Extract",
+             "Present",
              "BeginShutdown",
-             "Game.Stop",
+             "World.Closed",
              "GraphicsSurface.Unload",
              "FinalizeShutdown",
          }) {
         JET_CHECK(DiagnosticIndex(diagnostics, stage) < diagnostics.Events().size());
     }
     JET_CHECK(DiagnosticIndex(diagnostics, "Initialize.Begin") <
-              DiagnosticIndex(diagnostics, "Game.Start"));
-    JET_CHECK(DiagnosticIndex(diagnostics, "Game.Tick") <
-              DiagnosticIndex(diagnostics, "RenderExtraction"));
-    JET_CHECK(DiagnosticIndex(diagnostics, "RenderExtraction") <
-              DiagnosticIndex(diagnostics, "Submission"));
+              DiagnosticIndex(diagnostics, "Game.Init"));
+    JET_CHECK(DiagnosticIndex(diagnostics, "Game.Tick") < DiagnosticIndex(diagnostics, "Extract"));
+    JET_CHECK(DiagnosticIndex(diagnostics, "Extract") < DiagnosticIndex(diagnostics, "Present"));
     JET_CHECK(DiagnosticIndex(diagnostics, "BeginShutdown") <
-              DiagnosticIndex(diagnostics, "Game.Stop"));
-    JET_CHECK(DiagnosticIndex(diagnostics, "Game.Stop") <
+              DiagnosticIndex(diagnostics, "World.Closed"));
+    JET_CHECK(DiagnosticIndex(diagnostics, "World.Closed") <
               DiagnosticIndex(diagnostics, "GraphicsSurface.Unload"));
     JET_CHECK(DiagnosticIndex(diagnostics, "GraphicsSurface.Unload") <
               DiagnosticIndex(diagnostics, "FinalizeShutdown"));

@@ -10,8 +10,10 @@ This directory is the authoritative architectural description of JetEngine. The 
 4. [Runtime Lifecycle](04-runtime-lifecycle.md)
 5. [Game Project Layout](05-game-project-layout.md)
 6. [Architecture References](06-architecture-references.md)
-7. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
-8. [Architecture Decision Records](Decisions/README.md)
+7. [Core Engine Roadmap](07-core-engine-roadmap.md)
+8. [Core Lifecycle Design](08-core-lifecycle-design.md)
+9. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
+10. [Architecture Decision Records](Decisions/README.md)
 
 ## Document authority
 

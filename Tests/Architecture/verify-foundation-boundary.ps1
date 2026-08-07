@@ -116,6 +116,37 @@ foreach ($file in $files) {
 }
 
 if (-not $FixtureRoot) {
+    # The test-only headless host (Engine/Tests/HeadlessHost.*,
+    # NullGraphicsDevice.h) must contain no foundation type -- already implied
+    # by the generic scan above since Engine/Tests is not in $allowedFoundation
+    # -- and must never be compiled into a shipping target. Check both
+    # authored build manifests directly, since that's the only place "ships"
+    # is decided.
+    $headlessHostFiles = @($files | Where-Object {
+        $_.FullName -match '[\\/]Engine[\\/]Tests[\\/](HeadlessHost\.(h|cpp)|NullGraphicsDevice\.h)$'
+    })
+    if ($headlessHostFiles.Count -eq 0) {
+        $violations.Add('Expected headless host files (HeadlessHost.h/.cpp, NullGraphicsDevice.h) were not found under Engine/Tests.')
+    }
+    foreach ($manifestRelative in @(
+        'Scripts\Build\Windows\JetEngineBuild.psd1',
+        'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
+    )) {
+        $manifestPath = Join-Path $repoRoot $manifestRelative
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
+        $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
+        $shippingProject = $manifest.Projects | Where-Object { $_.Name -eq 'JetEngineSandbox' }
+        foreach ($project in $shippingProject) {
+            $shippingSources = @($project.Sources) + @($project.DebugOnlySources)
+            $leaked = @($shippingSources | Where-Object {
+                $_ -match '(?i)Engine[\\/]Tests[\\/](HeadlessHost|NullGraphicsDevice)'
+            })
+            if ($leaked.Count) {
+                $violations.Add("Headless test host is compiled into the shipping target JetEngineSandbox in ${manifestRelative}: $($leaked -join ', ')")
+            }
+        }
+    }
+
     $productionFiles = @($files | Where-Object { $_.FullName -match '[\\/]Engine[\\/]Source[\\/](Programs|Runtime)[\\/]' })
     $entryLocations = foreach ($file in $productionFiles) {
         $content = Get-Content -Raw -LiteralPath $file.FullName

@@ -16,9 +16,12 @@ $activity = 'com.forge.unittest.ForgeBaseActivity'
 $component = "$applicationId/$activity"
 $lifecyclePrefix = 'JetEngineLifecycle '
 $allowedStages = @(
-    'session.init', 'surface.bind', 'surface.load', 'presentation.first',
-    'surface.unload', 'surface.clear', 'session.shutdown'
+    'session.init', 'world.open', 'world.close', 'surface.bind', 'surface.load',
+    'presentation.first', 'surface.unload', 'surface.clear', 'session.shutdown'
 )
+# Stages not tied to a surface ReloadReason -- session- and World-scoped
+# events use an empty reason, matching session.init.
+$reasonlessStages = @('session.init', 'world.open', 'world.close')
 $allowedReasons = @(
     '', 'InitialLoad', 'Resize', 'RenderTargetChange', 'SurfaceRecreated', 'Shutdown'
 )
@@ -122,7 +125,7 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
         Stop-ResumeValidation 'Device.Resume' `
             "malformed lifecycle JSON at log line $($LogEvent.Index): $($_.Exception.Message)"
     }
-    foreach ($field in @('schema','stage','reason','outcome','sessionGeneration','surfaceGeneration','worldId')) {
+    foreach ($field in @('schema','stage','reason','outcome','sessionGeneration','surfaceGeneration','worldId','worldGeneration')) {
         if ($record.PSObject.Properties.Name -notcontains $field) {
             Stop-ResumeValidation 'Device.Resume' `
                 "lifecycle record at log line $($LogEvent.Index) is missing '$field'."
@@ -144,10 +147,10 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
         Stop-ResumeValidation 'Device.Resume' `
             "unknown lifecycle outcome at log line $($LogEvent.Index): $($record.outcome)"
     }
-    if ($record.stage -eq 'session.init' -and $record.reason -ne '') {
-        Stop-ResumeValidation 'Device.Resume' 'session.init must use an empty reason.'
+    if ($reasonlessStages -contains [string]$record.stage -and $record.reason -ne '') {
+        Stop-ResumeValidation 'Device.Resume' "$($record.stage) must use an empty reason."
     }
-    if ($record.stage -ne 'session.init' -and $record.reason -eq '') {
+    if (($reasonlessStages -notcontains [string]$record.stage) -and $record.reason -eq '') {
         Stop-ResumeValidation 'Device.Resume' `
             "stage '$($record.stage)' must have a contract reason."
     }
@@ -157,7 +160,7 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
             "skipped is not valid for stage '$($record.stage)'."
     }
     $numeric = @{}
-    foreach ($field in @('sessionGeneration','surfaceGeneration','worldId')) {
+    foreach ($field in @('sessionGeneration','surfaceGeneration','worldId','worldGeneration')) {
         [uint64]$value = 0
         if (-not [uint64]::TryParse([string]$record.$field, [ref]$value)) {
             Stop-ResumeValidation 'Device.Resume' `
@@ -174,6 +177,7 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
         SessionGeneration = $numeric.sessionGeneration
         SurfaceGeneration = $numeric.surfaceGeneration
         WorldId = $numeric.worldId
+        WorldGeneration = $numeric.worldGeneration
         Json = $json
     }
 }
@@ -246,11 +250,20 @@ function Assert-SurfaceRecreation([object[]]$LogEvents, [uint64]$ExpectedPid,
         Stop-ResumeValidation 'Device.Resume' `
             'presentation occurred after unload and before the next successful load.'
     }
+    # sessionGeneration is the play-session identity proxy (the play session
+    # is created once per engine session and is never recreated by a surface
+    # event); worldId and worldGeneration are the engine-owned World's
+    # identity (004-core-lifecycle-architecture moved World ownership from
+    # the game to EngineRuntime, so these now reflect the World object
+    # itself, not a game-reported value). None of the three may change
+    # across a surface replacement -- a surface event never touches World or
+    # play-session identity.
     foreach ($record in $sequence) {
         if ($record.SessionGeneration -ne $BeforeRecord.SessionGeneration -or
-            $record.WorldId -ne $BeforeRecord.WorldId) {
+            $record.WorldId -ne $BeforeRecord.WorldId -or
+            $record.WorldGeneration -ne $BeforeRecord.WorldGeneration) {
             Stop-ResumeValidation 'Device.Resume' `
-                'sessionGeneration/worldId changed across SurfaceRecreated.'
+                'sessionGeneration/worldId/worldGeneration changed across SurfaceRecreated.'
         }
     }
     foreach ($record in @($unload,$clear,$bind)) {
@@ -432,9 +445,10 @@ function New-LogLine([int]$Index, [int]$ProcessId, [string]$Tag, [string]$Messag
 }
 
 function New-LifecycleJson([string]$Stage, [string]$Reason, [string]$Outcome,
-                           [uint64]$Session, [uint64]$Surface, [uint64]$World) {
-    return $lifecyclePrefix + ('{{"schema":1,"stage":"{0}","reason":"{1}","outcome":"{2}","sessionGeneration":{3},"surfaceGeneration":{4},"worldId":{5}}}' `
-        -f $Stage,$Reason,$Outcome,$Session,$Surface,$World)
+                           [uint64]$Session, [uint64]$Surface, [uint64]$World,
+                           [uint64]$WorldGeneration = 5) {
+    return $lifecyclePrefix + ('{{"schema":1,"stage":"{0}","reason":"{1}","outcome":"{2}","sessionGeneration":{3},"surfaceGeneration":{4},"worldId":{5},"worldGeneration":{6}}}' `
+        -f $Stage,$Reason,$Outcome,$Session,$Surface,$World,$WorldGeneration)
 }
 
 function Assert-ExpectedFailure([scriptblock]$Action) {
@@ -448,7 +462,7 @@ function Invoke-SelfTests {
     $processId = 321
     $beforeEvent = [pscustomobject]@{
         Index=1; Pid=[int64]$processId; Stage='presentation.first'; Reason='InitialLoad'; Outcome='success';
-        SessionGeneration=[uint64]1; SurfaceGeneration=[uint64]7; WorldId=[uint64]99
+        SessionGeneration=[uint64]1; SurfaceGeneration=[uint64]7; WorldId=[uint64]99; WorldGeneration=[uint64]5
     }
     $lines = @(
         (New-LogLine 1 $processId 'the-forge-app' 'term window'),
@@ -474,13 +488,13 @@ function Invoke-SelfTests {
     Assert-ExpectedFailure { Assert-SameProcess '321' '322' }
 
     $badVocabulary = New-LogLine 1 $processId 'JetEngine' `
-        ($lifecyclePrefix + '{"schema":1,"stage":"surface.magic","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+        ($lifecyclePrefix + '{"schema":1,"stage":"surface.magic","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99,"worldGeneration":5}')
     Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badVocabulary) }
     $badOutcome = New-LogLine 1 $processId 'JetEngine' `
-        ($lifecyclePrefix + '{"schema":1,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"begin","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+        ($lifecyclePrefix + '{"schema":1,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"begin","sessionGeneration":1,"surfaceGeneration":7,"worldId":99,"worldGeneration":5}')
     Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badOutcome) }
     $badSchema = New-LogLine 1 $processId 'JetEngine' `
-        ($lifecyclePrefix + '{"schema":2,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99}')
+        ($lifecyclePrefix + '{"schema":2,"stage":"surface.load","reason":"SurfaceRecreated","outcome":"success","sessionGeneration":1,"surfaceGeneration":7,"worldId":99,"worldGeneration":5}')
     Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badSchema) }
 
     $wrongOrder = @($lines)
@@ -499,6 +513,12 @@ function Invoke-SelfTests {
     $changedWorld[4] = New-LogLine 5 $processId 'JetEngine' `
         (New-LifecycleJson 'surface.load' 'SurfaceRecreated' 'success' 1 8 100)
     Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($changedWorld -join "`n")) `
+        $processId $beforeEvent 400 }
+
+    $changedWorldGeneration = @($lines)
+    $changedWorldGeneration[4] = New-LogLine 5 $processId 'JetEngine' `
+        (New-LifecycleJson 'surface.load' 'SurfaceRecreated' 'success' 1 8 99 6)
+    Assert-ExpectedFailure { Assert-SurfaceRecreation @(ConvertFrom-Logcat ($changedWorldGeneration -join "`n")) `
         $processId $beforeEvent 400 }
 
     $doubleAdvance = @($lines)

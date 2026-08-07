@@ -247,7 +247,7 @@ $projectMap = @{}
 foreach ($project in $manifest.Projects) { $projectMap[$project.Name] = $project }
 $engineLines = [Collections.Generic.List[string]]::new()
 $commonDefinitions = @('ANDROID_ARM_NEON','_HAS_EXCEPTIONS=0')
-foreach ($name in @('JetEngineCore','GameFramework','JetEngineRuntime','ForgeBackend','Sandbox')) {
+foreach ($name in @('JetEngineCore','World','JetEngineRuntime','ForgeBackend','Sandbox')) {
     $project = $projectMap[$name]
     if (-not $project) { throw "[Generate.CMake] manifest project is missing: $name" }
     $sources = @($project.Sources | ForEach-Object { Resolve-RepoPath $_ })
@@ -357,7 +357,7 @@ target_link_libraries(ForgeGame PRIVATE
   Sandbox
   ForgeBackend
   JetEngineRuntime
-  GameFramework
+  World
   JetEngineCore
   FoundationRenderer
   FoundationOS

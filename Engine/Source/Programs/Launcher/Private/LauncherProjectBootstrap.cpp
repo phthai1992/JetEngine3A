@@ -1,6 +1,6 @@
 #include "LauncherProjectBootstrap.h"
 
-#include "SandboxGameModule.h"
+#include "SandboxGameInstance.h"
 
 #if JETENGINE_ENABLE_AUTOMATION
 #include <cstring>
@@ -32,10 +32,10 @@ LauncherProjectBootstrap BuildLauncherProjectBootstrap(int argc, const char* con
     launch.clientWidth = 1280;
     launch.clientHeight = 720;
 #if JETENGINE_ENABLE_AUTOMATION
-    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameModule,
+    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameInstance,
                                     AutomationOptions{automation, capture, failure, reset}};
 #else
-    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameModule};
+    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameInstance};
 #endif
 }
 

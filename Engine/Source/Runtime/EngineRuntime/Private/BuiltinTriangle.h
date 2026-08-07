@@ -8,15 +8,21 @@
 
 #include <cstdint>
 
-namespace JetEngine::Sandbox::Private {
+namespace JetEngine::EngineRuntime::Private {
 
-// Sandbox-owned render proof. It is not part of the reusable Engine renderer.
-class TriangleRenderer final {
+// TEMPORARY. Draws the sample content engine-side so the public game contract
+// (IGameInstance) can drop its graphics device, frame, and render-surface
+// members (ADR-0007, roadmap 003.21-003.22 is the named removal strategy).
+// EngineRuntime does not architecturally own GPU resources; this exists only
+// because no Renderer module exists yet and the sample must keep rendering
+// identically while the contract changes. Do not add scope here -- it must
+// stay exactly what TriangleRenderer already did.
+class BuiltinTriangle final {
 public:
-    TriangleRenderer() = default;
-    ~TriangleRenderer();
-    TriangleRenderer(const TriangleRenderer&) = delete;
-    TriangleRenderer& operator=(const TriangleRenderer&) = delete;
+    BuiltinTriangle() = default;
+    ~BuiltinTriangle();
+    BuiltinTriangle(const BuiltinTriangle&) = delete;
+    BuiltinTriangle& operator=(const BuiltinTriangle&) = delete;
 
     [[nodiscard]] Core::RuntimeResult Initialize(GraphicsRHI::IGraphicsDevice& device,
                                                  const GraphicsRHI::RenderSurfaceDesc& surface);
@@ -32,4 +38,4 @@ private:
     std::uint64_t surfaceGeneration_ = 0;
 };
 
-} // namespace JetEngine::Sandbox::Private
+} // namespace JetEngine::EngineRuntime::Private

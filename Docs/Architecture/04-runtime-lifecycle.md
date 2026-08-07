@@ -3,14 +3,58 @@
 ## Status
 
 - Maturity: implemented and validation-backed
-- Scope: EngineRuntime, Framework, and Projects
-- Last reviewed: 2026-08-03
+- Scope: `EngineRuntime`, `World`, `GameFramework`, and `Projects`
+- Last reviewed: 2026-08-07
+- Related: [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md), [08-core-lifecycle-design.md](08-core-lifecycle-design.md)
 
-`JetEngineApp` owns the application run and one current `EngineRuntime`; each
-runtime owns one game client/World session and borrows the host-owned graphics
-device. All callbacks run serially on the application main thread. Debug and
-Automation validate that thread affinity; Release trusts the private host contract
-and compiles the thread-id tracking out.
+`JetEngineApp` owns the application run and one current `EngineRuntime`. The
+runtime owns three nested lifetimes -- the play session (`IGameInstance`), the
+current `World`, and the frame -- and borrows the host-owned graphics device.
+All callbacks run serially on the application main thread. Debug and
+Automation validate that thread affinity; Release trusts the private host
+contract and compiles the thread-id tracking out.
+
+## Lifetime tiers
+
+```mermaid
+flowchart TD
+    Host["Host process — JetEngineApp / HeadlessHost"]
+    Host --> Engine["EngineRuntime — engine session"]
+    Engine --> Instance["IGameInstance — play session"]
+    Instance -.RequestOpenWorld.-> Ctx
+    Engine --> Ctx["WorldContext — current world slot"]
+    Ctx --> World["World — one level"]
+```
+
+| Tier | Owner | Created | Destroyed | Survives |
+|---|---|---|---|---|
+| Host | process entry | process start | process exit | everything |
+| `EngineRuntime` | host | host `Init` | host `Exit` / device reset | world transitions, surface loss |
+| `IGameInstance` | `EngineRuntime` | `EngineRuntime::Initialize` | `FinalizeShutdown` | world transitions, surface loss |
+| `World` | `EngineRuntime`, via `WorldContext` | applied `RequestOpenWorld` | applied `RequestOpenWorld` / shutdown | surface loss only |
+
+The rule this document exists to state precisely:
+
+> **`IGameInstance` survives the destruction of a `World`.** Any state that
+> must outlive a level belongs to the game instance, never to the `World`.
+
+`World` (`Engine/Source/Runtime/World`) is an Engine module, not a Framework
+one -- moved there by [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md)
+so that `EngineRuntime` can sequence transitions, guarantee ordering, and own
+deferred destruction without depending on Framework. `GameFramework` builds
+gameplay semantics (game mode, controller, pawn) on top of the public `World`
+contract; it does not implement `IGameInstance` itself. Only a project module
+does that -- today, `Sandbox`.
+
+### Generations
+
+Three independent monotonic counters, each answering one question:
+
+| Generation | Advances when | Answers |
+|---|---|---|
+| `SessionGeneration` | a new `EngineRuntime` is initialized | "is this the same engine session?" |
+| `WorldGeneration` | a World is successfully opened | "is this the same level instance?" |
+| `SurfaceGeneration` | a surface is successfully loaded | "are these GPU resources still valid?" |
 
 ## Build-profile instrumentation
 
@@ -28,27 +72,65 @@ diagnostic event vector and emits no lifecycle JSON or automation screenshot cod
 JetEngine currently has no separate verbose logger; operational failures remain
 explicit `RuntimeResult` values in every profile instead of hidden log-only errors.
 
+## Session state model
+
+State is split into two independent axes plus the `World`'s own phase. A
+`Running` session means "a world may be playing", not "a surface exists" --
+this is what lets gameplay continue while an Android window is gone, and what
+lets the host decide whether to keep ticking in the background.
+
+```cpp
+enum class SessionState : std::uint8_t {
+    Constructed, Initialized, Running, ShuttingDown, Terminated,
+};
+
+enum class SurfaceState : std::uint8_t {
+    None,   // no window bound
+    Bound,  // window bound, no GPU surface resources
+    Loaded, // drawable
+};
+```
+
+Every operation is validated against one data table
+(`EngineRuntime/Private/LifecycleTransitionTable.h`) rather than a scattered
+`if (state_ != X)` check per method, so adding a state is a data change:
+
+| Operation | Required `SessionState` | Required `SurfaceState` | Result |
+|---|---|---|---|
+| `Initialize` | `Constructed` | any | → `Initialized`; opens the startup world |
+| `RequestOpenWorld` | `Initialized`, `Running` | any | queued; applied in the next `WorldTransition` phase |
+| `LoadRenderSurface` | `Initialized`, `Running` | `None`, `Bound` | → `SurfaceState::Loaded` |
+| `Tick` | `Running` | any | gameplay advances |
+| `RenderFrame` | `Running` | `Loaded` | one frame submitted or skipped |
+| `UnloadRenderSurface` | any except `Terminated` | `Loaded` | → `None` |
+| `BeginShutdown` | any except `Terminated` | any | → `ShuttingDown`; current World ends play |
+| `FinalizeShutdown` | any | any | → `Terminated`; idempotent |
+
+An operation whose preconditions fail returns a named `InvalidTransition`
+failure and mutates nothing observable.
+
 ## Startup
 
 ```mermaid
 sequenceDiagram
     participant Launcher
     participant EngineRuntime
-    participant Systems as Engine Subsystems
-    participant Game as Project Game Module
-    participant World as Game Framework World
+    participant Game as IGameInstance
+    participant World
 
-    Launcher->>EngineRuntime: Provide project descriptor
-    EngineRuntime->>Systems: Initialize Core, Platform, Asset, Graphics
-    EngineRuntime->>Game: Load and start project module
-    Game->>World: Create game instance and initial world
-    World->>World: Load startup scene
-    World->>Game: Begin play
+    Launcher->>EngineRuntime: Initialize(launch)
+    EngineRuntime->>Game: OnInit(context)
+    EngineRuntime->>Game: StartupWorld()
+    EngineRuntime->>World: create (phase Created)
+    EngineRuntime->>Game: OnWorldOpening(world, desc)
+    EngineRuntime->>World: BeginPlay()  (phase Playing)
+    Note over EngineRuntime: SessionState = Running
 ```
 
-Startup failure returns its named stage, stops frame processing, and tears down only
-the services whose ownership flags show successful initialization. Automation exposes deterministic
-`Initialize` and `LoadRenderSurface` injection seams for this contract.
+A failed `Initialize` releases, in reverse order, only the stages that
+reported success, and leaves `SessionState` at `Constructed` -- it does not
+call `FinalizeShutdown` itself. Automation exposes deterministic `Initialize`
+and `LoadRenderSurface` injection seams for this contract.
 
 ## Foundation host and device reset
 
@@ -86,7 +168,7 @@ Runtime Constructed -> Initialized
 
 `SurfaceRecreated` is platform-neutral and means presentation resources are
 replaced without ending gameplay. It preserves the EngineRuntime session
-generation, game-client instance, and World identity. The surface generation is
+generation, game-instance identity, and World identity. The surface generation is
 zero before the first committed surface and advances once after each successful
 surface load; it does not advance for bind, unload, clear, skipped cleanup, or a
 failed load.
@@ -95,12 +177,12 @@ The pinned Android foundation callback map is:
 
 | Android/foundation event | Host/runtime action | Ownership effect |
 |---|---|---|
-| `Init()` | Create graphics without a window and initialize EngineRuntime | Session/game/World created once; surface absent |
+| `Init()` | Create graphics without a window and initialize EngineRuntime | Session/game-instance/World created once; surface absent |
 | first `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind current window and load `InitialLoad` | First surface generation becomes drawable |
-| `APP_CMD_TERM_WINDOW` -> `Unload(RELOAD_TYPE_ALL)` | Mark non-drawable, unload `SurfaceRecreated`, then clear binding | Window-dependent resources end; session/game/World survive |
+| `APP_CMD_TERM_WINDOW` -> `Unload(RELOAD_TYPE_ALL)` | Mark non-drawable, unload `SurfaceRecreated`, then clear binding | Window-dependent resources end; session/game-instance/World survive |
 | later `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind replacement and load `SurfaceRecreated` | Later surface generation becomes drawable |
 | pause/focus loss without window loss | Follow foundation scheduling | No ownership transition |
-| `Exit()` | Idempotent final shutdown and reverse-order release | Session/game/World terminate exactly once |
+| `Exit()` | Idempotent final shutdown and reverse-order release | Session/game-instance/World terminate exactly once |
 
 The observable pinned-foundation evidence for `APP_CMD_TERM_WINDOW` is logcat tag
 `the-forge-app` with exact message `term window`; it is not a literal callback
@@ -113,32 +195,70 @@ but a missing required load is never converted into a successful no-op.
 
 ## Frame phases
 
-The current runtime is single-threaded and explicit:
+Nine named, ordered phases run every frame, recorded by `EnterPhase`/`ClearPhase`
+around each step (`EngineRuntime/Public/FramePhase.h`):
 
-1. The private host converts foundation input to `InputSnapshot`.
-2. EngineRuntime invokes game tick (and records the phase only when diagnostics are enabled).
-3. EngineRuntime begins render extraction and acquires a call-scoped frame lease.
-4. The game/renderer records commands through `ICommandList`.
-5. The graphics backend submits and presents, invalidating the lease.
+| Phase | Runs | Invariant |
+|---|---|---|
+| `BeginFrame` | advance clock, apply dilation/pause | no gameplay state changes |
+| `Input` | commit the host-supplied `InputSnapshot` | input is immutable for the whole frame |
+| `WorldTransition` | apply a pending `RequestOpenWorld`, if any | the only phase where a World is created or destroyed |
+| `Tick` | `World::Tick`, then `IGameInstance::OnTick` | World-owned object destruction is only ever queued here, never applied |
+| `DeferredRelease` | flush the World's pending-release queue | the only phase where a World-owned object is actually released |
+| `Extract` | *(reserved)* build the render snapshot | read-only over world state |
+| `Render` | *(reserved)* renderer records commands; drives the sample's temporary built-in triangle today | no world access at all |
+| `Present` | acquire, submit | may skip without affecting gameplay's own tick count |
+| `EndFrame` | diagnostics, statistics | no state changes |
 
-The renderer must operate on extracted render data, not directly on Actor or component storage. This keeps a future render thread possible without changing the gameplay API.
+Two rules carry most of the value:
 
-## Scene transition
+1. **A World is only created or destroyed in `WorldTransition`.**
+2. **A World-owned object is only released in `DeferredRelease`.**
 
-1. Request a scene change through the game instance or world context.
-2. Mark the current world as leaving play.
-3. Stop gameplay systems in a documented order.
-4. Release world-owned asset references.
-5. Load the target scene and required assets.
-6. construct the new world state.
-7. begin play after required resources are ready.
+`Extract` and `Render` are reserved for the future `Renderer` module (roadmap
+003.21-003.22) and are currently empty except for the sample's temporary
+`EngineRuntime::Private::BuiltinTriangle` path -- see
+[EngineRuntime/README.md](../../Engine/Source/Runtime/EngineRuntime/README.md).
+Keeping them inert now is what keeps a future render thread possible without
+changing the gameplay API.
 
-Persistent data belongs to the game instance or an explicitly persistent subsystem, not to the old world.
+## World transition protocol
+
+```mermaid
+stateDiagram-v2
+    [*] --> NoWorld
+    NoWorld --> Opening: WorldTransition applies request
+    Opening --> Playing: OnWorldOpening -> BeginPlay
+    Playing --> Closing: WorldTransition applies request / BeginShutdown
+    Closing --> NoWorld: EndPlay -> OnWorldClosing -> destroy
+    Opening --> NoWorld: open failed
+```
+
+`RequestOpenWorld` never applies immediately -- it records a request that the
+next `WorldTransition` phase applies, so a world can be requested from inside
+gameplay code without destroying the object graph currently being iterated. A
+second request recorded before the pending one is applied replaces it.
+
+`WorldContext::ApplyPendingTransition` performs all six steps within one call:
+
+1. If a world is playing: `World::EndPlay()`.
+2. `IGameInstance::OnWorldClosing(world)`.
+3. Destroy the world; `CurrentWorld()` is null from here.
+4. Create the replacement world; `WorldGeneration` advances.
+5. `IGameInstance::OnWorldOpening(world, desc)`.
+6. `World::BeginPlay()`.
+
+The game instance object is untouched by all six steps -- that is the property
+the whole tier model exists to establish. A failure at step 4 or 5 leaves
+`CurrentWorld()` null and `SessionState` at `Initialized`; the engine does not
+retry and does not fall back to the previous world, since that world is already
+gone. The host receives a named failure and decides whether to open another
+world or shut down.
 
 ## Shutdown
 
 ```text
-BeginShutdown -> graphics idle -> Game EndPlay/destroy World
+BeginShutdown -> World EndPlay/destroy -> graphics idle
 -> UnloadRenderSurface(Shutdown) -> FinalizeShutdown
 -> destroy platform application -> process exit
 ```
@@ -150,6 +270,24 @@ residual binding only after dependent resources are gone, and releases
 EngineRuntime before its graphics dependency. Windows retains ADR-0004's full
 unload/device-reset session restart.
 
+## Failure model
+
+`RuntimeResult` carries an explicit `RuntimeResultSeverity`, set by the
+operation that fails (the same `RuntimeResultCode` can be `Fatal` in one stage
+and `Recoverable` in another):
+
+| Severity | Meaning | Engine reaction |
+|---|---|---|
+| `Recoverable` | the operation failed; the session is intact | report to host; keep the session |
+| `Fatal` | an invariant required by the session is broken | host performs ordered teardown |
+
+`EngineRuntime` does not shut itself down from inside `Initialize`, and a
+failed `Tick` or `RenderFrame` does not force shutdown from inside the
+runtime -- both return the failure and let the host decide, based on
+`Severity()`. Policy belongs to the host (`JetEngineApp`), not the engine.
+Partial-initialization teardown releases, in reverse order, exactly the
+stages that reported success.
+
 ## Threading policy
 
 No module may create a long-lived thread without documenting:
@@ -160,4 +298,10 @@ No module may create a long-lived thread without documenting:
 - how startup failure and shutdown join are handled;
 - which public methods are thread-safe.
 
-Threading is an implementation choice made after correctness and ownership are established, not a default property of a module.
+Threading is an implementation choice made after correctness and ownership are
+established, not a default property of a module. The engine, world, and game
+callbacks are single-threaded today; `JETENGINE_ENABLE_THREAD_VALIDATION` keeps
+validating main-thread affinity in Debug and Automation and compiles out in
+Release. The frame phase list is the mechanism by which threading can be
+introduced later without touching gameplay contracts: `Extract` would produce a
+snapshot, and only `Render`/`Present` would move off the main thread.

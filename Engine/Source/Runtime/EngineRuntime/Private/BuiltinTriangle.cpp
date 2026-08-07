@@ -1,10 +1,10 @@
-#include "TriangleRenderer.h"
+#include "BuiltinTriangle.h"
 
 #include "ICommandList.h"
 
 #include <array>
 
-namespace JetEngine::Sandbox::Private {
+namespace JetEngine::EngineRuntime::Private {
 namespace {
 
 struct TriangleVertex final { float x; float y; float red; float green; float blue; };
@@ -16,14 +16,14 @@ constexpr std::array<TriangleVertex, 3> Vertices{{
 
 } // namespace
 
-TriangleRenderer::~TriangleRenderer() { Shutdown(); }
+BuiltinTriangle::~BuiltinTriangle() { Shutdown(); }
 
-Core::RuntimeResult TriangleRenderer::Initialize(GraphicsRHI::IGraphicsDevice& device,
-                                                  const GraphicsRHI::RenderSurfaceDesc& surface) {
+Core::RuntimeResult BuiltinTriangle::Initialize(GraphicsRHI::IGraphicsDevice& device,
+                                                const GraphicsRHI::RenderSurfaceDesc& surface) {
     if (device_) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
-                                            "Sandbox.Triangle.Initialize",
-                                            "Triangle renderer is already initialized.");
+                                            "EngineRuntime.BuiltinTriangle.Initialize",
+                                            "Builtin triangle is already initialized.");
     }
     device_ = &device;
     GraphicsRHI::BufferDesc bufferDesc{};
@@ -36,11 +36,10 @@ Core::RuntimeResult TriangleRenderer::Initialize(GraphicsRHI::IGraphicsDevice& d
     return result;
 }
 
-Core::RuntimeResult TriangleRenderer::LoadSurface(
-    const GraphicsRHI::RenderSurfaceDesc& surface) {
+Core::RuntimeResult BuiltinTriangle::LoadSurface(const GraphicsRHI::RenderSurfaceDesc& surface) {
     if (!device_ || !vertexBuffer_.IsValid() || !surface.IsUsable()) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
-                                            "Sandbox.Triangle.LoadSurface",
+                                            "EngineRuntime.BuiltinTriangle.LoadSurface",
                                             "A device, vertex buffer, and usable surface are required.");
     }
     if (pipeline_.IsValid()) { device_->DestroyGraphicsPipeline(pipeline_); pipeline_ = {}; }
@@ -60,16 +59,16 @@ Core::RuntimeResult TriangleRenderer::LoadSurface(
     return result;
 }
 
-void TriangleRenderer::UnloadSurface(std::uint64_t surfaceGeneration) noexcept {
+void BuiltinTriangle::UnloadSurface(std::uint64_t surfaceGeneration) noexcept {
     if (!device_ || surfaceGeneration != surfaceGeneration_) { return; }
     if (pipeline_.IsValid()) { device_->DestroyGraphicsPipeline(pipeline_); pipeline_ = {}; }
     surfaceGeneration_ = 0;
 }
 
-Core::RuntimeResult TriangleRenderer::Render(GraphicsRHI::FrameContext& frame) {
+Core::RuntimeResult BuiltinTriangle::Render(GraphicsRHI::FrameContext& frame) {
     if (!frame.IsValid() || frame.surfaceGeneration != surfaceGeneration_ || !pipeline_.IsValid()) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
-                                            "Sandbox.Triangle.Render",
+                                            "EngineRuntime.BuiltinTriangle.Render",
                                             "Frame and pipeline surface generations must match.");
     }
     constexpr GraphicsRHI::Color ClearColor{0.025F, 0.045F, 0.09F, 1.0F};
@@ -80,7 +79,7 @@ Core::RuntimeResult TriangleRenderer::Render(GraphicsRHI::FrameContext& frame) {
     return Core::RuntimeResult::Success();
 }
 
-void TriangleRenderer::Shutdown() noexcept {
+void BuiltinTriangle::Shutdown() noexcept {
     if (!device_) { return; }
     if (pipeline_.IsValid()) { device_->DestroyGraphicsPipeline(pipeline_); pipeline_ = {}; }
     if (vertexBuffer_.IsValid()) { device_->DestroyBuffer(vertexBuffer_); vertexBuffer_ = {}; }
@@ -88,4 +87,4 @@ void TriangleRenderer::Shutdown() noexcept {
     device_ = nullptr;
 }
 
-} // namespace JetEngine::Sandbox::Private
+} // namespace JetEngine::EngineRuntime::Private
