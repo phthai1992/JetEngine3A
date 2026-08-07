@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "LifecycleTransitionTable.h"
 
 #include <algorithm>
 #include <string>
@@ -98,6 +99,36 @@ GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
     return {1280, 720, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
 }
 
+// Hand-authored oracle mirroring data-model.md's transition table exactly, so
+// the exhaustive test below catches any drift between the table's
+// implementation and its documented specification.
+bool ExpectedAllowed(EngineRuntime::LifecycleOperation operation, EngineRuntime::SessionState session,
+                     EngineRuntime::SurfaceState surface) {
+    using EngineRuntime::LifecycleOperation;
+    using EngineRuntime::SessionState;
+    using EngineRuntime::SurfaceState;
+    switch (operation) {
+    case LifecycleOperation::Initialize:
+        return session == SessionState::Constructed;
+    case LifecycleOperation::RequestOpenWorld:
+        return session == SessionState::Initialized || session == SessionState::Running;
+    case LifecycleOperation::LoadRenderSurface:
+        return (session == SessionState::Initialized || session == SessionState::Running) &&
+               (surface == SurfaceState::None || surface == SurfaceState::Bound);
+    case LifecycleOperation::Tick:
+        return session == SessionState::Running;
+    case LifecycleOperation::RenderFrame:
+        return session == SessionState::Running && surface == SurfaceState::Loaded;
+    case LifecycleOperation::UnloadRenderSurface:
+        return session != SessionState::Terminated && surface == SurfaceState::Loaded;
+    case LifecycleOperation::BeginShutdown:
+        return session != SessionState::Terminated;
+    case LifecycleOperation::FinalizeShutdown:
+        return true;
+    }
+    return false;
+}
+
 JET_TEST("EngineRuntime accepts the basic initialize run shutdown path") {
     FakeGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 7);
@@ -145,6 +176,73 @@ JET_TEST("EngineRuntime stops the game before releasing the surface on full shut
     JET_CHECK(surfaceUnload != order.end());
     JET_CHECK(worldClosing < surfaceUnload);
     gOrder = nullptr;
+}
+
+JET_TEST("The lifecycle transition table matches the documented allow-list exhaustively") {
+    constexpr EngineRuntime::SessionState sessions[] = {
+        EngineRuntime::SessionState::Constructed,
+        EngineRuntime::SessionState::Initialized,
+        EngineRuntime::SessionState::Running,
+        EngineRuntime::SessionState::ShuttingDown,
+        EngineRuntime::SessionState::Terminated,
+    };
+    constexpr EngineRuntime::SurfaceState surfaces[] = {
+        EngineRuntime::SurfaceState::None,
+        EngineRuntime::SurfaceState::Bound,
+        EngineRuntime::SurfaceState::Loaded,
+    };
+    constexpr EngineRuntime::LifecycleOperation operations[] = {
+        EngineRuntime::LifecycleOperation::Initialize,
+        EngineRuntime::LifecycleOperation::RequestOpenWorld,
+        EngineRuntime::LifecycleOperation::LoadRenderSurface,
+        EngineRuntime::LifecycleOperation::Tick,
+        EngineRuntime::LifecycleOperation::RenderFrame,
+        EngineRuntime::LifecycleOperation::UnloadRenderSurface,
+        EngineRuntime::LifecycleOperation::BeginShutdown,
+        EngineRuntime::LifecycleOperation::FinalizeShutdown,
+    };
+    for (auto operation : operations) {
+        for (auto session : sessions) {
+            for (auto surface : surfaces) {
+                const bool expected = ExpectedAllowed(operation, session, surface);
+                const bool actual = EngineRuntime::IsTransitionAllowed(operation, session, surface);
+                JET_CHECK(actual == expected);
+            }
+        }
+    }
+}
+
+JET_TEST("Operations attempted before Initialize return InvalidTransition and mutate nothing observable") {
+    FakeGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 99);
+    const auto sessionBefore = runtime.Session();
+    const auto surfaceBefore = runtime.Surface();
+    const auto surfaceGenerationBefore = runtime.SurfaceGeneration();
+
+    auto tickResult = runtime.Tick(1.0 / 60.0, Application::InputSnapshot{});
+    JET_CHECK(!tickResult);
+    JET_CHECK(tickResult.Code() == Core::RuntimeResultCode::InvalidTransition);
+
+    World::WorldDesc desc;
+    desc.name = "TooEarly";
+    auto requestResult = runtime.RequestOpenWorld(desc);
+    JET_CHECK(!requestResult);
+    JET_CHECK(requestResult.Code() == Core::RuntimeResultCode::InvalidTransition);
+
+    auto surfaceResult = runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
+    JET_CHECK(!surfaceResult);
+    JET_CHECK(surfaceResult.Code() == Core::RuntimeResultCode::InvalidTransition);
+
+    // RenderFrame's documented exception: an unusable precondition is a
+    // no-error skip, never a rejection.
+    JET_CHECK(runtime.RenderFrame());
+
+    JET_CHECK(runtime.Session() == sessionBefore);
+    JET_CHECK(runtime.Surface() == surfaceBefore);
+    JET_CHECK(runtime.SurfaceGeneration() == surfaceGenerationBefore);
+    JET_CHECK(runtime.CurrentWorld() == nullptr);
+
+    JET_CHECK(runtime.FinalizeShutdown());
 }
 
 } // namespace

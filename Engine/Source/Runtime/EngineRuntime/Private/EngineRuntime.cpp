@@ -146,10 +146,10 @@ public:
 
         Application::FrameTime time{};
         time.realDeltaSeconds = realDeltaSeconds;
-        time.deltaSeconds = realDeltaSeconds;
+        time.deltaSeconds = paused_ ? 0.0 : realDeltaSeconds * timeDilation_;
         time.tickIndex = tickIndex_;
         time.frameIndex = frameIndex_;
-        time.paused = false;
+        time.paused = paused_;
         worldContext_.TickCurrentWorld(time);
         if (const auto* world = worldContext_.CurrentWorld()) {
             time.worldTimeSeconds = world->TimeSeconds();
@@ -170,7 +170,7 @@ public:
 
     Core::RuntimeResult RenderFrame() {
         if (auto result = ValidateThread("RenderFrame"); !result) { return result; }
-        if (!(sessionState_ == SessionState::Running && surfaceState_ == SurfaceState::Loaded) ||
+        if (!IsTransitionAllowed(LifecycleOperation::RenderFrame, sessionState_, surfaceState_) ||
             !surface_.IsUsable()) {
             Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped, nullptr,
                    FramePhase::Present);
@@ -207,8 +207,12 @@ public:
 
     Core::RuntimeResult BeginShutdown() {
         if (auto result = ValidateThread("BeginShutdown"); !result) { return result; }
-        if (sessionState_ == SessionState::Terminated ||
-            sessionState_ == SessionState::ShuttingDown) {
+        if (!IsTransitionAllowed(LifecycleOperation::BeginShutdown, sessionState_, surfaceState_)) {
+            // Only Terminated is disallowed; already-terminated shutdown is a
+            // safe idempotent no-op, not a failure.
+            return Core::RuntimeResult::Success();
+        }
+        if (sessionState_ == SessionState::ShuttingDown) {
             return Core::RuntimeResult::Success();
         }
 
@@ -287,6 +291,9 @@ public:
     }
 
     [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
+
+    void SetPaused(bool paused) noexcept { paused_ = paused; }
+    void SetTimeDilation(double dilation) noexcept { timeDilation_ = dilation < 0.0 ? 0.0 : dilation; }
 
     [[nodiscard]] SessionState Session() const noexcept { return sessionState_; }
     [[nodiscard]] SurfaceState Surface() const noexcept { return surfaceState_; }
@@ -402,10 +409,12 @@ private:
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     Core::DiagnosticRecorder diagnostics_;
 #endif
+    double timeDilation_ = 1.0;
     bool graphicsInitialized_ = false;
     bool gameInitialized_ = false;
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
+    bool paused_ = false;
 };
 
 EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
@@ -449,6 +458,9 @@ Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
 }
 
 World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
+
+void EngineRuntime::SetPaused(bool paused) noexcept { impl_->SetPaused(paused); }
+void EngineRuntime::SetTimeDilation(double dilation) noexcept { impl_->SetTimeDilation(dilation); }
 
 SessionState EngineRuntime::Session() const noexcept { return impl_->Session(); }
 SurfaceState EngineRuntime::Surface() const noexcept { return impl_->Surface(); }

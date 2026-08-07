@@ -246,6 +246,17 @@ function Assert-SurfaceRecreation([object[]]$LogEvents, [uint64]$ExpectedPid,
         Stop-ResumeValidation 'Device.Resume' `
             'presentation occurred after unload and before the next successful load.'
     }
+    # sessionGeneration is the play-session identity proxy (the play session
+    # is created once per engine session and is never recreated by a surface
+    # event); worldId is the engine-owned World's identity (004-core-lifecycle-
+    # architecture moved World ownership from the game to EngineRuntime, so
+    # this now reflects the World object itself, not a game-reported value).
+    # worldGeneration is not yet asserted here: the lifecycle JSON schema
+    # (JetEngineApp.cpp's RecordLifecycle) does not carry it yet -- that
+    # arrives with tasks.md T051 (Phase 6), which extends the automation
+    # artifact with worldGeneration and world.open/world.close events. Add a
+    # worldGeneration equality check to this loop once that schema change
+    # lands.
     foreach ($record in $sequence) {
         if ($record.SessionGeneration -ne $BeforeRecord.SessionGeneration -or
             $record.WorldId -ne $BeforeRecord.WorldId) {

@@ -52,6 +52,11 @@ public:
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
 
+    // Time control. Affects only the scaled delta (FrameTime::deltaSeconds);
+    // FrameTime::realDeltaSeconds is never affected by either control.
+    void SetPaused(bool paused) noexcept;
+    void SetTimeDilation(double dilation) noexcept;
+
     [[nodiscard]] SessionState Session() const noexcept;
     [[nodiscard]] SurfaceState Surface() const noexcept;
     [[nodiscard]] bool CanTick() const noexcept;

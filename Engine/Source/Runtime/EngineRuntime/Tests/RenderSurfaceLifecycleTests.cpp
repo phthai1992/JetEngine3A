@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "FrameTime.h"
 #include "ICommandList.h"
 #include "InputSnapshot.h"
 #include "ReloadReason.h"
@@ -25,6 +26,10 @@ struct GameObservation final {
     EngineRuntime::RuntimeSessionGeneration startedSession = 0;
     std::vector<Application::ReloadReason> loadReasons;
     std::vector<Application::ReloadReason> unloadReasons;
+    std::vector<std::uint64_t> tickIndices;
+    std::vector<bool> tickPausedFlags;
+    std::vector<double> tickDeltaSeconds;
+    std::vector<double> tickRealDeltaSeconds;
 };
 
 GameObservation* gGameObservation = nullptr;
@@ -56,7 +61,11 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
+    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
+        gGameObservation->tickIndices.push_back(context.time.tickIndex);
+        gGameObservation->tickPausedFlags.push_back(context.time.paused);
+        gGameObservation->tickDeltaSeconds.push_back(context.time.deltaSeconds);
+        gGameObservation->tickRealDeltaSeconds.push_back(context.time.realDeltaSeconds);
         return Core::RuntimeResult::Success();
     }
 
@@ -281,6 +290,118 @@ JET_TEST("Surface recreation preserves the runtime session and World identity") 
     JET_CHECK(game.shutdownCalls == 1);
     JET_CHECK(runtime.FinalizeShutdown());
     JET_CHECK(game.shutdownCalls == 1);
+}
+
+JET_TEST("The update counter advances during a surface gap while the presented-frame counter does not") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 71);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(graphics.acquireCalls == 1);
+    JET_CHECK(graphics.submitCalls == 1);
+
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+    JET_CHECK(runtime.Surface() == EngineRuntime::SurfaceState::None);
+
+    // Three updates across the surface gap: gameplay accepts and advances
+    // every one of them, and rendering is a no-error skip every time.
+    for (int index = 0; index < 3; ++index) {
+        JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+        JET_CHECK(runtime.RenderFrame());
+    }
+    JET_CHECK(game.tickIndices.size() == 4);
+    for (std::size_t index = 0; index < game.tickIndices.size(); ++index) {
+        JET_CHECK(game.tickIndices[index] == index);
+    }
+    // The presented-frame counter never moved during the gap: no further
+    // acquire/submit calls beyond the one frame rendered before the gap.
+    JET_CHECK(graphics.acquireCalls == 1);
+    JET_CHECK(graphics.submitCalls == 1);
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::Resize,
+                                        Surface(1280, 720, 2)));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(game.tickIndices.size() == 5);
+    JET_CHECK(game.tickIndices.back() == 4);
+    JET_CHECK(graphics.acquireCalls == 2);
+    JET_CHECK(graphics.submitCalls == 2);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("World identity, generation, and accumulated time survive a surface loss and restore") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 72);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.CurrentWorld() != nullptr);
+    const std::uint64_t worldId = runtime.CurrentWorld()->Id().Value();
+    const World::WorldGeneration worldGeneration = runtime.CurrentWorld()->Generation();
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+
+    JET_CHECK(runtime.Tick(0.5, Application::InputSnapshot{}));
+    JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == 0.5);
+
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+    // World time keeps accumulating across the gap -- it does not reset for a
+    // surface change, only for a new World's begin-play.
+    JET_CHECK(runtime.Tick(0.25, Application::InputSnapshot{}));
+    JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == 0.75);
+    JET_CHECK(runtime.CurrentWorld()->Id().Value() == worldId);
+    JET_CHECK(runtime.CurrentWorld()->Generation() == worldGeneration);
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::Resize,
+                                        Surface(1280, 720, 2)));
+    JET_CHECK(runtime.CurrentWorld()->Id().Value() == worldId);
+    JET_CHECK(runtime.CurrentWorld()->Generation() == worldGeneration);
+    JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == 0.75);
+    JET_CHECK(runtime.SessionGeneration() == 72);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delta") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 73);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+
+    JET_CHECK(runtime.Tick(0.1, Application::InputSnapshot{}));
+    JET_CHECK(game.tickDeltaSeconds.back() == 0.1);
+    JET_CHECK(game.tickRealDeltaSeconds.back() == 0.1);
+    JET_CHECK(!game.tickPausedFlags.back());
+
+    runtime.SetPaused(true);
+    JET_CHECK(runtime.Tick(0.1, Application::InputSnapshot{}));
+    JET_CHECK(game.tickDeltaSeconds.back() == 0.0);
+    // realDeltaSeconds is never affected by pause.
+    JET_CHECK(game.tickRealDeltaSeconds.back() == 0.1);
+    JET_CHECK(game.tickPausedFlags.back());
+    // World time does not advance while paused (deltaSeconds is zero).
+    const double worldTimeWhilePaused = runtime.CurrentWorld()->TimeSeconds();
+
+    runtime.SetPaused(false);
+    runtime.SetTimeDilation(2.0);
+    JET_CHECK(runtime.Tick(0.1, Application::InputSnapshot{}));
+    JET_CHECK(game.tickDeltaSeconds.back() == 0.2);
+    // realDeltaSeconds is never affected by dilation either.
+    JET_CHECK(game.tickRealDeltaSeconds.back() == 0.1);
+    JET_CHECK(!game.tickPausedFlags.back());
+    JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == worldTimeWhilePaused + 0.2);
+
+    JET_CHECK(runtime.FinalizeShutdown());
 }
 
 } // namespace
