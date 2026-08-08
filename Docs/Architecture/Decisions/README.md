@@ -13,6 +13,7 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0005](0005-foundation-android-host.md) | Accepted; partially superseded by 0006 | Reuse the foundation Android host with late-bound presentation surfaces |
 | [0006](0006-public-forge-math-gateway.md) | Accepted | Expose pinned Forge math through one Core gateway |
 | [0007](0007-engine-owned-world-lifetime.md) | Accepted | Move the World container into engine ownership |
+| [0008](0008-handle-based-entity-core.md) | Accepted | Adopt a handle-based entity core in the Engine World, reserving Actor semantics for Framework |
 
 ADR-0006 supersedes only the absolute public-Forge-type clauses in ADR-0002,
 ADR-0004, and ADR-0005. Their graphics translation, application-host, Android,

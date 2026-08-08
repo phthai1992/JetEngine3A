@@ -153,16 +153,15 @@ Done when the same conventions pass on Windows/SSE and Android/NEON.
 
 ## Sequence 2: add World entities and transforms
 
-> **Superseded pending ADR-0008 (2026-08-07).** Items 003.06-003.13 describe
-> one specific object model (a generation-checked `EntityId` with an implicit
-> per-entity `TransformComponent`) without an accepted decision on Actor/Component
-> vs. entity storage — the choice the design in
-> [08-core-lifecycle-design.md](08-core-lifecycle-design.md) explicitly deferred
-> to ADR-0008 (see that document's migration-plan step 2 and its `World`'s
-> `ReleaseToken` production seam, which stands in for whatever this ADR
-> chooses). Do not implement 003.06-003.13 as written until ADR-0008 is
-> accepted; the accepted object model may replace this sequence outright
-> rather than refine it.
+> **Authorized by ADR-0008 (accepted 2026-08-08).** The prior supersession
+> notice is lifted:
+> [ADR-0008](Decisions/0008-handle-based-entity-core.md) selected exactly this
+> object model — a generation-checked `EntityId` with an implicit per-entity
+> `TransformComponent`, storage private to `World`, destruction deferred to the
+> `DeferredRelease` phase — so items 003.06-003.13 are the implementation
+> sequence for that decision as written. The synthetic `ReleaseToken` seam in
+> `World` must be removed by the same feature that lands entity destruction
+> (003.08), per that ADR's follow-up work.
 
 ### 003.06 Add `EntityId`
 
