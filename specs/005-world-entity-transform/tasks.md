@@ -4,13 +4,15 @@
 
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/world-entity-contract.md, quickstart.md. ADR-0008 accepted (2026-08-08).
 
-**Status**: all 36 tasks implemented and verified on 2026-08-12. Two device
+**Status**: closed 2026-08-12. All 36 tasks implemented and verified. Two device
 obligations remain open and are *not* satisfied by any box below — a native
 ARM64 run of `android-world-tests.ps1` (SC-002) and of
 `android-surface-resume.ps1` (SC-003 device leg). The only hardware available
-was an x86_64 emulator with an ARM translation layer. Per-step evidence is in
-[quickstart-run.md](./quickstart-run.md); the trace-format decision T022 asked
-for is in [trace-marker-path.md](./trace-marker-path.md).
+was an x86_64 emulator with an ARM translation layer. Handover, including the
+exact commands and what a pass looks like, is in [closure.md](./closure.md);
+per-step evidence is in [quickstart-run.md](./quickstart-run.md); the
+trace-format decision T022 asked for is in
+[trace-marker-path.md](./trace-marker-path.md).
 
 **Tests**: Included. The constitution (Principle VI) makes proportional automated verification mandatory, and every FR in the spec names testable behavior.
 

@@ -4,7 +4,10 @@
 
 **Created**: 2026-08-08
 
-**Status**: Draft
+**Status**: Implemented and closed 2026-08-12 — see [closure.md](./closure.md).
+Two verification obligations are deferred to hardware and named there: a native
+ARM64 run closing SC-002, and a real-device surface-resume run closing the
+device leg of SC-003.
 
 **Input**: User description: "World entity and transform storage (roadmap Sequence 2, items 003.06-003.14), implementing accepted ADR-0008. Add to the Engine World module: a generation-checked entity identity handle; entity creation, liveness inspection, and deferred destruction through the existing deferred-release queue, replacing the synthetic release-token test seam; one implicit built-in transform record per entity with local-transform access, parent assignment rejecting self-parenting, dead entities, and cycles, and world-transform propagation per the pinned math convention. Public contract exposes handles and copies only. Entities, their identities, and their transforms must survive an Android-style presentation-surface replacement, and everything must be unit-testable headless on both platforms."
 
