@@ -2,6 +2,8 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "EntityId.h"
+#include "EntityTransform.h"
 #include "FrameTime.h"
 #include "ICommandList.h"
 #include "InputSnapshot.h"
@@ -376,6 +378,173 @@ JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delt
     JET_CHECK(game.tickRealDeltaSeconds.back() == 0.1);
     JET_CHECK(!game.tickPausedFlags.back());
     JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == worldTimeWhilePaused + 0.2);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+// ---------------------------------------------------------------------------
+// US4: a presentation-surface replacement is a presentation event, never a
+// gameplay event. Driven by the null graphics device above -- no GPU, no
+// window -- which makes this the primary, continuously-run proof behind
+// SC-003; the Windows and Android integration scripts extend it to real
+// surfaces.
+// ---------------------------------------------------------------------------
+
+// Bit-identical, not epsilon-equal: "unchanged across the reload" must mean
+// the stored values were never touched, not that they were recomputed to
+// something close.
+bool MatricesAreBitIdentical(const Math::Mat4& lhs, const Math::Mat4& rhs) {
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            if (lhs.getElem(column, row) != rhs.getElem(column, row)) { return false; }
+        }
+    }
+    return true;
+}
+
+bool TransformsAreBitIdentical(const Math::Transform& lhs, const Math::Transform& rhs) {
+    return lhs.translation.getX() == rhs.translation.getX() &&
+           lhs.translation.getY() == rhs.translation.getY() &&
+           lhs.translation.getZ() == rhs.translation.getZ() &&
+           lhs.rotation.getX() == rhs.rotation.getX() &&
+           lhs.rotation.getY() == rhs.rotation.getY() &&
+           lhs.rotation.getZ() == rhs.rotation.getZ() &&
+           lhs.rotation.getW() == rhs.rotation.getW() && lhs.scale.getX() == rhs.scale.getX() &&
+           lhs.scale.getY() == rhs.scale.getY() && lhs.scale.getZ() == rhs.scale.getZ();
+}
+
+JET_TEST("Entity identities, liveness, and transforms survive a surface replacement") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 74);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.CurrentWorld() != nullptr);
+    const std::uint64_t worldId = runtime.CurrentWorld()->Id().Value();
+    const World::WorldGeneration worldGeneration = runtime.CurrentWorld()->Generation();
+
+    // A parent with a non-identity TRS and a child under it, so the surviving
+    // state covers a composed world placement, not just a stored one.
+    const World::EntityId parent = runtime.CurrentWorld()->CreateEntity();
+    const World::EntityId child = runtime.CurrentWorld()->CreateEntity();
+    JET_CHECK(parent.IsValid());
+    JET_CHECK(child.IsValid());
+
+    Math::Transform parentLocal = Math::Transform::identity();
+    parentLocal.translation = Math::Vec3(3.0f, -4.0f, 5.0f);
+    parentLocal.rotation = Math::Quaternion::rotationZ(0.375f);
+    parentLocal.scale = Math::Vec3(2.0f, 3.0f, 0.5f);
+
+    Math::Transform childLocal = Math::Transform::identity();
+    childLocal.translation = Math::Vec3(1.0f, 2.0f, -1.0f);
+
+    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(parent, parentLocal));
+    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(child, childLocal));
+    JET_CHECK(runtime.CurrentWorld()->SetParent(child, parent));
+    runtime.CurrentWorld()->UpdateTransforms();
+
+    Math::Mat4 parentWorldBefore = Math::Mat4::identity();
+    Math::Mat4 childWorldBefore = Math::Mat4::identity();
+    JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(parent, parentWorldBefore));
+    JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(child, childWorldBefore));
+
+    // Everything below re-reads through the same identities: if a surface
+    // event disturbed storage, the identity itself would stop resolving.
+    const auto CheckSurvived = [&]() {
+        JET_CHECK(runtime.CurrentWorld() != nullptr);
+        JET_CHECK(runtime.CurrentWorld()->Id().Value() == worldId);
+        JET_CHECK(runtime.CurrentWorld()->Generation() == worldGeneration);
+        JET_CHECK(runtime.GameWorldId() == worldId);
+
+        JET_CHECK(runtime.CurrentWorld()->IsAlive(parent));
+        JET_CHECK(runtime.CurrentWorld()->IsAlive(child));
+        JET_CHECK(runtime.CurrentWorld()->AliveEntityCount() == 2);
+
+        World::EntityId observedParent{};
+        JET_CHECK(runtime.CurrentWorld()->GetParent(child, observedParent));
+        JET_CHECK(observedParent == parent);
+
+        Math::Transform observedParentLocal = Math::Transform::identity();
+        Math::Transform observedChildLocal = Math::Transform::identity();
+        JET_CHECK(runtime.CurrentWorld()->GetLocalTransform(parent, observedParentLocal));
+        JET_CHECK(runtime.CurrentWorld()->GetLocalTransform(child, observedChildLocal));
+        JET_CHECK(TransformsAreBitIdentical(observedParentLocal, parentLocal));
+        JET_CHECK(TransformsAreBitIdentical(observedChildLocal, childLocal));
+
+        Math::Mat4 observedParentWorld = Math::Mat4::identity();
+        Math::Mat4 observedChildWorld = Math::Mat4::identity();
+        JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(parent, observedParentWorld));
+        JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(child, observedChildWorld));
+        JET_CHECK(MatricesAreBitIdentical(observedParentWorld, parentWorldBefore));
+        JET_CHECK(MatricesAreBitIdentical(observedChildWorld, childWorldBefore));
+    };
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    CheckSurvived();
+
+    // The surface goes away -- an Android-style teardown.
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::SurfaceRecreated));
+    JET_CHECK(runtime.Surface() == EngineRuntime::SurfaceState::None);
+    CheckSurvived();
+
+    // Gameplay keeps updating through the gap without a surface.
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    CheckSurvived();
+
+    // The surface comes back as a new generation.
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::SurfaceRecreated,
+                                        Surface(1280, 720, 2)));
+    JET_CHECK(runtime.SurfaceGeneration() == 2);
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    CheckSurvived();
+
+    // The session never restarted: the replacement was never a gameplay event.
+    JET_CHECK(runtime.SessionGeneration() == 74);
+    JET_CHECK(game.factoryCalls == 1);
+    JET_CHECK(game.initCalls == 1);
+    JET_CHECK(game.shutdownCalls == 0);
+
+    // Final shutdown still destroys the World, and its entities with it.
+    JET_CHECK(runtime.FinalizeShutdown());
+    JET_CHECK(runtime.CurrentWorld() == nullptr);
+    JET_CHECK(runtime.GameWorldId() == 0);
+    JET_CHECK(game.shutdownCalls == 1);
+}
+
+JET_TEST("A destruction requested during a surface gap still applies at the release safe point") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 75);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+
+    const World::EntityId doomed = runtime.CurrentWorld()->CreateEntity();
+    const World::EntityId survivor = runtime.CurrentWorld()->CreateEntity();
+
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::SurfaceRecreated));
+
+    // The release safe point is driven by Tick, not by rendering, so it keeps
+    // working with no surface at all.
+    JET_CHECK(runtime.CurrentWorld()->DestroyEntity(doomed));
+    JET_CHECK(runtime.CurrentWorld()->IsAlive(doomed));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(!runtime.CurrentWorld()->IsAlive(doomed));
+    JET_CHECK(runtime.CurrentWorld()->IsAlive(survivor));
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::SurfaceRecreated,
+                                        Surface(1280, 720, 2)));
+    JET_CHECK(!runtime.CurrentWorld()->IsAlive(doomed));
+    JET_CHECK(runtime.CurrentWorld()->IsAlive(survivor));
+    JET_CHECK(runtime.CurrentWorld()->AliveEntityCount() == 1);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }

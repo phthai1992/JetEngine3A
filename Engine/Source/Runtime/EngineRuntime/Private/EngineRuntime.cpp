@@ -165,7 +165,8 @@ public:
             time.worldTimeSeconds = world->TimeSeconds();
         }
         Record("World.Tick");
-        auto gameResult = gameInstance_->OnTick(GameUpdateContext{time, input});
+        auto gameResult = gameInstance_->OnTick(
+            GameUpdateContext{time, input, worldContext_.CurrentWorld(), &gameDiagnosticSink_});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
         if (!gameResult) { ClearPhase(); return gameResult; }
@@ -334,6 +335,37 @@ public:
     }
 #endif
 
+    // Stamped with the same session, surface, world, and executing-phase
+    // context as an engine-authored event -- a game cannot claim a phase it
+    // did not run in -- but flagged game-authored so consumers never mistake
+    // it for an engine lifecycle stage.
+    void RecordGameDiagnostic(const char* stage, const char* message) noexcept {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        diagnostics_.Record(stage != nullptr ? stage : "Game.Diagnostic",
+                            Core::DiagnosticOutcome::Success, sessionGeneration_,
+                            surfaceGeneration_, message,
+                            currentPhase_ ? FramePhaseName(*currentPhase_) : "",
+                            worldContext_.Generation(), /*gameAuthored=*/true);
+#else
+        (void)stage;
+        (void)message;
+#endif
+    }
+
+    // The engine's implementation of the game-facing diagnostic seat. Kept as
+    // a separate object so IGameInstance.h needs no EngineRuntime declaration
+    // and stays free of every graphics type.
+    class GameDiagnosticSink final : public IGameDiagnosticSink {
+    public:
+        explicit GameDiagnosticSink(Impl& impl) noexcept : impl_(impl) {}
+        void Record(const char* stage, const char* message) noexcept override {
+            impl_.RecordGameDiagnostic(stage, message);
+        }
+
+    private:
+        Impl& impl_;
+    };
+
     void SetOwner(EngineRuntime* owner) noexcept { owner_ = owner; }
 
 private:
@@ -443,6 +475,7 @@ private:
     SessionState sessionState_ = SessionState::Constructed;
     SurfaceState surfaceState_ = SurfaceState::None;
     RuntimeFailureInjection failureInjection_{};
+    GameDiagnosticSink gameDiagnosticSink_{*this};
     EngineRuntime* owner_ = nullptr;
 #if JETENGINE_ENABLE_THREAD_VALIDATION
     std::thread::id ownerThread_ = std::this_thread::get_id();

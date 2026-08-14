@@ -107,6 +107,67 @@ function Assert-ReloadReport {
         $previousGeneration = $generation
     }
 
+    # --- Entity survival across the reload (feature 005, FR-018 / SC-003) ---
+    # The markers are authored by the Sandbox game instance, not the host: an
+    # EntityId belongs to the game that created it, so only the game can report
+    # what survived. See specs/005-world-entity-transform/trace-marker-path.md
+    # for the format and why it lives in its own array.
+    $markers = @(@(Get-PropertyValue -Object $document -Name 'gameDiagnostics') |
+        Where-Object { $_ -and [string]$_.stage -ieq 'Sandbox.MarkerEntity' })
+    if ($markers.Count -lt 2) {
+        throw "Expected at least two marker-entity samples to compare across the reload; observed $($markers.Count)."
+    }
+
+    $markerSurfaceGenerations = @($markers | ForEach-Object { [uint64]$_.surfaceGeneration } |
+        Sort-Object -Unique)
+    if ($markerSurfaceGenerations.Count -lt 2) {
+        throw ("Marker entity was only sampled on surface generation " +
+               "$($markerSurfaceGenerations -join ', '); it never spanned a reload, so survival was not measured.")
+    }
+
+    # Byte-identical payloads: identity, liveness, and placement were never
+    # touched -- not merely recomputed to something close.
+    $distinctPayloads = @($markers | ForEach-Object { [string]$_.message } | Sort-Object -Unique)
+    if ($distinctPayloads.Count -ne 1) {
+        throw ("Marker entity changed across the run; expected one payload, observed " +
+               "$($distinctPayloads.Count):`n" + ($distinctPayloads -join "`n"))
+    }
+
+    $markerFields = @{}
+    foreach ($pair in ($distinctPayloads[0] -split ';')) {
+        if ($pair -match '^(?<Key>[A-Za-z0-9_]+)=(?<Value>.*)$') {
+            $markerFields[$Matches.Key] = $Matches.Value
+        }
+    }
+    foreach ($required in @('worldId', 'entityWorld', 'entityIndex', 'entityGeneration', 'alive')) {
+        if (-not $markerFields.ContainsKey($required)) {
+            throw "Marker payload is missing the '$required' field: $($distinctPayloads[0])"
+        }
+    }
+    if ([string]$markerFields['alive'] -ne '1') {
+        throw 'Marker entity did not report alive across the reload.'
+    }
+    if ([uint32]$markerFields['entityGeneration'] -eq 0 -or [uint32]$markerFields['entityWorld'] -eq 0) {
+        throw "Marker entity identity is invalid: $($distinctPayloads[0])"
+    }
+    # The identity's world tag must be the low 32 bits of the World that issued
+    # it -- proof the surviving handle still names this World's entity.
+    $expectedWorldTag = [uint32]([uint64]$markerFields['worldId'] -band 0xFFFFFFFF)
+    if ([uint32]$markerFields['entityWorld'] -ne $expectedWorldTag) {
+        throw ("Marker entity world tag $($markerFields['entityWorld']) does not match " +
+               "the issuing WorldId $($markerFields['worldId']).")
+    }
+
+    # Final shutdown still destroys the World with its entities.
+    $worldCloses = @($events | Where-Object { [string]$_.stage -ieq 'world.close' })
+    if ($worldCloses.Count -eq 0) {
+        throw 'Lifecycle report contains no world.close event; final shutdown did not report World destruction.'
+    }
+    if ([uint64]$worldCloses[-1].worldId -ne [uint64]$markerFields['worldId']) {
+        throw ("Closed World $($worldCloses[-1].worldId) is not the World that issued the marker " +
+               "entity ($($markerFields['worldId'])).")
+    }
+
     $lastResizeLoad = $resizeLoads[-1]
     $lastGeneration = [uint64]$lastResizeLoad.surfaceGeneration
     $lastLoadIndex = [Array]::IndexOf($events, $lastResizeLoad)
@@ -128,6 +189,10 @@ function Assert-ReloadReport {
         SessionGeneration = $sessionGenerations[0]
         FinalSurfaceGeneration = $lastGeneration
         LifecycleReport = $Path
+        MarkerSamples = $markers.Count
+        MarkerSurfaceGenerations = $markerSurfaceGenerations.Count
+        MarkerEntity = ("{0}:{1}:{2}" -f $markerFields['entityWorld'], $markerFields['entityIndex'],
+            $markerFields['entityGeneration'])
     }
 }
 
@@ -196,4 +261,6 @@ public static class JetEngineReloadWindow {
 $result = Assert-ReloadReport -Path $LifecycleReportPath
 Write-Host ("[PASS] {0} scripted cycles preserved session {1}; final surface generation {2}." -f `
     $CycleCount, $result.SessionGeneration, $result.FinalSurfaceGeneration)
+Write-Host ("[PASS] Marker entity {0} unchanged across {1} samples spanning {2} surface generations." -f `
+    $result.MarkerEntity, $result.MarkerSamples, $result.MarkerSurfaceGenerations)
 Write-Output $result

@@ -28,10 +28,36 @@ struct GameInstanceContext final {
     EngineRuntime& engine;
 };
 
+// Narrow, graphics-free seat for game-authored diagnostic events. A game owns
+// state the engine host cannot see -- an entity identity belongs to the game
+// that created it -- so anything only the game can observe has to be emitted
+// from the game side rather than sampled from outside. Implemented by the
+// engine; borrowed for the callback that hands it over and never retained
+// beyond it. `stage` and `message` are copied by the recorder; neither pointer
+// is retained. Recording is a no-op, never a failure, in a configuration built
+// without runtime diagnostics, so game code needs no build-config branch.
+class IGameDiagnosticSink {
+public:
+    virtual ~IGameDiagnosticSink() = default;
+
+    IGameDiagnosticSink(const IGameDiagnosticSink&) = delete;
+    IGameDiagnosticSink& operator=(const IGameDiagnosticSink&) = delete;
+
+    virtual void Record(const char* stage, const char* message) noexcept = 0;
+
+protected:
+    IGameDiagnosticSink() = default;
+};
+
 // Borrowed for one OnTick callback only.
 struct GameUpdateContext final {
     const Application::FrameTime& time;
     const Application::InputSnapshot& input;
+    // The World being played this frame, or null when none is -- a game must
+    // not assume one exists. Borrowed for this callback only; never stored.
+    World::World* world = nullptr;
+    // Borrowed for this callback only; never null while the engine drives it.
+    IGameDiagnosticSink* diagnostics = nullptr;
 };
 
 // The single seat a game project implements: the play session. It brackets

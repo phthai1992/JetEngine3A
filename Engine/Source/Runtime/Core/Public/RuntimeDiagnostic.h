@@ -25,6 +25,11 @@ struct RuntimeDiagnostic final {
     const char* phaseName = "";
     std::uint64_t worldGeneration = 0;
     std::string message;
+    // True when a game authored this event rather than the engine. A game
+    // owns state the engine host cannot observe -- an entity identity belongs
+    // to the game that created it -- so its events are reported separately
+    // instead of being mistaken for engine lifecycle stages.
+    bool gameAuthored = false;
 };
 
 class DiagnosticRecorder final {
@@ -32,7 +37,7 @@ public:
     void Record(const char* stage, DiagnosticOutcome outcome = DiagnosticOutcome::Success,
                 std::uint64_t sessionGeneration = 0, std::uint64_t surfaceGeneration = 0,
                 const char* message = nullptr, const char* phaseName = "",
-                std::uint64_t worldGeneration = 0);
+                std::uint64_t worldGeneration = 0, bool gameAuthored = false);
     void Clear() noexcept;
     [[nodiscard]] const std::vector<RuntimeDiagnostic>& Events() const noexcept { return events_; }
 

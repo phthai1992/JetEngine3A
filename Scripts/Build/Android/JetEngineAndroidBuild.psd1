@@ -93,6 +93,7 @@
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
             )
+            UsesFoundationMath = $true
         }
         @{
             Name = 'JetEngineRuntime'
@@ -111,6 +112,7 @@
                 'Engine/Source/Runtime/EngineRuntime/Private'
             )
             References = @('JetEngineCore'; 'World')
+            UsesFoundationMath = $true
         }
         @{
             Name = 'ForgeBackend'
@@ -145,7 +147,38 @@
                 'Engine/Tests'
                 'Engine/Source/Runtime/Core/Public'
             )
+            # The Core math contract is deliberately proven against Core alone:
+            # this target must never grow a second engine dependency, or it
+            # stops being a boundary check. Enforced by the generator.
+            AllowedReferences = @('JetEngineCore')
             References = @('JetEngineCore')
+            StableOutputKey = 'CoreMathTests'
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'JetEngineWorldTests'
+            Type = 'NativeExecutable'
+            OutputName = 'JetEngineWorldTests'
+            # The same six sources the Windows WorldTests target compiles, so
+            # the two platforms measure identical behaviour rather than two
+            # separately-drifting suites (research R11, SC-002).
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp'
+                'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp'
+                'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
+                'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
+                'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/Application/Public'
+                'Engine/Source/Runtime/World/Public'
+            )
+            AllowedReferences = @('JetEngineCore'; 'World')
+            References = @('JetEngineCore'; 'World')
+            StableOutputKey = 'WorldTests'
             UsesFoundationMath = $true
         }
         @{
@@ -163,6 +196,7 @@
                 'Projects/Sandbox/Source/Sandbox/Private'
             )
             References = @('JetEngineCore'; 'World'; 'JetEngineRuntime')
+            UsesFoundationMath = $true
         }
         @{
             Name = 'JetEngineSandbox'
@@ -195,6 +229,7 @@
                 'FoundationRenderer'
                 'FoundationOS'
             )
+            UsesFoundationMath = $true
         }
     )
 
@@ -223,6 +258,10 @@
         CoreMathTests = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests'
             Release = 'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests'
+        }
+        WorldTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineWorldTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/JetEngineWorldTests'
         }
         Apks = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk'

@@ -1,10 +1,13 @@
 #pragma once
 
+#include "EntityId.h"
+#include "EntityTransform.h"
 #include "RuntimeResult.h"
 #include "WorldId.h"
 
+#include <cstddef>
 #include <cstdint>
-#include <unordered_set>
+#include <vector>
 
 namespace JetEngine::Application {
 struct FrameTime;
@@ -38,15 +41,56 @@ public:
     [[nodiscard]] WorldPhase Phase() const noexcept { return phase_; }
     [[nodiscard]] double TimeSeconds() const noexcept { return timeSeconds_; }
 
-    // Test-only production seam. The object model (ADR-0008) has no producer
-    // yet; a synthetic non-zero token exercises the deferred-release safe point
-    // before one exists. A request never takes effect immediately -- only the
-    // next FlushPendingRelease call applies it. Requesting the same token more
-    // than once before it is flushed is a safe no-op.
-    using ReleaseToken = std::uint64_t;
-    void RequestRelease(ReleaseToken token);
-    [[nodiscard]] bool WasReleased(ReleaseToken token) const noexcept;
-    [[nodiscard]] std::size_t PendingReleaseCount() const noexcept;
+    // Entity lifetime -----------------------------------------------------
+    // Creation is accepted while the World is open for population (Created) or
+    // playing; it is rejected with the invalid identity once the World is
+    // ending play or destroyed, giving the "no new objects while ending play"
+    // rule its first enforcement point.
+    [[nodiscard]] EntityId CreateEntity();
+    // Checks world tag, then index range, then the slot's alive flag, then the
+    // generation -- in that order. Never observes or mutates storage for an
+    // identity that fails any check, and callers cannot distinguish "destroyed"
+    // from "belongs to another World".
+    [[nodiscard]] bool IsAlive(EntityId id) const noexcept;
+    // Records a request; only the release safe point applies it. The entity
+    // stays alive, and observable, until then. A second request for an entity
+    // already pending is a safe no-op that still reports true; an invalid,
+    // stale, or foreign-world identity reports false and mutates nothing.
+    bool DestroyEntity(EntityId id);
+
+    // Local placement -----------------------------------------------------
+    // Values in, copies out. No operation hands back a pointer or reference
+    // into World-owned storage. A rejected read leaves `out` untouched.
+    bool SetLocalTransform(EntityId id, const Math::Transform& local);
+    [[nodiscard]] bool GetLocalTransform(EntityId id, Math::Transform& out) const;
+
+    // Hierarchy -----------------------------------------------------------
+    // Both participants must be alive, they must differ, and the assignment
+    // must not close a cycle -- checked by walking the proposed parent's
+    // ancestor chain. Any failure leaves every existing relationship exactly
+    // as it was. A successful assignment dirties the child's subtree.
+    // An entity whose destruction is already pending is still alive, so it is
+    // a legal participant; the release flush detaches its children.
+    bool SetParent(EntityId child, EntityId parent);
+    // Makes an alive entity a root, keeping its local placement.
+    bool ClearParent(EntityId child);
+    // `out` is the invalid identity when the entity is a root, and is left
+    // untouched when the entity itself is rejected.
+    [[nodiscard]] bool GetParent(EntityId child, EntityId& out) const;
+
+    // World placement -----------------------------------------------------
+    // Recomputes the cached world placement of every entity whose own or
+    // whose ancestor's placement changed since the last call, and clears the
+    // dirty flags. A no-op on an empty or already-clean World.
+    void UpdateTransforms();
+    // Copy of the cached world placement as of the last UpdateTransforms call.
+    [[nodiscard]] bool GetWorldMatrix(EntityId id, Math::Mat4& out) const;
+
+    // Observability -------------------------------------------------------
+    // Entities pending destruction are still alive, so they are counted by
+    // both of these until the flush applies the release.
+    [[nodiscard]] std::size_t AliveEntityCount() const noexcept;
+    [[nodiscard]] std::size_t PendingDestroyCount() const noexcept;
 
 private:
     friend class EngineRuntime::WorldContext;
@@ -60,12 +104,52 @@ private:
     void FlushPendingRelease();
     void EndPlay() noexcept;
 
+    // One entity's placement. Every math value is explicitly initialized: the
+    // SIMD-aligned types default-construct to garbage on purpose.
+    struct TransformRecord final {
+        Math::Transform local = Math::Transform::identity();
+        Math::Mat4 world = Math::Mat4::identity();
+        EntityId parent{}; // invalid means root
+        bool dirty = true; // world needs recomputation at the next update
+    };
+
+    // One storage slot. A newly appended slot starts at generation 1 and
+    // CreateEntity never increments it -- the generation advances only when the
+    // slot is released at the flush, which is exactly what makes every
+    // outstanding identity for the previous occupancy permanently rejectable.
+    // Appending at 0 instead would issue identities with generation == 0, which
+    // is by definition the invalid identity.
+    struct EntitySlot final {
+        TransformRecord transform{};
+        std::uint32_t generation = 1;
+        bool alive = false;
+        bool pendingDestroy = false; // still alive until the release flush
+    };
+
+    // The single liveness predicate every operation routes through: returns
+    // null unless the identity passes the world tag, index range, alive flag,
+    // and generation checks in that order.
+    [[nodiscard]] auto FindAliveSlot(EntityId id) noexcept -> EntitySlot*;
+    [[nodiscard]] auto FindAliveSlot(EntityId id) const noexcept -> const EntitySlot*;
+
+    // UpdateTransforms passes. `state` and `visited` are per-call memoization
+    // buffers indexed by slot; both recursions terminate because SetParent
+    // keeps the parent graph acyclic.
+    enum class DirtyState : std::uint8_t { Unresolved, Clean, Dirty };
+    bool ResolveEffectiveDirty(std::uint32_t index, std::vector<DirtyState>& state) const;
+    void RecomputeWorldMatrix(std::uint32_t index, const std::vector<DirtyState>& state,
+                              std::vector<bool>& visited);
+
     WorldId id_;
     WorldGeneration generation_;
     WorldPhase phase_ = WorldPhase::Created;
     double timeSeconds_ = 0.0;
-    std::unordered_set<ReleaseToken> pendingRelease_;
-    std::unordered_set<ReleaseToken> released_;
+    // Low 32 bits of Id(), stamped into every issued identity and checked first
+    // by every operation. Asserted non-zero by the constructor.
+    std::uint32_t worldTag_ = 0;
+    std::vector<EntitySlot> slots_;
+    std::vector<std::uint32_t> freeList_;
+    std::vector<std::uint32_t> pendingDestroy_;
 };
 
 } // namespace JetEngine::World

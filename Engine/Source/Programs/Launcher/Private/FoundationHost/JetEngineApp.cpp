@@ -41,6 +41,22 @@ struct HostLifecycleEvent final {
 #endif
 };
 
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+// A game-authored diagnostic, forwarded verbatim from the engine's recorder.
+// The host cannot produce these itself: an entity identity belongs to the game
+// that created it, so the payload is opaque here and is only carried through
+// to the trace for the integration scripts to assert on.
+struct GameDiagnosticEvent final {
+    std::uint64_t sequence = 0;
+    std::string stage;
+    std::string phase;
+    std::uint64_t sessionGeneration = 0;
+    std::uint64_t surfaceGeneration = 0;
+    std::uint64_t worldGeneration = 0;
+    std::string message;
+};
+#endif
+
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || \
     (defined(ANDROID) && defined(JETENGINE_DEBUG))
 std::string JsonEscape(const std::string& value) {
@@ -115,6 +131,7 @@ public:
             RecordLifecycle("session.init", {}, "failure");
             RecordWorldCloseBeforeShutdown();
             (void)runtime_->FinalizeShutdown();
+            AppendGameDiagnostics();
             WriteLifecycleReport();
             return false;
         }
@@ -124,6 +141,7 @@ public:
             RecordLifecycle("session.init", {}, "failure");
             RecordWorldCloseBeforeShutdown();
             (void)runtime_->FinalizeShutdown();
+            AppendGameDiagnostics();
             WriteLifecycleReport();
             return false;
         }
@@ -160,6 +178,7 @@ public:
             RecordSessionShutdown(finalized ? "success" : "failure");
             Record("FinalizeShutdown");
             (void)lifecyclePolicy_.CommitFinalExit();
+            AppendGameDiagnostics();
             runtime_.reset();
         }
         graphics_.reset();
@@ -198,6 +217,7 @@ public:
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
             (void)lifecyclePolicy_.CommitFinalExit();
+            AppendGameDiagnostics();
             WriteLifecycleReport();
             return false;
         }
@@ -250,6 +270,10 @@ public:
 #endif
         const auto result = runtime_->Tick(deltaTime, input);
         Record("Tick", {}, result ? "Success" : "Failure");
+        // Drained every update, not only at shutdown: on Android the process
+        // can be killed while backgrounded, and the device validation reads
+        // logcat live rather than a file written at exit.
+        AppendGameDiagnostics();
         // EngineRuntime never begins shutdown on its own from a Tick failure
         // (FR-026); the host is the only place that decision is made, and it
         // is made on severity: a Recoverable failure is reported and play
@@ -430,6 +454,50 @@ private:
         worldCloseLifecycleRecorded_ = true;
     }
 
+    // Drains the engine recorder's game-authored events into the host's own
+    // trace. Two channels exist and only the host's reaches the report file,
+    // so without this the game's markers would stay in memory and die with the
+    // runtime. Must run while runtime_ is still alive -- Exit() resets it
+    // before writing the report. Cursor-based, so calling it repeatedly (once
+    // per early-exit path, once at shutdown) never duplicates an event.
+    void AppendGameDiagnostics() {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        if (!runtime_) { return; }
+        const auto& recorded = runtime_->Diagnostics().Events();
+        for (std::size_t index = gameDiagnosticCursor_; index < recorded.size(); ++index) {
+            const auto& event = recorded[index];
+            if (!event.gameAuthored) { continue; }
+            gameDiagnostics_.push_back({event.sequence, event.stage, event.phaseName,
+                                        event.sessionGeneration, event.surfaceGeneration,
+                                        event.worldGeneration, event.message});
+            RecordGameMarkerLog(gameDiagnostics_.back());
+        }
+        gameDiagnosticCursor_ = recorded.size();
+#endif
+    }
+
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+    // Device-side emission of one game-authored marker. Deliberately a
+    // different log prefix from JetEngineLifecycle: that record has a closed
+    // stage/reason/outcome vocabulary the device validator rejects unknown
+    // values in, and a game-authored stage is not part of it. Keeping the two
+    // apart lets each be validated strictly on its own terms.
+    void RecordGameMarkerLog(const GameDiagnosticEvent& event) const {
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+        const std::string line =
+            "JetEngineMarker {\"schema\":1,\"stage\":\"" + JsonEscape(event.stage) +
+            "\",\"phase\":\"" + JsonEscape(event.phase) +
+            "\",\"sessionGeneration\":" + std::to_string(event.sessionGeneration) +
+            ",\"surfaceGeneration\":" + std::to_string(event.surfaceGeneration) +
+            ",\"worldGeneration\":" + std::to_string(event.worldGeneration) + ",\"message\":\"" +
+            JsonEscape(event.message) + "\"}";
+        RAW_LOGF(eINFO, "%s", line.c_str());
+#else
+        (void)event;
+#endif
+    }
+#endif
+
     void WriteLifecycleReport() const {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         std::filesystem::create_directories("Lifecycle");
@@ -444,6 +512,20 @@ private:
                    << ",\"worldId\":" << event.worldId
                    << ",\"worldGeneration\":" << event.worldGeneration << '}';
             output << (index + 1 == events_.size() ? "\n" : ",\n");
+        }
+        // Additive, separate array: the host's own `events` schema is what the
+        // 004 reload assertions consume, so game-authored markers get their
+        // own section instead of changing the shape of an existing one.
+        output << "  ],\n  \"gameDiagnostics\": [\n";
+        for (std::size_t index = 0; index < gameDiagnostics_.size(); ++index) {
+            const auto& event = gameDiagnostics_[index];
+            output << "    {\"sequence\":" << event.sequence << ",\"stage\":\""
+                   << JsonEscape(event.stage) << "\",\"phase\":\"" << JsonEscape(event.phase)
+                   << "\",\"sessionGeneration\":" << event.sessionGeneration
+                   << ",\"surfaceGeneration\":" << event.surfaceGeneration
+                   << ",\"worldGeneration\":" << event.worldGeneration << ",\"message\":\""
+                   << JsonEscape(event.message) << "\"}";
+            output << (index + 1 == gameDiagnostics_.size() ? "\n" : ",\n");
         }
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - applicationConstructedAt_).count();
@@ -462,6 +544,8 @@ private:
     FoundationHostLifecyclePolicy lifecyclePolicy_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::vector<HostLifecycleEvent> events_;
+    std::vector<GameDiagnosticEvent> gameDiagnostics_;
+    std::size_t gameDiagnosticCursor_ = 0;
     std::chrono::steady_clock::time_point applicationConstructedAt_;
 #endif
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS

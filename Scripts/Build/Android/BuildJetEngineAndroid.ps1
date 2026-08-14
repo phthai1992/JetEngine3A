@@ -102,14 +102,21 @@ $stableApk = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $stableRelativeAp
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stableApk) | Out-Null
 Copy-Item -LiteralPath $gradleApk -Destination $stableApk -Force
 
-$mathTarget = 'JetEngineCoreMathTests'
-$mathBuildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
-    "Intermediate\Android\CoreMathTests\$Configuration"))
-New-Item -ItemType Directory -Force -Path $mathBuildRoot | Out-Null
+# Every NativeExecutable the manifest declares is configured once and built in
+# the same CMake tree, so adding a suite is a manifest edit rather than another
+# hand-written block here.
+$nativeExecutables = @($manifest.Projects | Where-Object { $_.Type -eq 'NativeExecutable' })
+if ($nativeExecutables.Count -eq 0) {
+    throw '[Build.NativeTests] the manifest declares no NativeExecutable target.'
+}
+$nativeBuildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
+    "Intermediate\Android\NativeTests\$Configuration"))
+New-Item -ItemType Directory -Force -Path $nativeBuildRoot | Out-Null
 $cmakeSourceRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
+$binaryRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BinaryRoot))
 # NDK r21e exposes native APIs through 30; 'latest' selects that pinned
 # ceiling while the authored APK manifest retains its API-31 install floor.
-& $cmakeExe -S $cmakeSourceRoot -B $mathBuildRoot -G Ninja `
+& $cmakeExe -S $cmakeSourceRoot -B $nativeBuildRoot -G Ninja `
     "-DCMAKE_MAKE_PROGRAM=$ninjaExe" `
     "-DCMAKE_TOOLCHAIN_FILE=$toolchainFile" `
     "-DANDROID_ABI=$($manifest.Target.NativeAbi)" `
@@ -117,38 +124,52 @@ $cmakeSourceRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.O
     '-DANDROID_STL=c++_shared' `
     "-DCMAKE_BUILD_TYPE=$Configuration"
 if ($LASTEXITCODE -ne 0) {
-    throw "[Build.CoreMathTests] CMake configure failed for $Configuration with exit code $LASTEXITCODE."
+    throw "[Build.NativeTests] CMake configure failed for $Configuration with exit code $LASTEXITCODE."
 }
-& $cmakeExe --build $mathBuildRoot --target $mathTarget --parallel 4
-if ($LASTEXITCODE -ne 0) {
-    throw "[Build.CoreMathTests] native test build failed for $Configuration with exit code $LASTEXITCODE."
-}
-$mathCandidates = @(Get-ChildItem -LiteralPath $mathBuildRoot -File -Recurse |
-    Where-Object { $_.Name -eq $mathTarget })
-if ($mathCandidates.Count -ne 1 -or $mathCandidates[0].Length -eq 0) {
-    throw "[Build.CoreMathTests] expected one non-empty $mathTarget output; found=$($mathCandidates.Count)."
-}
-$stableRelativeMath = [string]$manifest.Outputs.CoreMathTests[$Configuration]
-if (-not $stableRelativeMath) {
-    throw "[Build.CoreMathTests] manifest has no stable test-binary path for $Configuration."
-}
-$stableMath = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $stableRelativeMath))
-$binaryRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BinaryRoot))
-if (-not $stableMath.StartsWith($binaryRoot + [IO.Path]::DirectorySeparatorChar,
-        [StringComparison]::OrdinalIgnoreCase)) {
-    throw "[Build.CoreMathTests] stable output must remain below $binaryRoot; resolved=$stableMath"
-}
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stableMath) | Out-Null
-Copy-Item -LiteralPath $mathCandidates[0].FullName -Destination $stableMath -Force
 
-[pscustomobject]@{
+$nativeTestOutputs = [ordered]@{}
+foreach ($executable in $nativeExecutables) {
+    $targetName = [string]$executable.Name
+    $outputName = if ($executable.OutputName) { [string]$executable.OutputName } else { $targetName }
+    $outputKey = [string]$executable.StableOutputKey
+    if (-not $outputKey) {
+        throw "[Build.NativeTests] NativeExecutable '$targetName' declares no StableOutputKey."
+    }
+
+    & $cmakeExe --build $nativeBuildRoot --target $targetName --parallel 4
+    if ($LASTEXITCODE -ne 0) {
+        throw "[Build.NativeTests] $targetName build failed for $Configuration with exit code $LASTEXITCODE."
+    }
+    $candidates = @(Get-ChildItem -LiteralPath $nativeBuildRoot -File -Recurse |
+        Where-Object { $_.Name -eq $outputName })
+    if ($candidates.Count -ne 1 -or $candidates[0].Length -eq 0) {
+        throw "[Build.NativeTests] expected one non-empty $outputName output; found=$($candidates.Count)."
+    }
+    $stableRelative = [string]$manifest.Outputs[$outputKey][$Configuration]
+    if (-not $stableRelative) {
+        throw "[Build.NativeTests] manifest has no stable '$outputKey' path for $Configuration."
+    }
+    $stablePath = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $stableRelative))
+    if (-not $stablePath.StartsWith($binaryRoot + [IO.Path]::DirectorySeparatorChar,
+            [StringComparison]::OrdinalIgnoreCase)) {
+        throw "[Build.NativeTests] stable output must remain below $binaryRoot; resolved=$stablePath"
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stablePath) | Out-Null
+    Copy-Item -LiteralPath $candidates[0].FullName -Destination $stablePath -Force
+    $nativeTestOutputs[$outputKey] = $stablePath
+}
+
+$summary = [ordered]@{
     Configuration = $Configuration
     Abi = 'arm64-v8a'
     NativeTarget = 'ForgeGame'
     BuildSystem = 'GradleExternalNativeBuildCMake'
     Apk = $stableApk
     ApkBytes = (Get-Item -LiteralPath $stableApk).Length
-    CoreMathTests = $stableMath
-    CoreMathTestsBytes = (Get-Item -LiteralPath $stableMath).Length
-} | Format-List
+}
+foreach ($entry in $nativeTestOutputs.GetEnumerator()) {
+    $summary[$entry.Key] = $entry.Value
+    $summary["$($entry.Key)Bytes"] = (Get-Item -LiteralPath $entry.Value).Length
+}
+[pscustomobject]$summary | Format-List
 Write-Host "Android $Configuration APK build passed." -ForegroundColor Green

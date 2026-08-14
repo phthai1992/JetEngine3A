@@ -21,9 +21,9 @@ supersede that rule through an ADR.
 | Raw input snapshot | `InputSnapshot` contract type only. The production host constructs an empty snapshot every tick and does not yet translate real platform keyboard/mouse/pointer events into it (`JetEngineApp.cpp::Update`) |
 | GraphicsRHI | Basic vertex buffer, pipeline, frame, and draw contracts implemented |
 | ForgeBackend | Windows D3D12 and Android Vulkan surface integration implemented |
-| `World` | Engine-owned module (moved from Framework per ADR-0007). Stable identity, `WorldPhase`, `BeginPlay`/`Tick`/`EndPlay`, and a deferred-release queue exercised only by a synthetic test token — no object model yet |
+| `World` | Engine-owned module (moved from Framework per ADR-0007). Stable identity, `WorldPhase`, `BeginPlay`/`Tick`/`EndPlay`, and a deferred-release queue whose only producer is real entity destruction — the synthetic test token was removed by 005-world-entity-transform |
 | Public math foundation | ADR-0006 and Constitution 3.0.0 accepted; gateway implementation gated on synchronized governance/boundary validation |
-| Entity and transform storage | Not implemented |
+| Entity and transform storage | Implemented per ADR-0008 (005-world-entity-transform): generation-checked `EntityId` with a world tag, deferred destruction at the `DeferredRelease` safe point, one implicit transform record per entity, guarded parenting with cycle rejection, and dirty-subtree world-transform propagation. Verified headless on Windows and executed on Android arm64 (`JetEngineWorldTests`) |
 | RenderCore and Renderer | Planned only |
 | Asset, physics, and audio | Planned only |
 
@@ -153,18 +153,20 @@ Done when the same conventions pass on Windows/SSE and Android/NEON.
 
 ## Sequence 2: add World entities and transforms
 
-> **Superseded pending ADR-0008 (2026-08-07).** Items 003.06-003.13 describe
-> one specific object model (a generation-checked `EntityId` with an implicit
-> per-entity `TransformComponent`) without an accepted decision on Actor/Component
-> vs. entity storage — the choice the design in
-> [08-core-lifecycle-design.md](08-core-lifecycle-design.md) explicitly deferred
-> to ADR-0008 (see that document's migration-plan step 2 and its `World`'s
-> `ReleaseToken` production seam, which stands in for whatever this ADR
-> chooses). Do not implement 003.06-003.13 as written until ADR-0008 is
-> accepted; the accepted object model may replace this sequence outright
-> rather than refine it.
+> **Authorized by ADR-0008 (accepted 2026-08-08).** The prior supersession
+> notice is lifted:
+> [ADR-0008](Decisions/0008-handle-based-entity-core.md) selected exactly this
+> object model — a generation-checked `EntityId` with an implicit per-entity
+> `TransformComponent`, storage private to `World`, destruction deferred to the
+> `DeferredRelease` phase — so items 003.06-003.13 are the implementation
+> sequence for that decision as written. The synthetic `ReleaseToken` seam in
+> `World` must be removed by the same feature that lands entity destruction
+> (003.08), per that ADR's follow-up work.
 
 ### 003.06 Add `EntityId`
+
+**Status: delivered** by feature 005-world-entity-transform.
+Implemented as a 12-byte value of three uint32 fields; the ADR's two-field sketch gained a **world tag** so an identity from another World is a checked rejection rather than an accidental hit.
 
 Add a generation-checked identity containing an index and generation. Provide
 only invalid construction, validity inspection, and equality.
@@ -172,6 +174,9 @@ only invalid construction, validity inspection, and equality.
 Done when invalid and distinct identities are unit tested.
 
 ### 003.07 Create entities in `World`
+
+**Status: delivered** by feature 005-world-entity-transform.
+Creation is phase-gated: accepted in `Created` and `Playing`, refused with the invalid identity once the World is ending play.
 
 Add:
 
@@ -186,6 +191,9 @@ Done when a playing World can create and validate multiple identities.
 
 ### 003.08 Destroy entities safely
 
+**Status: delivered** by feature 005-world-entity-transform.
+The generation advances only at the release flush, never at creation, so an identity stays valid exactly as long as its entity is observable.
+
 Add:
 
 ```cpp
@@ -198,6 +206,9 @@ entity.
 Done when stale-handle behavior is unit tested.
 
 ### 003.09 Add `TransformComponent`
+
+**Status: delivered** by feature 005-world-entity-transform.
+Shipped as a private record inside the entity slot rather than a named public type; the public contract exchanges copies only.
 
 Each entity initially owns exactly one transform record:
 
@@ -214,6 +225,8 @@ Done when a newly created entity has an identity local and world transform.
 
 ### 003.10 Add local-transform access
 
+**Status: delivered** by feature 005-world-entity-transform.
+
 Add narrow get/set operations for an entity's local transform. Reject invalid or
 destroyed entity identities without mutating storage.
 
@@ -221,12 +234,18 @@ Done when translation, rotation, and scale round-trip through `World` tests.
 
 ### 003.11 Add one TRS composition helper
 
+**Status: delivered** by feature 005-world-entity-transform.
+Shipped as `World/Public/EntityTransform.h::ToWorldMatrix`; its cases mirror the 003.05 pinned expectations and run on both SSE and NEON.
+
 Add one helper that converts `Math::Transform` to `Math::Mat4` using The Forge's
 pinned TRS convention. Do not introduce a general-purpose JetEngine math library.
 
 Done when the helper is covered by the convention tests from 003.05.
 
 ### 003.12 Add parent assignment
+
+**Status: delivered** by feature 005-world-entity-transform.
+Cycles are rejected by walking the proposed parent's ancestor chain; slots store a parent only, with no child links.
 
 Add parent assignment and clearing. Reject:
 
@@ -240,6 +259,9 @@ Done when valid reparenting and each rejection case are tested.
 
 ### 003.13 Propagate world transforms
 
+**Status: delivered** by feature 005-world-entity-transform.
+Implemented as a memoized two-pass effective-dirty resolution followed by parents-first recomputation; clean entities keep their cached matrix untouched.
+
 Add `World::UpdateTransforms()`. Recompute dirty roots and descendants using:
 
 ```text
@@ -250,6 +272,9 @@ Done when a hierarchy of at least three entities produces expected world
 matrices and changing a parent invalidates its descendants.
 
 ### 003.14 Preserve entities across surface recreation
+
+**Status: delivered** by feature 005-world-entity-transform.
+Proven headless in `JetEngineRuntimeTests` (null graphics device) and on real Windows surfaces by `Tests/Integration/render-surface-reload.ps1`. The Android device leg is authored but not yet run on ARM64 hardware.
 
 Extend lifecycle validation to create an entity and assign a non-identity
 transform before a presentation-surface replacement.
@@ -294,11 +319,30 @@ Done when RenderCore tests can construct and compare a deterministic snapshot.
 
 ### 003.17 Add `CameraComponent`
 
+> **Blocked: this item contradicts two accepted ADRs and needs a decision
+> before implementation.** As written it places an active-camera record and a
+> selection rule inside the Engine `World` module. ADR-0007 and ADR-0008 both
+> name *camera* as gameplay vocabulary that `World` must not own, and since
+> feature 005-world-entity-transform that ban is enforced mechanically by
+> `Tests/Architecture/verify-world-vocabulary.ps1` — an implementation of this
+> item as specified would fail the architecture gate, not merely a review.
+>
+> A superseding or clarifying ADR must first decide where the camera record
+> belongs. The three candidates are `World` (which requires amending the
+> vocabulary rule the two accepted ADRs state), `RenderCore` (which already
+> owns render-scene data and would keep `World` free of view semantics), or
+> Framework (which owns gameplay semantics and would reach `World` through its
+> public contract). This roadmap does not choose between them: the roadmap is
+> the subordinate document where implementation sequencing is recorded, and
+> Constitution principle IV requires the semantic change to land as an ADR.
+> ADR-0008's accepted text is deliberately left untouched.
+
 Add a minimal gameplay-facing camera record containing vertical field of view,
 near plane, far plane, and active state. Do not add Pawn, Controller, Camera
 Manager, or input behavior.
 
-Done when `World` can select at most one active camera deterministically.
+Done when the owning module is decided by ADR and that module can select at
+most one active camera deterministically.
 
 ### 003.18 Add the `SceneFramework` build target
 

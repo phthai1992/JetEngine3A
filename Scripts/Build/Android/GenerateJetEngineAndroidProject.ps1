@@ -97,6 +97,12 @@ function Get-ProjectIncludes($Project) {
             ConvertTo-CMakePath (Resolve-RepoPath $mathGatewayIncludeRoot)
             ConvertTo-CMakePath (Resolve-RepoPath $mathIncludeRoot)
         )
+        # On Android the pinned math header resolves through the NEON path,
+        # which transitively includes ILog.h -> IOperatingSystem.h ->
+        # <android_native_app_glue.h>. Any target consuming the math gateway
+        # therefore needs the NDK glue headers, not only the executables that
+        # already listed them.
+        $includes += @('${ANDROID_NDK}/sources/android/native_app_glue')
     }
     return @($includes | Select-Object -Unique)
 }
@@ -279,16 +285,67 @@ $application = $projectMap.JetEngineSandbox
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @($nativeGlue)
 $applicationIncludes = @(Get-ProjectIncludes $application)
 $applicationQuoteIncludes = @(Get-ProjectQuoteIncludes $application)
-$mathTests = $projectMap.JetEngineCoreMathTests
-if (-not $mathTests -or $mathTests.Type -ne 'NativeExecutable') {
-    throw '[Generate.CMake] JetEngineCoreMathTests NativeExecutable metadata is missing.'
+# Native test executables are emitted from the manifest rather than being
+# hand-written here, so a second one can be added without touching the
+# generator. The link boundary each one is allowed is declared per target: the
+# global "must link only JetEngineCore" rule became AllowedReferences on the
+# entry, which keeps JetEngineCoreMathTests' deliberately narrow Core-only
+# boundary intact while letting a World-level suite also link World.
+$nativeExecutables = @($manifest.Projects | Where-Object { $_.Type -eq 'NativeExecutable' })
+if ($nativeExecutables.Count -eq 0) {
+    throw '[Generate.CMake] the manifest declares no NativeExecutable target.'
 }
-$mathTestSources = @($mathTests.Sources | ForEach-Object { Resolve-RepoPath $_ })
-$mathTestIncludes = @(Get-ProjectIncludes $mathTests)
-$mathTestQuoteIncludes = @(Get-ProjectQuoteIncludes $mathTests)
-$mathTestReferences = @($mathTests.References)
-if ($mathTestReferences.Count -ne 1 -or $mathTestReferences[0] -ne 'JetEngineCore') {
-    throw '[Generate.CMake] JetEngineCoreMathTests must link only JetEngineCore.'
+$nativeExecutableLines = [Collections.Generic.List[string]]::new()
+foreach ($executable in $nativeExecutables) {
+    $executableName = [string]$executable.Name
+    if (-not $executableName) {
+        throw '[Generate.CMake] a NativeExecutable entry is missing its Name.'
+    }
+    # Filtered, not just wrapped: @($null) has Count 1 in PowerShell, so an
+    # absent key would otherwise read as a one-element list and report the
+    # wrong violation.
+    $allowedReferences = @($executable.AllowedReferences | Where-Object { $_ })
+    if ($allowedReferences.Count -eq 0) {
+        throw ("[Generate.CMake] NativeExecutable '$executableName' must declare AllowedReferences; " +
+               'the link boundary of a native test executable is never implicit.')
+    }
+    $executableReferences = @($executable.References | Where-Object { $_ })
+    if ($executableReferences.Count -eq 0) {
+        throw "[Generate.CMake] NativeExecutable '$executableName' declares no References."
+    }
+    $disallowed = @($executableReferences | Where-Object { $allowedReferences -notcontains $_ })
+    if ($disallowed.Count) {
+        throw ("[Generate.CMake] NativeExecutable '$executableName' may link only " +
+               "$($allowedReferences -join ', '); disallowed: $($disallowed -join ', ').")
+    }
+    $executableSources = @($executable.Sources | ForEach-Object { Resolve-RepoPath $_ })
+    if ($executableSources.Count -eq 0) {
+        throw "[Generate.CMake] NativeExecutable '$executableName' declares no Sources."
+    }
+    $executableIncludes = @(Get-ProjectIncludes $executable)
+    $executableQuoteIncludes = @(Get-ProjectQuoteIncludes $executable)
+    $outputName = if ($executable.OutputName) { [string]$executable.OutputName } else { $executableName }
+
+    [void]$nativeExecutableLines.Add(@"
+# Standalone $executableName contract executable; never linked into ForgeGame or an APK.
+add_executable($executableName
+$(Format-CMakePaths $executableSources)
+)
+target_include_directories($executableName PRIVATE
+$(Format-CMakeValues $executableIncludes)
+  "`${ANDROID_NDK}/sources/android/native_app_glue"
+)
+target_compile_features($executableName PRIVATE cxx_std_17)
+target_compile_definitions($executableName PRIVATE
+  `${JETENGINE_CONFIGURATION_DEFINITIONS}
+$(Format-CMakeValues $commonDefinitions)
+)
+target_compile_options($executableName PRIVATE
+$(Format-CMakeQuoteIncludeOptions $executableQuoteIncludes)
+)
+target_link_libraries($executableName PRIVATE $($executableReferences -join ' '))
+set_target_properties($executableName PROPERTIES OUTPUT_NAME "$outputName")
+"@)
 }
 $agdkLibraries = @(
     (Join-Path $agdkRoot 'libs\arm64-v8a_cpp_static_Release\libmemory_advice_static.a'),
@@ -304,25 +361,7 @@ $engineFragment = @"
 # Generated JetEngine Android targets. Do not edit.
 # FSL language contract: ANDROID_VULKAN
 $($engineLines -join "`n")
-# Standalone Core math contract executable; never linked into ForgeGame or an APK.
-add_executable(JetEngineCoreMathTests
-$(Format-CMakePaths $mathTestSources)
-)
-target_include_directories(JetEngineCoreMathTests PRIVATE
-$(Format-CMakeValues $mathTestIncludes)
-  "`${ANDROID_NDK}/sources/android/native_app_glue"
-)
-target_compile_features(JetEngineCoreMathTests PRIVATE cxx_std_17)
-target_compile_definitions(JetEngineCoreMathTests PRIVATE
-  `${JETENGINE_CONFIGURATION_DEFINITIONS}
-$(Format-CMakeValues $commonDefinitions)
-)
-target_compile_options(JetEngineCoreMathTests PRIVATE
-$(Format-CMakeQuoteIncludeOptions $mathTestQuoteIncludes)
-)
-target_link_libraries(JetEngineCoreMathTests PRIVATE $($mathTestReferences -join ' '))
-set_target_properties(JetEngineCoreMathTests PROPERTIES OUTPUT_NAME "$($mathTests.OutputName)")
-
+$($nativeExecutableLines -join "`n")
 add_library(ForgeGame SHARED
 $(Format-CMakePaths $applicationSources)
 )

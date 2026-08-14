@@ -43,8 +43,19 @@ foreach ($required in @($AdbPath, $binary, $runtime)) {
 }
 
 function Invoke-Adb([string[]]$Arguments, [string]$Stage, [switch]$AllowFailure) {
-    $output = (& $AdbPath @Arguments 2>&1 | Out-String).Trim()
-    $exitCode = $LASTEXITCODE
+    # adb writes ordinary progress ("1 file pushed") to stderr. Under
+    # $ErrorActionPreference = 'Stop', Windows PowerShell wraps each stderr
+    # line from a native command in an ErrorRecord and terminates the script,
+    # so the preference is relaxed for the duration of the call and the real
+    # outcome is taken from the exit code instead.
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = (& $AdbPath @Arguments 2>&1 | Out-String).Trim()
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $savedPreference
+    }
     if (-not $AllowFailure -and $exitCode -ne 0) {
         throw "[$Stage] adb failed with exit code ${exitCode}: $output"
     }

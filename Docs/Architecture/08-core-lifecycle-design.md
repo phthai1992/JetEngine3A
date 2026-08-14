@@ -159,7 +159,7 @@ implementation, per Constitution principle IV.
 |---|---|---|
 | Subsystems (`EngineSubsystem`, `GameInstanceSubsystem`, `WorldSubsystem`) | the three lifetime tiers + the frame phase list | registration, discovery, dependency ordering |
 | Renderer / RenderScene | the `Extract` and `Render` phases | any renderer code |
-| Object model | `World` owns storage; `PostTick` owns destruction | Actor/Component or entity storage (ADR-0008) |
+| Object model | `World` owns storage; `PostTick` owns destruction | **Delivered.** ADR-0008 chose handle-based entity storage; feature 005-world-entity-transform implemented `EntityId`, the per-entity transform record, hierarchy, and destruction through the `DeferredRelease` safe point, and removed the synthetic `ReleaseToken` seam. A gameplay object layer (Actor/Component) remains Framework's, and is still not built. |
 | Asset system | `WorldDesc` carries an opaque identifier today, an asset reference later | loading, cooking, streaming |
 
 ## Public contracts
