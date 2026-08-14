@@ -15,6 +15,7 @@ $applicationId = 'com.jetengine.sandbox.debug'
 $activity = 'com.forge.unittest.ForgeBaseActivity'
 $component = "$applicationId/$activity"
 $lifecyclePrefix = 'JetEngineLifecycle '
+$markerPrefix = 'JetEngineMarker '
 $allowedStages = @(
     'session.init', 'world.open', 'world.close', 'surface.bind', 'surface.load',
     'presentation.first', 'surface.unload', 'surface.clear', 'session.shutdown'
@@ -179,6 +180,119 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
         WorldId = $numeric.worldId
         WorldGeneration = $numeric.worldGeneration
         Json = $json
+    }
+}
+
+# Game-authored marker records (feature 005). Emitted under their own log
+# prefix because the JetEngineLifecycle record above has a closed stage/reason/
+# outcome vocabulary that rejects unknown values -- a game stage is not part of
+# it. See specs/005-world-entity-transform/trace-marker-path.md.
+function ConvertFrom-MarkerEvent($LogEvent) {
+    if (-not $LogEvent.Message.StartsWith($markerPrefix, [StringComparison]::Ordinal)) {
+        return $null
+    }
+    $json = $LogEvent.Message.Substring($markerPrefix.Length)
+    if (-not $json -or $json -match "[`r`n]") {
+        Stop-ResumeValidation 'Device.Resume' `
+            "marker record at log line $($LogEvent.Index) is not one compact line."
+    }
+    try { $record = $json | ConvertFrom-Json }
+    catch {
+        Stop-ResumeValidation 'Device.Resume' `
+            "malformed marker JSON at log line $($LogEvent.Index): $($_.Exception.Message)"
+    }
+    foreach ($field in @('schema','stage','phase','sessionGeneration','surfaceGeneration','worldGeneration','message')) {
+        if ($record.PSObject.Properties.Name -notcontains $field) {
+            Stop-ResumeValidation 'Device.Resume' `
+                "marker record at log line $($LogEvent.Index) is missing '$field'."
+        }
+    }
+    if ($record.schema -ne 1) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "unsupported marker schema at log line $($LogEvent.Index): $($record.schema)"
+    }
+
+    $fields = @{}
+    foreach ($pair in ([string]$record.message -split ';')) {
+        if ($pair -match '^(?<Key>[A-Za-z0-9_]+)=(?<Value>.*)$') { $fields[$Matches.Key] = $Matches.Value }
+    }
+    foreach ($required in @('worldId','entityWorld','entityIndex','entityGeneration','alive')) {
+        if (-not $fields.ContainsKey($required)) {
+            Stop-ResumeValidation 'Device.Resume' `
+                "marker payload at log line $($LogEvent.Index) is missing '$required'."
+        }
+    }
+    return [pscustomobject]@{
+        Index = $LogEvent.Index
+        Pid = $LogEvent.Pid
+        Stage = [string]$record.stage
+        SessionGeneration = [uint64]$record.sessionGeneration
+        SurfaceGeneration = [uint64]$record.surfaceGeneration
+        WorldGeneration = [uint64]$record.worldGeneration
+        Message = [string]$record.message
+        WorldId = [uint64]$fields['worldId']
+        EntityWorld = [uint32]$fields['entityWorld']
+        EntityIndex = [uint32]$fields['entityIndex']
+        EntityGeneration = [uint32]$fields['entityGeneration']
+        Alive = ([string]$fields['alive'] -eq '1')
+    }
+}
+
+function Get-MarkerEvents([object[]]$LogEvents) {
+    $records = @()
+    foreach ($event in $LogEvents) {
+        $record = ConvertFrom-MarkerEvent $event
+        if ($null -ne $record) { $records += $record }
+    }
+    return $records
+}
+
+# The US4 measurement: the same entity, alive, with the same placement, on both
+# sides of a real surface teardown/recreate -- not merely present afterwards.
+function Assert-MarkerSurvival([object[]]$LogEvents, [uint64]$ExpectedPid,
+                               [uint64]$LoadSurfaceGeneration) {
+    $markers = @(Get-MarkerEvents $LogEvents | Where-Object { $_.Pid -eq $ExpectedPid })
+    if ($markers.Count -eq 0) {
+        return [pscustomobject]@{ Status='Inconclusive'; Reason='no game-authored marker records were observed for the running PID' }
+    }
+
+    $before = @($markers | Where-Object { $_.SurfaceGeneration -lt $LoadSurfaceGeneration })
+    $after = @($markers | Where-Object { $_.SurfaceGeneration -ge $LoadSurfaceGeneration })
+    if ($before.Count -eq 0 -or $after.Count -eq 0) {
+        return [pscustomobject]@{
+            Status = 'Inconclusive'
+            Reason = ("marker records did not bracket the surface recreation " +
+                      "(before=$($before.Count), after=$($after.Count) at generation $LoadSurfaceGeneration)")
+        }
+    }
+
+    $distinct = @($markers | ForEach-Object { $_.Message } | Sort-Object -Unique)
+    if ($distinct.Count -ne 1) {
+        Stop-ResumeValidation 'Device.Resume' `
+            ("marker entity changed across surface recreation; observed $($distinct.Count) distinct payloads:`n" +
+             ($distinct -join "`n"))
+    }
+    $dead = @($markers | Where-Object { -not $_.Alive })
+    if ($dead.Count) {
+        Stop-ResumeValidation 'Device.Resume' `
+            'marker entity reported not alive across surface recreation.'
+    }
+    $reference = $markers[0]
+    if ($reference.EntityGeneration -eq 0 -or $reference.EntityWorld -eq 0) {
+        Stop-ResumeValidation 'Device.Resume' "marker entity identity is invalid: $($reference.Message)"
+    }
+    $expectedTag = [uint32]($reference.WorldId -band 0xFFFFFFFF)
+    if ($reference.EntityWorld -ne $expectedTag) {
+        Stop-ResumeValidation 'Device.Resume' `
+            "marker entity world tag $($reference.EntityWorld) does not match issuing WorldId $($reference.WorldId)."
+    }
+    return [pscustomobject]@{
+        Status = 'Passed'
+        Samples = $markers.Count
+        SamplesBefore = $before.Count
+        SamplesAfter = $after.Count
+        Entity = ("{0}:{1}:{2}" -f $reference.EntityWorld, $reference.EntityIndex, $reference.EntityGeneration)
+        WorldId = $reference.WorldId
     }
 }
 
@@ -398,6 +512,20 @@ function Invoke-SurfaceResume([string]$Serial) {
 
         $preservedLogs += Save-ResumeLog $Serial $logText $attempt
         if ($evaluation.Status -eq 'Passed') {
+            # The surface was genuinely recreated; now assert the game-owned
+            # state that had to survive it (feature 005, FR-018 / SC-003).
+            $markerEvaluation = Assert-MarkerSurvival $logEvents ([uint64]$beforePid) `
+                $evaluation.SurfaceGeneration
+            if ($markerEvaluation.Status -ne 'Passed') {
+                return [pscustomobject]@{
+                    Status = 'Inconclusive'
+                    Serial = $Serial
+                    Pid = $beforePid
+                    Reason = "surface recreation passed but entity survival was not measured: $($markerEvaluation.Reason)"
+                    EvidenceLogs = $preservedLogs
+                    ManualTriangleConfirmationRequired = $true
+                }
+            }
             return [pscustomobject]@{
                 Status = 'Passed'
                 Serial = $Serial
@@ -408,6 +536,10 @@ function Invoke-SurfaceResume([string]$Serial) {
                 SurfaceGeneration = $evaluation.SurfaceGeneration
                 WorldId = $evaluation.WorldId
                 ResumeMilliseconds = $evaluation.ResumeMilliseconds
+                MarkerEntity = $markerEvaluation.Entity
+                MarkerSamples = $markerEvaluation.Samples
+                MarkerSamplesBeforeReload = $markerEvaluation.SamplesBefore
+                MarkerSamplesAfterReload = $markerEvaluation.SamplesAfter
                 EvidenceLog = $preservedLogs[-1]
                 ManualTriangleConfirmationRequired = $true
             }
@@ -449,6 +581,12 @@ function New-LifecycleJson([string]$Stage, [string]$Reason, [string]$Outcome,
                            [uint64]$WorldGeneration = 5) {
     return $lifecyclePrefix + ('{{"schema":1,"stage":"{0}","reason":"{1}","outcome":"{2}","sessionGeneration":{3},"surfaceGeneration":{4},"worldId":{5},"worldGeneration":{6}}}' `
         -f $Stage,$Reason,$Outcome,$Session,$Surface,$World,$WorldGeneration)
+}
+
+function New-MarkerJson([uint64]$Surface, [string]$Payload, [uint64]$Session = 1,
+                        [uint64]$WorldGeneration = 5) {
+    return $markerPrefix + ('{{"schema":1,"stage":"Sandbox.MarkerEntity","phase":"Tick","sessionGeneration":{0},"surfaceGeneration":{1},"worldGeneration":{2},"message":"{3}"}}' `
+        -f $Session,$Surface,$WorldGeneration,$Payload)
 }
 
 function Assert-ExpectedFailure([scriptblock]$Action) {
@@ -550,7 +688,73 @@ function Invoke-SelfTests {
     Assert-ExpectedFailure { Assert-FinalShutdown @(Get-LifecycleEvents `
         @(ConvertFrom-Logcat ($workAfterShutdown -join "`n"))) }
 
+    # --- Feature 005 marker survival (positive and negative) ---
+    $markerPayload = ('worldId=99;entityWorld=99;entityIndex=0;entityGeneration=1;alive=1;' +
+        'tx=2.500000;ty=-3.250000;tz=4.750000;rx=0.000000;ry=0.000000;rz=0.186403;rw=0.982473;' +
+        'sx=2.000000;sy=3.000000;sz=0.500000;w30=2.500000;w31=-3.250000;w32=4.750000')
+    $markerLines = @(
+        (New-LogLine 1 $processId 'JetEngine' (New-MarkerJson 7 $markerPayload)),
+        (New-LogLine 2 $processId 'JetEngine' (New-MarkerJson 8 $markerPayload))
+    )
+    $markerEvents = @(ConvertFrom-Logcat ($markerLines -join "`n"))
+    $markerResult = Assert-MarkerSurvival $markerEvents $processId 8
+    if ($markerResult.Status -ne 'Passed' -or $markerResult.Entity -ne '99:0:1' -or
+        $markerResult.SamplesBefore -ne 1 -or $markerResult.SamplesAfter -ne 1) {
+        throw 'canonical marker-survival validation failed.'
+    }
+
+    # A marker seen only on one side of the reload measures nothing.
+    $oneSided = @(ConvertFrom-Logcat ((@($markerLines[0])) -join "`n"))
+    if ((Assert-MarkerSurvival $oneSided $processId 8).Status -ne 'Inconclusive') {
+        throw 'a marker that does not bracket the reload must be Inconclusive.'
+    }
+    if ((Assert-MarkerSurvival @() $processId 8).Status -ne 'Inconclusive') {
+        throw 'absent markers must be Inconclusive.'
+    }
+
+    # A changed placement across the reload is the exact failure US4 exists to catch.
+    $changedPlacement = @($markerLines[0],
+        (New-LogLine 2 $processId 'JetEngine' (New-MarkerJson 8 ($markerPayload -replace 'tx=2\.500000', 'tx=0.000000'))))
+    Assert-ExpectedFailure { Assert-MarkerSurvival `
+        @(ConvertFrom-Logcat ($changedPlacement -join "`n")) $processId 8 }
+
+    # A reissued identity (slot reused) is a different entity, not a survivor.
+    $changedIdentity = @($markerLines[0],
+        (New-LogLine 2 $processId 'JetEngine' (New-MarkerJson 8 ($markerPayload -replace 'entityGeneration=1', 'entityGeneration=2'))))
+    Assert-ExpectedFailure { Assert-MarkerSurvival `
+        @(ConvertFrom-Logcat ($changedIdentity -join "`n")) $processId 8 }
+
+    $notAlive = @(
+        (New-LogLine 1 $processId 'JetEngine' (New-MarkerJson 7 ($markerPayload -replace 'alive=1', 'alive=0'))),
+        (New-LogLine 2 $processId 'JetEngine' (New-MarkerJson 8 ($markerPayload -replace 'alive=1', 'alive=0')))
+    )
+    Assert-ExpectedFailure { Assert-MarkerSurvival `
+        @(ConvertFrom-Logcat ($notAlive -join "`n")) $processId 8 }
+
+    # A world tag that does not derive from the issuing WorldId means the
+    # identity is not the one that World handed out.
+    $wrongTag = @(
+        (New-LogLine 1 $processId 'JetEngine' (New-MarkerJson 7 ($markerPayload -replace 'entityWorld=99', 'entityWorld=98'))),
+        (New-LogLine 2 $processId 'JetEngine' (New-MarkerJson 8 ($markerPayload -replace 'entityWorld=99', 'entityWorld=98')))
+    )
+    Assert-ExpectedFailure { Assert-MarkerSurvival `
+        @(ConvertFrom-Logcat ($wrongTag -join "`n")) $processId 8 }
+
+    $badMarkerSchema = New-LogLine 1 $processId 'JetEngine' `
+        ($markerPrefix + '{"schema":2,"stage":"Sandbox.MarkerEntity","phase":"Tick","sessionGeneration":1,"surfaceGeneration":7,"worldGeneration":5,"message":"' + $markerPayload + '"}')
+    Assert-ExpectedFailure { Get-MarkerEvents @(ConvertFrom-Logcat $badMarkerSchema) }
+
+    $incompletePayload = New-LogLine 1 $processId 'JetEngine' (New-MarkerJson 7 'worldId=99;alive=1')
+    Assert-ExpectedFailure { Get-MarkerEvents @(ConvertFrom-Logcat $incompletePayload) }
+
+    # The two log vocabularies must stay independent: a marker line must not be
+    # parsed as a lifecycle record (its stage is not in that closed set).
+    if (@(Get-LifecycleEvents $markerEvents).Count -ne 0) {
+        throw 'marker records must not be parsed as lifecycle records.'
+    }
+
     Write-Host 'Android surface-resume lifecycle positive/negative self-tests passed.' -ForegroundColor Green
+    Write-Host 'Android marker-entity survival positive/negative self-tests passed.' -ForegroundColor Green
 }
 
 if ($RunSelfTests) {

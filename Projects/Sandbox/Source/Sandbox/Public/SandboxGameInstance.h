@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EntityId.h"
 #include "IGameInstance.h"
 #include "WorldId.h"
 
@@ -24,9 +25,25 @@ public:
 
     [[nodiscard]] World::WorldId CurrentWorldId() const noexcept { return currentWorldId_; }
     [[nodiscard]] bool IsWorldPlaying() const noexcept { return worldPlaying_; }
+    // The marker entity this instance populates into every World it opens.
+    // Invalid before the first World opens and after it closes.
+    [[nodiscard]] World::EntityId MarkerEntity() const noexcept { return markerEntity_; }
 
 private:
+    // Emits the marker entity's identity, liveness, and placement on the
+    // engine's diagnostic channel. Emitted from here rather than sampled by
+    // the host: the host cannot see a Sandbox-owned EntityId, so only this
+    // class can report what survived a surface replacement. Both arguments
+    // are borrowed for the call only.
+    void RecordMarker(World::World& world, EngineRuntime::IGameDiagnosticSink& diagnostics) const;
+
     World::WorldId currentWorldId_{0};
+    World::EntityId markerEntity_{};
+    // Ticks between marker emissions. A surface teardown/recreate cycle in the
+    // integration scripts spans far more ticks than this, so every cycle is
+    // bracketed by markers, while the trace stays a few dozen events rather
+    // than one per frame.
+    static constexpr std::uint64_t kMarkerTickInterval = 30;
     bool worldPlaying_ = false;
 };
 

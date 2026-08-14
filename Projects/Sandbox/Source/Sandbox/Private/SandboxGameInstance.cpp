@@ -1,10 +1,33 @@
 #include "SandboxGameInstance.h"
 
+#include "EntityTransform.h"
+#include "FrameTime.h"
 #include "World.h"
 
+#include <cstdio>
 #include <memory>
 
 namespace JetEngine::Sandbox {
+namespace {
+
+// The marker entity's placement. Deliberately non-identity in every field --
+// three distinct translation components, a rotation that is neither identity
+// nor a quarter turn, and three distinct non-unit scale components -- so that
+// a reset to identity, a dropped field, or two fields swapped by a surface
+// event all show up as a changed trace value rather than hiding behind a
+// symmetric number. Explicitly initialized from identity: the math value types
+// leave garbage in a default-constructed value on purpose.
+constexpr float kMarkerRotationRadians = 0.375f;
+
+Math::Transform MarkerPlacement() {
+    Math::Transform placement = Math::Transform::identity();
+    placement.translation = Math::Vec3(2.5f, -3.25f, 4.75f);
+    placement.rotation = Math::Quaternion::rotationZ(kMarkerRotationRadians);
+    placement.scale = Math::Vec3(2.0f, 3.0f, 0.5f);
+    return placement;
+}
+
+} // namespace
 
 Core::RuntimeResult SandboxGameInstance::OnInit(const EngineRuntime::GameInstanceContext&) {
     return Core::RuntimeResult::Success();
@@ -20,19 +43,84 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                                          const World::WorldDesc&) {
     currentWorldId_ = world.Id();
     worldPlaying_ = true;
+
+    // Population happens while the World is in phase Created, before
+    // begin-play -- the documented seat for everything a World needs at open.
+    markerEntity_ = world.CreateEntity();
+    if (!markerEntity_.IsValid()) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox marker entity could not be created.");
+    }
+    if (!world.SetLocalTransform(markerEntity_, MarkerPlacement())) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox marker placement could not be stored.");
+    }
+    world.UpdateTransforms();
     return Core::RuntimeResult::Success();
 }
 
 void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
     worldPlaying_ = false;
     currentWorldId_ = World::WorldId{0};
+    // The identity is dropped with the World that issued it: retaining it
+    // would name nothing, and presenting it to the next World is rejected by
+    // its world tag anyway.
+    markerEntity_ = World::EntityId{};
 }
 
-Core::RuntimeResult SandboxGameInstance::OnTick(const EngineRuntime::GameUpdateContext&) {
-    return worldPlaying_ ? Core::RuntimeResult::Success()
-                         : Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
-                                                        "Sandbox.Tick",
-                                                        "Sandbox World is not playing.");
+void SandboxGameInstance::RecordMarker(World::World& world,
+                                       EngineRuntime::IGameDiagnosticSink& diagnostics) const {
+    const bool alive = world.IsAlive(markerEntity_);
+    Math::Transform local = Math::Transform::identity();
+    const bool readLocal = alive && world.GetLocalTransform(markerEntity_, local);
+    Math::Mat4 worldMatrix = Math::Mat4::identity();
+    const bool readWorld = alive && world.GetWorldMatrix(markerEntity_, worldMatrix);
+
+    // Flat key=value pairs: the integration scripts parse this without a JSON
+    // parser for the message payload, and every field is greppable on device
+    // logcat as well as in the desktop lifecycle report.
+    char message[512] = {};
+    // NOLINTNEXTLINE(cert-err33-c) -- truncation is not possible for this fixed
+    // field set, and a diagnostic must never fail a frame.
+    (void)std::snprintf(
+        message, sizeof(message),
+        "worldId=%llu;entityWorld=%u;entityIndex=%u;entityGeneration=%u;alive=%d;"
+        "tx=%.6f;ty=%.6f;tz=%.6f;rx=%.6f;ry=%.6f;rz=%.6f;rw=%.6f;sx=%.6f;sy=%.6f;sz=%.6f;"
+        "w30=%.6f;w31=%.6f;w32=%.6f",
+        static_cast<unsigned long long>(world.Id().Value()),
+        static_cast<unsigned>(markerEntity_.world), static_cast<unsigned>(markerEntity_.index),
+        static_cast<unsigned>(markerEntity_.generation), alive ? 1 : 0,
+        readLocal ? local.translation.getX() : 0.0f,
+        readLocal ? local.translation.getY() : 0.0f,
+        readLocal ? local.translation.getZ() : 0.0f, readLocal ? local.rotation.getX() : 0.0f,
+        readLocal ? local.rotation.getY() : 0.0f, readLocal ? local.rotation.getZ() : 0.0f,
+        readLocal ? local.rotation.getW() : 0.0f, readLocal ? local.scale.getX() : 0.0f,
+        readLocal ? local.scale.getY() : 0.0f, readLocal ? local.scale.getZ() : 0.0f,
+        readWorld ? worldMatrix.getElem(3, 0) : 0.0f,
+        readWorld ? worldMatrix.getElem(3, 1) : 0.0f,
+        readWorld ? worldMatrix.getElem(3, 2) : 0.0f);
+
+    diagnostics.Record("Sandbox.MarkerEntity", message);
+}
+
+Core::RuntimeResult SandboxGameInstance::OnTick(
+    const EngineRuntime::GameUpdateContext& context) {
+    if (!worldPlaying_) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Sandbox.Tick",
+                                            "Sandbox World is not playing.");
+    }
+
+    // Sampled on a tick cadence rather than on a surface event: the game
+    // contract deliberately hides presentation state, so the game reports what
+    // it owns and the host's own surface events give the trace the reload
+    // boundaries to compare across.
+    if (context.world != nullptr && context.diagnostics != nullptr &&
+        context.time.tickIndex % kMarkerTickInterval == 0) {
+        RecordMarker(*context.world, *context.diagnostics);
+    }
+    return Core::RuntimeResult::Success();
 }
 
 void SandboxGameInstance::OnShutdown() noexcept {}
