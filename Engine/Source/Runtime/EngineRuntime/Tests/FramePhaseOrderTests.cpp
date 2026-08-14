@@ -15,6 +15,21 @@ namespace {
 
 using namespace JetEngine;
 
+// Lets a test observe an entity's liveness from inside the game update itself,
+// which is the only vantage point that can prove destruction is not applied
+// during the Tick phase that requested it.
+struct EntityLivenessWatch final {
+    World::EntityId entity{};
+    bool watching = false;
+    bool aliveDuringTick = false;
+    int observations = 0;
+};
+
+EntityLivenessWatch& Watch() {
+    static EntityLivenessWatch watch;
+    return watch;
+}
+
 class MinimalGameInstance final : public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
@@ -25,14 +40,22 @@ public:
         desc.name = "PhaseOrder";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+        world_ = &world;
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override {}
+    void OnWorldClosing(World::World&) noexcept override { world_ = nullptr; }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
+        if (Watch().watching && world_ != nullptr) {
+            Watch().aliveDuringTick = world_->IsAlive(Watch().entity);
+            ++Watch().observations;
+        }
         return Core::RuntimeResult::Success();
     }
     void OnShutdown() noexcept override {}
+
+private:
+    World::World* world_ = nullptr;
 };
 
 EngineRuntime::GameInstancePtr CreateMinimalGameInstance() {
@@ -161,19 +184,33 @@ JET_TEST("No World is created or destroyed outside the transition phase, and no 
     JET_CHECK(runtime.CurrentWorld() != nullptr);
     const auto startupWorldId = runtime.CurrentWorld()->Id();
 
-    // A release requested ahead of a Tick call is not applied at request
-    // time -- it is still pending until that frame's DeferredRelease phase.
-    runtime.CurrentWorld()->RequestRelease(7);
-    JET_CHECK(runtime.CurrentWorld()->PendingReleaseCount() == 1);
-    JET_CHECK(!runtime.CurrentWorld()->WasReleased(7));
+    // An entity destroyed ahead of a Tick call is not released at request
+    // time -- it is still alive and pending until that frame's DeferredRelease
+    // phase, the safe point's only producer.
+    const World::EntityId entity = runtime.CurrentWorld()->CreateEntity();
+    JET_CHECK(entity.IsValid());
+    JET_CHECK(runtime.CurrentWorld()->DestroyEntity(entity));
+    JET_CHECK(runtime.CurrentWorld()->PendingDestroyCount() == 1);
+    JET_CHECK(runtime.CurrentWorld()->IsAlive(entity));
+
+    Watch() = EntityLivenessWatch{};
+    Watch().entity = entity;
+    Watch().watching = true;
 
     JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+
+    // Observed from inside the game update: the entity was still alive while
+    // gameplay executed, so nothing was released during the Tick phase.
+    JET_CHECK(Watch().observations == 1);
+    JET_CHECK(Watch().aliveDuringTick);
+    Watch().watching = false;
     // The world identity did not change: no world was created or destroyed
     // by a Tick call carrying no pending transition request.
     JET_CHECK(runtime.CurrentWorld()->Id() == startupWorldId);
     // The release applied during this Tick's DeferredRelease phase.
-    JET_CHECK(runtime.CurrentWorld()->WasReleased(7));
-    JET_CHECK(runtime.CurrentWorld()->PendingReleaseCount() == 0);
+    JET_CHECK(!runtime.CurrentWorld()->IsAlive(entity));
+    JET_CHECK(runtime.CurrentWorld()->PendingDestroyCount() == 0);
+    JET_CHECK(runtime.CurrentWorld()->AliveEntityCount() == 0);
 
     // A World transition is requested but, like the release above, is only
     // applied in the next Tick's WorldTransition phase -- never immediately.

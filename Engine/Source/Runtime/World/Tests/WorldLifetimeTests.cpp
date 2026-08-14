@@ -2,19 +2,7 @@
 
 #include "FrameTime.h"
 #include "World.h"
-
-namespace JetEngine::World {
-
-// Test-only access point to World's engine-only lifecycle operations. See the
-// friend declaration and comment on World in World/Public/World.h.
-struct WorldTestAccess final {
-    static Core::RuntimeResult BeginPlay(World& world) { return world.BeginPlay(); }
-    static void Tick(World& world, const Application::FrameTime& time) { world.Tick(time); }
-    static void FlushPendingRelease(World& world) { world.FlushPendingRelease(); }
-    static void EndPlay(World& world) noexcept { world.EndPlay(); }
-};
-
-} // namespace JetEngine::World
+#include "WorldTestAccess.h"
 
 namespace {
 
@@ -27,6 +15,10 @@ JET_TEST("World begins play only after population and ends play before any relea
     JET_CHECK(world.Generation() == 1);
 
     // Population happens while the world is Created, before begin-play.
+    const World::EntityId populated = world.CreateEntity();
+    JET_CHECK(populated.IsValid());
+    JET_CHECK(world.AliveEntityCount() == 1);
+
     JET_CHECK(World::WorldTestAccess::BeginPlay(world));
     JET_CHECK(world.Phase() == World::WorldPhase::Playing);
 
@@ -35,36 +27,39 @@ JET_TEST("World begins play only after population and ends play before any relea
     World::WorldTestAccess::Tick(world, time);
     JET_CHECK(world.TimeSeconds() == 0.5);
 
-    world.RequestRelease(42);
-    JET_CHECK(world.PendingReleaseCount() == 1);
-    JET_CHECK(!world.WasReleased(42));
+    JET_CHECK(world.DestroyEntity(populated));
+    JET_CHECK(world.PendingDestroyCount() == 1);
+    JET_CHECK(world.IsAlive(populated));
 
     World::WorldTestAccess::EndPlay(world);
     JET_CHECK(world.Phase() == World::WorldPhase::EndingPlay);
     // End-play precedes any release: the request is still only pending.
-    JET_CHECK(!world.WasReleased(42));
-    JET_CHECK(world.PendingReleaseCount() == 1);
+    JET_CHECK(world.IsAlive(populated));
+    JET_CHECK(world.PendingDestroyCount() == 1);
 
     World::WorldTestAccess::FlushPendingRelease(world);
-    JET_CHECK(world.WasReleased(42));
-    JET_CHECK(world.PendingReleaseCount() == 0);
+    JET_CHECK(!world.IsAlive(populated));
+    JET_CHECK(world.PendingDestroyCount() == 0);
+    JET_CHECK(world.AliveEntityCount() == 0);
 }
 
 JET_TEST("A release requested twice in one frame for the same object is a safe no-op") {
     World::World world(World::WorldId{2}, 1);
     JET_CHECK(World::WorldTestAccess::BeginPlay(world));
 
-    world.RequestRelease(7);
-    world.RequestRelease(7);
-    JET_CHECK(world.PendingReleaseCount() == 1);
+    const World::EntityId entity = world.CreateEntity();
+    JET_CHECK(world.DestroyEntity(entity));
+    JET_CHECK(world.DestroyEntity(entity));
+    JET_CHECK(world.PendingDestroyCount() == 1);
 
     World::WorldTestAccess::FlushPendingRelease(world);
-    JET_CHECK(world.WasReleased(7));
+    JET_CHECK(!world.IsAlive(entity));
 
-    // Requesting release again after it already happened is a safe no-op.
-    world.RequestRelease(7);
-    JET_CHECK(world.PendingReleaseCount() == 0);
-    JET_CHECK(world.WasReleased(7));
+    // Requesting release again after it already happened mutates nothing; the
+    // identity is now stale, so the request is refused rather than absorbed.
+    JET_CHECK(!world.DestroyEntity(entity));
+    JET_CHECK(world.PendingDestroyCount() == 0);
+    JET_CHECK(!world.IsAlive(entity));
 }
 
 JET_TEST("A World never returns to an earlier phase") {
