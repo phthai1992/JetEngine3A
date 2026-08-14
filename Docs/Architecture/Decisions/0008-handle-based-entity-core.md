@@ -240,12 +240,27 @@ or a successor ADR, at the moment measured needs justify it.
   `Accepted` (same human gate as ADR-0006/0007). Approved 2026-08-08.
 - [x] After acceptance, lift the supersession notice on roadmap Sequence 2 in
   `07-core-engine-roadmap.md` and note this ADR as its authority.
-- [ ] After acceptance, open the implementing feature spec (Sequence 2,
-  roadmap 003.06-003.14) via the standard speckit flow.
-- [ ] Synchronize `02-module-map.md` and `08-core-lifecycle-design.md`'s
-  "Deferred, but seated" table when the implementation lands.
-- [ ] Remove the synthetic `ReleaseToken` API from `World/Public/World.h` in
-  the same feature that introduces entity destruction.
+- [x] After acceptance, open the implementing feature spec (Sequence 2,
+  roadmap 003.06-003.14) via the standard speckit flow. Opened as
+  `specs/005-world-entity-transform/` on 2026-08-08.
+- [x] Synchronize `02-module-map.md` and `08-core-lifecycle-design.md`'s
+  "Deferred, but seated" table when the implementation lands. Both updated by
+  feature 005-world-entity-transform, together with the roadmap baseline and
+  items 003.06-003.14.
+- [x] Remove the synthetic `ReleaseToken` API from `World/Public/World.h` in
+  the same feature that introduces entity destruction. Removed by feature
+  005-world-entity-transform; entity destruction is now the deferred-release
+  queue's only producer.
+
+One decision in this ADR was corrected during implementation planning:
+`EntityId` ships as three 32-bit fields — `world`, `index`, `generation` —
+rather than the two-field index/generation sketch above. Slot indices and
+generations restart per World, so `{index: 0, generation: 1}` would name a live
+entity in *every* World, and an identity carried across the world transition
+feature 004 exists to provide would silently hit an unrelated entity. The world
+tag makes that a checked rejection for four bytes. This narrows the handle's
+guarantees in the direction the ADR already argued for and does not change the
+decision it records.
 
 ## Validation
 
