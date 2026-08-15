@@ -13,7 +13,9 @@ param(
     # The suite must not silently shrink: a target that stops compiling half
     # its cases would otherwise still report "all passed".
     [ValidateRange(1, 1000)]
-    [int]$MinimumTestCount = 30
+    [int]$MinimumTestCount = 30,
+    [ValidateRange(1, 1000)]
+    [int]$MinimumRenderCoreTestCount = 8
 )
 
 # Runs the World entity, transform, and hierarchy suite on a device. This is
@@ -22,6 +24,11 @@ param(
 # SSE and NEON, so the same six sources the Windows WorldTests target compiles
 # are compiled for arm64 and executed here rather than assumed equivalent.
 # Modelled on Tests/Integration/android-core-math.ps1.
+#
+# The RenderCore suite runs alongside it for the same reason (feature 006):
+# MakeViewFromWorld and MakePerspective are new math over the same SIMD types,
+# and the snapshot builder's capacity behaviour must hold on both instruction
+# sets. Same sources as the Windows RenderCoreTests target.
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
@@ -46,8 +53,10 @@ $NdkRoot = [IO.Path]::GetFullPath($NdkRoot)
 
 $binary = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
     ([string]$manifest.Outputs.WorldTests[$Configuration])))
+$renderCoreBinary = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
+    ([string]$manifest.Outputs.RenderCoreTests[$Configuration])))
 $runtime = Join-Path $NdkRoot 'sources\cxx-stl\llvm-libc++\libs\arm64-v8a\libc++_shared.so'
-foreach ($required in @($AdbPath, $binary, $runtime)) {
+foreach ($required in @($AdbPath, $binary, $renderCoreBinary, $runtime)) {
     if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
         throw "[WorldDevice.Prerequisite] required file is missing: $required"
     }
@@ -109,6 +118,7 @@ if ($remoteDirectory -notmatch '^/data/local/tmp/jetengine-world-[A-Za-z0-9._-]+
     throw "[WorldDevice.Staging] refused unexpected remote directory: $remoteDirectory"
 }
 $remoteBinary = "$remoteDirectory/JetEngineWorldTests"
+$remoteRenderCoreBinary = "$remoteDirectory/RenderCoreTests"
 $remoteRuntime = "$remoteDirectory/libc++_shared.so"
 $created = $false
 
@@ -116,8 +126,10 @@ try {
     Invoke-Adb @('-s',$DeviceSerial,'shell','mkdir','-p',$remoteDirectory) 'WorldDevice.Staging' | Out-Null
     $created = $true
     Invoke-Adb @('-s',$DeviceSerial,'push',$binary,$remoteBinary) 'WorldDevice.PushBinary' | Out-Null
+    Invoke-Adb @('-s',$DeviceSerial,'push',$renderCoreBinary,$remoteRenderCoreBinary) 'WorldDevice.PushRenderCore' | Out-Null
     Invoke-Adb @('-s',$DeviceSerial,'push',$runtime,$remoteRuntime) 'WorldDevice.PushRuntime' | Out-Null
     Invoke-Adb @('-s',$DeviceSerial,'shell','chmod','755',$remoteBinary) 'WorldDevice.Chmod' | Out-Null
+    Invoke-Adb @('-s',$DeviceSerial,'shell','chmod','755',$remoteRenderCoreBinary) 'WorldDevice.Chmod' | Out-Null
 
     # The framework's own exit code can be lost through some shells, so the
     # process status is echoed and parsed explicitly as well.
@@ -170,6 +182,47 @@ try {
         throw "[WorldDevice.Execute] test process failed with exit code $reportedExit."
     }
 
+    # --- RenderCore suite (feature 006): same device, same session ---------
+    $renderCoreCommand = "cd $remoteDirectory && LD_LIBRARY_PATH=$remoteDirectory ./RenderCoreTests; echo JETENGINE_EXIT=`$?"
+    $renderCoreExecution = Invoke-Adb @('-s',$DeviceSerial,'shell',$renderCoreCommand) 'RenderCoreDevice.Execute' -AllowFailure
+    Write-Host $renderCoreExecution.Output
+
+    $renderCoreExit = -1
+    if ($renderCoreExecution.Output -match '(?m)^JETENGINE_EXIT=(?<code>\d+)\s*$') {
+        $renderCoreExit = [int]$Matches.code
+    } else {
+        throw '[RenderCoreDevice.Execute] the test process did not report an exit status.'
+    }
+
+    # The cases that carry the view-maths convention across instruction sets.
+    $expectedRenderCoreCases = @(
+        'MakeViewFromWorld round-trips translation, rotation, and non-uniform scale',
+        'MakePerspective matches the hand-computed left-handed matrix',
+        'A zero-sized view extent returns identity in every form a minimized window produces',
+        'Item storage capacity is unchanged from the second Begin onward across 1,000 cycles'
+    )
+    foreach ($case in $expectedRenderCoreCases) {
+        if ($renderCoreExecution.Output -notmatch ('(?m)^\[PASS\]\s+' + [regex]::Escape($case) + '\s*$')) {
+            throw "[RenderCoreDevice.Results] missing passing named case '$case'. Process exit code=$renderCoreExit."
+        }
+    }
+
+    if ($renderCoreExecution.Output -notmatch '(?m)^(?<passed>\d+)/(?<total>\d+) tests passed\s*$') {
+        throw '[RenderCoreDevice.Results] the run produced no test summary line.'
+    }
+    $renderCorePassed = [int]$Matches.passed
+    $renderCoreTotal = [int]$Matches.total
+    if ($renderCorePassed -ne $renderCoreTotal) {
+        throw "[RenderCoreDevice.Results] $($renderCoreTotal - $renderCorePassed) of $renderCoreTotal device tests failed."
+    }
+    if ($renderCoreTotal -lt $MinimumRenderCoreTestCount) {
+        throw ("[RenderCoreDevice.Results] only $renderCoreTotal tests ran; at least $MinimumRenderCoreTestCount are expected. " +
+               'The device suite must compile the same sources as the Windows RenderCoreTests target.')
+    }
+    if ($renderCoreExit -ne 0) {
+        throw "[RenderCoreDevice.Execute] test process failed with exit code $renderCoreExit."
+    }
+
     [pscustomobject]@{
         Status = 'Passed'
         DeviceSerial = $DeviceSerial
@@ -182,12 +235,16 @@ try {
         TestsPassed = $passed
         TestsTotal = $total
         ProcessExitCode = $reportedExit
+        RenderCoreNamedCases = $expectedRenderCoreCases.Count
+        RenderCoreTestsPassed = $renderCorePassed
+        RenderCoreTestsTotal = $renderCoreTotal
+        RenderCoreProcessExitCode = $renderCoreExit
     } | Format-List
     if ($isNativeArm64) {
-        Write-Host 'Android World entity, transform, and hierarchy validation passed on arm64-v8a.' -ForegroundColor Green
+        Write-Host 'Android World and RenderCore validation passed on arm64-v8a.' -ForegroundColor Green
     } else {
-        Write-Host ("Android World validation passed under ABI translation on '$primaryAbi'; " +
-                    'a native arm64 device run is still required to close SC-002.') -ForegroundColor Yellow
+        Write-Host ("Android World and RenderCore validation passed under ABI translation on '$primaryAbi'; " +
+                    'a native arm64 device run is still required to close SC-002 and the 006 parity check.') -ForegroundColor Yellow
     }
 } finally {
     if ($created) {

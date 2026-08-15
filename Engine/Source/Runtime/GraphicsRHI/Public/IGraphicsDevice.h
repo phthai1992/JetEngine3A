@@ -35,6 +35,14 @@ public:
                                              BufferHandle& outBuffer) = 0;
     virtual void DestroyBuffer(BufferHandle buffer) noexcept = 0;
 
+    // Replaces the whole contents of a buffer created with
+    // MemoryUsage::CpuToGpu. `data` is borrowed for this call and copied
+    // before it returns; neither the pointer nor the bytes are retained.
+    // Rejects a size that does not match the buffer's declared byte size, and
+    // a buffer that was not created for CPU writes.
+    virtual Core::RuntimeResult UpdateBuffer(BufferHandle buffer, const void* data,
+                                             std::size_t byteSize) = 0;
+
     virtual Core::RuntimeResult CreateGraphicsPipeline(const GraphicsPipelineDesc& desc,
                                                        PipelineHandle& outPipeline) = 0;
     virtual void DestroyGraphicsPipeline(PipelineHandle pipeline) noexcept = 0;

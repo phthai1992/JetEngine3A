@@ -4,21 +4,48 @@
 
 - Maturity: required rules
 - Scope: all source modules
-- Last reviewed: 2026-08-07
+- Last reviewed: 2026-08-15
 
 ## Allowed direction
 
 ```text
 Project
   -> Framework
-      -> EngineRuntime and public Engine contracts
-          -> Renderer / RenderCore / Asset / Application
+      -> World  (the simulation container)
+          -> RenderCore / Asset / Application and other public engine-service contracts
               -> GraphicsRHI / Platform / Core
                   -> ForgeBackend
                       -> The Forge
 ```
 
-This is a simplified ordering. A module may skip layers and use an approved lower-level public contract, but dependencies may never point upward.
+The sequencer and the hosts sit beside that chain:
+
+```text
+EngineRuntime -> World                the one sanctioned upward compile edge
+EngineRuntime -> Renderer / RenderCore / Asset / Application / GraphicsRHI / Core
+Renderer      -> RenderCore / GraphicsRHI / Core
+Project and Framework -> the EngineRuntime public session contract (IGameInstance)
+Launcher      -> EngineRuntime; The Forge only inside Private/FoundationHost
+```
+
+This is a simplified ordering. A module may skip layers and use an approved
+lower-level public contract, but compile-time dependencies may never point
+upward — with exactly one sanctioned exception: `EngineRuntime` owns the world
+slot and therefore depends on `World`. That owner edge is recorded in
+[09-runtime-layers.md](09-runtime-layers.md); the reverse edge is forbidden.
+
+Call direction is not dependency direction. The Forge drives the outermost loop
+and calls up into `EngineRuntime` through the launcher's private `IApp` host;
+`EngineRuntime` calls up into the game through `IGameInstance`. In both places
+the compile edge points down and only the call points up.
+
+`World` sits above the engine services and **calls down into them**: it pushes
+drawable entities into a `RenderCore` builder the same way Unreal's
+`UPrimitiveComponent` pushes into `FScene`. `RenderCore` and `Renderer` must
+never depend on `World`. `EngineRuntime` sits beside this edge: it owns *when*
+the push happens and owns the buffer it lands in, not the push itself. See
+[09-runtime-layers.md](09-runtime-layers.md) for the layer model and the
+placement procedure.
 
 ## Hard rules
 
@@ -61,7 +88,13 @@ This is a simplified ordering. A module may skip layers and use an approved lowe
 15. Android build metadata and tooling are opt-in under
     `Scripts/Build/Android/**`. Windows generation and build code must not import
     that manifest, probe Android/JDK/NDK/Gradle tools, or require their variables.
-16. A test-only host (for example `Engine/Tests/HeadlessHost`) must drive a
+16. `World` may depend on the `RenderCore` public contract, downward, to push
+    render data into a builder. The reverse is forbidden: `RenderCore` and
+    `Renderer` must declare no include or reference edge to `World`, to a
+    Framework module, or to a project, and the build manifests must make that
+    checkable. `World` still owns no view semantics — which entity the player
+    sees through is a gameplay rule and stays above it.
+17. A test-only host (for example `Engine/Tests/HeadlessHost`) must drive a
     module through only its public contracts and must never link into a
     shipping target. `Tests/Architecture/verify-foundation-boundary.ps1`
     enforces this by reading the build manifests directly and failing if a

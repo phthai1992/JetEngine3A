@@ -1,0 +1,188 @@
+#include "TestFramework.h"
+
+#include "EntityId.h"
+#include "EntityTransform.h"
+#include "RenderScene.h"
+#include "RenderSceneBuilder.h"
+#include "World.h"
+#include "WorldTestAccess.h"
+
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+// US1: the extraction pass. World appends one item per alive drawable entity,
+// in slot order, into a builder it never stores -- and observably changes
+// nothing about itself while doing it.
+
+namespace {
+
+using JetEngine::RenderCore::kMaxItems;
+using JetEngine::RenderCore::RenderScene;
+using JetEngine::RenderCore::RenderSceneBuilder;
+using JetEngine::World::EntityId;
+using JetEngine::World::WorldTestAccess;
+using World = JetEngine::World::World;
+using WorldId = JetEngine::World::WorldId;
+namespace Math = JetEngine::Math;
+
+constexpr float kEpsilon = 1e-5f;
+
+Math::Transform MakeTranslation(float x, float y, float z) {
+    Math::Transform value = Math::Transform::identity();
+    value.translation = Math::Vec3(x, y, z);
+    return value;
+}
+
+void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
+    for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+            JET_CHECK(std::fabs(actual.getElem(column, row) - expected.getElem(column, row)) <=
+                      kEpsilon);
+        }
+    }
+}
+
+} // namespace
+
+JET_TEST("Extraction appends one item per alive drawable entity, in slot order") {
+    World world(WorldId{20}, 1);
+    JET_CHECK(WorldTestAccess::BeginPlay(world));
+
+    const EntityId first = world.CreateEntity();   // drawable
+    const EntityId hidden = world.CreateEntity();  // never marked
+    const EntityId second = world.CreateEntity();  // drawable
+    const EntityId doomed = world.CreateEntity();  // drawable, then released
+    JET_CHECK(world.SetLocalTransform(first, MakeTranslation(1.0f, 2.0f, 3.0f)));
+    JET_CHECK(world.SetLocalTransform(second, MakeTranslation(-4.0f, 5.0f, -6.0f)));
+    JET_CHECK(world.SetDrawable(first, true));
+    JET_CHECK(world.SetDrawable(second, true));
+    JET_CHECK(world.SetDrawable(doomed, true));
+    JET_CHECK(world.DestroyEntity(doomed));
+    WorldTestAccess::FlushPendingRelease(world);
+    world.UpdateTransforms();
+
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+
+    // The hidden entity and the released one contribute nothing.
+    JET_CHECK(builder.ItemCount() == 2);
+    JET_CHECK(builder.DroppedCount() == 0);
+
+    // Slot order, and the identifier packs index low, generation high --
+    // opaque and one-way, never resolved back.
+    JET_CHECK(static_cast<std::uint32_t>(scene.items[0].objectId & 0xFFFFFFFFull) == first.index);
+    JET_CHECK(static_cast<std::uint32_t>(scene.items[0].objectId >> 32U) == first.generation);
+    JET_CHECK(static_cast<std::uint32_t>(scene.items[1].objectId & 0xFFFFFFFFull) == second.index);
+    JET_CHECK(static_cast<std::uint32_t>(scene.items[1].objectId >> 32U) == second.generation);
+
+    // Each item carries the entity's cached world placement.
+    Math::Mat4 expected = Math::Mat4::identity();
+    JET_CHECK(world.GetWorldMatrix(first, expected));
+    CheckMatricesMatch(scene.items[0].world, expected);
+    JET_CHECK(world.GetWorldMatrix(second, expected));
+    CheckMatricesMatch(scene.items[1].world, expected);
+}
+
+JET_TEST("A drawable mark in one world is invisible to another world's extraction") {
+    World marked(WorldId{21}, 1);
+    World other(WorldId{22}, 1);
+    const EntityId entity = marked.CreateEntity();
+    (void)other.CreateEntity();
+    JET_CHECK(marked.SetDrawable(entity, true));
+    // The foreign identity cannot mark the other world's slot either.
+    JET_CHECK(!other.SetDrawable(entity, true));
+
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    other.ExtractRenderScene(builder);
+    JET_CHECK(builder.ItemCount() == 0);
+
+    builder.Begin();
+    marked.ExtractRenderScene(builder);
+    JET_CHECK(builder.ItemCount() == 1);
+}
+
+JET_TEST("Extraction leaves the world observably unchanged") {
+    World world(WorldId{23}, 1);
+    JET_CHECK(WorldTestAccess::BeginPlay(world));
+
+    const EntityId parent = world.CreateEntity();
+    const EntityId child = world.CreateEntity();
+    JET_CHECK(world.SetLocalTransform(parent, MakeTranslation(7.0f, 0.0f, 0.0f)));
+    JET_CHECK(world.SetLocalTransform(child, MakeTranslation(0.0f, 2.0f, 0.0f)));
+    JET_CHECK(world.SetParent(child, parent));
+    JET_CHECK(world.SetDrawable(parent, true));
+    JET_CHECK(world.SetDrawable(child, true));
+    world.UpdateTransforms();
+
+    const std::size_t aliveBefore = world.AliveEntityCount();
+    Math::Mat4 parentWorldBefore = Math::Mat4::identity();
+    Math::Mat4 childWorldBefore = Math::Mat4::identity();
+    JET_CHECK(world.GetWorldMatrix(parent, parentWorldBefore));
+    JET_CHECK(world.GetWorldMatrix(child, childWorldBefore));
+
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+
+    JET_CHECK(world.AliveEntityCount() == aliveBefore);
+    JET_CHECK(world.PendingDestroyCount() == 0);
+    JET_CHECK(world.IsAlive(parent));
+    JET_CHECK(world.IsAlive(child));
+    JET_CHECK(world.IsDrawable(parent));
+    JET_CHECK(world.IsDrawable(child));
+    EntityId childParent{};
+    JET_CHECK(world.GetParent(child, childParent));
+    JET_CHECK(childParent == parent);
+    Math::Mat4 readBack = Math::Mat4::identity();
+    JET_CHECK(world.GetWorldMatrix(parent, readBack));
+    CheckMatricesMatch(readBack, parentWorldBefore);
+    JET_CHECK(world.GetWorldMatrix(child, readBack));
+    CheckMatricesMatch(readBack, childWorldBefore);
+}
+
+JET_TEST("Extraction stops cleanly at the builder's cap and the excess is counted") {
+    World world(WorldId{24}, 1);
+    JET_CHECK(WorldTestAccess::BeginPlay(world));
+
+    const std::size_t total = kMaxItems + 2;
+    for (std::size_t index = 0; index < total; ++index) {
+        const EntityId entity = world.CreateEntity();
+        JET_CHECK(entity.IsValid());
+        JET_CHECK(world.SetDrawable(entity, true));
+    }
+    world.UpdateTransforms();
+
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+
+    JET_CHECK(builder.ItemCount() == kMaxItems);
+    JET_CHECK(builder.DroppedCount() == 2);
+    JET_CHECK(scene.items.size() == kMaxItems);
+    // The world is untouched by the overflow.
+    JET_CHECK(world.AliveEntityCount() == total);
+}
+
+JET_TEST("An empty or all-hidden world yields no items") {
+    World empty(WorldId{25}, 1);
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    empty.ExtractRenderScene(builder);
+    JET_CHECK(builder.ItemCount() == 0);
+
+    World hidden(WorldId{26}, 1);
+    (void)hidden.CreateEntity();
+    (void)hidden.CreateEntity();
+    builder.Begin();
+    hidden.ExtractRenderScene(builder);
+    JET_CHECK(builder.ItemCount() == 0);
+    JET_CHECK(builder.DroppedCount() == 0);
+}

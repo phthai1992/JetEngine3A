@@ -92,7 +92,9 @@
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
             )
+            References = @('RenderCore')
             UsesFoundationMath = $true
         }
         @{
@@ -101,17 +103,47 @@
             Sources = @(
                 'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
                 'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
-                'Engine/Source/Runtime/EngineRuntime/Private/BuiltinTriangle.cpp'
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Engine/Source/Runtime/EngineRuntime/Private'
             )
-            References = @('JetEngineCore'; 'World')
+            References = @('JetEngineCore'; 'World'; 'RenderCore'; 'Renderer')
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'RenderCore'
+            Type = 'StaticLibrary'
+            Sources = @(
+                'Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp'
+                'Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp'
+            )
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+            )
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'Renderer'
+            Type = 'StaticLibrary'
+            Sources = @(
+                'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'
+            )
+            References = @('RenderCore')
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
+                'Engine/Source/Runtime/Renderer/Private'
+            )
             UsesFoundationMath = $true
         }
         @{
@@ -159,7 +191,7 @@
             Name = 'JetEngineWorldTests'
             Type = 'NativeExecutable'
             OutputName = 'JetEngineWorldTests'
-            # The same six sources the Windows WorldTests target compiles, so
+            # The same sources the Windows WorldTests target compiles, so
             # the two platforms measure identical behaviour rather than two
             # separately-drifting suites (research R11, SC-002).
             Sources = @(
@@ -169,16 +201,64 @@
                 'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
                 'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                 'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
             )
             Includes = @(
                 'Engine/Tests'
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
             )
-            AllowedReferences = @('JetEngineCore'; 'World')
-            References = @('JetEngineCore'; 'World')
+            AllowedReferences = @('JetEngineCore'; 'World'; 'RenderCore')
+            References = @('JetEngineCore'; 'World'; 'RenderCore')
             StableOutputKey = 'WorldTests'
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'RenderCoreTests'
+            Type = 'NativeExecutable'
+            OutputName = 'RenderCoreTests'
+            # The same test sources the Windows RenderCoreTests target
+            # compiles, so both instruction sets measure identical behaviour
+            # -- this is the SSE/NEON parity suite for the view maths.
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
+                'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+            )
+            # The snapshot vocabulary is proven against Core alone plus its own
+            # module; a wider reference list would stop this being a boundary
+            # check. Enforced by the generator.
+            AllowedReferences = @('JetEngineCore'; 'RenderCore')
+            References = @('JetEngineCore'; 'RenderCore')
+            StableOutputKey = 'RenderCoreTests'
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'RendererTests'
+            Type = 'NativeExecutable'
+            OutputName = 'RendererTests'
+            # The same test sources the Windows RendererTests target compiles.
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/Renderer/Tests/SceneRendererTests.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
+            )
+            AllowedReferences = @('JetEngineCore'; 'RenderCore'; 'Renderer')
+            References = @('JetEngineCore'; 'RenderCore'; 'Renderer')
+            StableOutputKey = 'RendererTests'
             UsesFoundationMath = $true
         }
         @{
@@ -262,6 +342,14 @@
         WorldTests = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineWorldTests'
             Release = 'Binaries/Android/arm64-v8a/Release/JetEngineWorldTests'
+        }
+        RenderCoreTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/RenderCoreTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/RenderCoreTests'
+        }
+        RendererTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/RendererTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/RendererTests'
         }
         Apks = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk'

@@ -1,0 +1,218 @@
+# Runtime Layers
+
+## Status
+
+- Maturity: **accepted** — approved by the repository owner on 2026-08-15; this is the placement authority for "which layer does this responsibility belong to"
+- Scope: repository-wide
+- Last reviewed: 2026-08-15
+- Related: [01-architecture-overview.md](01-architecture-overview.md), [02-module-map.md](02-module-map.md), [03-dependency-rules.md](03-dependency-rules.md)
+
+## Why this document exists
+
+`01-architecture-overview.md` divides the repository into three **product areas**
+— Engine, Framework, Projects. That division answers "which folder does this
+build target live in". It does not answer "which layer does this
+*responsibility* belong to", because the Engine product area contains three
+distinct layers with different lifetimes and different dependency directions.
+
+Conflating them has already produced wrong designs twice while planning feature
+006: render-scene extraction was placed in the game project, then in the gameplay
+framework. Both are wrong, and neither error was catchable from the module map
+alone.
+
+This document names the layers, maps every existing module onto them, and gives
+a placement procedure. It follows the layered model in Unreal Engine's
+architecture — used as a reference, never as a porting target, per
+[ADR-0008](Decisions/0008-handle-based-entity-core.md).
+
+## The layers
+
+Lowest to highest. A layer may depend **downward** only — compile and link
+direction, with exactly one sanctioned exception, recorded in the rules below.
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ L7  GAME                          Projects/Sandbox           │
+│     game-specific rules, content, configuration              │
+├──────────────────────────────────────────────────────────────┤
+│ L6  GAMEPLAY FRAMEWORK            Framework/                 │
+│     GameMode, GameState, Controller, Pawn, Character, HUD    │
+├──────────────────────────────────────────────────────────────┤
+│ L5  WORLD RUNTIME                 Engine/.../World           │
+│     the simulation container: World, entity, component,      │
+│     transform hierarchy, world subsystems, and the bridges   │
+│     that push simulation data down into engine services      │
+├──────────────────────────────────────────────────────────────┤
+│ L4  APPLICATION RUNTIME           Engine/.../EngineRuntime   │
+│     session lifetime, world slot, frame phases, the game     │
+│     contract, diagnostics                    + Programs/Launcher │
+├──────────────────────────────────────────────────────────────┤
+│ L3  ENGINE SERVICES               GraphicsRHI, ForgeBackend, │
+│     rendering, asset, physics, audio, navigation, network    │
+│     — consumed by L5, never aware of it     RenderCore, Renderer │
+├──────────────────────────────────────────────────────────────┤
+│ L2  OBJECT RUNTIME                (deliberately empty)       │
+│     Unreal puts UObject/reflection/GC here. JetEngine has    │
+│     none, by ADR-0008. Generation-checked handles and the    │
+│     deferred-release safe point replace it.                  │
+├──────────────────────────────────────────────────────────────┤
+│ L1  CORE                          Engine/.../Core            │
+│     result types, diagnostics, build config, math gateway    │
+├──────────────────────────────────────────────────────────────┤
+│ L0  FOUNDATION / PLATFORM         Engine/Foundation/TheForge │
+│     The Forge, OS, window, GPU API                           │
+└──────────────────────────────────────────────────────────────┘
+```
+
+**L3 sits beside L5 as much as below it.** Rendering, physics, and audio are not
+owned by the simulation and are not part of the gameplay framework. The
+simulation *calls down into* them. This is the rule that both earlier 006
+designs violated.
+
+## Product area is not layer
+
+| Product area | Contains layers |
+|---|---|
+| `Engine/` | L0 Foundation, L1 Core, L3 Engine Services, L4 Application Runtime, L5 World Runtime |
+| `Framework/` | L6 Gameplay Framework |
+| `Projects/` | L7 Game |
+
+One product area, several layers. "It is in Engine" is not an answer to "which
+layer does it belong to".
+
+## Current module placement
+
+| Layer | Module | State |
+|---|---|---|
+| L7 | `Projects/Sandbox` | implemented |
+| L6 | `Framework/Source/GameFramework` and siblings | **no source** — planned ownership boundaries only |
+| L5 | `Engine/Source/Runtime/World` | entity identity, transform, hierarchy, deferred release. **No component model yet.** |
+| L4 | `Engine/Source/Runtime/EngineRuntime` | session/surface state, `WorldContext`, nine frame phases, `IGameInstance`, diagnostics |
+| L4 | `Engine/Source/Programs/Launcher` | the one production entry, private foundation host |
+| L3 | `Engine/Source/Runtime/GraphicsRHI` | engine-owned GPU contracts |
+| L3 | `Engine/Source/Runtime/ForgeBackend` | private translation to The Forge |
+| L3 | `RenderCore`, `Renderer` | **planned** by ADR-0009 |
+| L3 | `Asset`, `PhysicsCore`, `AudioCore` | planned, no source |
+| L2 | — | intentionally empty; see ADR-0008 |
+| L1 | `Engine/Source/Runtime/Core` | result, diagnostics, build config, `Math.h` gateway |
+| L1 | `Engine/Source/Runtime/Application` | contract types only (`FrameTime`, `InputSnapshot`, …) |
+| L0 | `Engine/Foundation/TheForge` | pinned upstream submodule |
+
+## Dependency rules between layers
+
+These rules govern **compile and link** direction. Call direction is separate:
+control may flow upward through a callback contract that the *lower* layer
+owns. That happens in exactly two places, both named in rule 5.
+
+1. A layer depends **downward** only. Never sideways into a sibling's private
+   implementation, never upward. Rule 2 records the single exception.
+2. **L4 → L5 is the one sanctioned upward compile edge.** `EngineRuntime` owns
+   the world slot and sequences `World`; an owner must see what it owns, and
+   because the owner outlives what it owns, the owner sits lower in a
+   lifetime-ordered stack. The reverse is forbidden: `World` never depends on
+   `EngineRuntime`.
+3. **L5 may call down into L3.** The simulation pushes render, physics, and audio
+   data into the services that consume it. This is how Unreal's
+   `UPrimitiveComponent` reaches `FScene`, and it is the direction JetEngine
+   uses.
+4. **L3 must never depend on L5, L6, or L7.** A renderer that can see the
+   simulation is a renderer that cannot be threaded, replaced, or tested
+   headless. Constitution's "Renderer MUST consume extracted render-scene data"
+   is this rule.
+5. **L4 sequences — inside the callbacks the foundation hands it.** The Forge
+   drives the outermost loop through the launcher's private `IApp` host: it
+   decides when `Update` and `Draw` run — and therefore when L4's `Tick` and
+   `RenderFrame` are invoked — when a device reset ends a session, and when a
+   surface dies. Within those callbacks L4 owns *when* — frame phases, world
+   transitions, session state — and owns the buffers that cross phases; it does
+   not simulate and it does not render. The same inversion repeats one layer
+   up: L4 calls the game through `IGameInstance`, a contract L4 owns and a
+   higher layer implements. In both places the compile edge points down and
+   only the call points up. Logic belongs to the layer that owns the concept.
+6. **L6 builds on L5; L5 knows nothing of L6.** Gameplay vocabulary — actor,
+   pawn, controller, game mode, camera — is reserved for L6 and is mechanically
+   rejected inside L5 by `Tests/Architecture/verify-world-vocabulary.ps1`.
+7. **L7 may skip L6 while L6 is empty**, consuming L5 and L4 public contracts
+   directly. Code that turns out to be game-independent moves down into L6 once
+   a second game demonstrates it, per the Constitution.
+8. L1 depends on nothing but the standard library and the exact pinned math
+   header through its gateway (ADR-0006).
+
+## Placement procedure
+
+Ask, in order:
+
+1. **What is its lifetime?** Process → L4. Session/game instance → L4. One world
+   → L5. One entity → L5 (component). One frame → the layer that produces it.
+2. **Does it interpret what something *means* in a game?** Yes → L6, or L7 if it
+   is specific to one game.
+3. **Is it a technical capability many consumers need, with no knowledge of the
+   simulation?** Yes → L3.
+4. **Does it decide *when*, not *what*?** → L4.
+5. **Does it belong to the simulation container itself?** → L5.
+6. **Is it content — a shader, mesh, texture, level, config?** → L7, owned by
+   the project that authored it. Shared engine content goes under
+   `Engine/Shaders` only when more than one project needs it.
+
+## Worked placements
+
+These are the questions that were answered wrongly before. Recorded so the same
+mistakes are not repeated.
+
+| Question | Layer | Reason |
+|---|---|---|
+| `RenderScene` snapshot data | L3 `RenderCore` | technical render data, no simulation knowledge |
+| View and projection matrix maths | L3 `RenderCore` | render maths, many future consumers |
+| The extraction loop, World → `RenderScene` | **L5 `World`** | the simulation pushes down into a service; mirrors `UPrimitiveComponent` → `FScene` |
+| Which entities are drawable | **L5** record on the entity | belongs to the simulation container, like a component |
+| Which entity is the viewpoint | **L6**, temporarily L7 | a game rule: who the player sees through |
+| Field of view, near and far plane | same layer as the viewpoint | parameters of that game rule |
+| Drawing commands | L3 `Renderer` | consumes the snapshot only |
+| Frame phase order, snapshot buffer ownership | L4 `EngineRuntime` | decides *when*, owns what crosses phases |
+| Clip-space and backend quirks | L3 `ForgeBackend/Private` | backend detail, never public |
+| The sample triangle's shader | L7 `Projects/Sandbox/Content` | project content |
+| `GameMode`, `Pawn`, `Controller` | L6 | gameplay semantics, still unbuilt |
+
+## What this changes
+
+Two statements elsewhere are wrong under this model and are corrected by the
+same change that accepts this document:
+
+1. `01-architecture-overview.md` lists **"transform hierarchy and
+   scene-to-render extraction"** under Framework responsibilities. Extraction
+   moves to L5 (`World`); the transform hierarchy is already there. Framework
+   keeps scene *composition* and serialization policy — deciding what a level
+   contains — which is gameplay semantics.
+2. [ADR-0009](Decisions/0009-render-scene-boundary.md) decision **D2** places the
+   extraction loop in the game project. It moves to L5. The game keeps only the
+   game rule: which entity is the viewpoint and with what field of view.
+
+## Deliberate gaps
+
+Named so their absence is not mistaken for an oversight.
+
+- **L2 Object Runtime is empty on purpose.** No `UObject`, no reflection, no
+  garbage collector, no code generation. ADR-0008 chose generation-checked
+  handles plus a deferred-release safe point instead. Anything that "needs
+  reflection" is a new decision, not an extension.
+- **L6 has no source.** Until it does, L7 talks to L5 and L4 directly with raw
+  entity identities. That is expected, and it is why the entity API is more
+  primitive than the Unreal-shaped surface a project will eventually see.
+- **L5 has no component model.** One built-in transform record per entity today.
+  A second built-in — a drawable record — arrives with feature 006. A general
+  component mechanism stays forbidden until at least two consumers beyond the
+  built-ins require it (ADR-0008).
+- **No dedicated `Platform` module.** OS access is currently confined to
+  `ForgeBackend/Private` and `Launcher/Private/FoundationHost`. A `Platform`
+  module at L1 is created when a second consumer needs it.
+
+## References
+
+- Unreal Engine architecture layers, as summarized by the repository owner
+  (2026-08-15): the Platform → Core → Object Runtime → Engine Runtime → World →
+  Gameplay Framework → Game stack, and the rule that engine services sit beside
+  the world rather than beneath the gameplay framework. Consulted for layering
+  and vocabulary only.
+- [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md) — World ownership at L5, sequenced by L4
+- [ADR-0008](Decisions/0008-handle-based-entity-core.md) — why L2 is empty
+- [ADR-0009](Decisions/0009-render-scene-boundary.md) — the render boundary; D2 corrected by this document

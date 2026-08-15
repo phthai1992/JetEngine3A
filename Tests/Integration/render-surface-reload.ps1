@@ -158,6 +158,58 @@ function Assert-ReloadReport {
                "the issuing WorldId $($markerFields['worldId']).")
     }
 
+    # --- Drawn item set and placements across surface generations (006, US5/SC-007) ---
+    # The Sandbox reports both drawable entities' identities and world
+    # placements in one payload; byte-identical samples spanning every surface
+    # generation prove the drawn set and its placements survived each
+    # replacement, not merely the marker entity.
+    $sceneSamples = @(@(Get-PropertyValue -Object $document -Name 'gameDiagnostics') |
+        Where-Object { $_ -and [string]$_.stage -ieq 'Sandbox.SceneEntities' })
+    if ($sceneSamples.Count -lt 2) {
+        throw "Expected at least two drawn-scene samples to compare across reloads; observed $($sceneSamples.Count)."
+    }
+    $sceneSurfaceGenerations = @($sceneSamples | ForEach-Object { [uint64]$_.surfaceGeneration } |
+        Sort-Object -Unique)
+    if ($sceneSurfaceGenerations.Count -lt 2) {
+        throw 'Drawn-scene samples never spanned a surface replacement; survival was not measured.'
+    }
+    $distinctScenePayloads = @($sceneSamples | ForEach-Object { [string]$_.message } | Sort-Object -Unique)
+    if ($distinctScenePayloads.Count -ne 1) {
+        throw ("Drawn scene changed across surface generations; expected one payload, observed " +
+               "$($distinctScenePayloads.Count):`n" + ($distinctScenePayloads -join "`n"))
+    }
+    if ($distinctScenePayloads[0] -notmatch 'firstDrawable=1' -or
+        $distinctScenePayloads[0] -notmatch 'secondDrawable=1') {
+        throw "Drawn-scene payload does not report both entities drawable: $($distinctScenePayloads[0])"
+    }
+
+    # --- Live rendering resources do not grow across generations (006, SC-007) ---
+    # Renderer surface resources (the pipeline) are created and destroyed 1:1
+    # with the engine's surface load/unload -- pinned by
+    # RenderSurfaceLifecycleTests and SceneRendererTests -- so walking the
+    # host's surface events in order, the number of live surfaces must never
+    # exceed one: every generation's resources are torn down before the next
+    # generation's are created, across every cycle of the run.
+    $liveSurfaces = 0
+    $maxLiveSurfaces = 0
+    $surfaceLoads = 0
+    foreach ($event in $events) {
+        if ([string]$event.outcome -ine 'Success') { continue }
+        if ([string]$event.stage -ieq 'LoadRenderSurface') {
+            ++$liveSurfaces
+            ++$surfaceLoads
+            if ($liveSurfaces -gt $maxLiveSurfaces) { $maxLiveSurfaces = $liveSurfaces }
+        } elseif ([string]$event.stage -ieq 'UnloadRenderSurface') {
+            --$liveSurfaces
+        }
+    }
+    if ($maxLiveSurfaces -gt 1) {
+        throw "Surface resources accumulated: $maxLiveSurfaces were live at once."
+    }
+    if ($surfaceLoads -lt $CycleCount) {
+        throw "Expected at least $CycleCount surface loads; observed $surfaceLoads."
+    }
+
     # Final shutdown still destroys the World with its entities.
     $worldCloses = @($events | Where-Object { [string]$_.stage -ieq 'world.close' })
     if ($worldCloses.Count -eq 0) {
@@ -193,6 +245,10 @@ function Assert-ReloadReport {
         MarkerSurfaceGenerations = $markerSurfaceGenerations.Count
         MarkerEntity = ("{0}:{1}:{2}" -f $markerFields['entityWorld'], $markerFields['entityIndex'],
             $markerFields['entityGeneration'])
+        SceneSamples = $sceneSamples.Count
+        SceneSurfaceGenerations = $sceneSurfaceGenerations.Count
+        MaxLiveSurfaces = $maxLiveSurfaces
+        SurfaceLoads = $surfaceLoads
     }
 }
 
@@ -263,4 +319,8 @@ Write-Host ("[PASS] {0} scripted cycles preserved session {1}; final surface gen
     $CycleCount, $result.SessionGeneration, $result.FinalSurfaceGeneration)
 Write-Host ("[PASS] Marker entity {0} unchanged across {1} samples spanning {2} surface generations." -f `
     $result.MarkerEntity, $result.MarkerSamples, $result.MarkerSurfaceGenerations)
+Write-Host ("[PASS] Drawn scene unchanged across {0} samples spanning {1} surface generations." -f `
+    $result.SceneSamples, $result.SceneSurfaceGenerations)
+Write-Host ("[PASS] At most {0} surface's rendering resources live at once across {1} loads." -f `
+    $result.MaxLiveSurfaces, $result.SurfaceLoads)
 Write-Output $result

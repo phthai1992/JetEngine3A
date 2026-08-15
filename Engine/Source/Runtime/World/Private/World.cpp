@@ -1,6 +1,7 @@
 #include "World.h"
 
 #include "FrameTime.h"
+#include "RenderSceneBuilder.h"
 
 #include <cassert>
 
@@ -62,6 +63,7 @@ EntityId World::CreateEntity() {
     // Explicit identity placement: a recycled slot must not inherit anything
     // from its previous occupant, and the math types do not zero themselves.
     slot.transform = TransformRecord{};
+    slot.drawable = false;
     // The generation is whatever this slot already carries -- 1 for a freshly
     // appended slot, or the value its release assigned. Creation never bumps it.
     return EntityId{worldTag_, index, slot.generation};
@@ -131,6 +133,18 @@ bool World::GetParent(EntityId child, EntityId& out) const {
     return true;
 }
 
+bool World::SetDrawable(EntityId id, bool drawable) {
+    EntitySlot* slot = FindAliveSlot(id);
+    if (slot == nullptr) { return false; }
+    slot->drawable = drawable;
+    return true;
+}
+
+bool World::IsDrawable(EntityId id) const noexcept {
+    const EntitySlot* slot = FindAliveSlot(id);
+    return slot != nullptr && slot->drawable;
+}
+
 bool World::GetWorldMatrix(EntityId id, Math::Mat4& out) const {
     const EntitySlot* slot = FindAliveSlot(id);
     if (slot == nullptr) { return false; }
@@ -196,6 +210,23 @@ void World::UpdateTransforms() {
     for (EntitySlot& slot : slots_) { slot.transform.dirty = false; }
 }
 
+void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
+    for (std::uint32_t index = 0; index < slots_.size(); ++index) {
+        const EntitySlot& slot = slots_[index];
+        if (!slot.alive || !slot.drawable) { continue; }
+        // Index in the low 32 bits, generation in the high 32 (research R5).
+        // The world tag is dropped: a snapshot never spans two Worlds. The
+        // value is opaque and one-way -- no inverse exists, and none may be
+        // added, because resolving an item back to an entity is exactly what
+        // the value-snapshot rule forbids.
+        const std::uint64_t objectId =
+            (static_cast<std::uint64_t>(slot.generation) << 32U) | index;
+        // Past the cap AddItem appends nothing and counts the drop; the loop
+        // keeps offering the remainder so the count is the true excess.
+        (void)builder.AddItem(objectId, slot.transform.world);
+    }
+}
+
 std::size_t World::AliveEntityCount() const noexcept {
     std::size_t count = 0;
     for (const EntitySlot& slot : slots_) {
@@ -227,6 +258,7 @@ void World::FlushPendingRelease() {
         slot.alive = false;
         slot.pendingDestroy = false;
         slot.transform = TransformRecord{};
+        slot.drawable = false;
         // The generation advances here and only here: every identity issued for
         // this occupancy is now permanently rejectable (FR-006).
         ++slot.generation;

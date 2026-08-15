@@ -27,6 +27,24 @@ Math::Transform MarkerPlacement() {
     return placement;
 }
 
+Math::Transform TranslationPlacement(float x, float y, float z) {
+    Math::Transform placement = Math::Transform::identity();
+    placement.translation = Math::Vec3(x, y, z);
+    return placement;
+}
+
+// The two drawable placements are deliberately asymmetric -- different X and
+// different Y, on both sides of both axes -- so a mirrored or inverted image
+// on either platform cannot pass the cross-platform comparison (US3). Both
+// sit inside the default one-radian vertical field of view seen from the
+// viewpoint entity at the origin.
+constexpr float kFirstDrawableX = -0.9f;
+constexpr float kFirstDrawableY = 0.55f;
+constexpr float kFirstDrawableZ = 4.0f;
+constexpr float kSecondDrawableX = 1.2f;
+constexpr float kSecondDrawableY = -0.35f;
+constexpr float kSecondDrawableZ = 6.0f;
+
 } // namespace
 
 Core::RuntimeResult SandboxGameInstance::OnInit(const EngineRuntime::GameInstanceContext&) {
@@ -57,17 +75,54 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                             "Sandbox.WorldOpening",
                                             "Sandbox marker placement could not be stored.");
     }
-    world.UpdateTransforms();
+
+    // The visible content: two drawable entities and the entity the world is
+    // seen through. The marker stays invisible -- it is a diagnostics
+    // subject, not content.
+    firstDrawable_ = world.CreateEntity();
+    secondDrawable_ = world.CreateEntity();
+    viewpointEntity_ = world.CreateEntity();
+    if (!firstDrawable_.IsValid() || !secondDrawable_.IsValid() || !viewpointEntity_.IsValid()) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox scene entities could not be created.");
+    }
+    const bool placed =
+        world.SetLocalTransform(firstDrawable_, TranslationPlacement(kFirstDrawableX,
+                                                                     kFirstDrawableY,
+                                                                     kFirstDrawableZ)) &&
+        world.SetLocalTransform(secondDrawable_, TranslationPlacement(kSecondDrawableX,
+                                                                      kSecondDrawableY,
+                                                                      kSecondDrawableZ)) &&
+        world.SetLocalTransform(viewpointEntity_, Math::Transform::identity());
+    if (!placed || !world.SetDrawable(firstDrawable_, true) ||
+        !world.SetDrawable(secondDrawable_, true)) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox scene placements could not be stored.");
+    }
     return Core::RuntimeResult::Success();
 }
 
 void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
     worldPlaying_ = false;
     currentWorldId_ = World::WorldId{0};
-    // The identity is dropped with the World that issued it: retaining it
-    // would name nothing, and presenting it to the next World is rejected by
-    // its world tag anyway.
+    // The identities are dropped with the World that issued them: retaining
+    // one would name nothing, and presenting it to the next World is rejected
+    // by its world tag anyway.
     markerEntity_ = World::EntityId{};
+    firstDrawable_ = World::EntityId{};
+    secondDrawable_ = World::EntityId{};
+    viewpointEntity_ = World::EntityId{};
+}
+
+EngineRuntime::ViewpointDesc SandboxGameInstance::CurrentViewpoint() const {
+    // The whole of the game's involvement in rendering beyond the drawable
+    // marks: which entity the world is seen through, with the default
+    // one-radian vertical field of view and depth range.
+    EngineRuntime::ViewpointDesc viewpoint{};
+    viewpoint.entity = viewpointEntity_;
+    return viewpoint;
 }
 
 void SandboxGameInstance::RecordMarker(World::World& world,
@@ -103,6 +158,35 @@ void SandboxGameInstance::RecordMarker(World::World& world,
         readWorld ? worldMatrix.getElem(3, 2) : 0.0f);
 
     diagnostics.Record("Sandbox.MarkerEntity", message);
+
+    // The drawn item set: both drawable entities' identities and world
+    // placements, in one payload the integration scripts compare byte-for-
+    // byte across surface generations (006 US5) -- survival of what is
+    // actually drawn, reported by the only party that can name it.
+    Math::Mat4 firstWorld = Math::Mat4::identity();
+    Math::Mat4 secondWorld = Math::Mat4::identity();
+    const bool firstAlive = world.IsAlive(firstDrawable_) && world.IsDrawable(firstDrawable_) &&
+                            world.GetWorldMatrix(firstDrawable_, firstWorld);
+    const bool secondAlive = world.IsAlive(secondDrawable_) && world.IsDrawable(secondDrawable_) &&
+                             world.GetWorldMatrix(secondDrawable_, secondWorld);
+    char sceneMessage[512] = {};
+    // NOLINTNEXTLINE(cert-err33-c) -- truncation is not possible for this
+    // fixed field set, and a diagnostic must never fail a frame.
+    (void)std::snprintf(
+        sceneMessage, sizeof(sceneMessage),
+        "firstIndex=%u;firstGeneration=%u;firstDrawable=%d;fx=%.6f;fy=%.6f;fz=%.6f;"
+        "secondIndex=%u;secondGeneration=%u;secondDrawable=%d;sx=%.6f;sy=%.6f;sz=%.6f",
+        static_cast<unsigned>(firstDrawable_.index),
+        static_cast<unsigned>(firstDrawable_.generation), firstAlive ? 1 : 0,
+        firstAlive ? firstWorld.getElem(3, 0) : 0.0f,
+        firstAlive ? firstWorld.getElem(3, 1) : 0.0f,
+        firstAlive ? firstWorld.getElem(3, 2) : 0.0f,
+        static_cast<unsigned>(secondDrawable_.index),
+        static_cast<unsigned>(secondDrawable_.generation), secondAlive ? 1 : 0,
+        secondAlive ? secondWorld.getElem(3, 0) : 0.0f,
+        secondAlive ? secondWorld.getElem(3, 1) : 0.0f,
+        secondAlive ? secondWorld.getElem(3, 2) : 0.0f);
+    diagnostics.Record("Sandbox.SceneEntities", sceneMessage);
 }
 
 Core::RuntimeResult SandboxGameInstance::OnTick(

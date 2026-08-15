@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace {
@@ -32,7 +33,7 @@ struct GameObservation final {
 GameObservation* gGameObservation = nullptr;
 
 // The game no longer observes surface or render events at all (US6):
-// rendering is engine-owned (BuiltinTriangle). Surface-level behavior below
+// rendering is engine-owned (Renderer::SceneRenderer). Surface-level behavior below
 // is asserted through ObservedGraphics' own counters instead.
 class ObservedGame final : public EngineRuntime::IGameInstance {
 public:
@@ -76,7 +77,8 @@ public:
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
     void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void Draw(std::uint32_t, std::uint32_t) override {}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
+    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
 };
 
 class ObservedGraphics final : public GraphicsRHI::IGraphicsDevice {
@@ -86,7 +88,7 @@ public:
         ++waitIdleCalls;
         return Core::RuntimeResult::Success();
     }
-    void Shutdown() noexcept override {}
+    void Shutdown() noexcept override { teardownLog.push_back("DeviceShutdown"); }
 
     Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
         ++surfaceLoadCalls;
@@ -104,21 +106,32 @@ public:
 
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
                                      GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{1, 1};
+        ++createdBuffers;
+        outBuffer = GraphicsRHI::BufferHandle{createdBuffers, 1};
         return Core::RuntimeResult::Success();
     }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {
+        teardownLog.push_back("DestroyBuffer");
+    }
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
+                                     std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
                                                GraphicsRHI::PipelineHandle& outPipeline) override {
         outPipeline = GraphicsRHI::PipelineHandle{1, 1};
         return Core::RuntimeResult::Success();
     }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
+    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {
+        teardownLog.push_back("DestroyPipeline");
+    }
 
     GraphicsRHI::FrameAcquireResult AcquireFrame(
         std::uint64_t frameNumber, GraphicsRHI::FrameContext& outFrame) override {
         ++acquireCalls;
-        outFrame = {activeSurfaceGeneration, frameNumber, &commandList,
+        const std::uint64_t generation =
+            acquireGenerationOverride != 0 ? acquireGenerationOverride : activeSurfaceGeneration;
+        outFrame = {generation, frameNumber, &commandList,
                     GraphicsRHI::RenderTargetHandle{1, 1}};
         return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
     }
@@ -128,16 +141,26 @@ public:
         frame.Invalidate();
         return Core::RuntimeResult::Success();
     }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override { frame.Invalidate(); }
+    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override {
+        ++discardCalls;
+        frame.Invalidate();
+    }
 
     NoopCommandList commandList;
     std::uint64_t activeSurfaceGeneration = 0;
+    // Non-zero: the next acquired frame lease reports this generation instead
+    // of the loaded one, modelling a surface replaced between Extract and
+    // Render -- the lease the renderer receives no longer matches its own.
+    std::uint64_t acquireGenerationOverride = 0;
     std::uint32_t waitIdleCalls = 0;
     std::uint32_t surfaceLoadCalls = 0;
     std::uint32_t surfaceUnloadCalls = 0;
     std::uint32_t acquireCalls = 0;
     std::uint32_t submitCalls = 0;
+    std::uint32_t discardCalls = 0;
+    std::uint32_t createdBuffers = 0;
     std::vector<std::uint64_t> unloadedGenerations;
+    std::vector<std::string> teardownLog;
 };
 
 GraphicsRHI::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
@@ -545,6 +568,78 @@ JET_TEST("A destruction requested during a surface gap still applies at the rele
     JET_CHECK(!runtime.CurrentWorld()->IsAlive(doomed));
     JET_CHECK(runtime.CurrentWorld()->IsAlive(survivor));
     JET_CHECK(runtime.CurrentWorld()->AliveEntityCount() == 1);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("SceneRenderer resources are released strictly before the graphics device shuts down") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 76);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(runtime.FinalizeShutdown());
+
+    // The renderer created two buffers (vertex, scene constants) and one
+    // pipeline; every destruction must precede the device's own shutdown, or
+    // handles would be released against a dead device.
+    std::size_t destroyedBuffers = 0;
+    std::size_t destroyedPipelines = 0;
+    bool sawDeviceShutdown = false;
+    for (const std::string& event : graphics.teardownLog) {
+        if (event == "DeviceShutdown") { sawDeviceShutdown = true; }
+        if (event == "DestroyBuffer") {
+            JET_CHECK(!sawDeviceShutdown);
+            ++destroyedBuffers;
+        }
+        if (event == "DestroyPipeline") {
+            JET_CHECK(!sawDeviceShutdown);
+            ++destroyedPipelines;
+        }
+    }
+    JET_CHECK(sawDeviceShutdown);
+    JET_CHECK(destroyedBuffers == 2);
+    JET_CHECK(destroyedPipelines >= 1);
+}
+
+JET_TEST("A surface replaced between Extract and Render abandons the frame safely") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 77);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
+                                        Surface(1280, 720, 1)));
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(graphics.submitCalls == 1);
+
+    const std::uint64_t worldId = runtime.CurrentWorld()->Id().Value();
+
+    // The frame lease reports a generation the renderer's resources do not
+    // belong to -- what a surface replaced mid-frame looks like from the
+    // Render phase. The frame must be discarded, never submitted.
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    graphics.acquireGenerationOverride = 99;
+    JET_CHECK(!runtime.RenderFrame());
+    graphics.acquireGenerationOverride = 0;
+    JET_CHECK(graphics.discardCalls == 1);
+    JET_CHECK(graphics.submitCalls == 1);
+
+    // Abandonment touched nothing: the world is intact, the session still
+    // runs, and the very next frame renders normally.
+    JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
+    JET_CHECK(runtime.CurrentWorld() != nullptr);
+    JET_CHECK(runtime.CurrentWorld()->Id().Value() == worldId);
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(graphics.submitCalls == 2);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }

@@ -17,6 +17,10 @@ namespace JetEngine::EngineRuntime {
 class WorldContext;
 } // namespace JetEngine::EngineRuntime
 
+namespace JetEngine::RenderCore {
+class RenderSceneBuilder;
+} // namespace JetEngine::RenderCore
+
 namespace JetEngine::World {
 
 // A World never returns to an earlier phase. Reopening produces a new World with
@@ -78,6 +82,16 @@ public:
     // untouched when the entity itself is rejected.
     [[nodiscard]] bool GetParent(EntityId child, EntityId& out) const;
 
+    // Drawable record -----------------------------------------------------
+    // The second built-in record, alongside the transform (ADR-0009). This is
+    // a special case, not a component system: ADR-0008's two-consumer
+    // condition still governs that question. An entity is invisible until a
+    // game says otherwise. Both operations reject an invalid, destroyed, or
+    // foreign identity on the same terms as every other operation, mutating
+    // and observing nothing for a rejected identity.
+    bool SetDrawable(EntityId id, bool drawable);
+    [[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
+
     // World placement -----------------------------------------------------
     // Recomputes the cached world placement of every entity whose own or
     // whose ancestor's placement changed since the last call, and clears the
@@ -85,6 +99,20 @@ public:
     void UpdateTransforms();
     // Copy of the cached world placement as of the last UpdateTransforms call.
     [[nodiscard]] bool GetWorldMatrix(EntityId id, Math::Mat4& out) const;
+
+    // Render extraction ---------------------------------------------------
+    // Appends one item per alive drawable entity, in slot order, carrying
+    // that entity's cached world placement and an identifier packed from its
+    // index and generation. `const`: this reads World and writes only the
+    // builder, which is what makes the Extract phase's read-only rule a
+    // property of the type rather than a promise in a document (ADR-0009,
+    // layer rule 09: L5 pushes down into L3).
+    //
+    // Entities past the builder's cap append nothing; the builder counts
+    // them, so the drop is observable rather than silent. World names no
+    // view and no viewpoint: it fills items only. The identifier is one-way
+    // by contract -- nothing may resolve an item back to an EntityId.
+    void ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const;
 
     // Observability -------------------------------------------------------
     // Entities pending destruction are still alive, so they are counted by
@@ -124,6 +152,7 @@ private:
         std::uint32_t generation = 1;
         bool alive = false;
         bool pendingDestroy = false; // still alive until the release flush
+        bool drawable = false;       // the built-in drawable record (ADR-0009)
     };
 
     // The single liveness predicate every operation routes through: returns

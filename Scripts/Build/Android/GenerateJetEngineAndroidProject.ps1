@@ -253,10 +253,18 @@ $projectMap = @{}
 foreach ($project in $manifest.Projects) { $projectMap[$project.Name] = $project }
 $engineLines = [Collections.Generic.List[string]]::new()
 $commonDefinitions = @('ANDROID_ARM_NEON','_HAS_EXCEPTIONS=0')
-foreach ($name in @('JetEngineCore','World','JetEngineRuntime','ForgeBackend','Sandbox')) {
+foreach ($name in @('JetEngineCore','World','RenderCore','Renderer','JetEngineRuntime','ForgeBackend','Sandbox')) {
     $project = $projectMap[$name]
     if (-not $project) { throw "[Generate.CMake] manifest project is missing: $name" }
-    $sources = @($project.Sources | ForEach-Object { Resolve-RepoPath $_ })
+    $sources = @($project.Sources | Where-Object { $_ } | ForEach-Object { Resolve-RepoPath $_ })
+    if ($sources.Count -eq 0) {
+        # A registered module with no translation units yet: CMake rejects an
+        # empty add_library, so the target appears in the graph only once its
+        # first source lands. Loud, not silent, so a module emptied by mistake
+        # is visible in the generation log.
+        Write-Host "[Generate.CMake] registered module '$name' has no sources yet; target omitted from the CMake graph."
+        continue
+    }
     $includes = @(Get-ProjectIncludes $project)
     $quoteIncludes = @(Get-ProjectQuoteIncludes $project)
     [void]$engineLines.Add("add_library($name STATIC")

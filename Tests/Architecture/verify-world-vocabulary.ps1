@@ -4,11 +4,11 @@ param(
     [switch]$RunFixtureTests
 )
 
-# Fails if the Engine World module introduces the reserved gameplay
-# vocabulary. ADR-0007 and ADR-0008 both describe this ban as enforced
-# validation, but until this script existed nothing checked it: World owned so
-# little that the rule had nothing to bite on. This feature is the first time
-# the World contract grows, which is exactly when the ban needs teeth.
+# Fails if the Engine World, RenderCore, or Renderer module introduces the
+# reserved gameplay vocabulary. ADR-0007 and ADR-0008 both describe this ban
+# as enforced validation for World; ADR-0009 extends it to the render modules
+# -- RenderCore and Renderer consume extracted snapshot data and must not
+# grow a gameplay viewpoint concept of their own.
 #
 # Gameplay semantics -- actor, pawn, controller, game mode, camera -- belong to
 # Framework/Source/GameFramework, which depends downward on World's public
@@ -20,10 +20,28 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$scanRoot = if ($FixtureRoot) {
-    [System.IO.Path]::GetFullPath($FixtureRoot)
+# The production scan roots. A fixture invocation replaces the whole list
+# with the one fixture directory; the multi-root fixtures under
+# fixtures/world-vocabulary/roots-* mimic this layout so the self-test proves
+# each production root is genuinely visited rather than trusting this list.
+$moduleRoots = @(
+    'Engine\Source\Runtime\World'
+    'Engine\Source\Runtime\RenderCore'
+    'Engine\Source\Runtime\Renderer'
+)
+$scanRoots = if ($FixtureRoot) {
+    $fixtureFull = [System.IO.Path]::GetFullPath($FixtureRoot)
+    $fixtureModuleDirectories = @($moduleRoots | ForEach-Object {
+        [System.IO.Path]::GetFullPath((Join-Path $fixtureFull $_))
+    } | Where-Object { Test-Path -LiteralPath $_ -PathType Container })
+    if ($fixtureModuleDirectories.Count) {
+        # A repo-shaped fixture: scan it exactly as the production list does.
+        $fixtureModuleDirectories
+    } else {
+        @($fixtureFull)
+    }
 } else {
-    [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'Engine\Source\Runtime\World'))
+    @($moduleRoots | ForEach-Object { [System.IO.Path]::GetFullPath((Join-Path $repoRoot $_)) })
 }
 $violations = [System.Collections.Generic.List[string]]::new()
 $extensions = @('.h','.hpp','.c','.cc','.cpp','.cxx','.md')
@@ -67,11 +85,20 @@ if ($RunFixtureTests) {
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
     }
+    # Repo-shaped fixtures: a violation planted beneath each production scan
+    # root proves that root is genuinely visited (T039). The valid one proves
+    # the multi-root walk itself passes clean content.
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
+        -FixtureRoot (Join-Path $fixtureBase 'roots-valid')
+    if ($LASTEXITCODE -ne 0) { throw "The valid fixture 'roots-valid' was rejected." }
     foreach ($invalid in @(
         'invalid-actor-type',
         'invalid-camera-member',
         'invalid-controller-parameter',
-        'invalid-game-mode-comment'
+        'invalid-game-mode-comment',
+        'roots-invalid-world',
+        'roots-invalid-rendercore',
+        'roots-invalid-renderer'
     )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -84,18 +111,21 @@ if ($RunFixtureTests) {
     Write-Host 'World vocabulary fixture tests passed.'
 }
 
-if (-not (Test-Path -LiteralPath $scanRoot -PathType Container)) {
-    Write-Error "World module scan root does not exist: $scanRoot"
-    exit 1
-}
-
-$files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
-    $extensions -contains $_.Extension.ToLowerInvariant() -and
-    ($FixtureRoot -or $_.FullName -notmatch '[\\/]Tests[\\/]Architecture[\\/]fixtures[\\/]')
-})
-if ($files.Count -eq 0) {
-    Write-Error "No source or documentation files were found beneath $scanRoot; the scan would pass vacuously."
-    exit 1
+$files = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+foreach ($scanRoot in $scanRoots) {
+    if (-not (Test-Path -LiteralPath $scanRoot -PathType Container)) {
+        Write-Error "Module scan root does not exist: $scanRoot"
+        exit 1
+    }
+    $rootFiles = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
+        $extensions -contains $_.Extension.ToLowerInvariant() -and
+        ($FixtureRoot -or $_.FullName -notmatch '[\\/]Tests[\\/]Architecture[\\/]fixtures[\\/]')
+    })
+    if ($rootFiles.Count -eq 0) {
+        Write-Error "No source or documentation files were found beneath $scanRoot; the scan would pass vacuously."
+        exit 1
+    }
+    foreach ($file in $rootFiles) { [void]$files.Add($file) }
 }
 
 # A line that *states* the prohibition is not a line that introduces the
@@ -145,7 +175,7 @@ foreach ($file in $files) {
         if (Test-IsBanStatement $line) { continue }
         foreach ($reserved in $found) {
             $violations.Add(
-                ("Reserved gameplay vocabulary '{0}' in the Engine World module: {1}:{2}: {3}" -f `
+                ("Reserved gameplay vocabulary '{0}' in an Engine render/world module: {1}:{2}: {3}" -f `
                     $reserved, $path, ($index + 1), $line.Trim()))
         }
     }
@@ -155,7 +185,7 @@ if ($violations.Count) {
     $violations | ForEach-Object { Write-Error $_ }
     exit 1
 }
-Write-Host "World gameplay-vocabulary validation passed for $scanRoot ($($files.Count) files)."
+Write-Host "Gameplay-vocabulary validation passed for $($scanRoots.Count) module root(s) ($($files.Count) files)."
 # Explicit: the fixture self-test spawns child powershell.exe processes whose
 # non-zero exits would otherwise remain in $LASTEXITCODE and make a passing run
 # look like a failure to the caller.

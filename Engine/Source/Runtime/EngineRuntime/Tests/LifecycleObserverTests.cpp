@@ -56,7 +56,8 @@ public:
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
     void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void Draw(std::uint32_t, std::uint32_t) override {}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
+    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
 };
 
 class ObserverGraphicsDevice final : public GraphicsRHI::IGraphicsDevice {
@@ -98,6 +99,10 @@ public:
     }
 
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
+                                     std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
 
     Core::RuntimeResult CreateGraphicsPipeline(
         const GraphicsRHI::GraphicsPipelineDesc&,
@@ -217,7 +222,7 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
     JET_CHECK(observation.worldId.Value() != 0);
     JET_CHECK(observation.inputSequence == 9);
 
-    // Rendering is engine-owned (BuiltinTriangle) since 004's US6: the game
+    // Rendering is engine-owned (Renderer::SceneRenderer) since 004's US6: the game
     // observes World and Tick events only, never surface/frame events --
     // those show up here only through the graphics device's own
     // instrumentation (Graphics.SurfaceLoad/AcquireFrame/SubmitFrame/

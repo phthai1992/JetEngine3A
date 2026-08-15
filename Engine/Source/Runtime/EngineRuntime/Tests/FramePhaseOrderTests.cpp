@@ -68,7 +68,8 @@ public:
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
     void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void Draw(std::uint32_t, std::uint32_t) override {}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
+    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
 };
 
 class ReadyGraphics final : public GraphicsRHI::IGraphicsDevice {
@@ -89,6 +90,10 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
+                                     std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
                                                GraphicsRHI::PipelineHandle& outPipeline) override {
         outPipeline = GraphicsRHI::PipelineHandle{1, 1};
@@ -246,6 +251,62 @@ JET_TEST("The reserved Extract and Render phases modify no engine, world, or gam
     JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == worldTimeBefore);
     JET_CHECK(runtime.Session() == sessionBefore);
     JET_CHECK(runtime.SurfaceGeneration() == surfaceGenerationBefore);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("The transform settle runs inside DeferredRelease after the release flush, before "
+         "Extract, and Render never runs before Extract in the same frame") {
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 6);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
+
+    const std::size_t markBeforeFrame = runtime.Diagnostics().Events().size();
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+
+    // FR-005's snapshot validity window rests on this ordering: the world is
+    // fully settled when DeferredRelease ends, Extract reads it, Render only
+    // ever consumes what Extract produced.
+    const auto& events = runtime.Diagnostics().Events();
+    std::size_t flushIndex = 0;
+    std::size_t settleIndex = 0;
+    std::size_t firstExtractIndex = 0;
+    std::size_t firstRenderIndex = 0;
+    bool sawFlush = false;
+    bool sawSettle = false;
+    bool sawExtract = false;
+    bool sawRender = false;
+    for (std::size_t index = markBeforeFrame; index < events.size(); ++index) {
+        const auto& event = events[index];
+        const std::string phase = event.phaseName;
+        if (!sawFlush && event.stage == "DeferredRelease") {
+            JET_CHECK(phase == "DeferredRelease");
+            flushIndex = index;
+            sawFlush = true;
+        }
+        if (!sawSettle && event.stage == "World.TransformSettle") {
+            JET_CHECK(phase == "DeferredRelease");
+            settleIndex = index;
+            sawSettle = true;
+        }
+        if (!sawExtract && phase == "Extract") {
+            firstExtractIndex = index;
+            sawExtract = true;
+        }
+        if (!sawRender && phase == "Render") {
+            firstRenderIndex = index;
+            sawRender = true;
+        }
+    }
+    JET_CHECK(sawFlush);
+    JET_CHECK(sawSettle);
+    JET_CHECK(sawExtract);
+    JET_CHECK(sawRender);
+    JET_CHECK(flushIndex < settleIndex);
+    JET_CHECK(settleIndex < firstExtractIndex);
+    JET_CHECK(firstExtractIndex < firstRenderIndex);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }

@@ -58,6 +58,12 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
         return beginPlay;
     }
 
+    // The World begins play settled: population happened above, and the first
+    // Tick's game update may read world placements before that frame's
+    // DeferredRelease settle has run. The Sandbox's one-shot settle used to
+    // provide this; the engine owns it now (ADR-0009).
+    world->UpdateTransforms();
+
     generation_ = world->Generation();
     world_ = std::move(world);
     return Core::RuntimeResult::Success();
@@ -76,6 +82,10 @@ void WorldContext::TickCurrentWorld(const Application::FrameTime& time) {
 
 void WorldContext::FlushCurrentWorldRelease() {
     if (world_) { world_->FlushPendingRelease(); }
+}
+
+void WorldContext::SettleCurrentWorldTransforms() {
+    if (world_) { world_->UpdateTransforms(); }
 }
 
 } // namespace JetEngine::EngineRuntime

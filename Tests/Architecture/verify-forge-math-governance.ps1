@@ -164,7 +164,6 @@ $synchronizedDocs = @(
     'Docs/Architecture/01-architecture-overview.md',
     'Docs/Architecture/02-module-map.md',
     'Docs/Architecture/03-dependency-rules.md',
-    'Docs/Architecture/07-core-engine-roadmap.md',
     'Engine/Foundation/README.md',
     'Engine/Source/Runtime/Core/README.md',
     'Engine/Source/Runtime/README.md',
