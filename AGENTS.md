@@ -24,3 +24,4 @@
 - [Docs/Architecture/06-architecture-references.md](Docs/Architecture/06-architecture-references.md) — external engines consulted, and how.
 - [Docs/Architecture/07-implementation-sequencing.md](Docs/Architecture/07-implementation-sequencing.md) — sequencing rules; per-feature plans live in `specs/`.
 - [Docs/Architecture/08-core-lifecycle-design.md](Docs/Architecture/08-core-lifecycle-design.md) — lifecycle design detail.
+- [Docs/Architecture/09-runtime-layers.md](Docs/Architecture/09-runtime-layers.md) — **which layer a responsibility belongs to; read before placing anything new.**

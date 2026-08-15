@@ -126,6 +126,23 @@ identity, and a dirty flag. Local and world both start as the identity.
 garbage. Compare floating-point results with an epsilon, and never assume
 `Math::Vec3` is 12 bytes.
 
+## Layer position
+
+`World` is the **World Runtime** layer — the simulation container. Per
+[09-runtime-layers.md](../../../../Docs/Architecture/09-runtime-layers.md) it
+sits above the engine services and may call **down** into them; it never
+interprets what an entity means in a game, and gameplay vocabulary stays
+forbidden here and is rejected mechanically by
+`Tests/Architecture/verify-world-vocabulary.ps1`.
+
+**Decided by [ADR-0009](../../../../Docs/Architecture/Decisions/0009-render-scene-boundary.md),
+not yet implemented**: a second built-in record marking an entity drawable, and
+a `const` extraction pass that appends one item per alive drawable entity into a
+`RenderCore` builder. That pass is why this module gains a downward dependency
+on the `RenderCore` public contract. The reverse edge stays forbidden, and no
+view semantics enter here — which entity the world is seen through is decided
+above this layer.
+
 ## Ownership rules
 
 `World` owns all entity storage. No public operation returns a pointer or

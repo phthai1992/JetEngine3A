@@ -12,17 +12,19 @@ This directory is the authoritative architectural description of JetEngine. The 
 6. [Architecture References](06-architecture-references.md)
 7. [Implementation Sequencing](07-implementation-sequencing.md)
 8. [Core Lifecycle Design](08-core-lifecycle-design.md)
-9. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
-10. [Architecture Decision Records](Decisions/README.md)
+9. [Runtime Layers](09-runtime-layers.md)
+10. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
+11. [Architecture Decision Records](Decisions/README.md)
 
 ## Document authority
 
 When documents disagree, use this priority:
 
 1. Accepted Architecture Decision Records.
-2. Dependency rules and module ownership documents.
-3. Module-level `README.md` files.
-4. Implementation notes and sequencing documents.
+2. [Runtime Layers](09-runtime-layers.md) — which layer a responsibility belongs to.
+3. Dependency rules and module ownership documents.
+4. Module-level `README.md` files.
+5. Implementation notes and sequencing documents.
 
 An implementation must not silently override an accepted architectural decision. Update the decision or create a superseding ADR first.
 

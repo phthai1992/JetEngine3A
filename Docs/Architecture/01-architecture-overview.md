@@ -18,12 +18,21 @@ The separation exists so that a game can remain focused on game rules, the gamep
 
 ## Architectural layers
 
+The three product areas above answer *where a build target lives*. They do not
+answer *which layer a responsibility belongs to* — the Engine product area spans
+five layers with different lifetimes. [09-runtime-layers.md](09-runtime-layers.md)
+is the authority on that question and on the placement procedure; this diagram
+shows the resulting compile-time edges.
+
 ```mermaid
 flowchart TD
     Project["Game Project"] --> Framework["Game Framework"]
-    Framework --> Runtime["Engine Runtime"]
+    Framework --> World["World -- simulation container"]
+    Project --> World
+    Runtime["Engine Runtime -- session, frame phases"] --> World
+    World --> RenderCore["RenderCore -- render-scene data"]
     Runtime --> Renderer["Renderer"]
-    Renderer --> RenderCore["RenderCore"]
+    Renderer --> RenderCore
     RenderCore --> RHI["GraphicsRHI"]
     RHI --> ForgeBackend["ForgeBackend"]
     ForgeBackend --> TheForge["Foundation / The Forge"]
@@ -34,11 +43,24 @@ flowchart TD
     Asset --> Core["Core"]
     Platform --> Core
     RHI --> Core
+    World --> Core
     Core --> MathGateway["Core public Math.h gateway"]
     MathGateway --> ForgeMath["Pinned The Forge MathTypes.h"]
 ```
 
-The diagram shows compile-time knowledge, not ownership at runtime. A higher layer may depend on a lower layer. A lower layer must not include or link against a higher layer.
+The diagram shows compile-time knowledge, not ownership at runtime. A higher
+layer may depend on a lower layer. A lower layer must not include or link
+against a higher layer, with one sanctioned exception recorded in
+[09-runtime-layers.md](09-runtime-layers.md): `EngineRuntime` owns the world
+slot and depends on `World` — the `Runtime --> World` edge above. Call
+direction is separate: The Forge drives the loop and calls up into
+`EngineRuntime` through the launcher's private `IApp` host, and `EngineRuntime`
+calls up into the game through `IGameInstance`; both are callbacks through
+contracts the lower layer owns.
+
+The `World -> RenderCore` edge is the one that is easy to get backwards. The
+simulation calls **down** into a render service and hands it values; the service
+never looks back up. `RenderCore` and `Renderer` must not depend on `World`.
 
 ## Engine responsibilities
 
@@ -63,8 +85,14 @@ Framework owns reusable game semantics:
 - gameplay update phases;
 - pawn, character, controller, and camera ownership rules;
 - game mode and game state concepts;
-- transform hierarchy and scene-to-render extraction;
+- scene composition and scene serialization policy;
 - gameplay-facing collision, movement, and scripting abstractions.
+
+Framework does **not** own the transform hierarchy or scene-to-render
+extraction. Both belong to the World Runtime layer inside Engine — the
+simulation pushes render data down into an engine service, as Unreal's
+`UPrimitiveComponent` pushes into `FScene`. See
+[09-runtime-layers.md](09-runtime-layers.md).
 
 Framework does not own a specific game's player type, weapon system, enemies, levels, or win conditions.
 

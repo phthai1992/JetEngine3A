@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-15
 - Decision owners: Core Engine (`EngineRuntime`, new `RenderCore`, new `Renderer`), `GraphicsRHI` and `ForgeBackend`, Projects (`Sandbox`), Windows build, Android build, and architecture/test infrastructure owners
-- Scope: two new Engine runtime modules; the `GraphicsRHI` public contract; the `IGameInstance` public contract; the `Extract` and `Render` frame phases; the `EngineRuntime` dependency row in `02-module-map.md`; both authored build manifests
+- Scope: two new Engine runtime modules; the `World` public contract and its dependency row; the `GraphicsRHI` public contract; the `IGameInstance` public contract; the `Extract` and `Render` frame phases; the `EngineRuntime` dependency row in `02-module-map.md`; both authored build manifests
+- Layer placement: governed by [09-runtime-layers.md](../09-runtime-layers.md)
 - Supersedes: one clause of [ADR-0008](0008-handle-based-entity-core.md) — see *Correcting one clause of ADR-0008*
 - Superseded by: none
 
@@ -70,9 +71,12 @@ they were established by reading the pinned foundation, not assumed:
   `cmdBindVertexBuffer`; per-draw constants go through the shader-resource-table
   model (`BEGIN_SRT`, `DECL_CBUFFER`, `DESCRIPTOR_TYPE_ROOT_CONSTANT`).
 - ModifiedSonyMath offers `Matrix4::perspectiveLH`, `perspectiveRH`, and
-  `perspectiveLH_ReverseZ`. The caller chooses, and the correct choice depends
-  on the backend's clip-space convention: Direct3D 12 and Vulkan disagree about
-  the direction of the Y axis in normalized device coordinates.
+  `perspectiveLH_ReverseZ`, taking a horizontal field of view and an inverted
+  aspect ratio. Direct3D 12 and Vulkan disagree about the direction of the Y
+  axis in normalized device coordinates, but the pinned foundation absorbs that
+  difference itself: its Vulkan `cmdSetViewport` submits a negative-height
+  viewport, and `ForgeBackend` already calls it. JetEngine therefore needs one
+  projection, not one per target.
 - `Extract` and `Render` are documented in `08-core-lifecycle-design.md` as
   phases that never mutate world state, and that rule is named there as the
   mechanism by which a render thread becomes possible later.
@@ -113,7 +117,13 @@ traverse gameplay objects" is satisfied, not modified.
 
 1. `SceneFramework`, depending on `GameFramework`.
 2. A new Engine module depending on both `World` and `RenderCore`.
-3. **The game, through a callback the Engine owns and invokes.**
+3. The game, through a callback the Engine owns and invokes.
+4. **`World` itself, pushing down into a `RenderCore` builder.**
+
+> Option 4 was added on 2026-08-15, after
+> [09-runtime-layers.md](../09-runtime-layers.md) was accepted; B3 had been
+> selected before the layer model existed. See the second correction note at the
+> end of *Consequences*.
 
 ### C. What crosses the boundary
 
@@ -124,7 +134,7 @@ traverse gameplay objects" is satisfied, not modified.
 
 ## Decision
 
-**A4, B3, and C3 are selected.** They introduce the following rules.
+**A4, B4, and C3 are selected.** They introduce the following rules.
 
 ### Two new Engine runtime modules
 
@@ -162,39 +172,56 @@ vocabulary, remains banned inside `World`, and is additionally banned inside
 `RenderCore` and `Renderer` so that the rule is mechanically enforced in every
 module this ADR creates.
 
-### Extraction is a game responsibility that the Engine invokes
+### `World` pushes down into the render service
 
-`IGameInstance` gains one optional operation, called exactly once per frame
-during the `Extract` phase:
+Extraction belongs to the World Runtime layer, which calls **down** into an
+engine service. `World` gains a second built-in record and one read-only
+operation:
 
 ```cpp
-struct RenderSceneExtractContext final {
-    const World::World&             world;      // borrowed for this call only
-    RenderCore::RenderSceneBuilder& builder;    // borrowed for this call only
-    std::uint32_t                   viewWidth  = 0;
-    std::uint32_t                   viewHeight = 0;
+// World/Public/World.h
+// Second built-in, alongside the transform record. Not a component system.
+bool SetDrawable(EntityId id, bool drawable);
+[[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
 
-    [[nodiscard]] Math::Mat4 MakePerspective(float verticalFovRadians,
-                                             float nearPlane, float farPlane) const;
-};
-
-virtual void OnExtractRenderScene(const RenderSceneExtractContext&) {}
+// Appends one item per alive drawable entity, in slot order, using each
+// entity's cached world placement. Const: this reads World and writes only the
+// builder. Stops appending when the builder reports its cap is reached.
+void ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const;
 ```
 
-`world` is `const`, so the phase's read-only rule is expressed by the type
-rather than only by documentation. The default implementation does nothing, so a
-game that draws nothing and a headless host both remain valid.
+`World` names no view, no camera, and no viewpoint. It fills **items only**.
+Its header forward-declares the builder, so no `RenderCore` header enters a
+`World` public include.
 
-`RenderSceneExtractContext::MakePerspective` supplies the aspect ratio and the
-device's clip-space convention itself, so a game never learns either, and
-`IGameInstance` continues to expose no graphics device, frame, command, or
-presentation-surface type.
+### The view is a game rule, resolved by the runtime
 
-No Framework module is created. When a second project needs the same extraction
-logic, it lifts into a Framework module through this same seam without a
-signature change — which is exactly the sequence the Constitution prescribes:
-"Reusable code moves out of a project only after independence from that game is
-demonstrated."
+Which entity the world is seen through, and with what field of view, is
+gameplay — it belongs above the simulation. `IGameInstance` gains one small
+query, and nothing else:
+
+```cpp
+struct ViewpointDesc final {
+    World::EntityId entity{};              // invalid: nothing is drawn this frame
+    float verticalFovRadians = 1.0F;
+    float nearPlane = 0.1F;
+    float farPlane  = 1000.0F;
+};
+
+virtual ViewpointDesc CurrentViewpoint() const { return {}; }
+```
+
+In the `Extract` phase `EngineRuntime` begins the builder, asks the game for its
+viewpoint, resolves it into a `RenderView` through `RenderCore`'s helpers using
+the current render extent for the aspect ratio, and then asks `World` to append
+its items. The game never sees a builder, a matrix, a render extent, or any
+graphics type; the default returns an invalid entity, so a game that draws
+nothing and a headless host both remain valid.
+
+When `Framework` gains its object layer, `CurrentViewpoint` is what a camera
+component answers — the seam does not move.
+
+No Framework module is created by this decision.
 
 ### The snapshot is a value
 
@@ -231,12 +258,18 @@ anything reads it; placing the call in `Extract` instead would make that phase
 write, which the accepted lifecycle rule forbids. The one-shot call in
 `SandboxGameInstance::OnWorldOpening` is removed.
 
-### Clip-space knowledge lives in one engine-owned descriptor
+### Backend coordinate differences stay inside the backend
 
-`GraphicsRHI` gains an engine-owned enumeration reported by `IGraphicsDevice`,
-naming the depth range and Y direction of the backend's normalized device
-coordinates. `RenderCore::MakePerspective` takes it as a parameter. No other
-module may encode the difference between Direct3D 12 and Vulkan clip space.
+The pinned foundation already normalizes the Direct3D 12 / Vulkan disagreement
+about the Y axis of normalized device coordinates: its Vulkan implementation of
+`cmdSetViewport` submits a negative-height viewport, and `ForgeBackend` already
+routes through that call. One projection matrix is therefore correct on both
+targets, and `RenderCore::MakePerspective` takes no convention parameter.
+
+No public contract describes the difference, and no module outside
+`ForgeBackend/Private` may encode it. If a future backend does not normalize it,
+the normalization is added there, behind the same private boundary — not by
+widening a public contract.
 
 ### BuiltinTriangle is deleted
 
@@ -274,14 +307,24 @@ self-contradictory clause above. This is also the layering Unreal actually uses:
 `APlayerCameraManager` resolves a viewpoint into `FMinimalViewInfo`, and the
 renderer sees `FSceneView` matrices — the gameplay object never crosses.
 
-**B3 is the only option that adds no unconsumed module.** `RenderCore` may not
-depend on `World`, and Engine may not depend on Framework, so something that
-sees both must exist: a Framework module (B1, which requires building the
-deferred object layer), a new Engine module (B2), or the game (B3). B3 is not
-merely the cheapest — it is the correct owner, because deciding which entities
-are worth drawing is a gameplay rule, and the Engine has no basis to infer it.
-B2 would put that rule inside the Engine; B1 would build two modules to carry
-ten lines of loop.
+**B4 puts extraction at the layer that owns the simulation.** The question was
+framed as "who can see both `World` and `RenderCore`", and answered by looking
+for a module in the middle. That framing was wrong: nothing needs to sit in the
+middle, because the simulation is *above* the render service and may call down
+into it. `World` reaching `RenderCore` is a downward edge, and it is exactly
+how Unreal works — `UPrimitiveComponent`, at the World Runtime layer, pushes a
+proxy into `FScene` at the rendering layer, and the renderer never looks back
+up.
+
+The other three options each misplace the work. B1 puts it in Gameplay
+Framework, whose subject is `GameMode`, `Pawn`, and `Controller` — it is not a
+bridge to rendering, and it would also require building the object layer
+ADR-0008 deferred. B2 invents a module whose only reason to exist is that the
+edge was assumed to be illegal. B3 puts a loop over engine storage inside a
+game; games attach components, they do not walk the scene. What genuinely *is*
+a game rule — which entities are drawable, and which one the world is seen
+through — stays above `World`, expressed as a flag the game sets and a viewpoint
+the game reports.
 
 **C3 is what makes concurrency a private matter later.** C1 would hand the
 renderer a window onto live gameplay storage, which is exactly what
@@ -302,19 +345,29 @@ boundary.
   header for ordinary lifecycle or rendering.
 - The `Extract` and `Render` phases gain their first production content, and the
   temporary `BuiltinTriangle` seam that ADR-0007 recorded as debt is repaid.
-- `World` is unchanged by this decision; the vocabulary scanner keeps working and
-  now covers two more modules.
+- Extraction sits at the layer that owns the simulation, so no game and no
+  Framework module has to be built to make rendering work, and the piece that
+  moves into Framework later is only the viewpoint question.
+- `World` gains a drawable record and an extraction pass, and gains no view or
+  camera semantics; the vocabulary scanner keeps working and now covers two more
+  modules.
 - The render-thread seam is established while the engine is still single
   threaded, which is the only cheap moment to establish it.
-- The Direct3D 12 / Vulkan clip-space difference — a defect that would otherwise
+- The Direct3D 12 / Vulkan coordinate difference — a defect that would otherwise
   surface as "Android renders upside down" with no obvious owner — has exactly
-  one home and a headless test.
+  one home, inside the private backend adapter, and a named check.
 - No Framework module is built speculatively, so ADR-0008's deferral holds.
 
 ### Negative
 
-- Every game writes its own extraction loop until a second project justifies a
-  shared one. That is roughly ten lines, but it is duplicated work by design.
+- `World` gains a new downward dependency on `RenderCore`. It is a legal
+  direction, but it is a real edge and the boundary gate must enforce that it
+  never reverses.
+- The drawable record is the second special-cased built-in, not an instance of a
+  general mechanism. ADR-0008's two-consumer condition on a component system now
+  has one of its two consumers.
+- Extraction is a flat pass over every alive entity. That is correct at this
+  scale and wrong at a large one; it is the first thing visibility work replaces.
 - Rebuilding the snapshot every frame is wasted work for a mostly static scene.
   This is accepted deliberately and is the first thing to revisit under
   profiling.
@@ -341,19 +394,65 @@ boundary.
   longer described as reserved and empty, and so the `UpdateTransforms`
   position is recorded. Both mark the content as decided and not yet
   implemented, so neither document claims behaviour that does not exist.
-- [ ] Run a spike, before implementing `MakePerspective`, that establishes the
-  clip-space convention each backend requires. Record the result in the
-  implementing feature's research notes.
-- [ ] Run a spike, before implementing per-draw constants, that establishes
+- [x] Run a spike, before implementing `MakePerspective`, that establishes the
+  projection convention each backend requires. Record the result in the
+  implementing feature's research notes. Run 2026-08-15;
+  `specs/006-render-scene-boundary/research.md` R1. It disproved the premise this
+  ADR was drafted on, and the decision text was corrected in place — see the
+  correction note at the end of *Consequences*.
+- [x] Run a spike, before implementing per-draw constants, that establishes
   whether one uniform buffer per frame-in-flight with per-draw offsets, or a
   root-constant descriptor set, is the portable mechanism. Implement exactly
-  one of them.
+  one of them. Run 2026-08-15; research R2 selected one uniform buffer per
+  frame-in-flight holding the view-projection matrix and an array of 128 item
+  matrices, updated once per frame-in-flight at load time and never per draw,
+  with a single instanced draw selecting each item's row. Neither sketched
+  option survived unchanged: per-draw dynamic offsets are not exposed by the
+  pinned descriptor surface, and `firstInstance` indexing is not portable
+  because Direct3D 12 excludes it from the instance identifier while Vulkan
+  includes it.
 - [ ] Extend `Tests/Architecture/verify-world-vocabulary.ps1` to scan
   `RenderCore` and `Renderer`, or add an equivalent gate, so the camera ban in
   those modules is mechanical rather than reviewed.
 - [ ] Delete `EngineRuntime::Private::BuiltinTriangle` in the feature that lands
   `Renderer`, and update `EngineRuntime/README.md` when it goes.
-- [ ] Open the implementing feature spec through the standard speckit flow.
+- [x] Open the implementing feature spec through the standard speckit flow.
+  Opened as `specs/006-render-scene-boundary/` on 2026-08-15.
+
+One decision in this ADR was corrected during implementation planning, on the
+same terms ADR-0008 recorded its own correction. As drafted, this ADR required a
+public `GraphicsRHI::ClipSpaceConvention` descriptor, on the assumption that
+JetEngine would have to encode the Direct3D 12 / Vulkan difference itself. The
+spike this ADR mandated showed otherwise: the pinned foundation's Vulkan
+`cmdSetViewport` submits a negative-height viewport, and `ForgeBackend` already
+routes through it, so one projection matrix is correct on both targets. The
+rule was replaced by *Backend coordinate differences stay inside the backend*,
+which serves the same purpose — the knowledge exists in exactly one place —
+without adding a public type that would have carried one meaningful value and no
+consumer able to branch on it. This narrows the decision in the direction it
+already argued for, and no implementation had been written against the earlier
+text.
+
+A second decision was corrected on 2026-08-15, before any implementation. As
+drafted, this ADR selected option **B3** — the game performs extraction through
+an `OnExtractRenderScene` callback. That was chosen because the question had been
+framed as "which module can see both `World` and `RenderCore`", and the answer
+was sought among modules sitting *between* them. The framing was wrong.
+[09-runtime-layers.md](../09-runtime-layers.md), accepted the same day, makes the
+layers explicit: the simulation sits **above** the engine services and calls down
+into them, exactly as Unreal's `UPrimitiveComponent` pushes into `FScene`. With
+that stated, option **B4** — `World` pushes into a `RenderCore` builder — is
+available and correct, and no module in the middle is needed. The decision text
+now records B4. The game keeps only what is genuinely a game rule: which entities
+are drawable, and which one the world is seen through. The revisit condition
+that spoke of "a second project implements extraction" was aligned to the same
+correction: what a second project would demonstrate is the game-side seam —
+drawable marks and a viewpoint — because no project implements extraction
+under B4.
+
+Both corrections changed *where work is placed*, not what this ADR set out to
+achieve; the render boundary, the value-snapshot rule, and the absence of a
+camera record are unchanged.
 
 ## Validation
 
@@ -361,19 +460,25 @@ boundary.
   scene without releasing capacity; the item cap is rejected rather than
   overflowing; `MakeViewFromWorld` inverts a non-identity, non-uniformly-scaled
   placement within the pinned epsilon; `MakePerspective` produces the expected
-  matrix for each clip-space convention. These run on Windows/SSE and
+  matrix and rejects degenerate inputs. These run on Windows/SSE and
   Android/NEON, exactly as the transform-convention tests from feature 003 do.
-- **Headless contract tests, `EngineRuntime/Tests`**: `OnExtractRenderScene` is
-  invoked exactly once per frame and only in the `Extract` phase; the same World
-  state produces byte-identical snapshots across frames, in the same order; a
-  game that implements nothing still renders and shuts down; the snapshot is
-  empty when no World is open.
+- **Headless unit tests, `World/Tests`**: `ExtractRenderScene` appends one item
+  per alive drawable entity and none for entities that are not drawable, not
+  alive, or foreign; it leaves the World observably unchanged; it stops cleanly
+  when the builder reports its cap.
+- **Headless contract tests, `EngineRuntime/Tests`**: the extraction pass runs
+  exactly once per frame and only in the `Extract` phase; `CurrentViewpoint` is
+  asked exactly once per frame; the same World state produces byte-identical
+  snapshots across frames, in the same order; an invalid viewpoint entity yields
+  a frame that draws nothing rather than an undefined view; a game that
+  implements nothing still runs and shuts down; the snapshot is empty when no
+  World is open.
 - **Phase-order tests**: `UpdateTransforms` runs after the release flush and
   before `Extract`; a transform changed during `Tick` is visible in the snapshot
   of the same frame.
-- **Command-list tests, `Renderer/Tests`**: two items produce two draws with two
-  distinct transforms and one shared view-projection; no transform is
-  hardcoded in `Renderer`.
+- **Command-list tests, `Renderer/Tests`**: two items are drawn with two distinct
+  transforms and one shared view-projection; no transform is hardcoded in
+  `Renderer`.
 - **Architecture gates**: the vocabulary scanner covers `World`, `RenderCore`,
   and `Renderer`; the foundation-boundary scanner and the public-contract
   compile targets confirm no Forge, graphics-device, or frame type entered
@@ -391,10 +496,16 @@ boundary.
   mirror of option C2 reopens as a successor ADR.
 - Visibility, sorting, or instancing work begins — `RenderItem` grows bounds and
   sort keys, and a structure-of-arrays layout becomes worth its contract change.
-- A second project implements extraction — confirm the seam held, and lift the
-  shared logic into a Framework module at that point, not before.
+- A second project supplies drawable marks and a viewpoint — confirm the seam
+  held, and lift the shared game-side pieces (the viewpoint rule a camera
+  component will answer) into a Framework module at that point, not before.
+  Extraction itself lives in `World` under decision B4 and does not move.
 - A render thread is proposed — confirm the value-snapshot rule was sufficient,
-  or record where it leaked.
+  or record where it leaked. The seam is additionally bounded by the pinned
+  foundation's `IApp` model: The Forge calls `Update` and `Draw` on its own
+  schedule, so a render thread must live behind the `Draw` callback or change
+  the `FoundationHost` boundary first — a private change with respect to
+  JetEngine's public contracts, but not with respect to the foundation host.
 - Any consumer needs per-entity data that neither `World` nor a game-side side
   table can carry — the generic-component-system question reopens under
   ADR-0008's two-consumer condition.

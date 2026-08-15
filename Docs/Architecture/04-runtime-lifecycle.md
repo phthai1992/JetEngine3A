@@ -205,7 +205,7 @@ around each step (`EngineRuntime/Public/FramePhase.h`):
 | `WorldTransition` | apply a pending `RequestOpenWorld`, if any | the only phase where a World is created or destroyed |
 | `Tick` | `World::Tick`, then `IGameInstance::OnTick` | World-owned object destruction is only ever queued here, never applied |
 | `DeferredRelease` | flush the World's pending-release queue, then settle transforms with `World::UpdateTransforms()` † | the only phase where a World-owned object is actually released; the World is fully settled when it ends |
-| `Extract` | build the render snapshot: `IGameInstance::OnExtractRenderScene` fills the engine-owned `RenderScene` buffer † | read-only over world state |
+| `Extract` | build the render snapshot: the game reports its viewpoint, `EngineRuntime` resolves it into view and projection matrices, then `World::ExtractRenderScene` appends one item per drawable entity into the engine-owned buffer † | read-only over world state |
 | `Render` | `Renderer` records commands from the snapshot; drives the sample's temporary built-in triangle today | no world access at all |
 | `Present` | acquire, submit | may skip without affecting gameplay's own tick count |
 | `EndFrame` | diagnostics, statistics | no state changes |
