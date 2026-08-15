@@ -137,7 +137,8 @@ Recorded so a reader knows these were deliberate.
    about, in the one place the planning artifacts did not anticipate it. The
    change is three constants of sample geometry data (ADR-0007's recorded
    debt), touches no contract, and leaves the shader untouched. Agreed before
-   it was made.
+   it was made, and the spec's sample-content assumption was amended to record
+   it rather than left contradicting the code.
 
 2. **The comparison half and the depth-target bookkeeping live in a new
    private header rather than inline in `ForgeGraphicsDevice.cpp`.** The plan
@@ -158,6 +159,14 @@ Recorded so a reader knows these were deliberate.
    assertions meaningful: every load is unloaded (nothing outlived the run),
    and the two drawn items sit at distinct view depths (a future placement
    change cannot quietly return the scene to a coplanar pair).
+
+4. **SC-003's wording was reconciled with research R4 after the fact.** The
+   criterion asked for the existing suites to pass "without modification",
+   while R4 had already enumerated the seven `ClearRenderTarget`
+   implementations the widened contract forces to change. The stronger
+   property — no assertion weakened or rewritten in intent, verified by
+   auditing the whole diff in T014 — is what was actually held to, and SC-003
+   now says so.
 
 ## Notes for the next reader
 

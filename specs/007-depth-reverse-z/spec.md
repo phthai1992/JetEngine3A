@@ -220,8 +220,12 @@ and that drawing resources do not accumulate.
   values within the pinned numeric tolerance on both supported instruction
   sets.
 - **SC-003**: The existing surface-lifecycle, reload, headless, and project
-  suites pass without modification; 20 consecutive surface replacement cycles
-  complete with no failed frame and no growth in live drawing resources.
+  suites pass with no assertion weakened or rewritten in intent — the only
+  edits to a pre-existing test are the mechanical signature updates the
+  widened clearing contract forces on every implementation of it, which change
+  no behaviour because the new parameter defaults to absent; 20 consecutive
+  surface replacement cycles complete with no failed frame and no growth in
+  live drawing resources.
 - **SC-004**: The game-facing contracts are unchanged, verified by the sample
   project compiling and passing with placement-only changes.
 - **SC-005**: The Windows visual reference is re-captured with an overlapping
@@ -239,9 +243,14 @@ and that drawing resources do not accumulate.
   reverse-Z convention, and the public-contract shape (two pipeline booleans,
   a defaulted clear parameter, a borrowed frame handle). This specification
   implements that decision and does not reopen it.
-- The sample content remains the 006 triangles; the sample project changes
+- The sample content remains the 006 triangles and the sample project changes
   only entity placements, to an overlapping arrangement at distinct depths so
-  occlusion is visible and a regression cannot pass.
+  occlusion is visible and a regression cannot pass. The shape itself gains
+  one colour per corner in place of one flat colour: two overlapping opaque
+  items in a single colour cover the same pixels whichever one wins, which
+  would leave the visual criterion unable to observe occlusion at all. That is
+  sample geometry data in the engine's temporary drawing path, not project
+  content and not a contract; the shaders that consume it are unchanged.
 - No stencil, transparency, blending, sorting, MSAA, depth readback, or
   shader change is in scope. Opaque overlap is the whole scope.
 - Coplanar (exactly equal depth) items remain resolved by description order.
