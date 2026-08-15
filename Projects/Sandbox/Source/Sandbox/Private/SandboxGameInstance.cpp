@@ -158,6 +158,35 @@ void SandboxGameInstance::RecordMarker(World::World& world,
         readWorld ? worldMatrix.getElem(3, 2) : 0.0f);
 
     diagnostics.Record("Sandbox.MarkerEntity", message);
+
+    // The drawn item set: both drawable entities' identities and world
+    // placements, in one payload the integration scripts compare byte-for-
+    // byte across surface generations (006 US5) -- survival of what is
+    // actually drawn, reported by the only party that can name it.
+    Math::Mat4 firstWorld = Math::Mat4::identity();
+    Math::Mat4 secondWorld = Math::Mat4::identity();
+    const bool firstAlive = world.IsAlive(firstDrawable_) && world.IsDrawable(firstDrawable_) &&
+                            world.GetWorldMatrix(firstDrawable_, firstWorld);
+    const bool secondAlive = world.IsAlive(secondDrawable_) && world.IsDrawable(secondDrawable_) &&
+                             world.GetWorldMatrix(secondDrawable_, secondWorld);
+    char sceneMessage[512] = {};
+    // NOLINTNEXTLINE(cert-err33-c) -- truncation is not possible for this
+    // fixed field set, and a diagnostic must never fail a frame.
+    (void)std::snprintf(
+        sceneMessage, sizeof(sceneMessage),
+        "firstIndex=%u;firstGeneration=%u;firstDrawable=%d;fx=%.6f;fy=%.6f;fz=%.6f;"
+        "secondIndex=%u;secondGeneration=%u;secondDrawable=%d;sx=%.6f;sy=%.6f;sz=%.6f",
+        static_cast<unsigned>(firstDrawable_.index),
+        static_cast<unsigned>(firstDrawable_.generation), firstAlive ? 1 : 0,
+        firstAlive ? firstWorld.getElem(3, 0) : 0.0f,
+        firstAlive ? firstWorld.getElem(3, 1) : 0.0f,
+        firstAlive ? firstWorld.getElem(3, 2) : 0.0f,
+        static_cast<unsigned>(secondDrawable_.index),
+        static_cast<unsigned>(secondDrawable_.generation), secondAlive ? 1 : 0,
+        secondAlive ? secondWorld.getElem(3, 0) : 0.0f,
+        secondAlive ? secondWorld.getElem(3, 1) : 0.0f,
+        secondAlive ? secondWorld.getElem(3, 2) : 0.0f);
+    diagnostics.Record("Sandbox.SceneEntities", sceneMessage);
 }
 
 Core::RuntimeResult SandboxGameInstance::OnTick(

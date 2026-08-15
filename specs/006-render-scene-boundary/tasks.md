@@ -164,9 +164,9 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Independent test**: Drive a surface teardown and recreation from the automation host and compare described identities and placements across it.
 
-- [ ] T043 [US5] Extend `Tests/Integration/render-surface-reload.ps1` to compare the drawn item set and placements before and after each surface generation across at least 20 cycles, and to assert the count of live rendering resources does not grow across them — the measurable half of SC-007, which no longer claims a validation layer the project does not have
-- [ ] T044 [US5] Run `Tests/Integration/android-surface-resume.ps1 -DeviceSerial <serial>` and confirm the same identities and placements are described after recreation; record the result honestly if hardware is unavailable
-- [ ] T045 [US5] Add a shutdown-order assertion to `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`: `SceneRenderer` resources are released before the graphics device, and a surface replaced between `Extract` and `Render` abandons the frame safely
+- [X] T043 [US5] Extend `Tests/Integration/render-surface-reload.ps1` to compare the drawn item set and placements before and after each surface generation across at least 20 cycles, and to assert the count of live rendering resources does not grow across them — the measurable half of SC-007, which no longer claims a validation layer the project does not have
+- [ ] T044 [US5] Run `Tests/Integration/android-surface-resume.ps1 -DeviceSerial <serial>` and confirm the same identities and placements are described after recreation; record the result honestly if hardware is unavailable. **Deferred 2026-08-15**: no ARM64 device attached; the Windows surface-reload leg passes with the new drawn-scene and resource-count assertions
+- [X] T045 [US5] Add a shutdown-order assertion to `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`: `SceneRenderer` resources are released before the graphics device, and a surface replaced between `Extract` and `Render` abandons the frame safely
 
 **Checkpoint**: The feature holds under the lifecycle events that already exist.
 
