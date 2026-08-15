@@ -75,9 +75,9 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Independent test**: Every pre-existing suite passes; the sample project compiles untouched; public headers contain no trace of the convention.
 
-- [ ] T013 [P] [US2] Extend `Engine/Tests/HeadlessHostSmokeTests.cpp` with the explicit FR-007 assertion: the no-GPU host completes frames and shuts down with `FrameContext::depthTarget` invalid, and `NullGraphicsDevice::AcquireFrame` deliberately leaves it invalid — the colour-only path is the feature being tested, not a gap
-- [ ] T014 [US2] Run every test executable on Windows in Debug, Release, and Automation and confirm the only diffs to pre-existing test files are the T006 signature updates and the T012/T013 additions — no pre-existing assertion was weakened or rewritten in intent; confirm `Projects/Sandbox` compiles with zero source change (placements change later, in T016)
-- [ ] T015 [P] [US2] Verify the structural absence check from quickstart step 8 now: `Select-String` over `GraphicsRHI/Public/*.h` for `GEQUAL|GreaterEqual|D32|ReverseZ|reverse` returns zero matches — the convention and the format appear in no public contract. Recording the check in `GraphicsRHI/README.md` belongs to T024, so this task touches no file and stays safely parallel
+- [X] T013 [P] [US2] Extend `Engine/Tests/HeadlessHostSmokeTests.cpp` with the explicit FR-007 assertion: the no-GPU host completes frames and shuts down with `FrameContext::depthTarget` invalid, and `NullGraphicsDevice::AcquireFrame` deliberately leaves it invalid — the colour-only path is the feature being tested, not a gap
+- [X] T014 [US2] Run every test executable on Windows in Debug, Release, and Automation and confirm the only diffs to pre-existing test files are the T006 signature updates and the T012/T013 additions — no pre-existing assertion was weakened or rewritten in intent; confirm `Projects/Sandbox` compiles with zero source change (placements change later, in T016)
+- [X] T015 [P] [US2] Verify the structural absence check from quickstart step 8 now: `Select-String` over `GraphicsRHI/Public/*.h` for `GEQUAL|GreaterEqual|D32|ReverseZ|reverse` returns zero matches — the convention and the format appear in no public contract. Recording the check in `GraphicsRHI/README.md` belongs to T024, so this task touches no file and stays safely parallel
 
 **Checkpoint**: The widening is certified invisible everywhere nothing opted in.
 
