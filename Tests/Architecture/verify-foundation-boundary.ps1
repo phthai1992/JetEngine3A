@@ -145,6 +145,48 @@ if (-not $FixtureRoot) {
                 $violations.Add("Headless test host is compiled into the shipping target JetEngineSandbox in ${manifestRelative}: $($leaked -join ', ')")
             }
         }
+
+        # FR-023 (ADR-0009): the render modules consume extracted snapshot
+        # data and must not reach back up. Neither RenderCore nor Renderer may
+        # declare an include or reference edge to World, to a Framework
+        # module, or to a project -- checked here by machinery, in the same
+        # authored manifests that decide the edges, rather than by reading
+        # them in review.
+        $forbiddenRenderIncludePattern = '(?i)^(?:Engine[\\/]Source[\\/]Runtime[\\/]World\b|Framework[\\/]|Projects[\\/])'
+        $forbiddenRenderReferences = @('World', 'Sandbox')
+        foreach ($renderModuleName in @('RenderCore', 'Renderer')) {
+            $renderProject = $manifest.Projects | Where-Object { $_.Name -eq $renderModuleName }
+            foreach ($project in $renderProject) {
+                foreach ($include in @($project.Includes | Where-Object { $_ })) {
+                    if (($include -replace '/', '\') -match $forbiddenRenderIncludePattern) {
+                        $violations.Add("$renderModuleName declares a forbidden include edge in ${manifestRelative}: $include")
+                    }
+                }
+                foreach ($reference in @($project.References | Where-Object { $_ })) {
+                    if ($forbiddenRenderReferences -contains $reference) {
+                        $violations.Add("$renderModuleName declares a forbidden reference edge in ${manifestRelative}: $reference")
+                    }
+                }
+            }
+        }
+
+        # SC-004 (ADR-0009): the Sandbox project owns no GPU work. Its target
+        # must declare no GraphicsRHI (or backend) include or reference edge
+        # -- the standing gate that keeps the edges T040 removed from coming
+        # back.
+        $sandboxProject = $manifest.Projects | Where-Object { $_.Name -eq 'Sandbox' }
+        foreach ($project in $sandboxProject) {
+            foreach ($include in @($project.Includes | Where-Object { $_ })) {
+                if (($include -replace '/', '\') -match '(?i)Engine[\\/]Source[\\/]Runtime[\\/](?:GraphicsRHI|ForgeBackend)\b') {
+                    $violations.Add("Sandbox declares a graphics include edge in ${manifestRelative}: $include")
+                }
+            }
+            foreach ($reference in @($project.References | Where-Object { $_ })) {
+                if (@('ForgeBackend', 'FoundationRenderer', 'FoundationOS') -contains $reference) {
+                    $violations.Add("Sandbox declares a graphics reference edge in ${manifestRelative}: $reference")
+                }
+            }
+        }
     }
 
     $productionFiles = @($files | Where-Object { $_.FullName -match '[\\/]Engine[\\/]Source[\\/](Programs|Runtime)[\\/]' })

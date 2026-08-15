@@ -1,9 +1,9 @@
 # EngineRuntime
 
-- Status: implemented for the core lifecycle milestone (004-core-lifecycle-architecture)
-- Layer: Engine
-- Owns: engine session lifecycle, the World slot (`WorldContext`), the nine named frame phases, session/surface state, diagnostics, the `IGameInstance` play-session contract, and (temporarily) the sample's built-in triangle rendering
-- Allowed dependencies: `Core`, `Application`, `World`, `GraphicsRHI`
+- Status: implemented through the render scene boundary milestone (006-render-scene-boundary)
+- Layer: Engine (L4 -- see [09-runtime-layers.md](../../../../Docs/Architecture/09-runtime-layers.md))
+- Owns: engine session lifecycle, the World slot (`WorldContext`), the nine named frame phases, session/surface state, diagnostics, the `IGameInstance` play-session contract, and the session's single `RenderScene` snapshot buffer
+- Allowed dependencies: `Core`, `Application`, `World`, `GraphicsRHI`, `RenderCore`, `Renderer`
 - Forbidden dependencies: Framework implementations and project modules
 
 EngineRuntime hosts `IGameInstance`, the game-facing play-session contract
@@ -14,23 +14,17 @@ EngineRuntime's `WorldContext` sequences; Framework does not implement
 `IGameInstance` directly today (only the Sandbox project does).
 
 `IGameInstance` is free of every graphics, frame, command-recording, and
-presentation-surface type (US6, 004-core-lifecycle-architecture). The public
-game contract cannot accumulate a rendering dependency the architecture
-intends to remove.
+presentation-surface type (US6, 004-core-lifecycle-architecture). Its whole
+involvement in rendering is two game rules: marking entities drawable on
+`World`, and answering `CurrentViewpoint` -- which entity the world is seen
+through, with what field of view (ADR-0009).
 
-## TEMPORARY: `Private/BuiltinTriangle.*`
-
-`EngineRuntime/Private/BuiltinTriangle.h/.cpp` owns the sample triangle's GPU
-resources (a vertex buffer and a pipeline) and is driven directly from
-`LoadRenderSurface`, the `RenderFrame`/Render phase, `UnloadRenderSurface`,
-and `FinalizeShutdown`. This is **not** where GPU resources architecturally
-belong -- `EngineRuntime` is not a renderer. It exists only because moving the
-graphics device out of the public game contract was cheapest to do now, while
-exactly one project exists, and no `Renderer` module exists yet to own actual
-rendering.
-
-**Removal strategy**: this code is relocated into the `Renderer` module by the
-feature that introduces it. Do not add scope to `BuiltinTriangle` in the
-meantime (no new draw calls, no configurability) -- it must stay exactly what
-`Projects/Sandbox/Source/Sandbox/Private/TriangleRenderer.*` already did
-before the move, so it stays trivial to delete.
+Per frame, EngineRuntime settles the World's transforms at the end of
+`DeferredRelease`, then in `Extract` asks the game for its viewpoint once,
+resolves it into view and projection matrices against the current render
+extent, and has `World` append one item per drawable entity into the
+engine-owned `RenderScene`. `Renderer::SceneRenderer` consumes that snapshot
+in the `Render` phase; its resources are released before the graphics device
+shuts down. The built-in-triangle path ADR-0007 recorded as debt is gone --
+see [Renderer/README.md](../Renderer/README.md) for the one residue that
+remains.
