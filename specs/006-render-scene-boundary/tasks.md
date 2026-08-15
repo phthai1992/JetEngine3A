@@ -178,7 +178,7 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 - [X] T047 Update `Docs/Architecture/04-runtime-lifecycle.md` and `Docs/Architecture/08-core-lifecycle-design.md` to drop the "decided, not yet implemented" markers now that the behaviour exists
 - [X] T048 Update the maturity line in `Docs/Architecture/02-module-map.md` so the `RenderCore`, `Renderer`, and `EngineRuntime` render rows read as implemented
 - [X] T049 Run every architecture gate — `verify-world-vocabulary.ps1`, `verify-foundation-boundary.ps1 -RequireProductionEntry`, `verify-forge-math-governance.ps1`, `verify-generated-output.ps1` — plus every test executable in all three Windows configurations and both Android configurations
-- [ ] T050 Write `specs/006-render-scene-boundary/closure.md` recording what shipped, and record any Android leg that could not run on ARM silicon as **deferred**, never as passed
+- [X] T050 Write `specs/006-render-scene-boundary/closure.md` recording what shipped, and record any Android leg that could not run on ARM silicon as **deferred**, never as passed
 
 ---
 
