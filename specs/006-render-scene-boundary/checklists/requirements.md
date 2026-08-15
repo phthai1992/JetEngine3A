@@ -46,6 +46,14 @@
   scheduled as spikes in the Assumptions section rather than left as markers,
   because neither changes scope: which projection coordinate convention each
   target requires, and which mechanism supplies each draw its own placement.
+- **Revalidated 2026-08-15** after `/speckit-analyze`. Fourteen cross-artifact
+  findings were applied. Three of them changed this spec's own measurability:
+  SC-003 claimed "zero allocations" that no test measured and now states the
+  capacity-stability proxy; SC-007 named a platform validation layer the project
+  does not have and now states what is actually asserted; and US3 required
+  matching depth ordering with no depth buffer in scope. In each case the
+  criterion was narrowed to what can be measured, and the reason recorded inline,
+  rather than left as a target nothing would check.
 - **Inherited risk**: feature 005 closed with two Android verification
   obligations deferred for lack of ARM64 hardware. SC-001, SC-005, and SC-006
   depend on the same hardware. If a leg cannot be run on ARM silicon, it must be
