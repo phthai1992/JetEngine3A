@@ -29,8 +29,8 @@ graphics device out of the public game contract was cheapest to do now, while
 exactly one project exists, and no `Renderer` module exists yet to own actual
 rendering.
 
-**Removal strategy**: roadmap items 003.21-003.22 relocate this code into the
-`Renderer` module once it exists. Do not add scope to `BuiltinTriangle` in the
+**Removal strategy**: this code is relocated into the `Renderer` module by the
+feature that introduces it. Do not add scope to `BuiltinTriangle` in the
 meantime (no new draw calls, no configurability) -- it must stay exactly what
 `Projects/Sandbox/Source/Sandbox/Private/TriangleRenderer.*` already did
 before the move, so it stays trivial to delete.

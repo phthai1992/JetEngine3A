@@ -5,7 +5,7 @@
 namespace JetEngine::World {
 
 // Composes a local placement into a matrix using the pinned convention
-// (ADR-0006, roadmap 003.05): translation * rotation * scale, rotation as a
+// (ADR-0006): translation * rotation * scale, rotation as a
 // quaternion in radians. The same expectations are asserted in
 // Core/Tests/ForgeMathConventionTests.cpp and mirrored by WorldTests so the
 // convention is measured, not assumed, on both SSE and NEON.

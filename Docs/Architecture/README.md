@@ -10,7 +10,7 @@ This directory is the authoritative architectural description of JetEngine. The 
 4. [Runtime Lifecycle](04-runtime-lifecycle.md)
 5. [Game Project Layout](05-game-project-layout.md)
 6. [Architecture References](06-architecture-references.md)
-7. [Core Engine Roadmap](07-core-engine-roadmap.md)
+7. [Implementation Sequencing](07-implementation-sequencing.md)
 8. [Core Lifecycle Design](08-core-lifecycle-design.md)
 9. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
 10. [Architecture Decision Records](Decisions/README.md)
@@ -22,7 +22,7 @@ When documents disagree, use this priority:
 1. Accepted Architecture Decision Records.
 2. Dependency rules and module ownership documents.
 3. Module-level `README.md` files.
-4. Implementation notes and roadmap documents.
+4. Implementation notes and sequencing documents.
 
 An implementation must not silently override an accepted architectural decision. Update the decision or create a superseding ADR first.
 

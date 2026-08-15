@@ -12,7 +12,7 @@ namespace JetEngine::EngineRuntime::Private {
 
 // TEMPORARY. Draws the sample content engine-side so the public game contract
 // (IGameInstance) can drop its graphics device, frame, and render-surface
-// members (ADR-0007, roadmap 003.21-003.22 is the named removal strategy).
+// members (ADR-0007; see EngineRuntime/README.md for the removal strategy).
 // EngineRuntime does not architecturally own GPU resources; this exists only
 // because no Renderer module exists yet and the sample must keep rendering
 // identically while the contract changes. Do not add scope here -- it must

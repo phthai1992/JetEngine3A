@@ -105,7 +105,7 @@ radians, scale), a cached world matrix (`Math::Mat4`), an optional parent
 identity, and a dirty flag. Local and world both start as the identity.
 
 - `ToWorldMatrix` (`Public/EntityTransform.h`) composes translation × rotation
-  × scale per the pinned convention (ADR-0006, roadmap 003.05). The same
+  × scale per the pinned convention (ADR-0006). The same
   expectations asserted in `Core/Tests/ForgeMathConventionTests.cpp` are
   mirrored in `WorldTests` and run on Android as well as Windows.
 - `SetParent` requires both participants alive and different, and walks the

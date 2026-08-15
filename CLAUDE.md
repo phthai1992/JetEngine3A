@@ -22,5 +22,5 @@
 - [Docs/Architecture/03-dependency-rules.md](Docs/Architecture/03-dependency-rules.md) — allowed dependency directions.
 - [Docs/Architecture/04-runtime-lifecycle.md](Docs/Architecture/04-runtime-lifecycle.md) — engine/session/world lifecycle.
 - [Docs/Architecture/06-architecture-references.md](Docs/Architecture/06-architecture-references.md) — external engines consulted, and how.
-- [Docs/Architecture/07-core-engine-roadmap.md](Docs/Architecture/07-core-engine-roadmap.md) — current implementation sequence.
+- [Docs/Architecture/07-implementation-sequencing.md](Docs/Architecture/07-implementation-sequencing.md) — sequencing rules; per-feature plans live in `specs/`.
 - [Docs/Architecture/08-core-lifecycle-design.md](Docs/Architecture/08-core-lifecycle-design.md) — lifecycle design detail.
