@@ -15,6 +15,7 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0007](0007-engine-owned-world-lifetime.md) | Accepted | Move the World container into engine ownership |
 | [0008](0008-handle-based-entity-core.md) | Accepted; partially superseded by 0009 | Adopt a handle-based entity core in the Engine World, reserving Actor semantics for Framework |
 | [0009](0009-render-scene-boundary.md) | Accepted | Add the RenderCore and Renderer modules and cross the render boundary with an immutable scene snapshot |
+| [0010](0010-depth-buffer-reverse-z.md) | Accepted | Give the render surface a device-owned depth buffer and adopt reverse-Z as the engine's one depth convention |
 
 ADR-0009 supersedes exactly one clause of ADR-0008 — the sentence naming a
 camera record as the second built-in. ADR-0008's entity core, vocabulary rule,
