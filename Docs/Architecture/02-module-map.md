@@ -2,7 +2,7 @@
 
 ## Status
 
-- Maturity: proposed module boundaries (`World` and `EngineRuntime` rows implemented per [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md); `World`'s entity and transform storage implemented per [ADR-0008](Decisions/0008-handle-based-entity-core.md); the `RenderCore`, `Renderer`, and `EngineRuntime` render rows decided by [ADR-0009](Decisions/0009-render-scene-boundary.md) and not yet implemented)
+- Maturity: proposed module boundaries (`World` and `EngineRuntime` rows implemented per [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md); `World`'s entity and transform storage implemented per [ADR-0008](Decisions/0008-handle-based-entity-core.md); the `RenderCore`, `Renderer`, and `EngineRuntime` render rows implemented per [ADR-0009](Decisions/0009-render-scene-boundary.md) by 006-render-scene-boundary)
 - Scope: Engine and Framework
 - Last reviewed: 2026-08-15
 

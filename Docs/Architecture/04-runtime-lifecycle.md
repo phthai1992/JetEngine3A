@@ -204,8 +204,8 @@ around each step (`EngineRuntime/Public/FramePhase.h`):
 | `Input` | commit the host-supplied `InputSnapshot` | input is immutable for the whole frame |
 | `WorldTransition` | apply a pending `RequestOpenWorld`, if any | the only phase where a World is created or destroyed |
 | `Tick` | `World::Tick`, then `IGameInstance::OnTick` | World-owned object destruction is only ever queued here, never applied |
-| `DeferredRelease` | flush the World's pending-release queue, then settle transforms with `World::UpdateTransforms()` † | the only phase where a World-owned object is actually released; the World is fully settled when it ends |
-| `Extract` | build the render snapshot: the game reports its viewpoint, `EngineRuntime` resolves it into view and projection matrices, then `World::ExtractRenderScene` appends one item per drawable entity into the engine-owned buffer † | read-only over world state |
+| `DeferredRelease` | flush the World's pending-release queue, then settle transforms with `World::UpdateTransforms()` | the only phase where a World-owned object is actually released; the World is fully settled when it ends |
+| `Extract` | build the render snapshot: the game reports its viewpoint, `EngineRuntime` resolves it into view and projection matrices, then `World::ExtractRenderScene` appends one item per drawable entity into the engine-owned buffer | read-only over world state |
 | `Render` | `Renderer` records commands from the snapshot; drives the sample's temporary built-in triangle today | no world access at all |
 | `Present` | acquire, submit | may skip without affecting gameplay's own tick count |
 | `EndFrame` | diagnostics, statistics | no state changes |
@@ -215,12 +215,14 @@ Two rules carry most of the value:
 1. **A World is only created or destroyed in `WorldTransition`.**
 2. **A World-owned object is only released in `DeferredRelease`.**
 
-† Decided by [ADR-0009](Decisions/0009-render-scene-boundary.md) and **not yet
-implemented**. Today `Extract` is empty, `Render` drives only the sample's
-temporary `EngineRuntime::Private::BuiltinTriangle` path (see
-[EngineRuntime/README.md](../../Engine/Source/Runtime/EngineRuntime/README.md)),
-and `World::UpdateTransforms()` has one production caller, in the Sandbox's
-world-opening callback rather than in the frame loop.
+The `DeferredRelease` settle, the `Extract` pass, and the `Render` consumer
+are decided by [ADR-0009](Decisions/0009-render-scene-boundary.md) and
+implemented by 006-render-scene-boundary: `Renderer::SceneRenderer` consumes
+the snapshot, the `WorldContext` additionally settles a world it has just
+opened so the first game update reads current placements, and the deleted
+`BuiltinTriangle` path is gone (see
+[Renderer/README.md](../../Engine/Source/Runtime/Renderer/README.md) for the
+one residue that remains).
 
 The read-only rule for `Extract` and `Render` is not a convenience: it is what
 keeps a future render thread possible without changing the gameplay API. ADR-0009
