@@ -50,7 +50,8 @@ public:
     void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {
         recording_.commands.push_back("SetTarget");
     }
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {
+    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
+                           GraphicsRHI::RenderTargetHandle) override {
         recording_.commands.push_back("Clear");
     }
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {

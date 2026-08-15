@@ -2,7 +2,7 @@
 
 ## Status
 
-- Maturity: proposed module boundaries (`World` and `EngineRuntime` rows implemented per [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md); `World`'s entity and transform storage implemented per [ADR-0008](Decisions/0008-handle-based-entity-core.md); the `RenderCore`, `Renderer`, and `EngineRuntime` render rows implemented per [ADR-0009](Decisions/0009-render-scene-boundary.md) by 006-render-scene-boundary)
+- Maturity: proposed module boundaries (`World` and `EngineRuntime` rows implemented per [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md); `World`'s entity and transform storage implemented per [ADR-0008](Decisions/0008-handle-based-entity-core.md); the `RenderCore`, `Renderer`, and `EngineRuntime` render rows implemented per [ADR-0009](Decisions/0009-render-scene-boundary.md) by 006-render-scene-boundary; the surface depth buffer and the engine's one depth convention added to the `GraphicsRHI`, `ForgeBackend`, `RenderCore`, and `Renderer` rows per [ADR-0010](Decisions/0010-depth-buffer-reverse-z.md) by 007-depth-reverse-z — rendering is no longer colour-only)
 - Scope: Engine and Framework
 - Last reviewed: 2026-08-15
 
@@ -19,7 +19,7 @@ spans five layers; being "in Engine" does not decide placement.
 | L1 | `Application` | Contract types that cross the host boundary — `FrameTime`, `InputSnapshot`, the raw input boundary — today the module's entire content; window and event contracts as consumers appear | `Core`, `Platform` | World, Actor, GameMode; the application loop, which stays with the foundation host (The Forge `IApp` inside `Launcher`) |
 | L3 | `Asset` | Asset identifiers, registry, loading/caching contracts, cooking boundary | `Core`, `Platform` | Gameplay components and rendering policy |
 | L3 | `GraphicsRHI` | Engine-owned GPU resource and command contracts | `Core` | The Forge public types and scene rendering |
-| L3 | `ForgeBackend` | Translation from `GraphicsRHI` contracts to The Forge; private late-bound presentation-surface binding, including every backend coordinate-convention quirk | `Core`, `GraphicsRHI`; The Forge and platform window types in `Private/**` only | Gameplay, asset policy, public Forge/Android types, native-window ownership |
+| L3 | `ForgeBackend` | Translation from `GraphicsRHI` contracts to The Forge; private late-bound presentation-surface binding, including every backend coordinate-convention quirk; the per-surface depth buffer and the comparison half of the depth convention (compare function, clear value, depth format), none of which is public | `Core`, `GraphicsRHI`; The Forge and platform window types in `Private/**` only | Gameplay, asset policy, public Forge/Android types, native-window ownership |
 | L3 | `RenderCore` | Render-scene data — the immutable per-frame snapshot (`RenderView`, `RenderItem`, `RenderScene`), the builder that fills it, and the view/projection matrix helpers — and later shaders, materials, meshes, and render resources | `Core`, `Asset`, `GraphicsRHI` | `World`, Framework, or project dependencies; camera semantics; game rules |
 | L3 | `Renderer` | Frame construction from a `RenderScene` snapshot, and later visibility, lighting, shadow, post-processing | `RenderCore`, `GraphicsRHI`, `Core` | `World` dependencies; actors and game-specific components; traversal of gameplay storage |
 | L3 | `PhysicsCore` | Physics-world and query interfaces, backend boundary | `Core` | Character rules and gameplay damage |

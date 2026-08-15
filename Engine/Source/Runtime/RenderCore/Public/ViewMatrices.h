@@ -9,7 +9,13 @@ namespace JetEngine::RenderCore {
 // until something is scaled.
 [[nodiscard]] Math::Mat4 MakeViewFromWorld(const Math::Mat4& viewpointWorld);
 
-// Left-handed perspective, no reverse-Z: JetEngine has no depth buffer yet.
+// Left-handed REVERSE-Z perspective: the near plane maps to NDC depth 1 and
+// the far plane to 0, spending float precision at distance where a uniform
+// mapping wastes it. Same inputs, same vertical-FOV/aspect conversion, same
+// rejection rules as before; only the produced Z mapping changes. Pinned by
+// ViewMatrixConventionTests on both instruction sets: near -> 1 and far -> 0
+// asserted through the matrix.
+//
 // Converts to the foundation's horizontal-field-of-view and inverse-aspect
 // parameters internally (research R1), so callers state the conventional form:
 // vertical field of view and width-over-height aspect.

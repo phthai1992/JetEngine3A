@@ -13,10 +13,17 @@ namespace {
 // built-in-triangle arrangement (ADR-0007's recorded debt): it leaves when an
 // asset path lets a game supply drawable content instead.
 struct TriangleVertex final { float x; float y; float red; float green; float blue; };
+// One colour per corner rather than one flat colour for the whole shape. Every
+// item is drawn from this one buffer, so two overlapping items are the same
+// colour at the same corner but not at the same point on screen: the item that
+// wins an overlap is the one whose gradient survives there. A single flat
+// colour makes the union of two overlapping opaque items identical whichever
+// one wins, which would leave the visual reference unable to show occlusion at
+// all.
 constexpr std::array<TriangleVertex, 3> Vertices{{
     {0.0F, 0.65F, 1.0F, 0.0F, 0.0F},
-    {0.60F, -0.55F, 1.0F, 0.0F, 0.0F},
-    {-0.60F, -0.55F, 1.0F, 0.0F, 0.0F},
+    {0.60F, -0.55F, 0.0F, 1.0F, 0.0F},
+    {-0.60F, -0.55F, 0.0F, 0.0F, 1.0F},
 }};
 
 constexpr GraphicsRHI::Color ClearColor{0.025F, 0.045F, 0.09F, 1.0F};
@@ -76,6 +83,12 @@ Core::RuntimeResult SceneRenderer::LoadSurface(const GraphicsRHI::RenderSurfaceD
         1, GraphicsRHI::GraphicsFormat::R32G32B32Float,
         static_cast<std::uint32_t>(sizeof(float) * 2)};
     pipelineDesc.vertexAttributeCount = 2;
+    // Opaque scene items resolve by distance, not by description order: this
+    // pipeline both compares against and records depth. The compare function
+    // belongs to the engine's depth convention and is deliberately not
+    // something a pipeline description can name.
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthWrite = true;
     auto result = device_->CreateGraphicsPipeline(pipelineDesc, pipeline_);
     if (result) { surfaceGeneration_ = surface.generation; }
     return result;
@@ -94,7 +107,10 @@ Core::RuntimeResult SceneRenderer::Render(const RenderCore::RenderScene& scene,
                                             "Renderer.SceneRenderer.Render",
                                             "Frame and pipeline surface generations must match.");
     }
-    frame.commandList->ClearRenderTarget(frame.renderTarget, ClearColor);
+    // Colour and depth clear together, in the one bind the render pass already
+    // needs. A frame that lends no depth target -- the headless host's -- clears
+    // exactly as it did before.
+    frame.commandList->ClearRenderTarget(frame.renderTarget, ClearColor, frame.depthTarget);
 
     // An empty snapshot -- no drawable entities, or a frame whose viewpoint
     // could not be resolved -- clears and draws nothing, by contract.

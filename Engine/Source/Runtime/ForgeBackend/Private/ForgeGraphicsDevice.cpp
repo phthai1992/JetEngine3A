@@ -4,6 +4,7 @@
 #include "AndroidVulkanPresentDiagnostics.h"
 #endif
 #include "ForgeCommandList.h"
+#include "ForgeDepthConvention.h"
 #include "ForgeResourceRegistry.h"
 #include "ForgeSurfaceBindingState.h"
 
@@ -123,6 +124,11 @@ public:
         }
         if (queue_) { waitQueueIdle(queue_); }
         if (swapChain_) {
+            // Shutdown without an unload still tears the generation down in
+            // the same order: depth first, then the swapchain it matched.
+            if (RenderTarget* depth = depthTargets_.ReleaseAny()) {
+                removeRenderTarget(renderer_, depth);
+            }
             removeSwapChain(renderer_, swapChain_);
             swapChain_ = nullptr;
             (void)binding_.CommitSurfaceUnload();
@@ -181,8 +187,23 @@ public:
             return GraphicsFailure("LoadRenderSurface",
                                    "The created swapchain has an unsupported format.");
         }
+        // The depth target belongs to this surface generation, is created once
+        // the swapchain it must match has succeeded, and never needs a
+        // per-frame barrier: nothing presents or samples it, so it stays in
+        // RESOURCE_STATE_DEPTH_WRITE for its whole life (research R2).
+        RenderTarget* depthTarget = nullptr;
+        const RenderTargetDesc depthDesc = MakeDepthTargetDesc(surface.width, surface.height);
+        addRenderTarget(renderer_, &depthDesc, &depthTarget);
+        if (!depthTarget || !depthTargets_.Track(surface.generation, depthTarget)) {
+            if (depthTarget) { removeRenderTarget(renderer_, depthTarget); }
+            removeSwapChain(renderer_, swapChain_);
+            swapChain_ = nullptr;
+            return GraphicsFailure("LoadRenderSurface",
+                                   "The Forge could not create the surface depth target.");
+        }
         surface_ = surface;
         if (auto committed = binding_.CommitSurfaceLoad(); !committed) {
+            DestroySurfaceDepthTarget(surface.generation);
             removeSwapChain(renderer_, swapChain_);
             swapChain_ = nullptr;
             surface_ = {};
@@ -195,6 +216,10 @@ public:
         if (!binding_.ValidateOwnerThread("ForgeSurface.Unload")) { return; }
         if (!swapChain_ || generation != surface_.generation) { return; }
         waitQueueIdle(queue_);
+        // Before the swapchain, under the same queue-idle wait: the depth
+        // target dies with the generation that created it, so no generation's
+        // resources outlive it.
+        DestroySurfaceDepthTarget(generation);
         removeSwapChain(renderer_, swapChain_);
         swapChain_ = nullptr; surface_ = {};
         (void)binding_.CommitSurfaceUnload();
@@ -342,6 +367,10 @@ public:
         TinyImageFormat format = swapChain_->ppRenderTargets[0]->mFormat;
         RasterizerStateDesc rasterizer = {};
         rasterizer.mCullMode = CULL_MODE_NONE;
+        // Borrowed by the description below until addPipeline returns, so it
+        // must outlive the call -- hence a local, not a temporary inside the
+        // translation.
+        DepthStateDesc depthState = {};
         PipelineDesc pipelineDesc = {};
         pipelineDesc.mType = PIPELINE_TYPE_GRAPHICS;
         // Vulkan needs the PerFrame set layout declared at pipeline creation;
@@ -357,6 +386,10 @@ public:
         graphics.pShaderProgram = shader;
         graphics.pVertexLayout = &layout;
         graphics.pRasterizerState = &rasterizer;
+        // The engine's depth convention, applied to a description that opted
+        // in. A colour-only description leaves the pipeline exactly as it is
+        // today: null depth state, unset depth format (research R3).
+        ApplyDepthConvention(desc, graphics, depthState);
         Pipeline* pipeline = nullptr;
         addPipeline(renderer_, &pipelineDesc, &pipeline);
         if (!pipeline) { removeShader(renderer_, shader); return GraphicsFailure("Graphics.CreatePipeline", "The Forge could not create the requested graphics pipeline."); }
@@ -393,9 +426,14 @@ public:
         RenderTargetBarrier barrier = {currentTarget_, RESOURCE_STATE_PRESENT, RESOURCE_STATE_RENDER_TARGET};
         cmdResourceBarrier(currentCommand_, 0, nullptr, 0, nullptr, 1, &barrier);
         const auto targetHandle = GraphicsRHI::RenderTargetHandle{imageIndex_, static_cast<std::uint32_t>(surface_.generation)};
-        commandList_.Begin(currentCommand_, currentTarget_, targetHandle, surface_.width, surface_.height,
-                           frameInFlightIndex_);
-        outFrame = {surface_.generation, frameNumber, &commandList_, targetHandle};
+        // The depth target needs no barrier here: it never leaves
+        // RESOURCE_STATE_DEPTH_WRITE, because nothing presents or samples it
+        // (research R2). Its handle carries the same surface generation as the
+        // colour handle, so stale-frame rejection covers both alike.
+        const auto depthHandle = depthTargets_.Handle();
+        commandList_.Begin(currentCommand_, currentTarget_, targetHandle, depthTargets_.Target(),
+                           depthHandle, surface_.width, surface_.height, frameInFlightIndex_);
+        outFrame = {surface_.generation, frameNumber, &commandList_, targetHandle, depthHandle};
         return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
     }
 
@@ -435,6 +473,14 @@ public:
 #endif
 
 private:
+    // Destroys the named generation's depth target, if it is the live one. A
+    // stale generation destroys nothing, exactly as a stale unload does.
+    void DestroySurfaceDepthTarget(std::uint64_t generation) noexcept {
+        if (RenderTarget* depth = depthTargets_.Untrack(generation)) {
+            removeRenderTarget(renderer_, depth);
+        }
+    }
+
     ForgeSurfaceBindingState binding_;
     Renderer* renderer_ = nullptr;
     Queue* queue_ = nullptr;
@@ -442,6 +488,7 @@ private:
     GpuCmdRingElement currentRingElement_{};
     Semaphore* imageAcquired_ = nullptr;
     SwapChain* swapChain_ = nullptr;
+    ForgeSurfaceDepthTargets depthTargets_;
     Cmd* currentCommand_ = nullptr;
     RenderTarget* currentTarget_ = nullptr;
     std::uint32_t imageIndex_ = 0;

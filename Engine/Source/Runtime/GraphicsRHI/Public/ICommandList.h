@@ -12,8 +12,20 @@ class ICommandList {
 public:
     virtual ~ICommandList() = default;
 
+    // Signature unchanged. Binds the frame's depth target beside colour
+    // whenever the current frame carries one; colour-only frames bind exactly
+    // as today. The command list knows its own frame's targets, so depth is
+    // never a caller parameter here.
     virtual void SetRenderTarget(RenderTargetHandle renderTarget) = 0;
-    virtual void ClearRenderTarget(RenderTargetHandle renderTarget, const Color& color) = 0;
+    // Clears colour to `color`. When depthTarget is valid, also clears depth to
+    // the far-plane value of the engine's depth convention. The depth clear
+    // value is deliberately NOT a parameter: per-call choice is how a
+    // convention gets violated once, silently, in one code path. An invalid
+    // depthTarget is exactly today's colour-only clear. The defaults are part
+    // of the interface and bind statically at the ICommandList call site;
+    // implementations must not redeclare them with different values.
+    virtual void ClearRenderTarget(RenderTargetHandle renderTarget, const Color& color,
+                                   RenderTargetHandle depthTarget = {}) = 0;
     virtual void BindGraphicsPipeline(PipelineHandle pipeline) = 0;
     virtual void BindVertexBuffer(BufferHandle buffer, std::uint32_t stride,
                                   std::uint64_t byteOffset = 0) = 0;
