@@ -13,10 +13,17 @@ namespace {
 // built-in-triangle arrangement (ADR-0007's recorded debt): it leaves when an
 // asset path lets a game supply drawable content instead.
 struct TriangleVertex final { float x; float y; float red; float green; float blue; };
+// One colour per corner rather than one flat colour for the whole shape. Every
+// item is drawn from this one buffer, so two overlapping items are the same
+// colour at the same corner but not at the same point on screen: the item that
+// wins an overlap is the one whose gradient survives there. A single flat
+// colour makes the union of two overlapping opaque items identical whichever
+// one wins, which would leave the visual reference unable to show occlusion at
+// all.
 constexpr std::array<TriangleVertex, 3> Vertices{{
     {0.0F, 0.65F, 1.0F, 0.0F, 0.0F},
-    {0.60F, -0.55F, 1.0F, 0.0F, 0.0F},
-    {-0.60F, -0.55F, 1.0F, 0.0F, 0.0F},
+    {0.60F, -0.55F, 0.0F, 1.0F, 0.0F},
+    {-0.60F, -0.55F, 0.0F, 0.0F, 1.0F},
 }};
 
 constexpr GraphicsRHI::Color ClearColor{0.025F, 0.045F, 0.09F, 1.0F};

@@ -38,11 +38,36 @@ Math::Transform TranslationPlacement(float x, float y, float z) {
 // on either platform cannot pass the cross-platform comparison (US3). Both
 // sit inside the default one-radian vertical field of view seen from the
 // viewpoint entity at the origin.
-constexpr float kFirstDrawableX = -0.9f;
-constexpr float kFirstDrawableY = 0.55f;
-constexpr float kFirstDrawableZ = 4.0f;
-constexpr float kSecondDrawableX = 1.2f;
-constexpr float kSecondDrawableY = -0.35f;
+//
+// They also overlap on screen at distinct view depths, which is what makes
+// occlusion measurable at all: a non-overlapping or coplanar pair lets the
+// depth check pass while proving nothing.
+//
+// Hand-computed before the first frame was drawn, so the expected winner is a
+// prediction rather than a reading. The viewpoint is at the origin with an
+// identity placement, so view space is world space; the vertical field of view
+// is one radian and the built-in triangle's local vertices are (0, +0.65),
+// (+0.60, -0.55), (-0.60, -0.55). With fy = cot(0.5) = 1.830488 and
+// fx = fy / aspect, NDC = (fx * X / Z, fy * Y / Z) at 16:9:
+//
+//   first  (nearer, Z = 3): apex (-0.069, +0.580), base (-0.275 .. +0.137) at y = -0.153
+//   second (farther, Z = 6): apex (+0.051, +0.076), base (-0.051 .. +0.154) at y = -0.290
+//
+// Between y = +0.076 (the far item's apex) and y = -0.153 (the near item's
+// base edge) the far item's whole width lies inside the near item's -- at
+// y = 0, for instance, near spans x in [-0.232, +0.094] and far spans
+// [+0.030, +0.073]. The far item's lower third, below y = -0.153, protrudes
+// clear of the near one, so both remain on screen.
+//
+// EXPECTED WINNER: the first drawable, at Z = 3. Under reverse-Z with a 0.1 /
+// 1000 depth range its NDC depth is 0.033237 against the second's 0.016568,
+// and the convention keeps the greater value -- so where the two overlap, the
+// first drawable is what the frame shows.
+constexpr float kFirstDrawableX = -0.20f;
+constexpr float kFirstDrawableY = 0.30f;
+constexpr float kFirstDrawableZ = 3.0f;
+constexpr float kSecondDrawableX = 0.30f;
+constexpr float kSecondDrawableY = -0.40f;
 constexpr float kSecondDrawableZ = 6.0f;
 
 } // namespace
