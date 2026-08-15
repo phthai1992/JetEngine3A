@@ -104,9 +104,9 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Independent test**: Repeated surface teardown/recreation preserves the occlusion result and grows no resource count.
 
-- [ ] T020 [US4] Extend `Tests/Integration/render-surface-reload.ps1` assertions: across 20 surface generations the drawn-scene payloads remain byte-identical (now including the depth-resolved overlap), and the per-generation resource accounting — which T007 taught about the depth target — shows at most one surface's resources live at any moment
-- [ ] T021 [US4] Extend `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`: the depth-opted pipeline is recreated per surface generation exactly as before, and shutdown still releases `SceneRenderer` resources before the graphics device with depth present
-- [ ] T022 [US4] Run `Tests/Integration/android-surface-resume.ps1 -DeviceSerial <serial>` and confirm the same occlusion is described and drawn after recreation; same deferral rule without ARM64 silicon
+- [X] T020 [US4] Extend `Tests/Integration/render-surface-reload.ps1` assertions: across 20 surface generations the drawn-scene payloads remain byte-identical (now including the depth-resolved overlap), and the per-generation resource accounting — which T007 taught about the depth target — shows at most one surface's resources live at any moment
+- [X] T021 [US4] Extend `Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp`: the depth-opted pipeline is recreated per surface generation exactly as before, and shutdown still releases `SceneRenderer` resources before the graphics device with depth present
+- [X] T022 [US4] Run `Tests/Integration/android-surface-resume.ps1 -DeviceSerial <serial>` and confirm the same occlusion is described and drawn after recreation; same deferral rule without ARM64 silicon. **Deferred 2026-08-15**: no ARM64 silicon attached. The Windows equivalent -- 20 surface generations with byte-identical drawn-scene payloads and no resource growth -- passes, and both Android configurations cross-compile
 
 **Checkpoint**: The feature holds under every lifecycle event that already exists.
 

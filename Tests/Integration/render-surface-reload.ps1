@@ -183,6 +183,32 @@ function Assert-ReloadReport {
         throw "Drawn-scene payload does not report both entities drawable: $($distinctScenePayloads[0])"
     }
 
+    # --- The overlap is depth-resolved, not coplanar (007, US1/US4) ---
+    # The payload the samples above compare byte-for-byte is only worth
+    # comparing if the scene it describes actually exercises depth. Two items
+    # at the same view depth would make every assertion here pass while proving
+    # nothing about occlusion (007 research risk 2), so the distinctness is
+    # asserted rather than assumed. Which item is nearer, and why, is recorded
+    # in specs/007-depth-reverse-z/windows-visual-reference.md.
+    $sceneFields = @{}
+    foreach ($pair in ($distinctScenePayloads[0] -split ';')) {
+        if ($pair -match '^(?<Key>[A-Za-z0-9_]+)=(?<Value>.*)$') {
+            $sceneFields[$Matches.Key] = $Matches.Value
+        }
+    }
+    foreach ($required in @('fz', 'sz')) {
+        if (-not $sceneFields.ContainsKey($required)) {
+            throw "Drawn-scene payload is missing the '$required' depth field: $($distinctScenePayloads[0])"
+        }
+    }
+    $firstDepth = [double]$sceneFields['fz']
+    $secondDepth = [double]$sceneFields['sz']
+    if ($firstDepth -eq $secondDepth) {
+        throw ("Drawn items are coplanar at view depth $firstDepth; the depth-resolved overlap " +
+               'this run is meant to exercise would be decided by description order instead.')
+    }
+    $nearerDrawable = if ($firstDepth -lt $secondDepth) { 'first' } else { 'second' }
+
     # --- Live rendering resources do not grow across generations (006, SC-007) ---
     # Renderer surface resources (the pipeline) are created and destroyed 1:1
     # with the engine's surface load/unload -- pinned by
@@ -190,6 +216,12 @@ function Assert-ReloadReport {
     # host's surface events in order, the number of live surfaces must never
     # exceed one: every generation's resources are torn down before the next
     # generation's are created, across every cycle of the run.
+    #
+    # Since 007 the surface's depth target is one of those resources: it is
+    # created inside LoadRenderSurface and destroyed inside UnloadRenderSurface,
+    # so it is covered by exactly this accounting rather than by a separate
+    # count that could drift from it (007 research risk 1). A depth target
+    # leaked per generation would show here as surfaces accumulating.
     $liveSurfaces = 0
     $maxLiveSurfaces = 0
     $surfaceLoads = 0
@@ -208,6 +240,12 @@ function Assert-ReloadReport {
     }
     if ($surfaceLoads -lt $CycleCount) {
         throw "Expected at least $CycleCount surface loads; observed $surfaceLoads."
+    }
+    # Every generation that was loaded was also unloaded: the run ends owing
+    # nothing, so no generation's resources -- the depth target included --
+    # outlived the generation that created them.
+    if ($liveSurfaces -ne 0) {
+        throw "The run ended with $liveSurfaces surface generation(s) still live; every load must be unloaded."
     }
 
     # Final shutdown still destroys the World with its entities.
@@ -249,6 +287,9 @@ function Assert-ReloadReport {
         SceneSurfaceGenerations = $sceneSurfaceGenerations.Count
         MaxLiveSurfaces = $maxLiveSurfaces
         SurfaceLoads = $surfaceLoads
+        NearerDrawable = $nearerDrawable
+        FirstDrawableDepth = $firstDepth
+        SecondDrawableDepth = $secondDepth
     }
 }
 
@@ -321,6 +362,8 @@ Write-Host ("[PASS] Marker entity {0} unchanged across {1} samples spanning {2} 
     $result.MarkerEntity, $result.MarkerSamples, $result.MarkerSurfaceGenerations)
 Write-Host ("[PASS] Drawn scene unchanged across {0} samples spanning {1} surface generations." -f `
     $result.SceneSamples, $result.SceneSurfaceGenerations)
-Write-Host ("[PASS] At most {0} surface's rendering resources live at once across {1} loads." -f `
-    $result.MaxLiveSurfaces, $result.SurfaceLoads)
+Write-Host (("[PASS] At most {0} surface's rendering resources live at once across {1} loads, " +
+    "and none outlived the run.") -f $result.MaxLiveSurfaces, $result.SurfaceLoads)
+Write-Host ("[PASS] The drawn items overlap at distinct view depths ({0} vs {1}); the {2} drawable is nearer." -f `
+    $result.FirstDrawableDepth, $result.SecondDrawableDepth, $result.NearerDrawable)
 Write-Output $result

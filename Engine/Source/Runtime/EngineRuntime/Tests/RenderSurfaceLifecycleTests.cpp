@@ -118,8 +118,10 @@ public:
                                      std::size_t) override {
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
+    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,
                                                GraphicsRHI::PipelineHandle& outPipeline) override {
+        ++createdPipelines;
+        if (!desc.depthTest || !desc.depthWrite) { everyPipelineOptedIntoDepth = false; }
         outPipeline = GraphicsRHI::PipelineHandle{1, 1};
         return Core::RuntimeResult::Success();
     }
@@ -132,8 +134,14 @@ public:
         ++acquireCalls;
         const std::uint64_t generation =
             acquireGenerationOverride != 0 ? acquireGenerationOverride : activeSurfaceGeneration;
+        // The lease carries a depth target, as a real device's does: its handle
+        // takes the depth index namespace and the same surface generation as
+        // the colour handle, so a stale lease is rejected on both alike.
         outFrame = {generation, frameNumber, &commandList,
-                    GraphicsRHI::RenderTargetHandle{1, 1}};
+                    GraphicsRHI::RenderTargetHandle{1, 1},
+                    GraphicsRHI::RenderTargetHandle{0x8000'0000U,
+                                                    static_cast<std::uint32_t>(generation)}};
+        if (!outFrame.depthTarget.IsValid()) { everyFrameCarriedDepth = false; }
         return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
     }
 
@@ -160,6 +168,9 @@ public:
     std::uint32_t submitCalls = 0;
     std::uint32_t discardCalls = 0;
     std::uint32_t createdBuffers = 0;
+    std::uint32_t createdPipelines = 0;
+    bool everyPipelineOptedIntoDepth = true;
+    bool everyFrameCarriedDepth = true;
     std::vector<std::uint64_t> unloadedGenerations;
     std::vector<std::string> teardownLog;
 };
@@ -606,6 +617,53 @@ JET_TEST("SceneRenderer resources are released strictly before the graphics devi
     JET_CHECK(sawDeviceShutdown);
     JET_CHECK(destroyedBuffers == 2);
     JET_CHECK(destroyedPipelines >= 1);
+}
+
+// US4: the depth-opted pipeline is a per-generation resource like every other,
+// and depth changes nothing about the lifecycle it already followed.
+JET_TEST("The depth-opted pipeline is recreated per surface generation and released before the device") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 78);
+
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    for (std::uint64_t generation = 1; generation <= 3; ++generation) {
+        JET_CHECK(runtime.LoadRenderSurface(generation == 1 ? Application::ReloadReason::InitialLoad
+                                                            : Application::ReloadReason::Resize,
+                                            Surface(1280, 720, generation)));
+        JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+        JET_CHECK(runtime.RenderFrame());
+        if (generation < 3) {
+            JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+        }
+    }
+
+    // One pipeline per generation, no more and no fewer: depth did not turn a
+    // per-surface resource into an accumulating one.
+    JET_CHECK(graphics.createdPipelines == 3);
+    JET_CHECK(graphics.everyPipelineOptedIntoDepth);
+    // And every frame those generations rendered actually carried a depth
+    // target, so this is the depth-present path, not the colour-only one.
+    JET_CHECK(graphics.everyFrameCarriedDepth);
+    JET_CHECK(graphics.acquireCalls == 3);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+
+    // The ordering the renderer has always kept, unchanged with depth present:
+    // every renderer resource goes back to the device before the device shuts
+    // down, and each generation's pipeline was destroyed along the way.
+    std::size_t destroyedPipelines = 0;
+    bool sawDeviceShutdown = false;
+    for (const std::string& event : graphics.teardownLog) {
+        if (event == "DeviceShutdown") { sawDeviceShutdown = true; }
+        if (event == "DestroyPipeline" || event == "DestroyBuffer") {
+            JET_CHECK(!sawDeviceShutdown);
+        }
+        if (event == "DestroyPipeline") { ++destroyedPipelines; }
+    }
+    JET_CHECK(sawDeviceShutdown);
+    JET_CHECK(destroyedPipelines == graphics.createdPipelines);
 }
 
 JET_TEST("A surface replaced between Extract and Render abandons the frame safely") {
