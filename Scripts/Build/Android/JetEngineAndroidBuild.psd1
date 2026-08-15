@@ -115,6 +115,29 @@
             UsesFoundationMath = $true
         }
         @{
+            Name = 'RenderCore'
+            Type = 'StaticLibrary'
+            Sources = @()
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+            )
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'Renderer'
+            Type = 'StaticLibrary'
+            Sources = @()
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
+                'Engine/Source/Runtime/Renderer/Private'
+            )
+            UsesFoundationMath = $true
+        }
+        @{
             Name = 'ForgeBackend'
             Type = 'StaticLibrary'
             Sources = @(
@@ -179,6 +202,45 @@
             AllowedReferences = @('JetEngineCore'; 'World')
             References = @('JetEngineCore'; 'World')
             StableOutputKey = 'WorldTests'
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'RenderCoreTests'
+            Type = 'NativeExecutable'
+            OutputName = 'RenderCoreTests'
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+            )
+            # The snapshot vocabulary is proven against Core alone plus its own
+            # module; a wider reference list would stop this being a boundary
+            # check. Enforced by the generator.
+            AllowedReferences = @('JetEngineCore'; 'RenderCore')
+            References = @('JetEngineCore')
+            StableOutputKey = 'RenderCoreTests'
+            UsesFoundationMath = $true
+        }
+        @{
+            Name = 'RendererTests'
+            Type = 'NativeExecutable'
+            OutputName = 'RendererTests'
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
+            )
+            AllowedReferences = @('JetEngineCore'; 'RenderCore'; 'Renderer')
+            References = @('JetEngineCore')
+            StableOutputKey = 'RendererTests'
             UsesFoundationMath = $true
         }
         @{
@@ -262,6 +324,14 @@
         WorldTests = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineWorldTests'
             Release = 'Binaries/Android/arm64-v8a/Release/JetEngineWorldTests'
+        }
+        RenderCoreTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/RenderCoreTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/RenderCoreTests'
+        }
+        RendererTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/RendererTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/RendererTests'
         }
         Apks = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk'

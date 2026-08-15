@@ -47,11 +47,11 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Purpose**: Two empty modules that build on both platforms, so every later task lands in a target that already exists.
 
-- [ ] T001 [P] Create the `RenderCore` module tree with `Public/`, `Private/`, and `Tests/` in `Engine/Source/Runtime/RenderCore/`
-- [ ] T002 [P] Create the `Renderer` module tree with `Public/`, `Private/`, and `Tests/` in `Engine/Source/Runtime/Renderer/`
-- [ ] T003 Register `RenderCore`, `Renderer`, `RenderCoreTests`, and `RendererTests` as targets in `Scripts/Build/Windows/JetEngineBuild.psd1`, giving `RenderCore` `UsesFoundationMath=$true` and neither module the Forge graphics include root
-- [ ] T004 Register the same four targets in `Scripts/Build/Android/GenerateJetEngineAndroidProject.ps1` and its manifest `JetEngineAndroidBuild.psd1`
-- [ ] T005 Regenerate the Windows solution with `Scripts/Build/Windows/GenerateJetEngineSolution.ps1` and confirm all four targets build empty in Debug, Release, and Automation
+- [X] T001 [P] Create the `RenderCore` module tree with `Public/`, `Private/`, and `Tests/` in `Engine/Source/Runtime/RenderCore/`
+- [X] T002 [P] Create the `Renderer` module tree with `Public/`, `Private/`, and `Tests/` in `Engine/Source/Runtime/Renderer/`
+- [X] T003 Register `RenderCore`, `Renderer`, `RenderCoreTests`, and `RendererTests` as targets in `Scripts/Build/Windows/JetEngineBuild.psd1`, giving `RenderCore` `UsesFoundationMath=$true` and neither module the Forge graphics include root
+- [X] T004 Register the same four targets in `Scripts/Build/Android/GenerateJetEngineAndroidProject.ps1` and its manifest `JetEngineAndroidBuild.psd1`
+- [X] T005 Regenerate the Windows solution with `Scripts/Build/Windows/GenerateJetEngineSolution.ps1` and confirm all four targets build empty in Debug, Release, and Automation
 
 ---
 
