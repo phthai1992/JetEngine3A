@@ -117,7 +117,10 @@
         @{
             Name = 'RenderCore'
             Type = 'StaticLibrary'
-            Sources = @()
+            Sources = @(
+                'Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp'
+                'Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp'
+            )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/RenderCore/Public'
@@ -208,8 +211,13 @@
             Name = 'RenderCoreTests'
             Type = 'NativeExecutable'
             OutputName = 'RenderCoreTests'
+            # The same test sources the Windows RenderCoreTests target
+            # compiles, so both instruction sets measure identical behaviour
+            # -- this is the SSE/NEON parity suite for the view maths.
             Sources = @(
                 'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
+                'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
             )
             Includes = @(
                 'Engine/Tests'
@@ -220,7 +228,7 @@
             # module; a wider reference list would stop this being a boundary
             # check. Enforced by the generator.
             AllowedReferences = @('JetEngineCore'; 'RenderCore')
-            References = @('JetEngineCore')
+            References = @('JetEngineCore'; 'RenderCore')
             StableOutputKey = 'RenderCoreTests'
             UsesFoundationMath = $true
         }

@@ -78,6 +78,16 @@ public:
     // untouched when the entity itself is rejected.
     [[nodiscard]] bool GetParent(EntityId child, EntityId& out) const;
 
+    // Drawable record -----------------------------------------------------
+    // The second built-in record, alongside the transform (ADR-0009). This is
+    // a special case, not a component system: ADR-0008's two-consumer
+    // condition still governs that question. An entity is invisible until a
+    // game says otherwise. Both operations reject an invalid, destroyed, or
+    // foreign identity on the same terms as every other operation, mutating
+    // and observing nothing for a rejected identity.
+    bool SetDrawable(EntityId id, bool drawable);
+    [[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
+
     // World placement -----------------------------------------------------
     // Recomputes the cached world placement of every entity whose own or
     // whose ancestor's placement changed since the last call, and clears the
@@ -124,6 +134,7 @@ private:
         std::uint32_t generation = 1;
         bool alive = false;
         bool pendingDestroy = false; // still alive until the release flush
+        bool drawable = false;       // the built-in drawable record (ADR-0009)
     };
 
     // The single liveness predicate every operation routes through: returns

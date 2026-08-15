@@ -62,6 +62,7 @@ EntityId World::CreateEntity() {
     // Explicit identity placement: a recycled slot must not inherit anything
     // from its previous occupant, and the math types do not zero themselves.
     slot.transform = TransformRecord{};
+    slot.drawable = false;
     // The generation is whatever this slot already carries -- 1 for a freshly
     // appended slot, or the value its release assigned. Creation never bumps it.
     return EntityId{worldTag_, index, slot.generation};
@@ -129,6 +130,18 @@ bool World::GetParent(EntityId child, EntityId& out) const {
     if (slot == nullptr) { return false; }
     out = slot->transform.parent;
     return true;
+}
+
+bool World::SetDrawable(EntityId id, bool drawable) {
+    EntitySlot* slot = FindAliveSlot(id);
+    if (slot == nullptr) { return false; }
+    slot->drawable = drawable;
+    return true;
+}
+
+bool World::IsDrawable(EntityId id) const noexcept {
+    const EntitySlot* slot = FindAliveSlot(id);
+    return slot != nullptr && slot->drawable;
 }
 
 bool World::GetWorldMatrix(EntityId id, Math::Mat4& out) const {
@@ -227,6 +240,7 @@ void World::FlushPendingRelease() {
         slot.alive = false;
         slot.pendingDestroy = false;
         slot.transform = TransformRecord{};
+        slot.drawable = false;
         // The generation advances here and only here: every identity issued for
         // this occupancy is now permanently rejectable (FR-006).
         ++slot.generation;
