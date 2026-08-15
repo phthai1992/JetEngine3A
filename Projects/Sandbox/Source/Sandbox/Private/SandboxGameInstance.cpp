@@ -57,7 +57,6 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                             "Sandbox.WorldOpening",
                                             "Sandbox marker placement could not be stored.");
     }
-    world.UpdateTransforms();
     return Core::RuntimeResult::Success();
 }
 

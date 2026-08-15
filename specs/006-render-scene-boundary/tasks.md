@@ -1,4 +1,4 @@
----
+﻿---
 
 description: "Task list for 006-render-scene-boundary"
 ---
@@ -119,10 +119,10 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **This phase depends only on Phase 1** and can be done before Phase 3. It repairs a defect that exists today.
 
-- [ ] T031 [US2] Call `World::UpdateTransforms()` as the last step of the `DeferredRelease` phase — after the release flush — through `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, which already holds the `World` friendship
-- [ ] T032 [US2] Remove the one-shot `world.UpdateTransforms()` call from `SandboxGameInstance::OnWorldOpening` in `Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp`
-- [ ] T033 [P] [US2] Extend `Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp`: the settle step runs inside `DeferredRelease`, strictly after the release flush and strictly before `Extract`; and `Render` never runs before `Extract` in the same frame, which is the ordering FR-005's snapshot validity window rests on
-- [ ] T034 [P] [US2] Write `Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp`, reading results through `World::GetWorldMatrix` and no snapshot at all: an entity moved during `OnTick` carries its new placement after that same frame; a moved parent updates every descendant; a parent destroyed during `OnTick` leaves surviving children as roots with correct placements
+- [X] T031 [US2] Call `World::UpdateTransforms()` as the last step of the `DeferredRelease` phase — after the release flush — through `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, which already holds the `World` friendship
+- [X] T032 [US2] Remove the one-shot `world.UpdateTransforms()` call from `SandboxGameInstance::OnWorldOpening` in `Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp`
+- [X] T033 [P] [US2] Extend `Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp`: the settle step runs inside `DeferredRelease`, strictly after the release flush and strictly before `Extract`; and `Render` never runs before `Extract` in the same frame, which is the ordering FR-005's snapshot validity window rests on
+- [X] T034 [P] [US2] Write `Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp`, reading results through `World::GetWorldMatrix` and no snapshot at all: an entity moved during `OnTick` carries its new placement after that same frame; a moved parent updates every descendant; a parent destroyed during `OnTick` leaves surviving children as roots with correct placements
 
 **Checkpoint**: Moving an entity changes what is drawn. Before this, only the placement set at world-open was ever visible.
 

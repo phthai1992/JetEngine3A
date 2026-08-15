@@ -49,6 +49,11 @@ public:
     // is, so the Tick and DeferredRelease phases route through here.
     void TickCurrentWorld(const Application::FrameTime& time);
     void FlushCurrentWorldRelease();
+    // The per-frame transform settle (ADR-0009): must run after
+    // FlushCurrentWorldRelease in the same DeferredRelease phase, because the
+    // flush detaches surviving children of released entities and thereby
+    // dirties exactly the placements Extract is about to read.
+    void SettleCurrentWorldTransforms();
 
     [[nodiscard]] World::World* CurrentWorld() noexcept { return world_.get(); }
     [[nodiscard]] const World::World* CurrentWorld() const noexcept { return world_.get(); }

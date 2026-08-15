@@ -175,6 +175,8 @@ public:
         EnterPhase(FramePhase::DeferredRelease);
         worldContext_.FlushCurrentWorldRelease();
         Record("DeferredRelease");
+        worldContext_.SettleCurrentWorldTransforms();
+        Record("World.TransformSettle");
         ClearPhase();
         return Core::RuntimeResult::Success();
     }
