@@ -134,9 +134,9 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Independent test**: The convention tests already run on both instruction sets (T011, T014); this story adds the visual confirmation that the foundation's normalization holds end to end.
 
-- [ ] T035 [US3] Place the two sample entities **asymmetrically** — different X and different Y — in `Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp`, so a mirrored or inverted result cannot pass
-- [ ] T036 [US3] Run `Tests/Integration/render-surface-reload.ps1` on Windows and capture the arrangement as the reference
-- [ ] T037 [US3] Run the Android device leg and compare orientation, framing, and on-screen placement against the Windows reference; record `NativeArm64Silicon`, and if it is `False` mark the leg deferred rather than passed
+- [X] T035 [US3] Place the two sample entities **asymmetrically** — different X and different Y — in `Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp`, so a mirrored or inverted result cannot pass
+- [X] T036 [US3] Run `Tests/Integration/render-surface-reload.ps1` on Windows and capture the arrangement as the reference
+- [ ] T037 [US3] Run the Android device leg and compare orientation, framing, and on-screen placement against the Windows reference; record `NativeArm64Silicon`, and if it is `False` mark the leg deferred rather than passed. **Deferred 2026-08-15**: no ARM64 device attached; the Windows reference is captured in `windows-visual-reference.png` (two asymmetric triangles, projected positions verified against hand-computed expectations)
 
 **Checkpoint**: Cross-platform parity is measured, not assumed.
 
