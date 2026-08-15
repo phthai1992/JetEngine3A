@@ -17,7 +17,18 @@ public:
     virtual void BindGraphicsPipeline(PipelineHandle pipeline) = 0;
     virtual void BindVertexBuffer(BufferHandle buffer, std::uint32_t stride,
                                   std::uint64_t byteOffset = 0) = 0;
-    virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0) = 0;
+    // Binds the buffer holding this frame's scene constants. Borrowed: the
+    // buffer stays owned by its creator and must outlive the frame. Named for
+    // what it is to the engine; the backend's descriptor-set machinery stays
+    // private. May be recorded before or after BindGraphicsPipeline within a
+    // frame -- the order is deterministic (commands apply as recorded), and a
+    // call outside a frame lease records nothing.
+    virtual void BindConstantBuffer(BufferHandle buffer) = 0;
+    // instanceCount == 0 records nothing. The defaults are part of the
+    // interface and are bound statically at the ICommandList call site;
+    // implementations must not redeclare them with different values.
+    virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0,
+                      std::uint32_t instanceCount = 1) = 0;
 
 protected:
     ICommandList() = default;

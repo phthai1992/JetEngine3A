@@ -30,6 +30,10 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
+                                     std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
                                                GraphicsRHI::PipelineHandle&) override {
         return Core::RuntimeResult::Success();

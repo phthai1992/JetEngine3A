@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EntityId.h"
 #include "RuntimeLifecycleTypes.h"
 #include "RuntimeResult.h"
 #include "WorldDesc.h"
@@ -47,6 +48,18 @@ public:
 
 protected:
     IGameDiagnosticSink() = default;
+};
+
+// Which entity the world is seen through is a game rule, so it is reported
+// from above the simulation, once per frame during the Extract phase. An
+// invalid entity means nothing is drawn this frame -- a defined outcome, not
+// a failure. No matrix, no render extent, no builder, and no graphics type:
+// the engine resolves this report against the current render extent itself.
+struct ViewpointDesc final {
+    World::EntityId entity{};
+    float verticalFovRadians = 1.0F;
+    float nearPlane = 0.1F;
+    float farPlane = 1000.0F;
 };
 
 // Borrowed for one OnTick callback only.
@@ -103,6 +116,13 @@ public:
     [[nodiscard]] virtual Core::RuntimeResult OnTick(const GameUpdateContext&) {
         return Core::RuntimeResult::Success();
     }
+
+    // Asked exactly once per frame, during the Extract phase, while a World
+    // is playing. The default reports an invalid entity, so a game that
+    // draws nothing and a headless host both remain valid. When Framework
+    // gains its object layer, this is the question its viewpoint-owning
+    // object answers -- the seam does not move.
+    [[nodiscard]] virtual ViewpointDesc CurrentViewpoint() const { return {}; }
 
     // Once, during final teardown, after the last World is destroyed. Must be
     // idempotent.

@@ -5,8 +5,10 @@
 namespace JetEngine::ForgeBackend::Private {
 
 void ForgeCommandList::Begin(Cmd* command, RenderTarget* target, GraphicsRHI::RenderTargetHandle handle,
-                             std::uint32_t width, std::uint32_t height) noexcept {
+                             std::uint32_t width, std::uint32_t height,
+                             std::uint32_t frameIndex) noexcept {
     command_ = command; target_ = target; targetHandle_ = handle; width_ = width; height_ = height;
+    frameIndex_ = frameIndex;
 }
 
 void ForgeCommandList::End() noexcept { command_ = nullptr; target_ = nullptr; targetHandle_ = {}; }
@@ -47,8 +49,20 @@ void ForgeCommandList::BindVertexBuffer(GraphicsRHI::BufferHandle buffer, std::u
     if (Buffer* native = resources_->Resolve(buffer)) { cmdBindVertexBuffer(command_, 1, &native, &stride, &byteOffset); }
 }
 
-void ForgeCommandList::Draw(std::uint32_t vertexCount, std::uint32_t firstVertex) {
-    if (command_) { cmdDraw(command_, vertexCount, firstVertex); }
+void ForgeCommandList::BindConstantBuffer(GraphicsRHI::BufferHandle buffer) {
+    if (!command_) { return; }
+    // The descriptor set was created and filled when the uniform buffer was;
+    // binding selects the frame-in-flight instance and updates nothing --
+    // never a descriptor update per draw (research R2).
+    if (DescriptorSet* set = resources_->ResolveDescriptorSet(buffer)) {
+        cmdBindDescriptorSet(command_, frameIndex_, set);
+    }
+}
+
+void ForgeCommandList::Draw(std::uint32_t vertexCount, std::uint32_t firstVertex,
+                            std::uint32_t instanceCount) {
+    if (!command_ || instanceCount == 0) { return; }
+    cmdDrawInstanced(command_, vertexCount, firstVertex, instanceCount, 0);
 }
 
 } // namespace JetEngine::ForgeBackend::Private

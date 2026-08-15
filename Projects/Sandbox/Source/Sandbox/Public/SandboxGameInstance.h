@@ -9,11 +9,11 @@
 namespace JetEngine::Sandbox {
 
 // Project-owned play session. It consumes public Engine contracts only and
-// exposes no graphics device, frame, or presentation-surface type -- the
-// sample content is drawn by engine-owned code
-// (EngineRuntime/Private/BuiltinTriangle, temporary). World population is
-// described here, but the World itself is created and destroyed only by the
-// engine.
+// exposes no graphics device, frame, or presentation-surface type -- drawing
+// is an engine concern (Renderer::SceneRenderer). The game contributes only
+// game rules: which entities are drawable, and which entity the world is
+// seen through. World population is described here, but the World itself is
+// created and destroyed only by the engine.
 class SandboxGameInstance final : public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override;
@@ -22,6 +22,7 @@ public:
     void OnWorldClosing(World::World& world) noexcept override;
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override;
     void OnShutdown() noexcept override;
+    [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
 
     [[nodiscard]] World::WorldId CurrentWorldId() const noexcept { return currentWorldId_; }
     [[nodiscard]] bool IsWorldPlaying() const noexcept { return worldPlaying_; }
@@ -39,6 +40,12 @@ private:
 
     World::WorldId currentWorldId_{0};
     World::EntityId markerEntity_{};
+    // The two drawable sample entities and the entity the world is seen
+    // through. All three are dropped with the World that issued them, like
+    // the marker.
+    World::EntityId firstDrawable_{};
+    World::EntityId secondDrawable_{};
+    World::EntityId viewpointEntity_{};
     // Ticks between marker emissions. A surface teardown/recreate cycle in the
     // integration scripts spans far more ticks than this, so every cycle is
     // bracketed by markers, while the trace stays a few dozen events rather

@@ -13,12 +13,18 @@ STRUCT(TriangleVertexOutput)
 };
 
 ROOT_SIGNATURE(DefaultRootSignature)
-TriangleVertexOutput VS_MAIN(TriangleVertexInput In)
+TriangleVertexOutput VS_MAIN(TriangleVertexInput In, SV_InstanceID(uint) InstanceID)
 {
     INIT_MAIN;
 
     TriangleVertexOutput Out;
-    Out.Position = float4(In.Position, 0.0f, 1.0f);
+    // The instance index selects this item's world matrix. Every draw starts
+    // at instance 0 on purpose: SV_InstanceID excludes a start-instance
+    // offset on Direct3D 12 while gl_InstanceIndex includes it on Vulkan, so
+    // a non-zero firstInstance would read different rows on the two backends
+    // (research R2).
+    float4x4 clipFromModel = mul(gSceneConstants.viewProjection, gSceneConstants.world[InstanceID]);
+    Out.Position = mul(clipFromModel, float4(In.Position, 0.0f, 1.0f));
     Out.Color = In.Color;
 
     RETURN(Out);

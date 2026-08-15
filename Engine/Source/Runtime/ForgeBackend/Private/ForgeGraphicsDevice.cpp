@@ -23,6 +23,19 @@
 namespace JetEngine::ForgeBackend::Private {
 namespace {
 
+// The engine-side mirror of the PerFrame set the scene shader declares: one
+// uniform buffer at binding 0, nothing else. Descriptor identity is set +
+// binding through the shared default root signature, so this private
+// declaration and the shader's SRT stay in step; the validating configuration
+// additionally matches by name, so gSceneConstants must keep the shader's
+// spelling. Constitution principle II: none of this machinery may leave
+// ForgeBackend/Private.
+BEGIN_SRT(SceneSrt)
+    BEGIN_SRT_SET(PerFrame)
+        DECL_CBUFFER(PerFrame, CBUFFER(SceneConstants), gSceneConstants)
+    END_SRT_SET(PerFrame)
+END_SRT(SceneSrt)
+
 TinyImageFormat ToNativeFormat(GraphicsRHI::GraphicsFormat format) {
     switch (format) {
     case GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm: return TinyImageFormat_R8G8B8A8_UNORM;
@@ -195,6 +208,9 @@ public:
 
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc& desc, const void* initialData,
                                      std::size_t initialDataSize, GraphicsRHI::BufferHandle& outBuffer) override {
+        if (desc.usage == GraphicsRHI::BufferUsage::Uniform) {
+            return CreateUniformBuffer(desc, initialData, initialDataSize, outBuffer);
+        }
         if (!desc.IsValid() || !initialData || initialDataSize != desc.byteSize) {
             return GraphicsFailure("Graphics.CreateBuffer", "The vertex-buffer descriptor or initial data is invalid.");
         }
@@ -212,8 +228,92 @@ public:
         return Core::RuntimeResult::Success();
     }
 
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle buffer, const void* data,
+                                     std::size_t byteSize) override {
+        // The rejection rules live in the registry so they are testable
+        // without a live renderer; the device only performs the copy.
+        if (auto valid = resources_.ValidateBufferUpdate(buffer, data, byteSize); !valid) {
+            return valid;
+        }
+        Buffer* native = resources_.ResolveUniform(buffer, frameInFlightIndex_);
+        if (!native) {
+            return GraphicsFailure("Graphics.UpdateBuffer",
+                                   "No per-frame buffer instance exists for the current frame.");
+        }
+        // AcquireFrame already waited on this ring slot's fence, so the GPU is
+        // done reading this instance; the copy completes before return and
+        // the caller's bytes are never retained.
+        BufferUpdateDesc update = {native};
+        beginUpdateResource(&update);
+        std::memcpy(update.pMappedData, data, byteSize);
+        endUpdateResource(&update);
+        return Core::RuntimeResult::Success();
+    }
+
     void DestroyBuffer(GraphicsRHI::BufferHandle buffer) noexcept override {
-        if (Buffer* native = resources_.Remove(buffer)) { removeResource(native); }
+        ForgeResourceRegistry::RemovedBuffer removed{};
+        if (!resources_.Remove(buffer, removed)) { return; }
+        for (std::uint32_t frame = 0; frame < removed.frameCount; ++frame) {
+            if (removed.frames[frame]) { removeResource(removed.frames[frame]); }
+        }
+        if (removed.descriptorSet) { removeDescriptorSet(renderer_, removed.descriptorSet); }
+    }
+
+    // One native buffer per frame in flight, plus the descriptor set created
+    // once and filled once per frame index right here at creation -- load
+    // time, never per frame and never per draw (research R2).
+    Core::RuntimeResult CreateUniformBuffer(const GraphicsRHI::BufferDesc& desc,
+                                            const void* initialData, std::size_t initialDataSize,
+                                            GraphicsRHI::BufferHandle& outBuffer) {
+        if (!renderer_) {
+            return GraphicsFailure("Graphics.CreateBuffer",
+                                   "An initialized renderer is required for a uniform buffer.");
+        }
+        if (!desc.IsValid() || desc.memoryUsage != GraphicsRHI::MemoryUsage::CpuToGpu) {
+            return GraphicsFailure("Graphics.CreateBuffer",
+                                   "A uniform buffer requires a valid descriptor and CpuToGpu memory.");
+        }
+        if (initialData && initialDataSize != desc.byteSize) {
+            return GraphicsFailure("Graphics.CreateBuffer",
+                                   "Uniform-buffer initial data must match the declared size.");
+        }
+        Buffer* frames[kFramesInFlight] = {};
+        bool allCreated = true;
+        for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+            BufferLoadDesc load = {};
+            load.mDesc.mDescriptors = DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            load.mDesc.mMemoryUsage = RESOURCE_MEMORY_USAGE_CPU_TO_GPU;
+            load.mDesc.mFlags = BUFFER_CREATION_FLAG_PERSISTENT_MAP_BIT;
+            load.mDesc.mSize = desc.byteSize;
+            load.pData = initialData;
+            load.ppBuffer = &frames[frame];
+            addResource(&load, nullptr);
+            if (!frames[frame]) { allCreated = false; }
+        }
+        waitForAllResourceLoads();
+        if (!allCreated) {
+            for (Buffer* created : frames) {
+                if (created) { removeResource(created); }
+            }
+            return GraphicsFailure("Graphics.CreateBuffer",
+                                   "The Forge uniform-buffer allocation failed.");
+        }
+        DescriptorSet* descriptorSet = nullptr;
+        DescriptorSetDesc setDesc = SRT_SET_DESC(SceneSrt, PerFrame, kFramesInFlight, 0);
+        addDescriptorSet(renderer_, &setDesc, &descriptorSet);
+        if (!descriptorSet) {
+            for (Buffer* created : frames) { removeResource(created); }
+            return GraphicsFailure("Graphics.CreateBuffer",
+                                   "The Forge per-frame descriptor set could not be created.");
+        }
+        for (std::uint32_t frame = 0; frame < kFramesInFlight; ++frame) {
+            DescriptorData param = {};
+            param.mIndex = SRT_RES_IDX(SceneSrt, PerFrame, gSceneConstants);
+            param.ppBuffers = &frames[frame];
+            updateDescriptorSet(renderer_, frame, descriptorSet, 1, &param);
+        }
+        outBuffer = resources_.AddUniformBuffer(frames, descriptorSet, desc.byteSize);
+        return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,
@@ -244,6 +344,11 @@ public:
         rasterizer.mCullMode = CULL_MODE_NONE;
         PipelineDesc pipelineDesc = {};
         pipelineDesc.mType = PIPELINE_TYPE_GRAPHICS;
+        // Vulkan needs the PerFrame set layout declared at pipeline creation;
+        // on Direct3D 12 this expands to nothing (the shared root signature
+        // already carries it). Every engine pipeline consumes the same scene
+        // PerFrame set today; a second layout arrives with a second set.
+        PIPELINE_LAYOUT_DESC(pipelineDesc, NULL, SRT_LAYOUT_DESC(SceneSrt, PerFrame), NULL, NULL);
         auto& graphics = pipelineDesc.mGraphicsDesc;
         graphics.mPrimitiveTopo = PRIMITIVE_TOPO_TRI_LIST;
         graphics.mRenderTargetCount = 1;
@@ -273,6 +378,11 @@ public:
         }
         acquireNextImage(renderer_, swapChain_, imageAcquired_, nullptr, &imageIndex_);
         currentRingElement_ = getNextGpuCmdRingElement(&commandRing_, true, 1);
+        // Mirrors the ring's own round-robin exactly: one advance per acquire.
+        // This is the slot whose fence is waited below, so it is the only
+        // uniform-buffer instance the CPU may safely rewrite this frame.
+        frameInFlightIndex_ = acquireCount_ % kFramesInFlight;
+        ++acquireCount_;
         FenceStatus status = FENCE_STATUS_COMPLETE;
         getFenceStatus(renderer_, currentRingElement_.pFence, &status);
         if (status == FENCE_STATUS_INCOMPLETE) { waitForFences(renderer_, 1, &currentRingElement_.pFence); }
@@ -283,7 +393,8 @@ public:
         RenderTargetBarrier barrier = {currentTarget_, RESOURCE_STATE_PRESENT, RESOURCE_STATE_RENDER_TARGET};
         cmdResourceBarrier(currentCommand_, 0, nullptr, 0, nullptr, 1, &barrier);
         const auto targetHandle = GraphicsRHI::RenderTargetHandle{imageIndex_, static_cast<std::uint32_t>(surface_.generation)};
-        commandList_.Begin(currentCommand_, currentTarget_, targetHandle, surface_.width, surface_.height);
+        commandList_.Begin(currentCommand_, currentTarget_, targetHandle, surface_.width, surface_.height,
+                           frameInFlightIndex_);
         outFrame = {surface_.generation, frameNumber, &commandList_, targetHandle};
         return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
     }
@@ -334,6 +445,8 @@ private:
     Cmd* currentCommand_ = nullptr;
     RenderTarget* currentTarget_ = nullptr;
     std::uint32_t imageIndex_ = 0;
+    std::uint32_t frameInFlightIndex_ = 0;
+    std::uint64_t acquireCount_ = 0;
     GraphicsRHI::RenderSurfaceDesc surface_{};
     ForgeResourceRegistry resources_;
     ForgeCommandList commandList_;

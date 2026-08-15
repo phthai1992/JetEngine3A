@@ -1,11 +1,15 @@
 #include "EngineRuntime.h"
 
-#include "BuiltinTriangle.h"
 #include "FrameTime.h"
 #include "LifecycleTransitionTable.h"
+#include "RenderScene.h"
+#include "RenderSceneBuilder.h"
+#include "SceneRenderer.h"
+#include "ViewMatrices.h"
 #include "WorldContext.h"
 
 #include <cmath>
+#include <cstdio>
 #include <optional>
 #if JETENGINE_ENABLE_THREAD_VALIDATION
 #include <thread>
@@ -57,6 +61,10 @@ public:
         auto result = graphics_.Initialize();
         if (!result) { return RollbackFailedInitialize(result); }
         graphicsInitialized_ = true;
+        // The session's one snapshot buffer: capacity reserved to the cap
+        // here and never released, so no frame -- including the first --
+        // allocates to build the snapshot (research R6).
+        renderScene_.items.reserve(RenderCore::kMaxItems);
 
         if (!factory_) {
             return RollbackFailedInitialize(Core::RuntimeResult::Failure(
@@ -123,11 +131,11 @@ public:
         surfaceGeneration_ = surface.generation;
         surfaceState_ = SurfaceState::Loaded;
 
-        Record("BuiltinTriangle.SurfaceLoaded");
-        result = builtinTriangleLoaded_ ? builtinTriangle_.LoadSurface(surface_)
-                                        : builtinTriangle_.Initialize(graphics_, surface_);
+        Record("SceneRenderer.SurfaceLoaded");
+        result = sceneRendererLoaded_ ? sceneRenderer_.LoadSurface(surface_)
+                                      : sceneRenderer_.Initialize(graphics_, surface_);
         if (!result) { return CleanupFailure(result); }
-        builtinTriangleLoaded_ = true;
+        sceneRendererLoaded_ = true;
         (void)reason;
         Record("LoadRenderSurface.Complete");
         return Core::RuntimeResult::Success();
@@ -192,6 +200,46 @@ public:
         }
 
         EnterPhase(FramePhase::Extract);
+        {
+            // The builder lives for exactly this phase, over the session's
+            // one snapshot buffer. Begin() clears last frame's contents even
+            // when the rest of the phase is skipped, so a frame with no
+            // world -- or no resolvable viewpoint -- draws nothing rather
+            // than redrawing a stale snapshot.
+            RenderCore::RenderSceneBuilder builder(renderScene_);
+            builder.Begin();
+            if (const World::World* world = worldContext_.CurrentWorld()) {
+                const ViewpointDesc viewpoint = gameInstance_->CurrentViewpoint();
+                Record("Game.CurrentViewpoint");
+                Math::Mat4 viewpointWorld = Math::Mat4::identity();
+                // The extent is guarded before resolving -- a zero-sized
+                // extent divides to an infinite or NaN aspect -- and
+                // MakePerspective's non-finite rejection backs it up. An
+                // invalid viewpoint entity fails the placement read, leaving
+                // the identity view and an empty snapshot: a defined frame
+                // that draws nothing, never an undefined view.
+                if (surface_.HasDrawableExtent() &&
+                    world->GetWorldMatrix(viewpoint.entity, viewpointWorld)) {
+                    RenderCore::RenderView view{};
+                    view.view = RenderCore::MakeViewFromWorld(viewpointWorld);
+                    view.projection = RenderCore::MakePerspective(
+                        viewpoint.verticalFovRadians,
+                        static_cast<float>(surface_.width) / static_cast<float>(surface_.height),
+                        viewpoint.nearPlane, viewpoint.farPlane);
+                    builder.SetView(view);
+                    world->ExtractRenderScene(builder);
+                    Record("World.ExtractRenderScene");
+                    // FR-017: the drop is observable to diagnostics, not
+                    // merely queryable on the builder.
+                    char dropMessage[64] = {};
+                    (void)std::snprintf(dropMessage, sizeof(dropMessage),
+                                        "droppedItems=%llu;itemCount=%llu",
+                                        static_cast<unsigned long long>(builder.DroppedCount()),
+                                        static_cast<unsigned long long>(builder.ItemCount()));
+                    Record("Extract.DroppedItems", Core::DiagnosticOutcome::Success, dropMessage);
+                }
+            }
+        }
         Record("Extract");
 
         EnterPhase(FramePhase::Render);
@@ -206,13 +254,13 @@ public:
         if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
         Record("Graphics.AcquireFrame");
 
-        auto result = builtinTriangle_.Render(frame);
+        auto result = sceneRenderer_.Render(renderScene_, frame);
         if (!result) {
             graphics_.DiscardFrame(frame);
             ClearPhase();
             return result;
         }
-        Record("BuiltinTriangle.RenderFrame");
+        Record("SceneRenderer.RenderFrame");
 
         EnterPhase(FramePhase::Present);
         result = graphics_.SubmitFrame(frame);
@@ -260,8 +308,8 @@ public:
 
         const bool shutdown = EndsRuntimeSession(reason);
         Record("UnloadRenderSurface.Begin");
-        Record("BuiltinTriangle.SurfaceUnloading");
-        builtinTriangle_.UnloadSurface(surface_.generation);
+        Record("SceneRenderer.SurfaceUnloading");
+        sceneRenderer_.UnloadSurface(surface_.generation);
         if (!shutdown || !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
             auto result = graphics_.WaitIdle();
@@ -291,8 +339,10 @@ public:
         gameInstance_.reset();
         gameInitialized_ = false;
         if (graphicsInitialized_) {
-            builtinTriangle_.Shutdown();
-            builtinTriangleLoaded_ = false;
+            // Renderer-owned GPU resources are released strictly before the
+            // graphics device is shut down.
+            sceneRenderer_.Shutdown();
+            sceneRendererLoaded_ = false;
             Record("EngineServices.Finalize");
             graphics_.Shutdown();
             graphicsInitialized_ = false;
@@ -468,7 +518,10 @@ private:
     GameInstanceFactory factory_ = nullptr;
     GameInstancePtr gameInstance_;
     WorldContext worldContext_;
-    Private::BuiltinTriangle builtinTriangle_;
+    Renderer::SceneRenderer sceneRenderer_;
+    // The session's single snapshot buffer, refilled every frame; valid from
+    // the start of Extract to the end of Render in the same frame.
+    RenderCore::RenderScene renderScene_;
     GraphicsRHI::RenderSurfaceDesc surface_{};
     RuntimeSessionGeneration sessionGeneration_ = 0;
     std::uint64_t surfaceGeneration_ = 0;
@@ -492,7 +545,7 @@ private:
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
     bool paused_ = false;
-    bool builtinTriangleLoaded_ = false;
+    bool sceneRendererLoaded_ = false;
 };
 
 EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,

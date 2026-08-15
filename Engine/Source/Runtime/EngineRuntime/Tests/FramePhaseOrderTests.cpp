@@ -68,7 +68,8 @@ public:
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
     void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void Draw(std::uint32_t, std::uint32_t) override {}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
+    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
 };
 
 class ReadyGraphics final : public GraphicsRHI::IGraphicsDevice {
@@ -89,6 +90,10 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
+                                     std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
     Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
                                                GraphicsRHI::PipelineHandle& outPipeline) override {
         outPipeline = GraphicsRHI::PipelineHandle{1, 1};

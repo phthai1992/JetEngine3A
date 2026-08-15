@@ -1,6 +1,7 @@
 #include "World.h"
 
 #include "FrameTime.h"
+#include "RenderSceneBuilder.h"
 
 #include <cassert>
 
@@ -207,6 +208,23 @@ void World::UpdateTransforms() {
     }
 
     for (EntitySlot& slot : slots_) { slot.transform.dirty = false; }
+}
+
+void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
+    for (std::uint32_t index = 0; index < slots_.size(); ++index) {
+        const EntitySlot& slot = slots_[index];
+        if (!slot.alive || !slot.drawable) { continue; }
+        // Index in the low 32 bits, generation in the high 32 (research R5).
+        // The world tag is dropped: a snapshot never spans two Worlds. The
+        // value is opaque and one-way -- no inverse exists, and none may be
+        // added, because resolving an item back to an entity is exactly what
+        // the value-snapshot rule forbids.
+        const std::uint64_t objectId =
+            (static_cast<std::uint64_t>(slot.generation) << 32U) | index;
+        // Past the cap AddItem appends nothing and counts the drop; the loop
+        // keeps offering the remainder so the count is the true excess.
+        (void)builder.AddItem(objectId, slot.transform.world);
+    }
 }
 
 std::size_t World::AliveEntityCount() const noexcept {

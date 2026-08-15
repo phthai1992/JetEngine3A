@@ -59,6 +59,10 @@ enum class GraphicsFormat : std::uint8_t {
 
 enum class BufferUsage : std::uint8_t {
     Vertex,
+    // Bound through ICommandList::BindConstantBuffer; per-frame contents are
+    // replaced through IGraphicsDevice::UpdateBuffer, which requires
+    // MemoryUsage::CpuToGpu.
+    Uniform,
 };
 
 enum class MemoryUsage : std::uint8_t {

@@ -92,7 +92,9 @@
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
             )
+            References = @('RenderCore')
             UsesFoundationMath = $true
         }
         @{
@@ -101,17 +103,18 @@
             Sources = @(
                 'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
                 'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
-                'Engine/Source/Runtime/EngineRuntime/Private/BuiltinTriangle.cpp'
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
+                'Engine/Source/Runtime/Renderer/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Engine/Source/Runtime/EngineRuntime/Private'
             )
-            References = @('JetEngineCore'; 'World')
+            References = @('JetEngineCore'; 'World'; 'RenderCore'; 'Renderer')
             UsesFoundationMath = $true
         }
         @{
@@ -130,7 +133,10 @@
         @{
             Name = 'Renderer'
             Type = 'StaticLibrary'
-            Sources = @()
+            Sources = @(
+                'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'
+            )
+            References = @('RenderCore')
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
@@ -185,7 +191,7 @@
             Name = 'JetEngineWorldTests'
             Type = 'NativeExecutable'
             OutputName = 'JetEngineWorldTests'
-            # The same six sources the Windows WorldTests target compiles, so
+            # The same sources the Windows WorldTests target compiles, so
             # the two platforms measure identical behaviour rather than two
             # separately-drifting suites (research R11, SC-002).
             Sources = @(
@@ -195,15 +201,17 @@
                 'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
                 'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                 'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
             )
             Includes = @(
                 'Engine/Tests'
                 'Engine/Source/Runtime/Core/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
+                'Engine/Source/Runtime/RenderCore/Public'
             )
-            AllowedReferences = @('JetEngineCore'; 'World')
-            References = @('JetEngineCore'; 'World')
+            AllowedReferences = @('JetEngineCore'; 'World'; 'RenderCore')
+            References = @('JetEngineCore'; 'World'; 'RenderCore')
             StableOutputKey = 'WorldTests'
             UsesFoundationMath = $true
         }
@@ -236,8 +244,10 @@
             Name = 'RendererTests'
             Type = 'NativeExecutable'
             OutputName = 'RendererTests'
+            # The same test sources the Windows RendererTests target compiles.
             Sources = @(
                 'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/Renderer/Tests/SceneRendererTests.cpp'
             )
             Includes = @(
                 'Engine/Tests'
@@ -247,7 +257,7 @@
                 'Engine/Source/Runtime/Renderer/Public'
             )
             AllowedReferences = @('JetEngineCore'; 'RenderCore'; 'Renderer')
-            References = @('JetEngineCore')
+            References = @('JetEngineCore'; 'RenderCore'; 'Renderer')
             StableOutputKey = 'RendererTests'
             UsesFoundationMath = $true
         }
