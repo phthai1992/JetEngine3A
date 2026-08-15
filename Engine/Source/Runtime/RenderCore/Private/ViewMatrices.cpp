@@ -21,14 +21,16 @@ Math::Mat4 MakePerspective(float verticalFovRadians, float aspectRatio, float ne
         !std::isfinite(farPlane) || nearPlane >= farPlane) {
         return Math::Mat4::identity();
     }
-    // The pinned foundation's perspectiveLH takes a horizontal field of view
-    // and the inverse (height-over-width) aspect; USE_VERTICAL_FIELD_OF_VIEW
-    // is 0 in the pinned revision. The conversion is pinned by
-    // ViewMatrixConventionTests rather than trusted (research R1).
+    // The pinned foundation's perspectiveLH_ReverseZ takes a horizontal field
+    // of view and the inverse (height-over-width) aspect, exactly as
+    // perspectiveLH does; USE_VERTICAL_FIELD_OF_VIEW is 0 in the pinned
+    // revision. The conversion is pinned by ViewMatrixConventionTests rather
+    // than trusted (research R1), and reverse-Z touches only the two Z-column
+    // cells, so the conversion is untouched by the switch.
     const float horizontalFovRadians =
         2.0F * std::atan(std::tan(verticalFovRadians * 0.5F) * aspectRatio);
-    return Math::Mat4::perspectiveLH(horizontalFovRadians, 1.0F / aspectRatio, nearPlane,
-                                     farPlane);
+    return Math::Mat4::perspectiveLH_ReverseZ(horizontalFovRadians, 1.0F / aspectRatio, nearPlane,
+                                              farPlane);
 }
 
 } // namespace JetEngine::RenderCore

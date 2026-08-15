@@ -114,6 +114,15 @@ struct GraphicsPipelineDesc final {
     std::array<VertexAttributeDesc, MaxVertexAttributes> vertexAttributes{};
     std::uint32_t vertexAttributeCount = 0;
 
+    // Both default false, so every existing description stays valid and
+    // colour-only. The compare function is not public: it belongs to the
+    // engine's depth convention, not to a pipeline, and no consumer may select
+    // or observe it.
+    bool depthTest = false;  // compare fragments against the surface depth buffer
+    bool depthWrite = false; // record this pipeline's depth
+
+    // Unchanged: the depth flags are optional, so a both-false description is
+    // exactly a valid description of today.
     [[nodiscard]] bool IsValid() const noexcept {
         return !vertexShader.empty() && !fragmentShader.empty() &&
                colorFormat != GraphicsFormat::Unknown && vertexStride > 0 &&

@@ -24,7 +24,9 @@ void ForgeCommandList::SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTar
 }
 
 void ForgeCommandList::ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
-                                         const GraphicsRHI::Color& color) {
+                                         const GraphicsRHI::Color& color,
+                                         GraphicsRHI::RenderTargetHandle depthTarget) {
+    (void)depthTarget;
     if (!command_ || renderTarget != targetHandle_) { return; }
     BindRenderTargetsDesc binding = {};
     binding.mRenderTargetCount = 1;

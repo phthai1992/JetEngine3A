@@ -63,6 +63,10 @@ public:
             outFrame.frameNumber = frameNumber;
             outFrame.commandList = &commandList_;
             outFrame.renderTarget = GraphicsRHI::RenderTargetHandle{1, 1};
+            // depthTarget is deliberately left invalid: a device with no
+            // rendering has no depth resource to lend, and a frame without one
+            // is a valid frame that skips every depth behaviour. The
+            // colour-only path is the feature being stood in for, not a gap.
             return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
         case GraphicsRHI::FrameAcquireStatus::Failed:
             return {GraphicsRHI::FrameAcquireStatus::Failed,
@@ -84,7 +88,8 @@ private:
     class NoopCommandList final : public GraphicsRHI::ICommandList {
     public:
         void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-        void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
+        void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
+                               GraphicsRHI::RenderTargetHandle) override {}
         void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
         void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
         void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}

@@ -18,6 +18,14 @@ struct FrameContext final {
     ICommandList* commandList = nullptr;
     RenderTargetHandle renderTarget{};
 
+    // Borrowed on exactly renderTarget's terms: owned by the device with the
+    // surface generation, valid until the frame is submitted/discarded or the
+    // generation is unloaded, never destroyed by a renderer. Invalid means this
+    // frame has no depth resource: every depth behaviour is skipped and the
+    // frame is still valid -- the headless double's deliberate state.
+    RenderTargetHandle depthTarget{};
+
+    // Unchanged: a depth-less frame is a valid frame.
     [[nodiscard]] bool IsValid() const noexcept {
         return surfaceGeneration > 0 && commandList != nullptr && renderTarget.IsValid();
     }
@@ -27,6 +35,7 @@ struct FrameContext final {
         frameNumber = 0;
         commandList = nullptr;
         renderTarget = {};
+        depthTarget = {};
     }
 };
 

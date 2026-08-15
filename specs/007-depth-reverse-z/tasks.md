@@ -32,7 +32,7 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **Purpose**: There is nothing to set up — recorded so its absence is read as deliberate, not as an oversight.
 
-- [ ] T001 Regenerate the Windows solution with `Scripts/Build/Windows/GenerateJetEngineSolution.ps1` and confirm the target list is unchanged — this feature adds no module, no test target, and no manifest entry (Constitution VII guard)
+- [X] T001 Regenerate the Windows solution with `Scripts/Build/Windows/GenerateJetEngineSolution.ps1` and confirm the target list is unchanged — this feature adds no module, no test target, and no manifest entry (Constitution VII guard)
 
 ---
 
@@ -42,11 +42,11 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 **⚠️ Recompute expectations from research R1's algebra — never by running the function and pasting its output.**
 
-- [ ] T002 Switch `MakePerspective` from `perspectiveLH` to `perspectiveLH_ReverseZ` in `Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp`, keeping the signature, the R1 vertical-FOV/inverse-aspect conversion, and every rejection rule byte-identical; update the function comment in `Public/ViewMatrices.h` to the contract wording (near → 1, far → 0, precision-at-distance rationale)
-- [ ] T003 Recompute every hand-computed expectation in `Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp` from the research R1 algebra — only the two Z-column cells change from the 006 values, and the test asserts that X/Y framing cells are identical to before — and add the **projection convention pin**: a point at the near plane projects to NDC depth 1 and a point at the far plane to NDC depth 0, asserted through the matrix (research R5 half 1)
-- [ ] T004 Run `RenderCoreTests` on Windows in Debug, Release, and Automation
-- [ ] T005 Widen the public contract per [contracts/depth-boundary-contract.md](contracts/depth-boundary-contract.md): add the borrowed `depthTarget` handle to `Engine/Source/Runtime/GraphicsRHI/Public/FrameContext.h` with `IsValid()` unchanged, add the defaulted depth parameter to `ClearRenderTarget` in `Public/ICommandList.h` with the fixed-clear-value comment, and add `depthTest`/`depthWrite` (both `false`) to `GraphicsPipelineDesc` in `Public/GraphicsTypes.h` with `IsValid()` unchanged
-- [ ] T006 Update all seven `ICommandList` implementations to the new `ClearRenderTarget` signature per the research R4 table — `ForgeBackend/Private/ForgeCommandList.{h,cpp}` (signature only in this task; translation is T008), `Engine/Tests/NullGraphicsDevice.h`, `Renderer/Tests/SceneRendererTests.cpp`, and the four doubles in `EngineRuntime/Tests/{FramePhaseOrderTests,LifecycleObserverTests,RenderSurfaceLifecycleTests,RenderExtractionTests}.cpp` — then run every existing test executable on Windows: zero behavioural delta is the assertion, because the defaults make this change invisible
+- [X] T002 Switch `MakePerspective` from `perspectiveLH` to `perspectiveLH_ReverseZ` in `Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp`, keeping the signature, the R1 vertical-FOV/inverse-aspect conversion, and every rejection rule byte-identical; update the function comment in `Public/ViewMatrices.h` to the contract wording (near → 1, far → 0, precision-at-distance rationale)
+- [X] T003 Recompute every hand-computed expectation in `Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp` from the research R1 algebra — only the two Z-column cells change from the 006 values, and the test asserts that X/Y framing cells are identical to before — and add the **projection convention pin**: a point at the near plane projects to NDC depth 1 and a point at the far plane to NDC depth 0, asserted through the matrix (research R5 half 1)
+- [X] T004 Run `RenderCoreTests` on Windows in Debug, Release, and Automation
+- [X] T005 Widen the public contract per [contracts/depth-boundary-contract.md](contracts/depth-boundary-contract.md): add the borrowed `depthTarget` handle to `Engine/Source/Runtime/GraphicsRHI/Public/FrameContext.h` with `IsValid()` unchanged, add the defaulted depth parameter to `ClearRenderTarget` in `Public/ICommandList.h` with the fixed-clear-value comment, and add `depthTest`/`depthWrite` (both `false`) to `GraphicsPipelineDesc` in `Public/GraphicsTypes.h` with `IsValid()` unchanged
+- [X] T006 Update all seven `ICommandList` implementations to the new `ClearRenderTarget` signature per the research R4 table — `ForgeBackend/Private/ForgeCommandList.{h,cpp}` (signature only in this task; translation is T008), `Engine/Tests/NullGraphicsDevice.h`, `Renderer/Tests/SceneRendererTests.cpp`, and the four doubles in `EngineRuntime/Tests/{FramePhaseOrderTests,LifecycleObserverTests,RenderSurfaceLifecycleTests,RenderExtractionTests}.cpp` — then run every existing test executable on Windows: zero behavioural delta is the assertion, because the defaults make this change invisible
 
 **Checkpoint**: The projection maps near → 1 / far → 0 and is pinned; the contract carries depth; nothing else has changed and every 006 test still passes.
 

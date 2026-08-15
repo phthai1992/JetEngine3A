@@ -20,7 +20,8 @@ public:
 
     void SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget) override;
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
-                           const GraphicsRHI::Color& color) override;
+                           const GraphicsRHI::Color& color,
+                           GraphicsRHI::RenderTargetHandle depthTarget) override;
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle pipeline) override;
     void BindVertexBuffer(GraphicsRHI::BufferHandle buffer, std::uint32_t stride,
                           std::uint64_t byteOffset) override;

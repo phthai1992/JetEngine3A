@@ -53,7 +53,8 @@ std::size_t DiagnosticIndex(const Core::DiagnosticRecorder& diagnostics, const c
 class ObserverCommandList final : public GraphicsRHI::ICommandList {
 public:
     void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&) override {}
+    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
+                           GraphicsRHI::RenderTargetHandle) override {}
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
     void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
     void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}

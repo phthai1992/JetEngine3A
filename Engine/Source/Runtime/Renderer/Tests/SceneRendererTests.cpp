@@ -42,6 +42,8 @@ struct CommandRecord final {
     std::uint32_t vertexCount{0};
     std::uint32_t firstVertex{0};
     std::uint32_t instanceCount{0};
+    // The depth handle the clear carried. Invalid unless the frame lent one.
+    GraphicsRHI::RenderTargetHandle depthTarget{};
 };
 
 class RecordingCommandList final : public GraphicsRHI::ICommandList {
@@ -50,8 +52,11 @@ public:
         records.push_back({RecordedCommand::SetRenderTarget, renderTarget});
     }
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
-                           const GraphicsRHI::Color&) override {
-        records.push_back({RecordedCommand::ClearRenderTarget, renderTarget});
+                           const GraphicsRHI::Color&,
+                           GraphicsRHI::RenderTargetHandle depthTarget) override {
+        CommandRecord record{RecordedCommand::ClearRenderTarget, renderTarget};
+        record.depthTarget = depthTarget;
+        records.push_back(record);
     }
     void BindGraphicsPipeline(GraphicsRHI::PipelineHandle pipeline) override {
         CommandRecord record{RecordedCommand::BindGraphicsPipeline};
