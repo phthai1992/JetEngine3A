@@ -1,6 +1,7 @@
 #include "TestFramework.h"
 
 #include "ForgeCommandList.h"
+#include "ForgeDepthConvention.h"
 #include "ForgeGraphicsDevice.h"
 #include "ForgeResourceRegistry.h"
 
@@ -146,6 +147,135 @@ JET_TEST("Command-list binds outside a frame lease record nothing and never cras
     commandList.Draw(3, 0, 2);
     commandList.Draw(3, 0, 0);
     commandList.SetRenderTarget(GraphicsRHI::RenderTargetHandle{1, 1});
+}
+
+// The comparison half of the convention pin (research R5). These values are
+// private on purpose -- no public type can name or select them -- so this
+// target, which can see inside ForgeBackend/Private, is the one place they can
+// be asserted. If the compare flips to LessEqual or the clear stops being the
+// far value while the projection stays reverse-Z, the far item wins every
+// overlap on screen; this test fails first, and by name.
+JET_TEST("An opted-in pipeline compares GreaterEqual and depth clears to the far value 0") {
+    GraphicsRHI::GraphicsPipelineDesc opted{};
+    opted.depthTest = true;
+    opted.depthWrite = true;
+
+    PipelineDesc pipelineDesc = {};
+    pipelineDesc.mType = PIPELINE_TYPE_GRAPHICS;
+    DepthStateDesc depthState = {};
+    ForgeBackend::Private::ApplyDepthConvention(opted, pipelineDesc.mGraphicsDesc, depthState);
+
+    JET_CHECK(pipelineDesc.mGraphicsDesc.pDepthState == &depthState);
+    JET_CHECK(depthState.mDepthFunc == CMP_GEQUAL);
+    JET_CHECK(depthState.mDepthTest);
+    JET_CHECK(depthState.mDepthWrite);
+    // The depth attachment's format is the pipeline's too, or the pipeline
+    // cannot be used with the surface's depth target at all.
+    JET_CHECK(pipelineDesc.mGraphicsDesc.mDepthStencilFormat ==
+              ForgeBackend::Private::kDepthFormat);
+    // Nothing else about the pipeline moved: stencil stays off.
+    JET_CHECK(!depthState.mStencilTest);
+
+    // Test alone and write alone each reach the pipeline as asked, still under
+    // the one compare function.
+    GraphicsRHI::GraphicsPipelineDesc testOnly{};
+    testOnly.depthTest = true;
+    ForgeBackend::Private::ApplyDepthConvention(testOnly, pipelineDesc.mGraphicsDesc, depthState);
+    JET_CHECK(depthState.mDepthTest);
+    JET_CHECK(!depthState.mDepthWrite);
+    JET_CHECK(depthState.mDepthFunc == CMP_GEQUAL);
+
+    // The clear side of the same convention: the value the bind translation
+    // writes is the reverse-Z far plane, 0, and it is not a caller's to choose.
+    auto* fakeDepth = reinterpret_cast<RenderTarget*>(0x50);
+    BindRenderTargetsDesc binding = {};
+    ForgeBackend::Private::ApplyDepthBinding(binding, fakeDepth, LOAD_ACTION_CLEAR);
+    JET_CHECK(binding.mDepthStencil.pDepthStencil == fakeDepth);
+    JET_CHECK(binding.mDepthStencil.mLoadAction == LOAD_ACTION_CLEAR);
+    JET_CHECK(binding.mDepthStencil.mOverrideClearValue == 1);
+    JET_CHECK(binding.mDepthStencil.mClearValue.depth == 0.0F);
+    JET_CHECK(ForgeBackend::Private::kDepthClearValue == 0.0F);
+
+    // Binding, as opposed to clearing, keeps what is already there.
+    BindRenderTargetsDesc loadBinding = {};
+    ForgeBackend::Private::ApplyDepthBinding(loadBinding, fakeDepth, LOAD_ACTION_LOAD);
+    JET_CHECK(loadBinding.mDepthStencil.mLoadAction == LOAD_ACTION_LOAD);
+}
+
+JET_TEST("A colour-only pipeline and a depth-less frame produce exactly today's descriptions") {
+    // Both booleans false is every description written before this feature.
+    // Such a pipeline must come out byte-for-byte as it did: no depth state
+    // borrowed, no depth format declared.
+    const GraphicsRHI::GraphicsPipelineDesc colourOnly{};
+    JET_CHECK(!colourOnly.depthTest);
+    JET_CHECK(!colourOnly.depthWrite);
+
+    PipelineDesc pipelineDesc = {};
+    pipelineDesc.mType = PIPELINE_TYPE_GRAPHICS;
+    DepthStateDesc depthState = {};
+    ForgeBackend::Private::ApplyDepthConvention(colourOnly, pipelineDesc.mGraphicsDesc, depthState);
+
+    JET_CHECK(pipelineDesc.mGraphicsDesc.pDepthState == nullptr);
+    JET_CHECK(pipelineDesc.mGraphicsDesc.mDepthStencilFormat == TinyImageFormat_UNDEFINED);
+
+    // A frame carrying no depth target leaves the binding's depth half exactly
+    // as a zeroed binding: the headless colour-only path, unchanged.
+    BindRenderTargetsDesc binding = {};
+    ForgeBackend::Private::ApplyDepthBinding(binding, nullptr, LOAD_ACTION_CLEAR);
+    JET_CHECK(binding.mDepthStencil.pDepthStencil == nullptr);
+    JET_CHECK(binding.mDepthStencil.mOverrideClearValue == 0);
+}
+
+JET_TEST("One depth target lives per surface generation and is destroyed with it") {
+    // The accounting the reload gate's "at most one surface's resources live"
+    // assertion rests on (research risk 1). Natives are stored opaquely and
+    // never dereferenced, so placeholder pointers exercise it without a
+    // renderer.
+    ForgeBackend::Private::ForgeSurfaceDepthTargets targets;
+    auto* first = reinterpret_cast<RenderTarget*>(0x60);
+    auto* second = reinterpret_cast<RenderTarget*>(0x70);
+
+    JET_CHECK(targets.LiveCount() == 0);
+    JET_CHECK(targets.Target() == nullptr);
+    JET_CHECK(!targets.Handle().IsValid());
+
+    JET_CHECK(targets.Track(7, first));
+    JET_CHECK(targets.LiveCount() == 1);
+    JET_CHECK(targets.Target() == first);
+    JET_CHECK(targets.Generation() == 7);
+
+    // The handle carries the surface generation, exactly as the colour handle
+    // does, so a stale frame is rejected on both alike -- and takes an index
+    // no swapchain image count can reach, so the two namespaces cannot collide.
+    JET_CHECK(targets.Handle().IsValid());
+    JET_CHECK(targets.Handle().Generation() == 7);
+    JET_CHECK(targets.Handle().Index() == ForgeBackend::Private::kDepthTargetIndex);
+    JET_CHECK(targets.Handle().Index() != 0);
+    JET_CHECK(targets.Handle().Index() != 1);
+
+    // A second generation's target may not be tracked while one is live: that
+    // is the leak across surface recreation, refused rather than accumulated.
+    JET_CHECK(!targets.Track(8, second));
+    JET_CHECK(targets.LiveCount() == 1);
+    JET_CHECK(targets.Target() == first);
+
+    // A stale unload destroys nothing.
+    JET_CHECK(targets.Untrack(6) == nullptr);
+    JET_CHECK(targets.LiveCount() == 1);
+
+    // The live generation's unload hands the native back exactly once.
+    JET_CHECK(targets.Untrack(7) == first);
+    JET_CHECK(targets.LiveCount() == 0);
+    JET_CHECK(targets.Untrack(7) == nullptr);
+    JET_CHECK(!targets.Handle().IsValid());
+
+    // The next generation may then take its place, and teardown releases
+    // whatever is live without needing to name a generation.
+    JET_CHECK(targets.Track(8, second));
+    JET_CHECK(targets.Handle().Generation() == 8);
+    JET_CHECK(targets.ReleaseAny() == second);
+    JET_CHECK(targets.LiveCount() == 0);
+    JET_CHECK(targets.ReleaseAny() == nullptr);
 }
 
 } // namespace

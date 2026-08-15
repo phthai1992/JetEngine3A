@@ -1,23 +1,33 @@
 #include "ForgeCommandList.h"
 
+#include "ForgeDepthConvention.h"
+
 #include "Common_3/Graphics/Interfaces/IGraphics.h"
 
 namespace JetEngine::ForgeBackend::Private {
 
 void ForgeCommandList::Begin(Cmd* command, RenderTarget* target, GraphicsRHI::RenderTargetHandle handle,
-                             std::uint32_t width, std::uint32_t height,
-                             std::uint32_t frameIndex) noexcept {
+                             RenderTarget* depthTarget,
+                             GraphicsRHI::RenderTargetHandle depthHandle, std::uint32_t width,
+                             std::uint32_t height, std::uint32_t frameIndex) noexcept {
     command_ = command; target_ = target; targetHandle_ = handle; width_ = width; height_ = height;
     frameIndex_ = frameIndex;
+    depthTarget_ = depthTarget; depthHandle_ = depthHandle;
 }
 
-void ForgeCommandList::End() noexcept { command_ = nullptr; target_ = nullptr; targetHandle_ = {}; }
+void ForgeCommandList::End() noexcept {
+    command_ = nullptr; target_ = nullptr; targetHandle_ = {};
+    depthTarget_ = nullptr; depthHandle_ = {};
+}
 
 void ForgeCommandList::SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget) {
     if (!command_ || renderTarget != targetHandle_) { return; }
     BindRenderTargetsDesc binding = {};
     binding.mRenderTargetCount = 1;
     binding.mRenderTargets[0] = {target_, LOAD_ACTION_LOAD};
+    // Depth joins the bind whenever this frame carries one, keeping whatever
+    // is already there; a frame without depth binds exactly as it does today.
+    ApplyDepthBinding(binding, depthTarget_, LOAD_ACTION_LOAD);
     cmdBindRenderTargets(command_, &binding);
     cmdSetViewport(command_, 0.0F, 0.0F, static_cast<float>(width_), static_cast<float>(height_), 0.0F, 1.0F);
     cmdSetScissor(command_, 0, 0, width_, height_);
@@ -26,7 +36,6 @@ void ForgeCommandList::SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTar
 void ForgeCommandList::ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
                                          const GraphicsRHI::Color& color,
                                          GraphicsRHI::RenderTargetHandle depthTarget) {
-    (void)depthTarget;
     if (!command_ || renderTarget != targetHandle_) { return; }
     BindRenderTargetsDesc binding = {};
     binding.mRenderTargetCount = 1;
@@ -36,6 +45,13 @@ void ForgeCommandList::ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderT
     binding.mRenderTargets[0].mClearValue.g = color.green;
     binding.mRenderTargets[0].mClearValue.b = color.blue;
     binding.mRenderTargets[0].mClearValue.a = color.alpha;
+    // Depth clears with colour only when the caller passed this frame's own
+    // depth handle; its value is the convention's, never the caller's. Any
+    // other handle -- an invalid one above all -- is exactly today's
+    // colour-only clear.
+    if (depthTarget.IsValid() && depthTarget == depthHandle_) {
+        ApplyDepthBinding(binding, depthTarget_, LOAD_ACTION_CLEAR);
+    }
     cmdBindRenderTargets(command_, &binding);
     cmdSetViewport(command_, 0.0F, 0.0F, static_cast<float>(width_), static_cast<float>(height_), 0.0F, 1.0F);
     cmdSetScissor(command_, 0, 0, width_, height_);

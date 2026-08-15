@@ -76,6 +76,12 @@ Core::RuntimeResult SceneRenderer::LoadSurface(const GraphicsRHI::RenderSurfaceD
         1, GraphicsRHI::GraphicsFormat::R32G32B32Float,
         static_cast<std::uint32_t>(sizeof(float) * 2)};
     pipelineDesc.vertexAttributeCount = 2;
+    // Opaque scene items resolve by distance, not by description order: this
+    // pipeline both compares against and records depth. The compare function
+    // belongs to the engine's depth convention and is deliberately not
+    // something a pipeline description can name.
+    pipelineDesc.depthTest = true;
+    pipelineDesc.depthWrite = true;
     auto result = device_->CreateGraphicsPipeline(pipelineDesc, pipeline_);
     if (result) { surfaceGeneration_ = surface.generation; }
     return result;
@@ -94,7 +100,10 @@ Core::RuntimeResult SceneRenderer::Render(const RenderCore::RenderScene& scene,
                                             "Renderer.SceneRenderer.Render",
                                             "Frame and pipeline surface generations must match.");
     }
-    frame.commandList->ClearRenderTarget(frame.renderTarget, ClearColor);
+    // Colour and depth clear together, in the one bind the render pass already
+    // needs. A frame that lends no depth target -- the headless host's -- clears
+    // exactly as it did before.
+    frame.commandList->ClearRenderTarget(frame.renderTarget, ClearColor, frame.depthTarget);
 
     // An empty snapshot -- no drawable entities, or a frame whose viewpoint
     // could not be resolved -- clears and draws nothing, by contract.

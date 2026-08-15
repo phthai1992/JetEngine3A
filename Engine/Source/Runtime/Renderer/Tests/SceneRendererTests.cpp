@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 // US1: the renderer track. A snapshot of N items becomes exactly one
@@ -182,6 +183,25 @@ Math::Mat4 MakeTranslation(float x, float y, float z) {
     return Math::Mat4::translation(Math::Vec3(x, y, z));
 }
 
+// Two records are the same recorded command when every field the backend would
+// act on matches -- the command itself, the handles it names, and the counts it
+// carries.
+bool SameCommand(const CommandRecord& left, const CommandRecord& right) {
+    return left.command == right.command && left.renderTarget == right.renderTarget &&
+           left.depthTarget == right.depthTarget && left.pipeline == right.pipeline &&
+           left.buffer == right.buffer && left.stride == right.stride &&
+           left.vertexCount == right.vertexCount && left.firstVertex == right.firstVertex &&
+           left.instanceCount == right.instanceCount;
+}
+
+bool SameStream(const std::vector<CommandRecord>& left, const std::vector<CommandRecord>& right) {
+    if (left.size() != right.size()) { return false; }
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        if (!SameCommand(left[index], right[index])) { return false; }
+    }
+    return true;
+}
+
 } // namespace
 
 JET_TEST("Two items produce one update, one constant bind, one pipeline bind, one vertex bind, "
@@ -269,6 +289,92 @@ JET_TEST("An empty snapshot clears the target and records no draw, update, or bi
     JET_CHECK(commandList.Count(RecordedCommand::Draw) == 0);
     JET_CHECK(commandList.Count(RecordedCommand::BindConstantBuffer) == 0);
     JET_CHECK(graphics.updateCalls == 0);
+
+    renderer.Shutdown();
+}
+
+// The pair half of the convention pin, headless (research R5). Two items at
+// different view depths, described in both orders: what is recorded must not
+// depend on the order they were described in, because distance decides the
+// overlap on the device and nothing in this layer sorts. The clear must carry
+// the frame's depth target, or nothing resets the buffer between frames and
+// the second frame resolves against the first one's depths.
+JET_TEST("The same two items at different depths record the same stream in either order") {
+    // Overlapping in X and Y, four units apart in depth: the near item is the
+    // one at z = 3. Which of the two is described first is the only difference
+    // between the runs below.
+    const Math::Mat4 nearItem = MakeTranslation(0.25f, -0.10f, 3.0f);
+    const Math::Mat4 farItem = MakeTranslation(0.20f, -0.05f, 7.0f);
+    const GraphicsRHI::RenderTargetHandle colourTarget{3, 1};
+    const GraphicsRHI::RenderTargetHandle depthTarget{0x8000'0000, 1};
+
+    auto record = [&](bool nearFirst, std::vector<std::uint8_t>& outConstants) {
+        auto graphics = std::make_unique<RecordingGraphicsDevice>();
+        Renderer::SceneRenderer renderer;
+        JET_CHECK(renderer.Initialize(*graphics, UsableSurface()));
+        // The renderer opted into both halves of the depth behaviour; the
+        // compare function is not its to choose and appears nowhere here.
+        JET_CHECK(graphics->pipelineDesc.depthTest);
+        JET_CHECK(graphics->pipelineDesc.depthWrite);
+
+        RenderCore::RenderScene scene;
+        RenderCore::RenderSceneBuilder builder(scene);
+        builder.Begin();
+        RenderCore::RenderView view{};
+        builder.SetView(view);
+        JET_CHECK(builder.AddItem(1, nearFirst ? nearItem : farItem));
+        JET_CHECK(builder.AddItem(2, nearFirst ? farItem : nearItem));
+
+        RecordingCommandList commandList;
+        GraphicsRHI::FrameContext frame{1, 1, &commandList, colourTarget, depthTarget};
+        JET_CHECK(renderer.Render(scene, frame));
+        outConstants = graphics->lastUpdate;
+        renderer.Shutdown();
+        return commandList.records;
+    };
+
+    std::vector<std::uint8_t> nearFirstConstants;
+    std::vector<std::uint8_t> farFirstConstants;
+    const std::vector<CommandRecord> nearFirstStream = record(true, nearFirstConstants);
+    const std::vector<CommandRecord> farFirstStream = record(false, farFirstConstants);
+
+    JET_CHECK(!nearFirstStream.empty());
+    JET_CHECK(SameStream(nearFirstStream, farFirstStream));
+
+    // The clear carries this frame's depth target, so colour and depth are
+    // reset together -- and a frame that lends no depth handle still clears.
+    const CommandRecord& clear = nearFirstStream.front();
+    JET_CHECK(clear.command == RecordedCommand::ClearRenderTarget);
+    JET_CHECK(clear.renderTarget == colourTarget);
+    JET_CHECK(clear.depthTarget == depthTarget);
+
+    // Both items reached the GPU in both runs; only which slot each landed in
+    // changed. That is the whole of the difference the description order makes.
+    CheckScalar(BlobElem(nearFirstConstants, 1, 3, 2), 3.0f);
+    CheckScalar(BlobElem(nearFirstConstants, 2, 3, 2), 7.0f);
+    CheckScalar(BlobElem(farFirstConstants, 1, 3, 2), 7.0f);
+    CheckScalar(BlobElem(farFirstConstants, 2, 3, 2), 3.0f);
+}
+
+JET_TEST("A depth-less frame clears colour only, and the clear says so") {
+    RecordingGraphicsDevice graphics;
+    Renderer::SceneRenderer renderer;
+    JET_CHECK(renderer.Initialize(graphics, UsableSurface()));
+
+    RenderCore::RenderScene scene;
+    RenderCore::RenderSceneBuilder builder(scene);
+    builder.Begin();
+
+    RecordingCommandList commandList;
+    // A frame with no depth resource -- the headless device's deliberate
+    // state -- is a valid frame that renders, and its clear carries no depth.
+    GraphicsRHI::FrameContext frame{1, 1, &commandList, GraphicsRHI::RenderTargetHandle{3, 1}};
+    JET_CHECK(frame.IsValid());
+    JET_CHECK(!frame.depthTarget.IsValid());
+    JET_CHECK(renderer.Render(scene, frame));
+
+    JET_CHECK(commandList.Count(RecordedCommand::ClearRenderTarget) == 1);
+    JET_CHECK(!commandList.records.front().depthTarget.IsValid());
 
     renderer.Shutdown();
 }
