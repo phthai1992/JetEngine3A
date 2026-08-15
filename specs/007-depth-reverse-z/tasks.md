@@ -114,10 +114,10 @@ Native engine modules under `Engine/Source/Runtime/<Module>/{Public,Private,Test
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T023 Perform quickstart step 5's mutation demonstration during review: flip the projection half alone and watch T003's pin fail; flip the comparison half alone and watch T010's pin fail; revert both and record the demonstration in the review notes — this is SC-007 and nothing from it ships
-- [ ] T024 [P] Update `Engine/Source/Runtime/RenderCore/README.md`, `Engine/Source/Runtime/Renderer/README.md`, and `Engine/Source/Runtime/GraphicsRHI/README.md`: the convention's two homes, the borrowed depth handle's terms, the two opt-in booleans, and the quickstart step-8 absence check as a `GraphicsRHI` review note (moved here from T015); update `Docs/Architecture/02-module-map.md` maturity notes if they name colour-only rendering
-- [ ] T025 Run every architecture gate — `verify-world-vocabulary.ps1`, `verify-foundation-boundary.ps1 -RequireProductionEntry`, `verify-forge-math-governance.ps1`, `verify-generated-output.ps1` — plus every test executable in all three Windows configurations and both Android configurations
-- [ ] T026 Write `specs/007-depth-reverse-z/closure.md` recording what shipped, the mutation demonstration, and any Android leg that could not run on ARM silicon as **deferred**, never as passed
+- [X] T023 Perform quickstart step 5's mutation demonstration during review: flip the projection half alone and watch T003's pin fail; flip the comparison half alone and watch T010's pin fail; revert both and record the demonstration in the review notes — this is SC-007 and nothing from it ships
+- [X] T024 [P] Update `Engine/Source/Runtime/RenderCore/README.md`, `Engine/Source/Runtime/Renderer/README.md`, and `Engine/Source/Runtime/GraphicsRHI/README.md`: the convention's two homes, the borrowed depth handle's terms, the two opt-in booleans, and the quickstart step-8 absence check as a `GraphicsRHI` review note (moved here from T015); update `Docs/Architecture/02-module-map.md` maturity notes if they name colour-only rendering
+- [X] T025 Run every architecture gate — `verify-world-vocabulary.ps1`, `verify-foundation-boundary.ps1 -RequireProductionEntry`, `verify-forge-math-governance.ps1`, `verify-generated-output.ps1` — plus every test executable in all three Windows configurations and both Android configurations
+- [X] T026 Write `specs/007-depth-reverse-z/closure.md` recording what shipped, the mutation demonstration, and any Android leg that could not run on ARM silicon as **deferred**, never as passed
 
 ---
 
