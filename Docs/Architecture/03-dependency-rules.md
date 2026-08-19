@@ -4,7 +4,7 @@
 
 - Maturity: required rules
 - Scope: all source modules
-- Last reviewed: 2026-08-15
+- Last reviewed: 2026-08-16
 
 ## Allowed direction
 
@@ -175,6 +175,49 @@ Discouraged cross-layer data:
 - gameplay object graphs passed to rendering;
 - public headers that include an implementation dependency;
 - callbacks whose lifetime is not documented.
+
+## Pointer and ownership conventions
+
+Ownership must be visible in the type, not left to convention alone. In order
+of preference:
+
+1. **Domain/game objects -> generation-checked value handles, never
+   pointers.** Entities, worlds, and GPU resources are referenced by
+   `EntityId`/`WorldId`/`GraphicsHandle`-style value handles (ADR-0008), not
+   by pointer or reference into storage. No public `World` operation may
+   return a pointer or reference into entity storage.
+2. **Single ownership -> `Core::Owned<T>` (`std::unique_ptr<T>`).** Use it at
+   true single-owner boundaries: a member that constructs and tears down what
+   it holds (for example `EngineRuntime`'s impl pointer, `WorldContext`'s
+   world slot, or the graphics device/runtime owned by the launcher host).
+   See `Engine/Source/Runtime/Core/Public/RuntimeResult.h`.
+3. **Non-owning reference -> raw pointer or `Core::Borrowed<T>`, bounded by
+   an explicit guarantee.** A raw pointer or reference is a borrow: the
+   pointee's lifetime is owned elsewhere, and every borrow is only valid
+   inside a stated scope — a single call, a single frame (for example
+   `FrameContext::commandList`), or a documented outlives-relationship (for
+   example `SceneRenderer::device_`, valid because the device outlives the
+   renderer that holds it). A borrow must never be stored past the scope that
+   was given that guarantee, and it must never be the thing responsible for
+   release. `Core::Borrowed<T>` is the call-scoped flavor of this and is
+   preferred where the wrapper adds clarity, such as a public module
+   contract; a bare raw pointer is acceptable where the non-owning contract
+   is already obvious from context, such as `ForgeBackend` resource views.
+4. **Raw pointer as owner is a last resort, not a default.** Reach for a
+   value handle first, then `Core::Owned<T>`, then a borrowed
+   reference. Only fall back to a raw pointer that owns its pointee when none
+   of the above fit that specific case, and when you do, the owning type must
+   document in a comment which code path calls the matching release/destroy
+   and under which condition. An undocumented raw-pointer lifetime is a
+   review blocker, not a style nit.
+
+`std::shared_ptr`/`std::weak_ptr` are not used anywhere in the engine.
+Reference counting hides ownership and lifetime in the type signature and
+conflicts with the "no hidden globals, no GC" stance in ADR-0008 and
+[08-core-lifecycle-design.md](08-core-lifecycle-design.md). If a use case
+seems to need shared ownership, redesign around a single owner or a value
+handle instead; treat introducing `shared_ptr` as the kind of boundary
+exception that needs an ADR under "Handling an exception" below.
 
 ## Handling an exception
 
