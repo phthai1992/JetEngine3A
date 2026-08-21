@@ -1,7 +1,9 @@
 #include "SandboxGameInstance.h"
 
+#include "ClassRegistry.h"
 #include "EntityTransform.h"
 #include "FrameTime.h"
+#include "ObjectTable.h"
 #include "World.h"
 
 #include <cstdio>
@@ -72,7 +74,22 @@ constexpr float kSecondDrawableZ = 6.0f;
 
 } // namespace
 
-Core::RuntimeResult SandboxGameInstance::OnInit(const EngineRuntime::GameInstanceContext&) {
+JET_OBJECT_IMPL(SandboxConfiguredObject, ObjectRuntime::Object)
+
+Core::RuntimeResult SandboxGameInstance::OnInit(
+    const EngineRuntime::GameInstanceContext& context) {
+    engine_ = &context.engine;
+    // Explicit registration, here and nowhere else: the declaration macros
+    // install class identity and a factory but register nothing anywhere, so
+    // what this project's configuration can name is decided in one visible
+    // place rather than by static initialisers running in an undefined order.
+    // Registering the same class twice reports success, so this is safe to run
+    // for every play session the process creates.
+    if (!EngineRuntime::SessionClasses(*engine_).Register(SandboxConfiguredObject::StaticClass())) {
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::GameFailure, "Sandbox.Init",
+            "A different class already answers to the Sandbox configured type name.");
+    }
     return Core::RuntimeResult::Success();
 }
 
@@ -86,6 +103,22 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                                          const World::WorldDesc&) {
     currentWorldId_ = world.Id();
     worldPlaying_ = true;
+
+    // Configuration names a type and the engine builds it. The name is a
+    // string this project supplies; nothing here parses a file.
+    if (engine_ == nullptr) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox has no engine reference; OnInit did not run.");
+    }
+    configuredObject_ =
+        EngineRuntime::SessionObjects(*engine_).CreateByName(
+            EngineRuntime::SessionClasses(*engine_), kConfiguredObjectTypeName);
+    if (!configuredObject_.IsValid()) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                            "Sandbox.WorldOpening",
+                                            "Sandbox configured object could not be built by name.");
+    }
 
     // Population happens while the World is in phase Created, before
     // begin-play -- the documented seat for everything a World needs at open.
@@ -131,6 +164,14 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
 
 void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
     worldPlaying_ = false;
+    // Every owned object must be released by someone: that is the cost of
+    // having no collector, and the reason the table's live count is a leak
+    // guard. Destruction is a request, applied at the next release flush, so
+    // nothing mid-traversal sees the object disappear.
+    if (engine_ != nullptr && configuredObject_.IsValid()) {
+        (void)EngineRuntime::SessionObjects(*engine_).Destroy(configuredObject_);
+    }
+    configuredObject_ = ObjectRuntime::ObjectId{};
     currentWorldId_ = World::WorldId{0};
     // The identities are dropped with the World that issued them: retaining
     // one would name nothing, and presenting it to the next World is rejected
@@ -229,10 +270,21 @@ Core::RuntimeResult SandboxGameInstance::OnTick(
         context.time.tickIndex % kMarkerTickInterval == 0) {
         RecordMarker(*context.world, *context.diagnostics);
     }
+
+    // A real use of the live instance, resolved through its identity each time
+    // rather than held as a pointer: the identity is the supported way to keep
+    // a reference, and resolving it is what makes a stale one a rejection
+    // instead of a dangling read.
+    if (engine_ != nullptr) {
+        if (auto* configured = ObjectRuntime::Cast<SandboxConfiguredObject>(
+                EngineRuntime::SessionObjects(*engine_).Resolve(configuredObject_))) {
+            configured->NoteTick();
+        }
+    }
     return Core::RuntimeResult::Success();
 }
 
-void SandboxGameInstance::OnShutdown() noexcept {}
+void SandboxGameInstance::OnShutdown() noexcept { engine_ = nullptr; }
 
 EngineRuntime::GameInstancePtr CreateSandboxGameInstance() {
     return std::make_unique<SandboxGameInstance>();

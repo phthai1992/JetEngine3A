@@ -159,7 +159,7 @@ implementation, per Constitution principle IV.
 |---|---|---|
 | Subsystems (`EngineSubsystem`, `GameInstanceSubsystem`, `WorldSubsystem`) | the three lifetime tiers + the frame phase list | registration, discovery, dependency ordering |
 | Renderer / RenderScene | the `Extract` and `Render` phases | any renderer code |
-| Object model | `World` owns storage; `PostTick` owns destruction | **Delivered.** ADR-0008 chose handle-based entity storage; feature 005-world-entity-transform implemented `EntityId`, the per-entity transform record, hierarchy, and destruction through the `DeferredRelease` safe point, and removed the synthetic `ReleaseToken` seam. A gameplay object layer (Actor/Component) remains Framework's, and is still not built. |
+| Object model | `World` owns storage; `PostTick` owns destruction | **Delivered, in two tiers.** ADR-0008 chose handle-based entity storage; feature 005-world-entity-transform implemented `EntityId`, the per-entity transform record, hierarchy, and destruction through the `DeferredRelease` safe point, and removed the synthetic `ReleaseToken` seam. ADR-0011 then added the L2 `ObjectRuntime` tier above it — typed objects, one generation-checked identity each, an explicitly owned table, class-level type, and construction from a type name — with **no garbage collector**, and feature 008-object-runtime-core implemented its stages 1 and 2. Entity storage stays slot-based and no entity is an `Object`. A gameplay object layer (Actor/Component) remains Framework's, and is still not built; ADR-0011 records the five lifetime constraints it must satisfy. |
 | Asset system | `WorldDesc` carries an opaque identifier today, an asset reference later | loading, cooking, streaming |
 
 ## Public contracts
@@ -401,6 +401,43 @@ Three rules carry most of the value:
 
 Rule 3 is what keeps a future render thread possible without changing gameplay
 APIs; rules 1 and 2 are what keep the object graph safe to iterate.
+
+### The two safe points
+
+A **safe point** is a moment in the frame when nothing is traversing object or
+entity storage, and therefore the only kind of moment at which storage may be
+released. This document originally named one; [ADR-0011](Decisions/0011-object-runtime-and-owned-object-model.md)
+observed that there have always been two, and named the second rather than
+adding it.
+
+| Phase | Runs | Applies |
+|---|---|---|
+| `WorldTransition` | before `Tick` | World creation and destruction ([ADR-0007](Decisions/0007-engine-owned-world-lifetime.md)), and immediate object destruction — the case where an owner must destroy what it owns before something those objects borrow disappears in the same phase |
+| `DeferredRelease` | after `Tick`, before `Extract` | the ordinary pending-destroy flushes |
+
+`Extract`, `Render`, and `Present` are **never** safe points: they read state
+that must not change under them.
+
+`DeferredRelease` performs three steps, in this pinned order:
+
+```text
+DeferredRelease:
+  1. ObjectTable::FlushPendingDestroy()            (L2, ADR-0011)
+  2. WorldContext::FlushCurrentWorldRelease()      (L5)
+  3. WorldContext::SettleCurrentWorldTransforms()  (L5, ADR-0009)
+```
+
+Step 1 precedes step 2 so that an object destroyed in the flush, whose
+destructor releases an entity it owned, has that release applied in the **same**
+frame rather than the next. Step 3 stays last because the World must be fully
+settled before `Extract` reads it. `EngineRuntime` records a diagnostic marker
+for each step, so the order is observable in a trace rather than only in the
+source.
+
+The object table sits at L2 and frame phases live at L4, so the table cannot
+identify a safe point itself. The engine session declares one by opening an
+`ObjectTable::SafePointScope` — in exactly the two phases above, and nowhere
+else. The table knows only *that* a safe point is open, never which phase it is.
 
 ## World transition protocol
 

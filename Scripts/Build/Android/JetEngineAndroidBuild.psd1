@@ -85,6 +85,51 @@
             UsesFoundationMath = $true
         }
         @{
+            # L2 Object Runtime (ADR-0011). Deliberately authored WITHOUT
+            # UsesFoundationMath: the module must be physically unable to
+            # include a foundation header, because the include root never
+            # reaches its command line (research R8). Its only allowed edge
+            # is Core (L1).
+            Name = 'ObjectRuntime'
+            Type = 'StaticLibrary'
+            Sources = @(
+                'Engine/Source/Runtime/ObjectRuntime/Private/Object.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Private/ClassRegistry.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Private/ObjectTable.cpp'
+            )
+            Includes = @(
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/ObjectRuntime/Public'
+            )
+        }
+        @{
+            Name = 'ObjectRuntimeTests'
+            Type = 'NativeExecutable'
+            OutputName = 'ObjectRuntimeTests'
+            # The same sources the Windows ObjectRuntimeTests target compiles,
+            # so both platforms measure identical behaviour rather than two
+            # separately-drifting suites.
+            Sources = @(
+                'Engine/Tests/TestMain.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectTestTypes.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectIdTests.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectLifetimeTests.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectRegistrationTests.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ClassIdentityTests.cpp'
+                'Engine/Source/Runtime/ObjectRuntime/Tests/ClassRegistryTests.cpp'
+            )
+            Includes = @(
+                'Engine/Tests'
+                'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/ObjectRuntime/Public'
+            )
+            # The L2 boundary is proven against Core plus the module itself; a
+            # wider reference list would stop this being a boundary check.
+            AllowedReferences = @('JetEngineCore'; 'ObjectRuntime')
+            References = @('JetEngineCore'; 'ObjectRuntime')
+            StableOutputKey = 'ObjectRuntimeTests'
+        }
+        @{
             Name = 'World'
             Type = 'StaticLibrary'
             Sources = @('Engine/Source/Runtime/World/Private/World.cpp')
@@ -106,6 +151,7 @@
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/ObjectRuntime/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
                 'Engine/Source/Runtime/World/Public'
@@ -114,7 +160,7 @@
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Engine/Source/Runtime/EngineRuntime/Private'
             )
-            References = @('JetEngineCore'; 'World'; 'RenderCore'; 'Renderer')
+            References = @('JetEngineCore'; 'ObjectRuntime'; 'World'; 'RenderCore'; 'Renderer')
             UsesFoundationMath = $true
         }
         @{
@@ -269,13 +315,14 @@
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/ObjectRuntime/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/World/Public'
                 'Engine/Source/Runtime/EngineRuntime/Public'
                 'Projects/Sandbox/Source/Sandbox/Public'
                 'Projects/Sandbox/Source/Sandbox/Private'
             )
-            References = @('JetEngineCore'; 'World'; 'JetEngineRuntime')
+            References = @('JetEngineCore'; 'ObjectRuntime'; 'World'; 'JetEngineRuntime')
             UsesFoundationMath = $true
         }
         @{
@@ -290,6 +337,7 @@
             )
             Includes = @(
                 'Engine/Source/Runtime/Core/Public'
+                'Engine/Source/Runtime/ObjectRuntime/Public'
                 'Engine/Source/Runtime/Application/Public'
                 'Engine/Source/Runtime/GraphicsRHI/Public'
                 'Engine/Source/Runtime/World/Public'
@@ -302,6 +350,7 @@
             )
             References = @(
                 'JetEngineCore'
+                'ObjectRuntime'
                 'World'
                 'JetEngineRuntime'
                 'ForgeBackend'
@@ -338,6 +387,10 @@
         CoreMathTests = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests'
             Release = 'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests'
+        }
+        ObjectRuntimeTests = @{
+            Debug = 'Binaries/Android/arm64-v8a/Debug/ObjectRuntimeTests'
+            Release = 'Binaries/Android/arm64-v8a/Release/ObjectRuntimeTests'
         }
         WorldTests = @{
             Debug = 'Binaries/Android/arm64-v8a/Debug/JetEngineWorldTests'

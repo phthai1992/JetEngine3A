@@ -51,10 +51,10 @@ direction, with exactly one sanctioned exception, recorded in the rules below.
 │     rendering, asset, physics, audio, navigation, network    │
 │     — consumed by L5, never aware of it     RenderCore, Renderer │
 ├──────────────────────────────────────────────────────────────┤
-│ L2  OBJECT RUNTIME                (deliberately empty)       │
-│     Unreal puts UObject/reflection/GC here. JetEngine has    │
-│     none, by ADR-0008. Generation-checked handles and the    │
-│     deferred-release safe point replace it.                  │
+│ L2  OBJECT RUNTIME                Engine/.../ObjectRuntime   │
+│     typed objects with one generation-checked identity, an   │
+│     explicitly owned object table, class-level type and      │
+│     construction by name. No GC, no reflection (ADR-0011).   │
 ├──────────────────────────────────────────────────────────────┤
 │ L1  CORE                          Engine/.../Core            │
 │     result types, diagnostics, build config, math gateway    │
@@ -73,7 +73,7 @@ designs violated.
 
 | Product area | Contains layers |
 |---|---|
-| `Engine/` | L0 Foundation, L1 Core, L3 Engine Services, L4 Application Runtime, L5 World Runtime |
+| `Engine/` | L0 Foundation, L1 Core, L2 Object Runtime, L3 Engine Services, L4 Application Runtime, L5 World Runtime |
 | `Framework/` | L6 Gameplay Framework |
 | `Projects/` | L7 Game |
 
@@ -93,7 +93,7 @@ layer does it belong to".
 | L3 | `Engine/Source/Runtime/ForgeBackend` | private translation to The Forge |
 | L3 | `RenderCore`, `Renderer` | **planned** by ADR-0009 |
 | L3 | `Asset`, `PhysicsCore`, `AudioCore` | planned, no source |
-| L2 | — | intentionally empty; see ADR-0008 |
+| L2 | `Engine/Source/Runtime/ObjectRuntime` | `ObjectId`, `Object`, `ObjectTable` (owned and registered modes, deferred and immediate destruction), `ClassInfo` with `Cast`/`IsA`, `ClassRegistry`. Filled by ADR-0011 stages 1 and 2. **No garbage collector.** |
 | L1 | `Engine/Source/Runtime/Core` | result, diagnostics, build config, `Math.h` gateway |
 | L1 | `Engine/Source/Runtime/Application` | contract types only (`FrameTime`, `InputSnapshot`, …) |
 | L0 | `Engine/Foundation/TheForge` | pinned upstream submodule |
@@ -191,10 +191,27 @@ same change that accepts this document:
 
 Named so their absence is not mistaken for an oversight.
 
-- **L2 Object Runtime is empty on purpose.** No `UObject`, no reflection, no
-  garbage collector, no code generation. ADR-0008 chose generation-checked
-  handles plus a deferred-release safe point instead. Anything that "needs
-  reflection" is a new decision, not an extension.
+- **L2 Object Runtime is filled, and it has no garbage collector.** ADR-0011
+  put typed objects, one generation-checked identity per object, an explicitly
+  owned object table, class-level type identity, and construction from a type
+  name at L2 — and stopped there. There is **no garbage collector**, no
+  reference counting, no reachability declaration, no strong or weak pointer
+  type, no property reflection, no serialization format, and no code
+  generation. ADR-0008's rejection of tracing collection is reaffirmed by
+  ADR-0011, not narrowed, and now covers L2 as well as L5. Safety comes from
+  the handle rather than from a collector: a stale `ObjectId` resolves to null,
+  exactly as a stale `EntityId` does. Destruction is explicit and applied at one
+  of the two named safe points, so frame cost stays bounded by what was asked
+  for rather than by the size of the live graph. Anything that "needs
+  reflection" — an editor, a script VM, save games, level serialization,
+  replication — is a new decision, not an extension.
+- **No entity is an `Object`.** L2 gives the tiers above it typed objects; L5
+  entity storage stays slot-based, contiguous, and free of virtual dispatch.
+  ADR-0011 rejected the alternative explicitly.
+- **`World` is not yet an `Object`.** ADR-0011 stage 3 makes it one and gives it
+  a single identity, and it is gated on having a consumer that references a
+  World *through* the object system. Until then `WorldId` survives and
+  `EntityId` stays 12 bytes.
 - **L6 has no source.** Until it does, L7 talks to L5 and L4 directly with raw
   entity identities. That is expected, and it is why the entity API is more
   primitive than the Unreal-shaped surface a project will eventually see.
@@ -214,5 +231,6 @@ Named so their absence is not mistaken for an oversight.
   the world rather than beneath the gameplay framework. Consulted for layering
   and vocabulary only.
 - [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md) — World ownership at L5, sequenced by L4
-- [ADR-0008](Decisions/0008-handle-based-entity-core.md) — why L2 is empty
+- [ADR-0008](Decisions/0008-handle-based-entity-core.md) — the handle-based entity core; why entity storage is slot-based, and the garbage-collector rejection ADR-0011 reaffirms
+- [ADR-0011](Decisions/0011-object-runtime-and-owned-object-model.md) — what fills L2, and the L5-to-L2 edge it opens
 - [ADR-0009](Decisions/0009-render-scene-boundary.md) — the render boundary; D2 corrected by this document

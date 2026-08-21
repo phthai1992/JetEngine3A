@@ -2,10 +2,12 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "BuildConfig.h"
+#include "ClassRegistry.h"
 #include "FramePhase.h"
 #include "IGameInstance.h"
 #include "IGraphicsDevice.h"
 #include "InputSnapshot.h"
+#include "ObjectTable.h"
 #include "ReloadReason.h"
 #include "RuntimeDiagnostic.h"
 #include "RuntimeFailure.h"
@@ -51,6 +53,18 @@ public:
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
+
+    // Objects -- the session's one object table and one class registry
+    // (ADR-0011). Both are owned by this session and live for all of it; a
+    // caller borrows them for the call and must not retain either past the
+    // session. There is no ambient table: a game reaches these through the
+    // EngineRuntime reference GameInstanceContext already carries, and a test
+    // that wants an unrelated object graph constructs its own table instead.
+    //
+    // The table's pending destructions are flushed by this session as step 1
+    // of the DeferredRelease phase; a caller must not flush it itself.
+    [[nodiscard]] ObjectRuntime::ObjectTable& Objects() noexcept;
+    [[nodiscard]] ObjectRuntime::ClassRegistry& Classes() noexcept;
 
     // Time control. Affects only the scaled delta (FrameTime::deltaSeconds);
     // FrameTime::realDeltaSeconds is never affected by either control.

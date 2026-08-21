@@ -35,7 +35,7 @@ $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
-    foreach ($valid in @('valid', 'valid-math-gateway')) {
+    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges')) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
@@ -45,7 +45,11 @@ if ($RunFixtureTests) {
         'invalid-symbol',
         'invalid-android-native',
         'invalid-direct-math-include',
-        'invalid-raw-math-consumer'
+        'invalid-raw-math-consumer',
+        'invalid-object-runtime-reference',
+        'invalid-object-runtime-include',
+        'invalid-object-runtime-foundation-math',
+        'invalid-object-runtime-shared-ownership'
     )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -111,6 +115,60 @@ foreach ($file in $files) {
         $upstreamMatch = [regex]::Match($codeOnly, $publicUpstreamMathSymbol)
         if ($upstreamMatch.Success) {
             $violations.Add("Raw or non-allowlisted upstream math spelling leaked into a public header: $path ($($upstreamMatch.Value))")
+        }
+    }
+    # ADR-0011 contract C10 / FR-025: no ObjectRuntime public header may expose
+    # a shared-ownership smart pointer. Ownership in that tier is a Core::Owned
+    # held by the table plus generation-checked ObjectId handles; a shared_ptr
+    # would hide the lifetime the whole contract exists to state. The
+    # foundation-type half of FR-025 is already covered by the two public-header
+    # checks above.
+    if ($path -match '[\\/]Engine[\\/]Source[\\/]Runtime[\\/]ObjectRuntime[\\/]Public[\\/]') {
+        $sharedOwnership = [regex]::Match(
+            $codeOnly, '\b(?:std::)?(?:shared_ptr|weak_ptr|enable_shared_from_this)\b')
+        if ($sharedOwnership.Success) {
+            $violations.Add("Shared-ownership smart pointer in an ObjectRuntime public header: $path ($($sharedOwnership.Value))")
+        }
+    }
+}
+
+# ADR-0011 / FR-022, FR-023: ObjectRuntime sits at L2 and may declare an edge
+# to Core and to nothing above it. The restriction is checked in the same
+# authored manifests that decide the edges, rather than by reading them in
+# review -- and against the scan root rather than the repository root, so a
+# fixture supplying its own manifests proves this check fires instead of
+# passing vacuously (research R7).
+$forbiddenObjectRuntimeIncludePattern =
+    '(?i)^(?:Engine[\\/]Source[\\/]Runtime[\\/](?:World|EngineRuntime|GraphicsRHI|ForgeBackend|RenderCore|Renderer)\b|Engine[\\/]Foundation\b|Framework[\\/]|Projects[\\/])'
+$forbiddenObjectRuntimeReferences = @(
+    'World', 'JetEngineRuntime', 'GraphicsRHI', 'ForgeBackend', 'RenderCore', 'Renderer',
+    'Sandbox', 'FoundationRenderer', 'FoundationOS'
+)
+foreach ($manifestRelative in @(
+    'Scripts\Build\Windows\JetEngineBuild.psd1',
+    'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
+)) {
+    $objectRuntimeManifestPath = Join-Path $scanRoot $manifestRelative
+    if (-not (Test-Path -LiteralPath $objectRuntimeManifestPath -PathType Leaf)) { continue }
+    $objectRuntimeManifest = Import-PowerShellDataFile -LiteralPath $objectRuntimeManifestPath
+    foreach ($project in @($objectRuntimeManifest.Projects |
+                           Where-Object { $_.Name -in @('ObjectRuntime', 'ObjectRuntimeTests') })) {
+        foreach ($include in @($project.Includes | Where-Object { $_ })) {
+            if (($include -replace '/', '\') -match $forbiddenObjectRuntimeIncludePattern) {
+                $violations.Add("$($project.Name) declares a forbidden include edge in ${manifestRelative}: $include")
+            }
+        }
+        foreach ($reference in @($project.References | Where-Object { $_ })) {
+            if ($forbiddenObjectRuntimeReferences -contains $reference) {
+                $violations.Add("$($project.Name) declares a forbidden reference edge in ${manifestRelative}: $reference")
+            }
+        }
+        # Research R8: the module is authored WITHOUT the foundation math
+        # capability, which is a stronger statement than a comment -- the
+        # foundation include root never reaches its command line, so the module
+        # is physically unable to include a foundation header.
+        if ($project.UsesFoundationMath) {
+            $violations.Add("$($project.Name) requests the foundation math capability in ${manifestRelative}; it is authored without one so no foundation include root reaches its command line.")
         }
     }
 }

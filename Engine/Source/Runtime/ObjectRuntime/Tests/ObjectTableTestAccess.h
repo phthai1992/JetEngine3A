@@ -1,0 +1,39 @@
+#pragma once
+
+#include "ObjectTable.h"
+
+namespace JetEngine::ObjectRuntime {
+
+// Test-only access to the table's slot-retirement threshold. See the friend
+// declaration and comment on ObjectTable.
+//
+// The threshold exists so that a slot whose occupancy counter has saturated is
+// retired instead of wrapping, which would revalidate every identity ever
+// issued for that slot in one step. Reaching it honestly would mean running
+// 2^32 releases of one slot, so the behaviour would be documented and never
+// executed. This access point lets a test place a slot at the threshold
+// directly and then drive the ordinary release path over it, so the retirement
+// is verified rather than merely asserted in a comment (research R5).
+//
+// Production code never reaches these; nothing outside ObjectRuntime/Tests
+// includes this header.
+struct ObjectTableTestAccess final {
+    [[nodiscard]] static constexpr std::uint32_t RetirementGeneration() noexcept {
+        return ObjectTable::kRetirementGeneration;
+    }
+
+    static void ForceSlotGeneration(ObjectTable& table, std::uint32_t index,
+                                    std::uint32_t generation) noexcept {
+        table.ForceSlotGenerationForTest(index, generation);
+    }
+
+    [[nodiscard]] static std::size_t FreeSlotCount(const ObjectTable& table) noexcept {
+        return table.FreeSlotCountForTest();
+    }
+
+    [[nodiscard]] static std::size_t SlotCount(const ObjectTable& table) noexcept {
+        return table.SlotCountForTest();
+    }
+};
+
+} // namespace JetEngine::ObjectRuntime

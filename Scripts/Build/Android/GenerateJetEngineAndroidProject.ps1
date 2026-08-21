@@ -253,7 +253,10 @@ $projectMap = @{}
 foreach ($project in $manifest.Projects) { $projectMap[$project.Name] = $project }
 $engineLines = [Collections.Generic.List[string]]::new()
 $commonDefinitions = @('ANDROID_ARM_NEON','_HAS_EXCEPTIONS=0')
-foreach ($name in @('JetEngineCore','World','RenderCore','Renderer','JetEngineRuntime','ForgeBackend','Sandbox')) {
+# ObjectRuntime (L2) sits directly above Core and below everything else, so it
+# is emitted right after JetEngineCore; the order is documentation, not a CMake
+# requirement -- target names resolve at generate time regardless.
+foreach ($name in @('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime','ForgeBackend','Sandbox')) {
     $project = $projectMap[$name]
     if (-not $project) { throw "[Generate.CMake] manifest project is missing: $name" }
     $sources = @($project.Sources | Where-Object { $_ } | ForEach-Object { Resolve-RepoPath $_ })

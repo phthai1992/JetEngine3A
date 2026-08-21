@@ -1,7 +1,9 @@
 #include "EngineRuntime.h"
 
+#include "ClassRegistry.h"
 #include "FrameTime.h"
 #include "LifecycleTransitionTable.h"
+#include "ObjectTable.h"
 #include "RenderScene.h"
 #include "RenderSceneBuilder.h"
 #include "SceneRenderer.h"
@@ -94,7 +96,10 @@ public:
         if (!result) { return RollbackFailedInitialize(result); }
         EnterPhase(FramePhase::WorldTransition);
         Record("WorldTransition.Begin");
-        result = worldContext_.ApplyPendingTransition(*gameInstance_);
+        {
+            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
+            result = worldContext_.ApplyPendingTransition(*gameInstance_);
+        }
         ClearPhase();
         if (!result) { return RollbackFailedInitialize(result); }
 
@@ -155,7 +160,12 @@ public:
         Record("InputSnapshot");
 
         EnterPhase(FramePhase::WorldTransition);
-        auto transition = worldContext_.ApplyPendingTransition(*gameInstance_);
+        // The engine's other safe point: this phase runs before Tick, so no
+        // traversal is in flight while a World is created or destroyed.
+        auto transition = [this]() {
+            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
+            return worldContext_.ApplyPendingTransition(*gameInstance_);
+        }();
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
                                              : Core::DiagnosticOutcome::Failure,
                transition ? nullptr : transition.Message().c_str());
@@ -181,10 +191,24 @@ public:
         ++tickIndex_;
 
         EnterPhase(FramePhase::DeferredRelease);
-        worldContext_.FlushCurrentWorldRelease();
-        Record("DeferredRelease");
-        worldContext_.SettleCurrentWorldTransforms();
-        Record("World.TransformSettle");
+        {
+            // One of the engine's two safe points: this phase runs after Tick
+            // and before Extract, so nothing is traversing object or entity
+            // storage while it executes (contract C5).
+            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
+            // Step 1, ahead of the World release flush on purpose: an object
+            // destroyed here whose destructor releases an entity has that
+            // release applied by step 2, in this same frame rather than the
+            // next (ADR-0011, contract C7).
+            objectTable_.FlushPendingDestroy();
+            Record("ObjectRelease");
+            worldContext_.FlushCurrentWorldRelease();
+            Record("DeferredRelease");
+            // Last, always: the World must be fully settled before Extract
+            // reads it.
+            worldContext_.SettleCurrentWorldTransforms();
+            Record("World.TransformSettle");
+        }
         ClearPhase();
         return Core::RuntimeResult::Success();
     }
@@ -363,6 +387,9 @@ public:
 
     [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
 
+    [[nodiscard]] ObjectRuntime::ObjectTable& Objects() noexcept { return objectTable_; }
+    [[nodiscard]] ObjectRuntime::ClassRegistry& Classes() noexcept { return classRegistry_; }
+
     void SetPaused(bool paused) noexcept { paused_ = paused; }
     void SetTimeDilation(double dilation) noexcept { timeDilation_ = dilation < 0.0 ? 0.0 : dilation; }
 
@@ -516,6 +543,13 @@ private:
 
     GraphicsRHI::IGraphicsDevice& graphics_;
     GameInstanceFactory factory_ = nullptr;
+    // Declared before the play session and before the World slot, so teardown
+    // destroys them in the reverse order: the World and its entities first,
+    // then the play session, and the objects that may name either of them
+    // last. The reverse would let an object's destructor call into a World
+    // that no longer exists (research R1, ADR-0011).
+    ObjectRuntime::ObjectTable objectTable_;
+    ObjectRuntime::ClassRegistry classRegistry_;
     GameInstancePtr gameInstance_;
     WorldContext worldContext_;
     Renderer::SceneRenderer sceneRenderer_;
@@ -589,6 +623,17 @@ Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
 }
 
 World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
+
+ObjectRuntime::ObjectTable& EngineRuntime::Objects() noexcept { return impl_->Objects(); }
+ObjectRuntime::ClassRegistry& EngineRuntime::Classes() noexcept { return impl_->Classes(); }
+
+ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept {
+    return engine.Objects();
+}
+
+ObjectRuntime::ClassRegistry& SessionClasses(EngineRuntime& engine) noexcept {
+    return engine.Classes();
+}
 
 void EngineRuntime::SetPaused(bool paused) noexcept { impl_->SetPaused(paused); }
 void EngineRuntime::SetTimeDilation(double dilation) noexcept { impl_->SetTimeDilation(dilation); }

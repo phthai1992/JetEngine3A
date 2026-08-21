@@ -94,6 +94,28 @@ placement procedure.
     Framework module, or to a project, and the build manifests must make that
     checkable. `World` still owns no view semantics — which entity the player
     sees through is a gameplay rule and stays above it.
+18. `ObjectRuntime` (L2) may depend on `Core` and on **nothing above it** —
+    not `World`, `EngineRuntime`, `GraphicsRHI`, `ForgeBackend`, `RenderCore`,
+    `Renderer`, a Framework module, or a project — and it is authored without
+    the foundation math capability in both manifests, so no foundation include
+    root reaches its command line. `World` (L5) **may** depend on
+    `ObjectRuntime`: that edge points downward and needs no exception.
+    `Tests/Architecture/verify-foundation-boundary.ps1` reads both authored
+    manifests and fails on a forbidden include or reference edge, on the math
+    capability, and on a shared-ownership smart pointer in any of the module's
+    public headers; `verify-world-vocabulary.ps1` covers the module for
+    gameplay vocabulary alongside `World`, `RenderCore`, and `Renderer`.
+19. **No entity may become an `Object`.** L2 supplies typed objects to the tiers
+    above it; L5 entity storage stays slot-based, contiguous, and free of
+    virtual dispatch and per-entity allocation. An object may *own* an entity
+    and hold its `EntityId`; it may not *be* one. ADR-0011 rejected the
+    alternative explicitly, and reopening it means reopening the component-system
+    question ADR-0008 deferred.
+20. **The object tier adds no ownership mechanism.** A reference between objects
+    is an `ObjectId` validated on use — convention 1 below, a generation-checked
+    value handle — and an owned object sits under convention 2 as a
+    `Core::Owned<T>` held by the table. There is no strong pointer type, no weak
+    pointer type, no reference counting, and no garbage collector at any layer.
 17. A test-only host (for example `Engine/Tests/HeadlessHost`) must drive a
     module through only its public contracts and must never link into a
     shipping target. `Tests/Architecture/verify-foundation-boundary.ps1`
@@ -213,8 +235,13 @@ of preference:
 
 `std::shared_ptr`/`std::weak_ptr` are not used anywhere in the engine.
 Reference counting hides ownership and lifetime in the type signature and
-conflicts with the "no hidden globals, no GC" stance in ADR-0008 and
-[08-core-lifecycle-design.md](08-core-lifecycle-design.md). If a use case
+conflicts with the "no hidden globals, no GC" stance in ADR-0008,
+[ADR-0011](Decisions/0011-object-runtime-and-owned-object-model.md), and
+[08-core-lifecycle-design.md](08-core-lifecycle-design.md). ADR-0011 reached
+the same conclusion for the object tier from a second direction: with explicit
+ownership, the strong/weak distinction has nothing left to express, because a
+stale `ObjectId` is already a checked rejection rather than undefined
+behaviour. If a use case
 seems to need shared ownership, redesign around a single owner or a value
 handle instead; treat introducing `shared_ptr` as the kind of boundary
 exception that needs an ADR under "Handling an exception" below.

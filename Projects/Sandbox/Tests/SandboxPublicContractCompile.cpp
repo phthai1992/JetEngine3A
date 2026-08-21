@@ -8,7 +8,21 @@
 #include "EntityTransform.h"
 #include "World.h"
 
+// Every ObjectRuntime public header, for the same reason: this target's
+// include path has no GraphicsRHI, so a foundation or graphics type leaking
+// into any of them would stop this file compiling. Each header is proven
+// includable on its own by a translation unit in ObjectRuntime/Tests that puts
+// it first and alone; here they are proven includable *together*, in
+// alphabetical order, with no required order between them.
+#include "ClassInfo.h"
+#include "ClassRegistry.h"
+#include "Object.h"
+#include "ObjectId.h"
+#include "ObjectTable.h"
+
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -94,6 +108,78 @@ static_assert(!EntityId{}.IsValid());
 static_assert(std::is_same_v<decltype(JetEngine::World::ToWorldMatrix(
                                  std::declval<const Math::Transform&>())),
                              Math::Mat4>);
+
+// ---------------------------------------------------------------------------
+// ObjectRuntime public contract (ADR-0011, FR-021, FR-025).
+// ---------------------------------------------------------------------------
+
+namespace ObjectRuntime = JetEngine::ObjectRuntime;
+using ObjectRuntime::ClassInfo;
+using ObjectRuntime::Object;
+using ObjectRuntime::ObjectId;
+using ObjectRuntime::ObjectTable;
+
+// The identity is a small, copyable value that carries no lifetime: two 32-bit
+// fields and nothing else. One that grew a pointer, a destructor, or an
+// ordering would stop being observation-only.
+static_assert(sizeof(ObjectId) == 8);
+static_assert(std::is_trivially_copyable_v<ObjectId>);
+static_assert(std::is_trivially_destructible_v<ObjectId>);
+static_assert(std::is_standard_layout_v<ObjectId>);
+static_assert(std::is_same_v<decltype(ObjectId::index), std::uint32_t>);
+static_assert(std::is_same_v<decltype(ObjectId::generation), std::uint32_t>);
+static_assert(!std::is_convertible_v<ObjectId, bool>);
+static_assert(!std::is_convertible_v<ObjectId, std::uint32_t>);
+static_assert(!ObjectId{}.IsValid());
+
+// FR-021: a class description carries exactly a name, a parent, a size, and a
+// factory. Adding per-field reflection data becomes a deliberate, failing
+// change here rather than a silent one -- which is the line ADR-0011 draws
+// between class-level identity and property reflection.
+static_assert(sizeof(ClassInfo) == 3 * sizeof(void*) + sizeof(std::size_t));
+static_assert(std::is_standard_layout_v<ClassInfo>);
+static_assert(std::is_same_v<decltype(ClassInfo::name), const char*>);
+static_assert(std::is_same_v<decltype(ClassInfo::parent), const ClassInfo*>);
+static_assert(std::is_same_v<decltype(ClassInfo::size), std::size_t>);
+static_assert(std::is_same_v<decltype(ClassInfo::create), Object* (*)()>);
+
+// An object cannot be copied or moved: its identity names a table slot holding
+// *this* instance, so a copy would be a second instance answering to one
+// identity and a move would leave the slot pointing at a hollow one.
+static_assert(!std::is_copy_constructible_v<Object>);
+static_assert(!std::is_copy_assignable_v<Object>);
+static_assert(!std::is_move_constructible_v<Object>);
+static_assert(!std::is_move_assignable_v<Object>);
+static_assert(std::has_virtual_destructor_v<Object>);
+// Only the table produces one: the base is not publicly constructible.
+static_assert(!std::is_default_constructible_v<Object>);
+
+// The table is neither copyable nor movable either: identities name slots in
+// one table, and a second copy of a table would answer for objects it does not
+// own.
+static_assert(!std::is_copy_constructible_v<ObjectTable>);
+static_assert(!std::is_move_constructible_v<ObjectTable>);
+
+// FR-025 / contract C10: no shared-ownership smart pointer anywhere in the
+// public surface. Creation yields an identity by value and resolution yields a
+// borrowed raw pointer whose terms the header states; neither is a shared_ptr,
+// and Core::Owned is unique ownership, which is what the repository's pointer
+// conventions permit. The absence itself is checked mechanically by
+// Tests/Architecture/verify-foundation-boundary.ps1 over the module's public
+// headers; these assertions pin the shapes that absence has to hold.
+using CreateResult = decltype(std::declval<ObjectTable&>().Create<Object>());
+using ResolveResult = decltype(std::declval<ObjectTable&>().Resolve(ObjectId{}));
+using ConstResolveResult = decltype(std::declval<const ObjectTable&>().Resolve(ObjectId{}));
+using RegisterResult = decltype(std::declval<ObjectTable&>().Register(std::declval<Object&>()));
+using DestroyResult = decltype(std::declval<ObjectTable&>().Destroy(ObjectId{}));
+using AliveCountResult = decltype(std::declval<const ObjectTable&>().AliveCount());
+static_assert(std::is_same_v<CreateResult, ObjectId>);
+static_assert(std::is_same_v<RegisterResult, ObjectId>);
+static_assert(std::is_same_v<ResolveResult, Object*>);
+static_assert(std::is_same_v<ConstResolveResult, const Object*>);
+static_assert(std::is_same_v<DestroyResult, bool>);
+static_assert(std::is_same_v<AliveCountResult, std::size_t>);
+static_assert(std::is_same_v<JetEngine::Core::Owned<Object>, std::unique_ptr<Object>>);
 
 } // namespace
 

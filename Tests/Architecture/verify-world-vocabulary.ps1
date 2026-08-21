@@ -4,11 +4,13 @@ param(
     [switch]$RunFixtureTests
 )
 
-# Fails if the Engine World, RenderCore, or Renderer module introduces the
-# reserved gameplay vocabulary. ADR-0007 and ADR-0008 both describe this ban
-# as enforced validation for World; ADR-0009 extends it to the render modules
-# -- RenderCore and Renderer consume extracted snapshot data and must not
-# grow a gameplay viewpoint concept of their own.
+# Fails if the Engine ObjectRuntime, World, RenderCore, or Renderer module
+# introduces the reserved gameplay vocabulary. ADR-0007 and ADR-0008 both
+# describe this ban as enforced validation for World; ADR-0009 extends it to
+# the render modules -- RenderCore and Renderer consume extracted snapshot
+# data and must not grow a gameplay viewpoint concept of their own; ADR-0011
+# extends it to ObjectRuntime, which supplies identity and class-level type
+# and must stay free of what a type *means* in a game.
 #
 # Gameplay semantics -- actor, pawn, controller, game mode, camera -- belong to
 # Framework/Source/GameFramework, which depends downward on World's public
@@ -25,6 +27,7 @@ $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 # fixtures/world-vocabulary/roots-* mimic this layout so the self-test proves
 # each production root is genuinely visited rather than trusting this list.
 $moduleRoots = @(
+    'Engine\Source\Runtime\ObjectRuntime'
     'Engine\Source\Runtime\World'
     'Engine\Source\Runtime\RenderCore'
     'Engine\Source\Runtime\Renderer'
@@ -96,6 +99,7 @@ if ($RunFixtureTests) {
         'invalid-camera-member',
         'invalid-controller-parameter',
         'invalid-game-mode-comment',
+        'roots-invalid-objectruntime',
         'roots-invalid-world',
         'roots-invalid-rendercore',
         'roots-invalid-renderer'

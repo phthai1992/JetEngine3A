@@ -1,9 +1,13 @@
 #include "TestFramework.h"
 
 #include "ApplicationLaunchDesc.h"
+#include "ClassInfo.h"
 #include "EngineRuntime.h"
 #include "ICommandList.h"
 #include "InputSnapshot.h"
+#include "Object.h"
+#include "ObjectTable.h"
+#include "World.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -120,6 +124,35 @@ public:
 GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation) {
     return {640, 480, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
 }
+
+// An object that releases the entity it owns from its own destructor. This is
+// the shape ADR-0011's ordering decision exists for: the object flush is step 1
+// of the release phase and the World release flush is step 2, so the entity
+// this destructor asks to destroy is released in the same frame rather than
+// surviving a frame past its owner.
+class EntityOwningObject final : public ObjectRuntime::Object {
+    JET_OBJECT_BODY(EntityOwningObject, ObjectRuntime::Object)
+
+public:
+    EntityOwningObject() = default;
+
+    ~EntityOwningObject() override {
+        if (world_ != nullptr && entity_.IsValid()) { (void)world_->DestroyEntity(entity_); }
+    }
+
+    // Both borrowed for this object's life. Its lifetime is bounded by the
+    // frame that destroys it, well inside the World's.
+    void Own(World::World& world, World::EntityId entity) noexcept {
+        world_ = &world;
+        entity_ = entity;
+    }
+
+private:
+    World::World* world_ = nullptr;
+    World::EntityId entity_{};
+};
+
+JET_OBJECT_IMPL(EntityOwningObject, ObjectRuntime::Object)
 
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 // The canonical nine-phase order. Events not attributed to a frame phase
@@ -312,6 +345,57 @@ JET_TEST("The transform settle runs inside DeferredRelease after the release flu
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
+JET_TEST("DeferredRelease performs its three steps in the pinned order: object flush, World "
+         "release flush, transform settle") {
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 7);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
+
+    // Two frames, because SC-008 says "in 100% of observed frames" -- an order
+    // that held once and not again would be an accident, not an invariant.
+    for (int frame = 0; frame < 2; ++frame) {
+        const std::size_t markBeforeFrame = runtime.Diagnostics().Events().size();
+        JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+
+        const auto& events = runtime.Diagnostics().Events();
+        std::size_t objectFlushIndex = 0;
+        std::size_t worldFlushIndex = 0;
+        std::size_t settleIndex = 0;
+        bool sawObjectFlush = false;
+        bool sawWorldFlush = false;
+        bool sawSettle = false;
+        for (std::size_t index = markBeforeFrame; index < events.size(); ++index) {
+            const auto& event = events[index];
+            if (!sawObjectFlush && event.stage == "ObjectRelease") {
+                // Each step is attributed to the release phase, so the order is
+                // observable in the diagnostic trace rather than only by
+                // reading the engine source.
+                JET_CHECK(std::string(event.phaseName) == "DeferredRelease");
+                objectFlushIndex = index;
+                sawObjectFlush = true;
+            }
+            if (!sawWorldFlush && event.stage == "DeferredRelease") {
+                JET_CHECK(std::string(event.phaseName) == "DeferredRelease");
+                worldFlushIndex = index;
+                sawWorldFlush = true;
+            }
+            if (!sawSettle && event.stage == "World.TransformSettle") {
+                JET_CHECK(std::string(event.phaseName) == "DeferredRelease");
+                settleIndex = index;
+                sawSettle = true;
+            }
+        }
+        JET_CHECK(sawObjectFlush);
+        JET_CHECK(sawWorldFlush);
+        JET_CHECK(sawSettle);
+        JET_CHECK(objectFlushIndex < worldFlushIndex);
+        JET_CHECK(worldFlushIndex < settleIndex);
+    }
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
 JET_TEST("A recorded diagnostic event's world generation matches the World current at that time") {
     ReadyGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 5);
@@ -346,3 +430,43 @@ JET_TEST("A recorded diagnostic event's world generation matches the World curre
 }
 
 #endif // JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+
+// Deliberately outside the diagnostics gate: this is a behaviour, not a trace,
+// and it must hold in a configuration built without runtime diagnostics too.
+JET_TEST("An object destroyed in the release flush has the entity its destructor releases gone "
+         "in the same frame (contract C7)") {
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 8);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    World::World* world = runtime.CurrentWorld();
+    JET_CHECK(world != nullptr);
+
+    const World::EntityId entity = world->CreateEntity();
+    JET_CHECK(entity.IsValid());
+
+    const ObjectRuntime::ObjectId owner = runtime.Objects().Create<EntityOwningObject>();
+    JET_CHECK(owner.IsValid());
+    auto* ownerObject =
+        ObjectRuntime::Cast<EntityOwningObject>(runtime.Objects().Resolve(owner));
+    JET_CHECK(ownerObject != nullptr);
+    ownerObject->Own(*world, entity);
+
+    JET_CHECK(runtime.Objects().Destroy(owner));
+    // Still there: destruction is a request, and nothing has reached the
+    // release phase yet.
+    JET_CHECK(runtime.Objects().Resolve(owner) != nullptr);
+    JET_CHECK(world->IsAlive(entity));
+
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+
+    // One frame. Step 1 destroyed the object, its destructor asked the World to
+    // destroy the entity, and step 2 applied that request -- which is exactly
+    // why the object flush is ahead of the World release flush. Reversed, the
+    // entity would have outlived its owner by a frame.
+    JET_CHECK(runtime.Objects().Resolve(owner) == nullptr);
+    JET_CHECK(runtime.Objects().AliveCount() == 0);
+    JET_CHECK(!world->IsAlive(entity));
+    JET_CHECK(world->PendingDestroyCount() == 0);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}

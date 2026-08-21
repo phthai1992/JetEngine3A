@@ -16,9 +16,28 @@ namespace JetEngine::World {
 class World;
 } // namespace JetEngine::World
 
+namespace JetEngine::ObjectRuntime {
+class ClassRegistry;
+class ObjectTable;
+} // namespace JetEngine::ObjectRuntime
+
 namespace JetEngine::EngineRuntime {
 
 class EngineRuntime;
+
+// The session's one object table and one class registry, reached from a game
+// module (ADR-0011). EngineRuntime::Objects() and ::Classes() are the same
+// two things; these exist because EngineRuntime.h declares a graphics surface
+// descriptor by value and so cannot be included by a project that owns no GPU
+// work -- ADR-0009 keeps a game's include path graphics-free, and this seat
+// keeps it that way while still handing the game the table through the
+// EngineRuntime reference GameInstanceContext already carries.
+//
+// Both are **borrowed for the call**: owned by the session, valid for its whole
+// life, and never to be retained past it. A game must not flush the table --
+// the session does that as step 1 of its release phase.
+[[nodiscard]] ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept;
+[[nodiscard]] ObjectRuntime::ClassRegistry& SessionClasses(EngineRuntime& engine) noexcept;
 
 // Borrowed for the play session's whole life (OnInit..OnShutdown); must not be
 // destroyed or retained beyond it. `engine` exists so a game can request a
