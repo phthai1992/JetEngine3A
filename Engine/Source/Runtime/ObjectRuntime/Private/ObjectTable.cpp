@@ -11,22 +11,50 @@ ObjectTable::~ObjectTable() {
     // to hold identities issued earlier -- goes away before the objects it may
     // name. Slot index is not creation order once the free list starts
     // recycling, which is what the per-slot sequence is for.
+    //
+    // **Re-scanned until nothing owned is left, because a destructor may
+    // create.** Creation from a destructor is supported -- ReleaseSlot clears
+    // the slot before running the destructor precisely so the dying object's
+    // own slot may be handed to something that destructor creates -- so an
+    // object can appear in a slot no earlier scan had seen. Walking one
+    // snapshot would leave it sitting in the slot vector, and the slot vector
+    // is a member: its own destruction would then destroy that object *after*
+    // this body returned and after every other member of the table was already
+    // gone. It is not a lost allocation, which is why the single-level case
+    // looks harmless; it is a destructor running against a table that no longer
+    // exists, and any table call it makes is undefined. Hence the loop.
+    //
+    // Each pass releases everything it saw, so the loop ends as soon as a pass
+    // finds nothing -- one extra scan over the slots. It does not terminate for
+    // a destructor that creates unconditionally, and neither would any other
+    // strategy: such a program has no final object to reach.
+    //
+    // Reverse creation order holds *within* a pass. An object created during
+    // teardown is released in a later pass than its creator, which is the only
+    // order available: it did not exist when the earlier pass began.
     std::vector<std::uint32_t> ownedIndices;
     ownedIndices.reserve(slots_.size());
-    for (std::size_t index = 0; index < slots_.size(); ++index) {
-        const Slot& slot = slots_[index];
-        if (slot.alive && slot.owned != nullptr) {
-            ownedIndices.push_back(static_cast<std::uint32_t>(index));
+    while (true) {
+        ownedIndices.clear();
+        for (std::size_t index = 0; index < slots_.size(); ++index) {
+            const Slot& slot = slots_[index];
+            if (slot.alive && slot.owned != nullptr) {
+                ownedIndices.push_back(static_cast<std::uint32_t>(index));
+            }
         }
-    }
-    std::sort(ownedIndices.begin(), ownedIndices.end(),
-              [this](std::uint32_t lhs, std::uint32_t rhs) noexcept {
-                  return slots_[lhs].sequence > slots_[rhs].sequence;
-              });
-    for (const std::uint32_t index : ownedIndices) {
-        // A destructor may have released this one already.
-        if (!slots_[index].alive || slots_[index].owned == nullptr) { continue; }
-        ReleaseSlot(index);
+        if (ownedIndices.empty()) { break; }
+        std::sort(ownedIndices.begin(), ownedIndices.end(),
+                  [this](std::uint32_t lhs, std::uint32_t rhs) noexcept {
+                      return slots_[lhs].sequence > slots_[rhs].sequence;
+                  });
+        for (const std::uint32_t index : ownedIndices) {
+            // A destructor may have released this one already, or a destructor
+            // may have created into this very slot -- in which case the new
+            // occupant is released here rather than a pass later, which is
+            // still correct: it has to go either way.
+            if (!slots_[index].alive || slots_[index].owned == nullptr) { continue; }
+            ReleaseSlot(index);
+        }
     }
     // Registered entries are deliberately left alone: the table never owned
     // those, and their owners are responsible for them.
@@ -223,8 +251,11 @@ void ObjectTable::FlushPendingDestroy() {
     flushing_ = true;
     // By index, re-reading the length each iteration: a request appended by a
     // destructor lands in this same flush. This terminates without any
-    // iteration cap because an object is destroyed at most once and destruction
-    // creates nothing, so the live set strictly shrinks (research R4).
+    // iteration cap because a slot is released at most once per occupancy and
+    // nothing enters this queue but a request, so the queued set strictly
+    // shrinks (research R4). A destructor may also *create*, which teardown
+    // has to cope with -- but creation queues nothing, so it does not extend
+    // this walk.
     for (std::size_t position = 0; position < pendingDestroy_.size(); ++position) {
         const std::uint32_t index = pendingDestroy_[position];
         if (index >= slots_.size()) { continue; }

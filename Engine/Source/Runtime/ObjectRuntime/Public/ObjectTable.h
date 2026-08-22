@@ -61,7 +61,14 @@ public:
     // Destroys the owned objects it still holds, in reverse creation order, and
     // leaves registered entries alone -- it never owned those. A non-zero
     // AliveCount() immediately before teardown is a leak, and is the guard that
-    // cutting the collector makes necessary.
+    // cutting the collector makes necessary -- which it can only be because a
+    // clean run reaches here at zero.
+    //
+    // It re-scans until no owned slot remains, because a destructor may
+    // **create**, and an object that appears during teardown has no later
+    // moment in which anything could release it. Reverse creation order holds
+    // within a pass; an object created during teardown is released in a later
+    // pass than its creator, which is the only order available to it.
     ~ObjectTable();
 
     ObjectTable(const ObjectTable&) = delete;
@@ -147,10 +154,17 @@ public:
     // destroyed here that releases entity storage from its destructor has that
     // release applied in the same frame.
     //
+    // Also called by the session on the path that closes a World from outside
+    // the frame loop -- shutdown, and the startup-failure rollback -- because
+    // no frame follows those, and a request the game records in its
+    // world-closing callback there would otherwise never be applied.
+    //
     // The walk is by index and re-reads the queue length each iteration, so a
     // request appended by a destructor is serviced in the **same** flush. It
-    // terminates because an object is destroyed at most once and destruction
-    // creates nothing, so the live set strictly shrinks (research R4).
+    // terminates because a slot is released at most once per occupancy and
+    // nothing enters the queue but a request, so the queued set strictly
+    // shrinks (research R4). An object a destructor *creates* is not queued by
+    // its creation, and so does not extend the walk.
     void FlushPendingDestroy();
 
     // An object whose destruction has been requested but not yet applied is

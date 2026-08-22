@@ -16,7 +16,7 @@ Module: `Engine/Source/Runtime/ObjectRuntime`, namespace
 
 | Thing | Owner | Lifetime |
 |---|---|---|
-| An object created with `Create<T>` | the table | until its destruction request is flushed, or until the table is torn down |
+| An object created with `Create<T>` | the table | until its destruction request is flushed, or until the table is torn down — including one created *by a destructor during teardown*, which teardown keeps scanning for |
 | An object passed to `Register` | **the caller** | the caller's own; the table only names and types it |
 | The table | the engine session (`EngineRuntime::Impl`) | the whole session; a test may own its own instead |
 | The class registry | the engine session | the whole session |
@@ -72,15 +72,24 @@ A safe point is a moment when nothing is traversing object or entity storage. Th
 table cannot identify one itself — frame phases live at L4 and this module is at
 L2 — so the caller declares it by opening a `SafePointScope`.
 
-The engine session opens one in exactly two places:
+The engine session opens one in exactly three places:
 
-| Phase | Why it qualifies |
+| Where | Why it qualifies |
 |---|---|
 | `WorldTransition` | runs before `Tick`; no traversal is in flight |
 | `DeferredRelease` | runs after `Tick` and before `Extract`; the existing release safe point |
+| Closing a World from **outside** the frame loop — `BeginShutdown`, and the startup-failure rollback | no frame phase is executing at all, so nothing can be traversing anything |
 
 `Extract`, `Render`, and `Present` are **never** safe points: they read state that
 must not change under them.
+
+The third row does to the last World exactly what `WorldTransition` does to any
+other — end play, notify closing, destroy — and the game is given
+`IGameInstance::OnWorldClosing` there in the same way. What it may ask for there
+is therefore the same, and this clause is what makes that true rather than
+accidental: without the scope, the `DestroyImmediate` C4 sanctions for the
+world-closing path would succeed at a world switch and return `false` at
+shutdown, on a path the game cannot distinguish from the inside.
 
 Opening a scope is not permission to destroy carelessly. It is the caller
 asserting a property the table cannot check.
@@ -102,6 +111,12 @@ is rejected and returns the invalid identity.
 
 `FlushPendingDestroy` is called by the engine session as **step 1** of
 `DeferredRelease`, before the World release flush and before the transform settle.
+
+It is also called on the out-of-frame world-closing path named in C5, after the
+close. No frame follows shutdown, so that is the only moment left in which a
+request the game recorded in `OnWorldClosing` could be applied. **A session that
+ends cleanly leaves the table reporting nothing alive**, which is what makes the
+live count a usable leak guard rather than a number that is always non-zero.
 
 An object destroyed in step 1 whose destructor requests entity destruction has
 that entity released in step 2, in the same frame.
@@ -147,3 +162,22 @@ property reflection, serialization, and replication; code generation; per-object
 behaviour dispatch; object names, outers, and packages; and stage 3 of ADR-0011 —
 `World` becoming an `Object`, the widened `EntityId`, and the deletion of
 `WorldId`.
+
+## C12 — Teardown
+
+`~ObjectTable` destroys what it still owns, in reverse creation order within a
+pass, and leaves registered entries alone.
+
+It **re-scans until no owned slot remains**, because a destructor may create —
+which the table supports, and which teardown is the one place that has to cope
+with unaided: an object appearing then has no later moment in which anything
+could release it. A single-snapshot walk would leave such an object to be
+destroyed by the slot vector's own destruction, after the teardown body returned
+and after every other member was gone; that loses no memory, but the destructor
+runs against a table that no longer exists and any table call it makes is
+undefined.
+
+Reverse creation order holds within a pass. An object created during teardown is
+released in a later pass than its creator — the only order available to it. A
+destructor that creates unconditionally does not terminate, and no strategy
+would: such a program has no final object to reach.

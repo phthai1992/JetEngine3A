@@ -439,21 +439,38 @@ Three rules carry most of the value:
 Rule 3 is what keeps a future render thread possible without changing gameplay
 APIs; rules 1 and 2 are what keep the object graph safe to iterate.
 
-### The two safe points
+### The safe points
 
-A **safe point** is a moment in the frame when nothing is traversing object or
-entity storage, and therefore the only kind of moment at which storage may be
+A **safe point** is a moment when nothing is traversing object or entity
+storage, and therefore the only kind of moment at which storage may be
 released. This document originally named one; [ADR-0011](Decisions/0011-object-runtime-and-owned-object-model.md)
-observed that there have always been two, and named the second rather than
-adding it.
+observed that there have always been two *in the frame*, and named the second
+rather than adding it.
 
-| Phase | Runs | Applies |
+| Where | Runs | Applies |
 |---|---|---|
 | `WorldTransition` | before `Tick` | World creation and destruction ([ADR-0007](Decisions/0007-engine-owned-world-lifetime.md)), and immediate object destruction — the case where an owner must destroy what it owns before something those objects borrow disappears in the same phase |
 | `DeferredRelease` | after `Tick`, before `Extract` | the ordinary pending-destroy flushes |
+| Closing a World **outside** the frame loop — `BeginShutdown`, and the startup-failure rollback | between frames, with no phase executing | the same two things `WorldTransition` applies, for the last World a session ever has |
 
 `Extract`, `Render`, and `Present` are **never** safe points: they read state
 that must not change under them.
+
+**Why the third row is not a third kind of thing.** It applies exactly what
+`WorldTransition` applies — end play, notify closing, destroy — to the last
+World, reached from a callback rather than from a phase. The game is given
+`IGameInstance::OnWorldClosing` there just as it is at a world switch, so what
+it may ask for there has to be the same: an immediate destruction is legal, and
+a deferred request is applied. It qualifies as a safe point more plainly than
+either frame phase does, because no phase is executing at all.
+
+The flush on that path is not optional bookkeeping. `Destroy` is a request, and
+requests are applied only by `FlushPendingDestroy`; inside a frame that runs
+during `DeferredRelease`, but no frame follows shutdown. Without it every
+ordinary shutdown would reach `~ObjectTable` still holding what the game asked
+to release — nothing lost in memory terms, since teardown destroys what it
+holds, but the live count is the guard that replaces the collector, and a guard
+that trips on every clean run reports nothing.
 
 `DeferredRelease` performs three steps, in this pinned order:
 
@@ -473,8 +490,9 @@ source.
 
 The object table sits at L2 and frame phases live at L4, so the table cannot
 identify a safe point itself. The engine session declares one by opening an
-`ObjectTable::SafePointScope` — in exactly the two phases above, and nowhere
-else. The table knows only *that* a safe point is open, never which phase it is.
+`ObjectTable::SafePointScope` — in the two phases above, on the out-of-frame
+world-closing path, and nowhere else. The table knows only *that* a safe point
+is open, never where it is.
 
 ## World transition protocol
 

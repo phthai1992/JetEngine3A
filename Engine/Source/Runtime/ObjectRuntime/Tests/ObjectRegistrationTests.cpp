@@ -14,6 +14,7 @@ using JetEngine::ObjectRuntime::Cast;
 using JetEngine::ObjectRuntime::ObjectId;
 using JetEngine::ObjectRuntime::ObjectTable;
 using JetEngine::ObjectRuntime::Tests::CountedObject;
+using JetEngine::ObjectRuntime::Tests::SpawnerObject;
 
 } // namespace
 
@@ -274,4 +275,53 @@ JET_TEST("Teardown destroys remaining owned objects in reverse creation order, l
     // contract C6 puts the obligation on the caller: unregister before letting
     // either side go, and neither is left holding a claim on the other.
     JET_CHECK(external.Id().IsValid());
+}
+
+JET_TEST("Teardown keeps releasing until no owned slot remains, so an object created by a "
+         "destructor is released by the table rather than by whatever is left") {
+    // Creation from a destructor is supported -- ReleaseSlot clears the slot
+    // before running the destructor precisely so the dying object's own slot
+    // may be reused by something that destructor creates. Teardown is where it
+    // has to keep working: an object that appears while the table is tearing
+    // down has no later moment in which anything could release it.
+    //
+    // **One level deep is not the case that shows the defect, and that is worth
+    // stating.** The slot vector is itself a member, and its own destruction
+    // destroys any `Core::Owned` still sitting in a slot -- so a single
+    // straggler's destructor does run and its allocation is not lost. What is
+    // wrong is *when*: it runs after the teardown body has finished and after
+    // every other member of the table is already gone, which makes any table
+    // call inside that destructor undefined. This test therefore chains, so the
+    // straggler's destructor makes exactly such a call.
+    //
+    // The chain also separates "re-scan once after the loop" from "loop until
+    // nothing owned is left": with a single extra pass, three of the five below
+    // would still be unaccounted for.
+    constexpr int kDepth = 4;
+    CountedObject::Tally tally;
+    {
+        ObjectTable table;
+        const ObjectId id = table.Create<SpawnerObject>();
+        auto* spawner = Cast<SpawnerObject>(table.Resolve(id));
+        JET_CHECK(spawner != nullptr);
+        spawner->Attach(tally, 1);
+        spawner->SpawnFrom(table, kDepth);
+
+        JET_CHECK(table.AliveCount() == 1);
+        JET_CHECK(tally.constructed == 1);
+    }
+
+    // Five objects existed over the table's life: the one this test created and
+    // the four its teardown produced. Every one of them is destroyed, and every
+    // one of them by the table.
+    JET_CHECK(tally.constructed == kDepth + 1);
+    JET_CHECK(tally.destroyed == kDepth + 1);
+    JET_CHECK(tally.live == 0);
+    // Each spawned object is labelled one higher than its creator, so the
+    // destruction order says the chain ran to its end rather than stopping
+    // somewhere in the middle with the counts happening to agree.
+    JET_CHECK(tally.destructionOrderCount == kDepth + 1);
+    for (int position = 0; position <= kDepth; ++position) {
+        JET_CHECK(tally.destructionOrder[position] == position + 1);
+    }
 }

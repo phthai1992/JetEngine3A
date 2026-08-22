@@ -338,7 +338,7 @@ public:
             Record("Graphics.WaitIdle");
             result = graphics_.WaitIdle();
             graphicsIdleForShutdown_ = result.Succeeded();
-            worldContext_.CloseCurrentWorld(*gameInstance_);
+            CloseWorldOutsideTheFrame();
             Record("World.Closed");
         }
         return result;
@@ -530,8 +530,11 @@ private:
     Core::RuntimeResult RollbackFailedInitialize(const Core::RuntimeResult& failure) {
         Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
         if (gameInitialized_ && gameInstance_) {
-            // No-op if the startup World never opened.
-            worldContext_.CloseCurrentWorld(*gameInstance_);
+            // The world close is a no-op if the startup World never opened --
+            // but the flush inside is not. A transition that failed while
+            // populating has already given the game OnWorldClosing, and what it
+            // recorded there has no later frame to be applied in.
+            CloseWorldOutsideTheFrame();
             Record("Game.Shutdown");
             gameInstance_->OnShutdown();
         }
@@ -544,6 +547,46 @@ private:
         }
         sessionState_ = SessionState::Constructed;
         return failure;
+    }
+
+    // Closing a World from outside the frame loop: BeginShutdown, and the
+    // startup-failure rollback. Both do to a World exactly what
+    // FramePhase::WorldTransition does to it -- end play, notify closing,
+    // destroy -- so both owe the game the same two things that phase owes it.
+    //
+    // **The safe point.** ADR-0011 makes DestroyImmediate legal only inside one,
+    // and names the world-closing path as its one anticipated caller. That
+    // caller is IGameInstance::OnWorldClosing, which is reached from here as
+    // well as from the transition. Without the scope the same call succeeds
+    // during a world switch and returns false at shutdown, leaving objects the
+    // game meant to release ahead of the World alive past it -- a difference
+    // with no reason behind it, on a path the game cannot distinguish. The
+    // property is not merely asserted here: nothing is traversing object or
+    // entity storage, because no frame phase is executing at all.
+    //
+    // **The flush.** Destroy is a request, and the only place requests are
+    // applied is FlushPendingDestroy. Inside a frame that runs during
+    // DeferredRelease; after shutdown no frame follows, so a request the game
+    // records in OnWorldClosing would never be applied and every ordinary
+    // shutdown would reach ~ObjectTable with a live count above zero. Nothing
+    // is lost in memory terms -- teardown destroys what it still holds -- but
+    // the live count is the guard that cutting the collector makes necessary,
+    // and a guard that trips on every clean run reports nothing.
+    //
+    // The two are both needed and neither substitutes for the other: the scope
+    // does not apply a deferred request, and the flush does not make an
+    // immediate destruction legal.
+    //
+    // The object flush runs *after* the close rather than before it, which is
+    // the same order a world switch produces: there, OnWorldClosing records the
+    // requests during WorldTransition and DeferredRelease applies them later in
+    // that frame, by which point the old World is already gone. An object's
+    // destructor must not reach into the World it was associated with in either
+    // case, and this path introduces no new obligation.
+    void CloseWorldOutsideTheFrame() {
+        const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
+        worldContext_.CloseCurrentWorld(*gameInstance_);
+        objectTable_.FlushPendingDestroy();
     }
 
     // The single source of truth for "what phase is actually executing right
@@ -571,9 +614,26 @@ private:
     GameInstanceFactory factory_ = nullptr;
     // Declared before the play session and before the World slot, so teardown
     // destroys them in the reverse order: the World and its entities first,
-    // then the play session, and the objects that may name either of them
-    // last. The reverse would let an object's destructor call into a World
-    // that no longer exists (research R1, ADR-0011).
+    // then the play session, and the table and registry last.
+    //
+    // **The table goes last because it is the service and they are its users.**
+    // A World or a play session being destroyed may still call into the table
+    // -- to unregister, to request a destruction, to resolve an identity and be
+    // told null. Declaring the table after them would destroy it first and turn
+    // every one of those calls into a use-after-free. The same reason will bind
+    // harder at ADR-0011 stage 3, when `World` becomes a registered object and
+    // its destruction must reach a table that still exists.
+    //
+    // **What that order costs, stated plainly, because it is not free.** Object
+    // destructors run when the World is already gone. That is sound only
+    // because an object holds *identities* -- an `ObjectId` or an `EntityId` --
+    // and never a `World&` or a pointer into entity storage; a stale identity
+    // resolves to nothing, which is an answer, while a stored reference would
+    // be a dangling read. An object that keeps a `World&` is a defect this
+    // order makes fatal rather than one it protects against, and the same
+    // constraint already applies inside a frame: a world switch destroys the
+    // old World during WorldTransition and flushes objects later in that same
+    // frame (research R1, ADR-0011).
     ObjectRuntime::ObjectTable objectTable_;
     ObjectRuntime::ClassRegistry classRegistry_;
     GameInstancePtr gameInstance_;
