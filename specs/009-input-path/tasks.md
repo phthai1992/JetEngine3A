@@ -267,10 +267,10 @@ gate with no input supplied, and confirm each passes with no expectation changed
 **Purpose**: Constitution principle VI requires documentation to change in the same
 contribution as the behaviour it describes (FR-028).
 
-- [ ] T059 [P] Update the contract comments in `Engine/Source/Runtime/Application/Public/InputSnapshot.h`: who produces a sample and when, that edges are producer-derived, the pixel space and origin ([R5](research.md#r5)), that `scrollDelta` is a per-frame direction rather than a magnitude, the interruption and resume rules, and the frame-thread affinity
-- [ ] T060 [P] Update the `Input` phase row in `Docs/Architecture/04-runtime-lifecycle.md` so it states what commitment means now rather than only that input is immutable
-- [ ] T061 [P] Update the matching row and the host-to-engine sequence in `Docs/Architecture/08-core-lifecycle-design.md`
-- [ ] T062 [P] Update `Engine/Source/Runtime/Application/README.md` and `Engine/Source/Runtime/EngineRuntime/README.md` with the committed-sample ownership and lifetime, and `Engine/Source/Programs/Launcher/README.md` with the host's production role and the containment terms
+- [x] T059 [P] Update the contract comments in `Engine/Source/Runtime/Application/Public/InputSnapshot.h`: who produces a sample and when, that edges are producer-derived, the pixel space and origin ([R5](research.md#r5)), that `scrollDelta` is a per-frame direction rather than a magnitude, the interruption and resume rules, and the frame-thread affinity
+- [x] T060 [P] Update the `Input` phase row in `Docs/Architecture/04-runtime-lifecycle.md` so it states what commitment means now rather than only that input is immutable
+- [x] T061 [P] Update the matching row and the host-to-engine sequence in `Docs/Architecture/08-core-lifecycle-design.md`
+- [x] T062 [P] Update `Engine/Source/Runtime/Application/README.md` and `Engine/Source/Runtime/EngineRuntime/README.md` with the committed-sample ownership and lifetime, and `Engine/Source/Programs/Launcher/README.md` with the host's production role and the containment terms
 - [ ] T063 Write `specs/009-input-path/closure.md` recording what shipped, what was deferred, and any decision corrected during implementation, following the shape of `specs/008-object-runtime-core/closure.md` — including, explicitly, whether the two device legs were executed or deferred
 - [ ] T064 Walk every step of [quickstart.md](quickstart.md) end to end and confirm each stated expectation holds
 

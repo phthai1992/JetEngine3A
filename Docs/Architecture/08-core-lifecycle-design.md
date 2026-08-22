@@ -359,8 +359,16 @@ sequenceDiagram
     Note over Engine: SessionState = Running
 
     loop each frame
+        Host->>Host: poll device, assemble one InputSnapshot
         Host->>Engine: Tick(realDelta, input)
+        Engine->>Engine: phase Input: copy the snapshot into session storage
+        Engine->>Game: OnTick(context) -- context.input is the session's copy
         Host->>Engine: RenderFrame()
+    end
+
+    opt surface lost, backgrounded, or focus lost
+        Host->>Host: Interrupt() -- release everything held
+        Host->>Engine: Tick(0, releasedSample)
     end
 
     Host->>Engine: BeginShutdown()
@@ -370,6 +378,16 @@ sequenceDiagram
     Engine->>Game: OnShutdown()
     Host->>Engine: FinalizeShutdown()
 ```
+
+**The host's half of the loop.** The snapshot the host passes is assembled from
+a *poll* of current device state, once per frame the host updates, never from an
+event queue of its own. Press and release edges are derived by the host against
+its own previous published sample, so a frame the host skips leaves no backlog
+and a reader never has to retain a previous snapshot. An interruption publishes
+a sample releasing everything held; the first sample after it is a baseline that
+reports what is genuinely held and emits no press edges. All of this lives in
+`Engine/Source/Programs/Launcher/Private/FoundationHost` and none of it is
+visible to the engine, which receives a plain value.
 
 ## Frame phase model
 
@@ -384,7 +402,7 @@ point that makes a subsystem framework additive later.
 | Phase | Runs | Invariant |
 |---|---|---|
 | `BeginFrame` | advance clock, apply dilation/pause, bump `tickIndex` | no gameplay state changes |
-| `Input` | commit the host-supplied `InputSnapshot` | input is immutable for the whole frame |
+| `Input` | **copy** the host-supplied `InputSnapshot` into session-owned storage, before any game update of this frame | every reader in the frame sees the session's copy, not the caller's argument |
 | `PreTick` | **apply a pending world transition** | the only point where a World is created or destroyed |
 | `Tick` | `World::Tick`, then `IGameInstance::OnTick` | creation is queued; destruction is queued; nothing is deleted |
 | `PostTick` | flush pending destruction, then pending creation | the only point where world objects are deleted |

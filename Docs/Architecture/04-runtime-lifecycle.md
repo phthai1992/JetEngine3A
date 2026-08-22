@@ -201,7 +201,7 @@ around each step (`EngineRuntime/Public/FramePhase.h`):
 | Phase | Runs | Invariant |
 |---|---|---|
 | `BeginFrame` | advance clock, apply dilation/pause | no gameplay state changes |
-| `Input` | commit the host-supplied `InputSnapshot` | input is immutable for the whole frame |
+| `Input` | **copy** the host-supplied `InputSnapshot` into session-owned storage, before any game update of this frame | every reader in the frame sees the session's copy, not the caller's argument, so input cannot change underneath the frame |
 | `WorldTransition` | apply a pending `RequestOpenWorld`, if any | the only phase where a World is created or destroyed |
 | `Tick` | `World::Tick`, then `IGameInstance::OnTick` | World-owned object destruction is only ever queued here, never applied |
 | `DeferredRelease` | flush the World's pending-release queue, then settle transforms with `World::UpdateTransforms()` | the only phase where a World-owned object is actually released; the World is fully settled when it ends |
@@ -209,6 +209,27 @@ around each step (`EngineRuntime/Public/FramePhase.h`):
 | `Render` | `Renderer` records commands from the snapshot; drives the sample's temporary built-in triangle today | no world access at all |
 | `Present` | acquire, submit | may skip without affecting gameplay's own tick count |
 | `EndFrame` | diagnostics, statistics | no state changes |
+
+**What commitment means.** The phase does not merely mark input
+immutable by convention -- it takes a copy. `EngineRuntime` holds an
+`Application::InputSnapshot` member and assigns the tick's argument to it by
+value during `Input`; the game update context then points at *that member*.
+After the assignment, nothing the host does to its own value is observable by
+any reader in the frame, and every reader in the frame -- `IGameInstance::OnTick`,
+`CurrentViewpoint()`, anything else that asks -- observes identical values.
+
+`EngineRuntime::CurrentInput()` returns a const reference to the committed
+sample, and the free `SessionInput(EngineRuntime&)` in `IGameInstance.h` reaches
+it from a game module that cannot include `EngineRuntime.h` without acquiring a
+graphics include path the boundary scanner denies it -- the same shape
+`SessionObjects` and `SessionClasses` already use. The reference is owned by the
+session, valid for the frame that committed it, never to be retained past it,
+and frame-thread only. Before the first commitment it is the default snapshot:
+nothing held, no edges, zero deltas, sequence zero.
+
+Input is committed whether or not a World is playing, and interpreting it
+requires no World. The engine interprets none of it: which button means "move"
+and what a drag does to a viewpoint are game decisions.
 
 Two rules carry most of the value:
 
