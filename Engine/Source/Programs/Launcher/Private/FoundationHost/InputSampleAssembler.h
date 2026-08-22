@@ -127,6 +127,42 @@ inline Application::InputSnapshot InputSampleAssembler::Assemble(
     const DeviceReading& reading) noexcept {
     Application::InputSnapshot sample{};
     sample.down = reading.held;
+
+    // The delta is DERIVED from consecutive positions, never taken from any
+    // platform-supplied delta. The foundation's raw pointer delta is populated
+    // on the desktop and is written to zero every frame and never set on
+    // Android (research R4, confirmed against the pinned source in research
+    // Appendix A.5), so taking it would give a phone that cannot look around
+    // -- a defect only hardware would surface. Deriving from position is also
+    // the only form expressed in the surface pixels FR-018 fixes: the raw
+    // delta is in device counts, which are not pixels.
+    if (reading.hasPointer) {
+        sample.pointerX = reading.pointerX;
+        sample.pointerY = reading.pointerY;
+        if (hasPreviousPointer_) {
+            sample.pointerDeltaX = reading.pointerX - previousPointerX_;
+            sample.pointerDeltaY = reading.pointerY - previousPointerY_;
+        }
+        previousPointerX_ = reading.pointerX;
+        previousPointerY_ = reading.pointerY;
+        hasPreviousPointer_ = true;
+    } else {
+        // No pointer this frame. Report the last known position -- a defined
+        // value rather than garbage or a fabricated origin -- and no delta.
+        sample.pointerX = previousPointerX_;
+        sample.pointerY = previousPointerY_;
+        // Drop the comparable predecessor. A finger lifted at one corner and
+        // put down at the other must not produce a full-screen delta on the
+        // new touch's first frame; contract C6 names that case explicitly.
+        hasPreviousPointer_ = false;
+    }
+    // Scroll is a per-frame DIRECTION, not a magnitude, because the foundation
+    // reports the wheel as two independent per-frame flags rather than a
+    // distance (research R12, contract C5). Both flags in one frame cancel to
+    // zero, which is a stated answer rather than an accident of ordering. A
+    // consumer that needs a magnitude reopens the contract.
+    sample.scrollDelta = (reading.wheelUp ? 1.0F : 0.0F) - (reading.wheelDown ? 1.0F : 0.0F);
+
     // Assigned before the increment, so the first published sample carries 0.
     // The increment is unconditional: a zeroed reading and a reading identical
     // to the last one both produce a genuinely new sample, and a reader must
