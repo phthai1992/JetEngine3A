@@ -271,8 +271,22 @@ contribution as the behaviour it describes (FR-028).
 - [x] T060 [P] Update the `Input` phase row in `Docs/Architecture/04-runtime-lifecycle.md` so it states what commitment means now rather than only that input is immutable
 - [x] T061 [P] Update the matching row and the host-to-engine sequence in `Docs/Architecture/08-core-lifecycle-design.md`
 - [x] T062 [P] Update `Engine/Source/Runtime/Application/README.md` and `Engine/Source/Runtime/EngineRuntime/README.md` with the committed-sample ownership and lifetime, and `Engine/Source/Programs/Launcher/README.md` with the host's production role and the containment terms
-- [ ] T063 Write `specs/009-input-path/closure.md` recording what shipped, what was deferred, and any decision corrected during implementation, following the shape of `specs/008-object-runtime-core/closure.md` — including, explicitly, whether the two device legs were executed or deferred
-- [ ] T064 Walk every step of [quickstart.md](quickstart.md) end to end and confirm each stated expectation holds
+- [x] T063 Write `specs/009-input-path/closure.md` recording what shipped, what was deferred, and any decision corrected during implementation, following the shape of `specs/008-object-runtime-core/closure.md` — including, explicitly, whether the two device legs were executed or deferred — **DONE (2026-08-22)**. [closure.md](closure.md) records what shipped module by module, the full verification record with counts, the two device legs **explicitly as deferred with the reason** (no ARM64 hardware attached; `adb devices` empty), the interactive desktop leg as partially deferred, T006 as not-applicable, the R6 correction that changed the implementation, the two findings recorded rather than papered over (the upstream touch-to-`MOUSE_1` gap, and the capture-suppression negative control that failed to discriminate), three deviations from the planning artifacts, five notes for the next reader, and the open items.
+- [x] T064 Walk every step of [quickstart.md](quickstart.md) end to end and confirm each stated expectation holds — **PASSED, with three documentation defects found in the quickstart itself (2026-08-22)**.
+
+  | Step | Result |
+  |---|---|
+  | 0 Prerequisites | Both reports pass; the foundation report includes `Foundation boundary and single entry: True` |
+  | 1 Generate and build | `Generated JetEngine.sln and 21 projects`; the 009-only manifest diff adds **source entries only** — no target, no include path, no reference. Debug, Release and Automation all build with zero errors |
+  | 2 The rules, no device | 30/30, and **every row of the step's table has a named case that passes**, including the 2.0-polled-value guard, the collapsed-edge case, the 100-cycle and 100-sample volume cases, and the zero-delta-after-resume case |
+  | 3 Commitment | 51/51, including commitment during `Input` before the game update, two readers in two phases observing identical values, the never-ticked default snapshot, and delivery with no World playing |
+  | 4 The consumer | 71/71, including `A movement button accumulates into the viewpoint and moves its transform` and `A zero snapshot performs no world write at all` |
+  | 5 Nothing changed | All seven listed suites pass; both architecture scans pass, fixtures and production |
+  | 6 Motionless-scene gates | Both pass; payloads field-for-field identical to the pre-feature run (T056) and unchanged under 4,604 verified cursor moves (T057) |
+  | 7 See it move | **NOT EXECUTED** — needs a person at the keyboard watching the window. T024a is the mechanical substitute and passes |
+  | 8 Android | Debug and Release both cross-compile and link for arm64-v8a. The two hardware legs are **deferred**, recorded as deferred in closure.md, never as passed |
+
+  **Three defects in the quickstart's own text**, found by walking it and recorded in closure.md rather than silently worked around: (1) the path note lists three Device Guard renames but there is a fourth — the FoundationHost suite ships as `JetEngineSandboxFoundationHostTests.exe`, so step 2's `FoundationHostTests.exe` does not exist; (2) step 5 lists `SandboxPublicContractCompile.exe` among the suites, which is a compile-time guard that prints nothing — a reader expecting a pass line finds an empty output; (3) step 8 shows one invocation of `BuildJetEngineAndroid.ps1` and says to expect Debug **and** Release, but the script builds one configuration per invocation and defaults to Debug, so it takes two calls.
 
 ---
 
