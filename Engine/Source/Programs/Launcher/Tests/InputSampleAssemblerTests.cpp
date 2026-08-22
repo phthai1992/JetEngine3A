@@ -304,5 +304,181 @@ JET_TEST("scrollDelta does not accumulate across frames") {
     JET_CHECK(assembler.Assemble(up).scrollDelta == 1.0F);
     JET_CHECK(assembler.Assemble(DeviceReading{}).scrollDelta == 0.0F);
 }
+// ---------------------------------------------------------------------------
+// T026-T029 -- press and release edges (US2: FR-002, FR-003, FR-004,
+// contract C2, C3)
+// ---------------------------------------------------------------------------
+
+// A reading whose button went down and came back up entirely inside one
+// sampling interval: not held at poll time, but observed active during the
+// interval. See DeviceReading::transient for what can and cannot produce one.
+DeviceReading Transient(InputButtonMask buttons) {
+    DeviceReading reading{};
+    reading.transient = buttons;
+    return reading;
+}
+
+JET_TEST("Up, down, down, down, up, up yields exactly one press and exactly one release") {
+    // The independent test for user story 2, written as the assembler sees it.
+    InputSampleAssembler assembler;
+    const InputButtonMask space = ToInputButtonMask(InputButton::Space);
+    const DeviceReading up{};
+    const DeviceReading down = Held(space);
+
+    const DeviceReading script[] = {up, down, down, down, up, up};
+    bool pressedAt[6] = {};
+    bool releasedAt[6] = {};
+    bool heldAt[6] = {};
+    for (std::size_t frame = 0; frame < 6; ++frame) {
+        const auto sample = assembler.Assemble(script[frame]);
+        pressedAt[frame] = sample.WasPressed(InputButton::Space);
+        releasedAt[frame] = sample.WasReleased(InputButton::Space);
+        heldAt[frame] = sample.IsDown(InputButton::Space);
+    }
+
+    // Exactly one press, on the first sample that saw it down.
+    JET_CHECK(!pressedAt[0]);
+    JET_CHECK(pressedAt[1]);
+    JET_CHECK(!pressedAt[2]);
+    JET_CHECK(!pressedAt[3]);
+    JET_CHECK(!pressedAt[4]);
+    JET_CHECK(!pressedAt[5]);
+
+    // Exactly one release, on the first sample that saw it up again -- never
+    // on the sample that saw it down for the last time.
+    JET_CHECK(!releasedAt[0]);
+    JET_CHECK(!releasedAt[1]);
+    JET_CHECK(!releasedAt[2]);
+    JET_CHECK(!releasedAt[3]);
+    JET_CHECK(releasedAt[4]);
+    JET_CHECK(!releasedAt[5]);
+
+    // Held on the three middle samples and on none of the others. FR-003 asks
+    // for held on every frame it is held, not only on the edges.
+    JET_CHECK(!heldAt[0]);
+    JET_CHECK(heldAt[1]);
+    JET_CHECK(heldAt[2]);
+    JET_CHECK(heldAt[3]);
+    JET_CHECK(!heldAt[4]);
+    JET_CHECK(!heldAt[5]);
+}
+
+JET_TEST("A button pressed and released inside one interval reports both edges and is not held") {
+    // FR-004. This is also the case that fails the moment edges are derived
+    // from the foundation's own previous-value store instead of the
+    // assembler's: that store is stepped by the platform loop, so it cannot
+    // answer a question about an interval JetEngine defines (research R3).
+    InputSampleAssembler assembler;
+    const InputButtonMask mouse = ToInputButtonMask(InputButton::MouseLeft);
+    (void)assembler.Assemble(DeviceReading{}); // Leave the construction baseline.
+
+    const auto collapsed = assembler.Assemble(Transient(mouse));
+    JET_CHECK(collapsed.WasPressed(InputButton::MouseLeft));
+    JET_CHECK(collapsed.WasReleased(InputButton::MouseLeft));
+    JET_CHECK(!collapsed.IsDown(InputButton::MouseLeft));
+
+    // And it leaves nothing behind: the next ordinary sample reports neither
+    // edge, because the collapsed pair was already accounted for.
+    const auto after = assembler.Assemble(DeviceReading{});
+    JET_CHECK(!after.WasPressed(InputButton::MouseLeft));
+    JET_CHECK(!after.WasReleased(InputButton::MouseLeft));
+    JET_CHECK(!after.IsDown(InputButton::MouseLeft));
+}
+
+JET_TEST("A collapsed press on a button already held reports no second press") {
+    // The transient bit must not fabricate an edge for a button the previous
+    // sample already reported held.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::D);
+    (void)assembler.Assemble(DeviceReading{});
+    const auto pressed = assembler.Assemble(Held(key));
+    JET_CHECK(pressed.WasPressed(InputButton::D));
+
+    DeviceReading heldAndTransient = Held(key);
+    heldAndTransient.transient = key; // Contradictory reading; must not misreport.
+    const auto again = assembler.Assemble(heldAndTransient);
+    JET_CHECK(!again.WasPressed(InputButton::D));
+    JET_CHECK(!again.WasReleased(InputButton::D));
+    JET_CHECK(again.IsDown(InputButton::D));
+}
+
+JET_TEST("100 press-and-release cycles produce zero missing and zero duplicate edges") {
+    // SC-002. A single cycle meets neither threshold, so the count is the
+    // whole point of the case.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::W);
+    // Leave the construction baseline first, so all 100 cycles are ordinary
+    // derivation rather than 99 plus one baseline adoption.
+    (void)assembler.Assemble(DeviceReading{});
+
+    std::size_t presses = 0;
+    std::size_t releases = 0;
+    std::size_t heldSamples = 0;
+    for (std::size_t cycle = 0; cycle < 100; ++cycle) {
+        // Down for two samples, then up for two: long enough that a duplicate
+        // edge on the second sample of either half would be counted.
+        const auto down1 = assembler.Assemble(Held(key));
+        const auto down2 = assembler.Assemble(Held(key));
+        const auto up1 = assembler.Assemble(DeviceReading{});
+        const auto up2 = assembler.Assemble(DeviceReading{});
+        for (const auto& sample : {down1, down2, up1, up2}) {
+            if (sample.WasPressed(InputButton::W)) { ++presses; }
+            if (sample.WasReleased(InputButton::W)) { ++releases; }
+            if (sample.IsDown(InputButton::W)) { ++heldSamples; }
+        }
+    }
+    JET_CHECK(presses == 100);
+    JET_CHECK(releases == 100);
+    JET_CHECK(heldSamples == 200);
+}
+
+JET_TEST("A button held across 100 consecutive samples presses once and never releases") {
+    // SC-001 stated as an edge property rather than only as a held property:
+    // one press at the start, no release anywhere, held throughout.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::A);
+    (void)assembler.Assemble(DeviceReading{});
+
+    std::size_t presses = 0;
+    std::size_t releases = 0;
+    std::size_t heldSamples = 0;
+    for (std::size_t frame = 0; frame < 100; ++frame) {
+        const auto sample = assembler.Assemble(Held(key));
+        if (sample.WasPressed(InputButton::A)) { ++presses; }
+        if (sample.WasReleased(InputButton::A)) { ++releases; }
+        if (sample.IsDown(InputButton::A)) { ++heldSamples; }
+    }
+    JET_CHECK(presses == 1);
+    JET_CHECK(releases == 0);
+    JET_CHECK(heldSamples == 100);
+}
+
+JET_TEST("No bit is ever in both released and down, across every sample a full run produces") {
+    // Contract C3, checked over the union of the shapes the cases above drive:
+    // ordinary press and release, a collapsed pair, a long hold, and zeroed
+    // samples. A bit reported released while also reported held would make a
+    // consumer's "unlatch on release" and "act while held" disagree inside one
+    // frame.
+    InputSampleAssembler assembler;
+    const InputButtonMask w = ToInputButtonMask(InputButton::W);
+    const InputButtonMask mouse = ToInputButtonMask(InputButton::MouseLeft);
+
+    DeviceReading heldAndTransient = Held(w);
+    heldAndTransient.transient = mouse;
+
+    const DeviceReading script[] = {
+        DeviceReading{},  Held(w),         Held(w), DeviceReading{},
+        Transient(mouse), Held(w | mouse), Held(w), heldAndTransient,
+        DeviceReading{},  DeviceReading{},
+    };
+    for (const DeviceReading& reading : script) {
+        const auto sample = assembler.Assemble(reading);
+        JET_CHECK((sample.released & sample.down) == 0);
+        // The other half of the same invariant: a bit reported pressed is
+        // reported held too, unless the press and release collapsed into this
+        // one sample.
+        JET_CHECK((sample.pressed & ~(sample.down | sample.released)) == 0);
+    }
+}
 
 } // namespace

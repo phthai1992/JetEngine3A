@@ -136,16 +136,16 @@ between.
 
 ### Tests for User Story 2 ⚠️
 
-- [ ] T026 [P] [US2] Add the edge-sequence case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: up, down, down, down, up, up yields exactly one press, exactly one release, and held on the middle three (FR-003, [C3](contracts/input-contract.md))
-- [ ] T027 [US2] Add the collapsed-edge case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: a button whose reading goes down and up inside one interval reports **both** edges in that sample and does not report held (FR-004) — the case that fails if edges are derived from the foundation's own previous-value store instead of the assembler's ([R3](research.md#r3))
-- [ ] T028 [US2] Add the volume cases to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: **at least 100** press-and-release cycles with zero missing and zero duplicate edges, and a button held across **at least 100** consecutive samples reported held in every one (SC-001, SC-002) — a single cycle does not meet either threshold
-- [ ] T029 [US2] Add the consistency case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: across every sample produced by the cases above, no bit is ever in both `released` and `down` ([C3](contracts/input-contract.md))
+- [x] T026 [P] [US2] Add the edge-sequence case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: up, down, down, down, up, up yields exactly one press, exactly one release, and held on the middle three (FR-003, [C3](contracts/input-contract.md))
+- [x] T027 [US2] Add the collapsed-edge case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: a button whose reading goes down and up inside one interval reports **both** edges in that sample and does not report held (FR-004) — the case that fails if edges are derived from the foundation's own previous-value store instead of the assembler's ([R3](research.md#r3))
+- [x] T028 [US2] Add the volume cases to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: **at least 100** press-and-release cycles with zero missing and zero duplicate edges, and a button held across **at least 100** consecutive samples reported held in every one (SC-001, SC-002) — a single cycle does not meet either threshold
+- [x] T029 [US2] Add the consistency case to `Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp`: across every sample produced by the cases above, no bit is ever in both `released` and `down` ([C3](contracts/input-contract.md))
 
 ### Implementation for User Story 2
 
-- [ ] T030 [US2] Implement edge derivation in `Assemble` in `Engine/Source/Programs/Launcher/Private/FoundationHost/InputSampleAssembler.h`: `pressed` is held-now-and-not-before, `released` is held-before-and-not-now, and `previousHeld` is updated **only** when a sample is published — the property that makes a skipped frame produce no backlog (FR-002, FR-015, [C2](contracts/input-contract.md))
-- [ ] T031 [US2] Document in `Engine/Source/Programs/Launcher/Private/FoundationHost/InputSampleAssembler.h` that the previous mask is the assembler's own and deliberately not the foundation's, with the reason, so a later reader does not "simplify" it into `inputGetLastValue` ([R3](research.md#r3))
-- [ ] T032 [US2] Run `Binaries\Win64\Debug\FoundationHostTests.exe` and confirm every edge case passes
+- [x] T030 [US2] Implement edge derivation in `Assemble` in `Engine/Source/Programs/Launcher/Private/FoundationHost/InputSampleAssembler.h`: `pressed` is held-now-and-not-before, `released` is held-before-and-not-now, and `previousHeld` is updated **only** when a sample is published — the property that makes a skipped frame produce no backlog (FR-002, FR-015, [C2](contracts/input-contract.md))
+- [x] T031 [US2] Document in `Engine/Source/Programs/Launcher/Private/FoundationHost/InputSampleAssembler.h` that the previous mask is the assembler's own and deliberately not the foundation's, with the reason, so a later reader does not "simplify" it into `inputGetLastValue` ([R3](research.md#r3))
+- [x] T032 [US2] Run `Binaries\Win64\Debug\FoundationHostTests.exe` and confirm every edge case passes — **PASSED (2026-08-22)**: 23/23 in Debug, Release, and Automation. The binary is `JetEngineSandboxFoundationHostTests.exe` (the Device Guard rename already noted at T025).
 
 **Checkpoint**: US1 and US2 both work. Edges are correct and cheap for every
 consumer.

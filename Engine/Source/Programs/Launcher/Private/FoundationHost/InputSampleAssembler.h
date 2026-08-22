@@ -23,6 +23,23 @@ struct DeviceReading final {
     // One bit per Application::InputButton, set when the device reported that
     // button non-zero this frame. See MakeHeldMask.
     Application::InputButtonMask held{0};
+    // Buttons the poll observed active at some point during this interval that
+    // are **not** held at poll time -- a press and release that collapsed
+    // inside one sampling interval. FR-004 requires such a button to report
+    // both edges in one sample while `down` stays clear, and `held` alone
+    // cannot express that: it says only what is true at the instant of the
+    // poll.
+    //
+    // **The desktop and phone polls both leave this zero, and that is
+    // recorded rather than hidden.** The foundation exposes only
+    // `inputGetValue` (state now) and `inputGetLastValue` (state at the
+    // previous *platform* update, whose cadence is not this host's -- research
+    // R3), so neither can answer "did this go down and come back up between my
+    // last two samples". The rule lives here because it is a rule of the
+    // contract, it is what a sub-frame or event-fed poll would populate, and
+    // it costs one OR per frame. Bits also set in `held` are ignored, so a
+    // contradictory reading cannot misreport.
+    Application::InputButtonMask transient{0};
     // Pointer position in drawable-surface pixels, origin top-left, x right
     // and y down (research R5, contract C5). Reported as measured; a position
     // outside the surface is never clamped.
@@ -109,6 +126,20 @@ private:
     // underneath. Deriving against this mask is what makes a skipped frame
     // produce no backlog and a resume fabricate no press (research R3).
     //
+    // **Do not "simplify" this into inputGetLastValue or inputGetValueReset.**
+    // Those read the foundation's own previous-value array, and the objection
+    // is not style, it is cadence. That array is stepped once per platform
+    // update; this mask is stepped once per sample JetEngine *published*. The
+    // two agree only while the host updates on every platform update, and they
+    // diverge exactly where this feature is judged: the host returns early
+    // from Update whenever there is nothing drawable, so across a surface
+    // loss, a backgrounding, or any skipped frame the foundation's array has
+    // moved on and this one has not. Deriving from the foundation's array
+    // there would deliver a backlog of edges for frames no reader existed for
+    // (FR-015), and would fabricate a press on resume for a key the player
+    // never let go of (FR-014). It would also put both rules beyond any
+    // headless test, because reaching them would need a real device.
+    //
     // It changes **only when a sample is published**.
     Application::InputButtonMask previousHeld_{0};
     // The pointer position of the last sample that had one, and whether a
@@ -127,6 +158,20 @@ inline Application::InputSnapshot InputSampleAssembler::Assemble(
     const DeviceReading& reading) noexcept {
     Application::InputSnapshot sample{};
     sample.down = reading.held;
+
+    // Edges, derived here and nowhere else, so no reader -- engine, framework,
+    // game, or test -- ever has to retain last frame's mask to answer "was
+    // this pressed" (FR-002, contract C2).
+    //
+    // A button that went down and came back up inside this one interval is in
+    // `transient` and not in `held`: it is reported by BOTH masks and by
+    // neither `down` nor the next sample's `released` (FR-004). The two lines
+    // below are symmetric, and the collapsed case falls out of that symmetry
+    // rather than out of a branch. `transient & ~held` keeps a contradictory
+    // reading -- a bit in both -- from fabricating an edge.
+    const Application::InputButtonMask transient = reading.transient & ~reading.held;
+    sample.pressed = (reading.held | transient) & ~previousHeld_;
+    sample.released = (previousHeld_ | transient) & ~reading.held;
 
     // The delta is DERIVED from consecutive positions, never taken from any
     // platform-supplied delta. The foundation's raw pointer delta is populated
@@ -162,6 +207,17 @@ inline Application::InputSnapshot InputSampleAssembler::Assemble(
     // zero, which is a stated answer rather than an accident of ordering. A
     // consumer that needs a magnitude reopens the contract.
     sample.scrollDelta = (reading.wheelUp ? 1.0F : 0.0F) - (reading.wheelDown ? 1.0F : 0.0F);
+
+    // Updated ONLY here, on the publication path, and to what is genuinely
+    // held rather than to what was observed: a collapsed press is over, so it
+    // must not look held to the next sample.
+    //
+    // Because this is the only writer, a frame the host does not update leaves
+    // it exactly as it was -- which is the whole of FR-015. Edges are a
+    // function of what JetEngine actually published, so a gap in which the
+    // device changed produces current state on the next sample and never a
+    // replay of what happened while nothing was watching (contract C9).
+    previousHeld_ = reading.held;
 
     // Assigned before the increment, so the first published sample carries 0.
     // The increment is unconditional: a zeroed reading and a reading identical
