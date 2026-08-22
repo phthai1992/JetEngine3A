@@ -217,6 +217,52 @@ JET_TEST("Look keys turn the view and pitch is clamped short of inverting") {
     JET_CHECK(pitchDown > -1.5708F);
 }
 
+JET_TEST("Look keys held against a saturated pitch perform no world write") {
+    // The clamp turns a requested turn into no turn at all, and the no-write
+    // rule is about the change that actually happened rather than the one that
+    // was asked for. Holding Up against the limit must be as quiet as holding
+    // nothing: a write that lands on the placement already there still dirties
+    // the entity's subtree and re-enters the settle path, which is the machinery
+    // features 005 through 007 gate on (FR-026, SC-005, research R11).
+    SteeringFixture fixture;
+
+    for (std::uint64_t frame = 0; frame < 600; ++frame) {
+        JET_CHECK(TickGame(fixture.sandbox, fixture.world,
+                           Holding(ToInputButtonMask(InputButton::Up)), frame));
+    }
+    const float saturated = fixture.sandbox.ViewPitchRadians();
+    const std::uint64_t writesAtSaturation = fixture.sandbox.ViewpointWriteCount();
+    const Math::Transform before = fixture.ViewpointLocal();
+
+    for (std::uint64_t frame = 0; frame < 20; ++frame) {
+        JET_CHECK(TickGame(fixture.sandbox, fixture.world,
+                           Holding(ToInputButtonMask(InputButton::Up)), frame + 600));
+    }
+    JET_CHECK(fixture.sandbox.ViewPitchRadians() == saturated);
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == writesAtSaturation);
+    JET_CHECK(SameTransform(before, fixture.ViewpointLocal()));
+
+    // A turn that still has somewhere to go is unaffected: the quiet case must
+    // not be bought by making the control stop responding.
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
+                       Holding(ToInputButtonMask(InputButton::Down)), 620));
+    JET_CHECK(fixture.sandbox.ViewPitchRadians() < saturated);
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == writesAtSaturation + 1);
+
+    // And a move still writes while pitch is pinned, because the placement
+    // genuinely changes.
+    for (std::uint64_t frame = 0; frame < 600; ++frame) {
+        JET_CHECK(TickGame(fixture.sandbox, fixture.world,
+                           Holding(ToInputButtonMask(InputButton::Up)), frame + 621));
+    }
+    const std::uint64_t writesBeforeMove = fixture.sandbox.ViewpointWriteCount();
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
+                       Holding(ToInputButtonMask(InputButton::Up) |
+                               ToInputButtonMask(InputButton::W)),
+                       1221));
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == writesBeforeMove + 1);
+}
+
 JET_TEST("Pitching up points the view upward, and forward follows it") {
     // Pins the pitch sign. Without this the clamp test above would pass just
     // as happily with the view pointing at the floor.

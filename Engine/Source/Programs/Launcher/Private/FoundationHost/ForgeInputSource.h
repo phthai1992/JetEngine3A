@@ -57,11 +57,13 @@ namespace JetEngine::Launcher::Private {
 // differences, taken in InputSampleAssembler -- is what makes the phone work,
 // and it is the same rule on both platforms with no branch (FR-017, R4).
 //
-// `MOUSE_1` is the one honest gap: touch does not feed it upstream (the
+// `MOUSE_1` is one of two coupled gaps: touch does not feed it upstream (the
 // foundation's own `pt_down` has the identical hole), so a finger down moves
-// the pointer and leaves MouseLeft clear. Recorded in Appendix A.7 and
-// closure.md rather than papered over -- closing it needs a signal the
-// interface does not expose.
+// the pointer and leaves MouseLeft clear. The other is the pointer-present
+// signal `Poll` cannot derive -- see the note on `reading.hasPointer` below,
+// which explains why closing MOUSE_1 alone would introduce a visible defect.
+// Both are recorded in Appendix A.7 and closure.md rather than papered over;
+// closing either needs a signal the interface does not expose.
 inline constexpr const char* kForgeInputBindingTable = R"(
 je_btn_escape; button; K_ESCAPE; pressed
 je_btn_enter; button; K_ENTER; pressed
@@ -205,8 +207,25 @@ public:
         //
         // The DeviceReading field is not therefore decorative: the host
         // supplies a reading with no pointer whenever it publishes without
-        // polling -- automation capture suppression today, interruption with
-        // user story 4 -- and a future touch-down signal drops straight in.
+        // polling -- automation capture suppression, and the interruption path
+        // -- and a future touch-down signal drops straight in.
+        //
+        // **This unconditional `true` is a recorded gap, and it is the same gap
+        // as MOUSE_1.** Contract C6's third case -- a zero delta on the first
+        // sample of a new touch -- is implemented and tested in the assembler
+        // and cannot fire in production, because nothing here can say the
+        // pointer is absent. On Android that matters concretely: `TouchInput.h`
+        // writes `gCursorPos` on touch events and never resets it on lift, and
+        // `AndroidInput.cpp` copies it into MOUSE_X/MOUSE_Y every frame, so a
+        // lift at one corner and a new touch at the other produce one frame
+        // whose delta is the distance between them. It is masked today only
+        // because touch does not feed MOUSE_1 either, which gates the sample
+        // game's pointer look off on the phone. **The two are coupled: closing
+        // the MOUSE_1 gap without closing this one turns a hidden defect into a
+        // visible one.** Neither can be closed here -- the interface exposes no
+        // touch-down and no pointer-present signal, and reaching `TouchInput.h`
+        // would open a new foundation include boundary, which FR-022 makes an
+        // architecture change. Recorded in research Appendix A.7 and closure.md.
         reading.hasPointer = true;
         reading.wheelUp = inputGetValue(kPortIndex, wheelUp_) != 0.0F;
         reading.wheelDown = inputGetValue(kPortIndex, wheelDown_) != 0.0F;

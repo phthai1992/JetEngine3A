@@ -1,14 +1,19 @@
-// Headless suite for the private host's input assembler.
+// Headless suite for the private host's input assembler and its focus tracker.
 //
 // Every case here runs with no device, no window, and no graphics device: the
 // assembler is a pure value transform over its own retained state, which is
 // what puts the rules stories 2, 3, and 4 are judged on inside an automated
-// suite at all (spec FR-027, SC-008, research R8).
+// suite at all (spec FR-027, SC-008, research R8). The focus cases at the end
+// are the same argument applied to contract C7's third trigger: what the host
+// decides about focus is a pure decision over one flag, so it is measured here
+// rather than only read.
 #include "TestFramework.h"
 
+#include "InputFocusTracker.h"
 #include "InputSampleAssembler.h"
 
 #include <cstddef>
+#include <cstdint>
 
 namespace {
 
@@ -17,6 +22,7 @@ using Application::InputButton;
 using Application::InputButtonMask;
 using Application::ToInputButtonMask;
 using Launcher::Private::DeviceReading;
+using Launcher::Private::InputFocusTracker;
 using Launcher::Private::InputSampleAssembler;
 using Launcher::Private::MakeHeldMask;
 
@@ -671,6 +677,131 @@ JET_TEST("Repeated interruptions and resumes never fabricate an edge and never l
     }
     JET_CHECK(releases == 100);
     JET_CHECK(presses == 0);
+}
+
+
+// ---------------------------------------------------------------------------
+// Focus -- contract C7's third trigger
+// ---------------------------------------------------------------------------
+
+JET_TEST("A tracker starts focused and reports no transition while nothing changes") {
+    // The initial value matters: the foundation's own IApp setting defaults to
+    // focused, and a tracker that started at "not focused" would publish an
+    // interruption on the first frame of every run.
+    InputFocusTracker focus;
+    JET_CHECK(focus.IsFocused());
+    for (std::size_t frame = 0; frame < 10; ++frame) {
+        JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Unchanged);
+        JET_CHECK(focus.IsFocused());
+    }
+}
+
+JET_TEST("Focus loss and focus regain are each reported exactly once, on their own frame") {
+    // The transition, not the level, is what the host acts on: the foundation
+    // reports a level every frame and the interruption must be published once
+    // per excursion, not once per frame of it.
+    InputFocusTracker focus;
+    (void)focus.Observe(true);
+
+    JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Lost);
+    JET_CHECK(!focus.IsFocused());
+    for (std::size_t frame = 0; frame < 10; ++frame) {
+        JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Unchanged);
+        JET_CHECK(!focus.IsFocused());
+    }
+
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Regained);
+    JET_CHECK(focus.IsFocused());
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Unchanged);
+
+    // And a second excursion behaves exactly like the first.
+    JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Lost);
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Regained);
+}
+
+JET_TEST("A key held across a focus loss is released once and never held while away") {
+    // The alt-tab reproduction, driven through the two types the host composes.
+    // Hold W, alt-tab away, release W in the other application. The Windows
+    // platform layer routes that key-up to whatever has focus and clears
+    // nothing of its own, so the poll would keep reporting W held for the whole
+    // excursion -- which is why the host must stop believing the poll rather
+    // than merely publishing one release and carrying on.
+    InputSampleAssembler assembler;
+    InputFocusTracker focus;
+    const InputButtonMask w = ToInputButtonMask(InputButton::W);
+
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Unchanged);
+    (void)assembler.Assemble(Held(w));
+
+    // The frame focus is lost, the frame's sample is the interruption.
+    JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Lost);
+    const Application::InputSnapshot lost = assembler.Interrupt();
+    JET_CHECK(!lost.IsDown(InputButton::W));
+    JET_CHECK(lost.WasReleased(InputButton::W));
+    JET_CHECK(!lost.WasPressed(InputButton::W));
+
+    // Every further unfocused frame publishes a sample that still reports
+    // nothing held and no edge, and the sequence keeps advancing (C4). This is
+    // the half a bare "interrupt once and keep polling" fix would miss: the
+    // stale poll would report W held again on the very next frame.
+    std::uint64_t expected = lost.sampleSequence + 1;
+    for (std::size_t frame = 0; frame < 10; ++frame) {
+        JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Unchanged);
+        const Application::InputSnapshot away = assembler.Interrupt();
+        JET_CHECK(away.down == 0);
+        JET_CHECK(away.pressed == 0);
+        JET_CHECK(away.released == 0);
+        JET_CHECK(away.pointerDeltaX == 0.0F);
+        JET_CHECK(away.pointerDeltaY == 0.0F);
+        JET_CHECK(away.sampleSequence == expected);
+        ++expected;
+    }
+
+    // Back, with the platform layer still reporting W held. The first sample
+    // after the return adopts what it is told and emits NO press edge (C8): a
+    // key the player never let go of must not look pressed a second time.
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Regained);
+    const Application::InputSnapshot back = assembler.Assemble(Held(w));
+    JET_CHECK(back.IsDown(InputButton::W));
+    JET_CHECK(!back.WasPressed(InputButton::W));
+    JET_CHECK(back.sampleSequence == expected);
+
+    // And ordinary derivation resumes on the sample after that.
+    const Application::InputSnapshot released = assembler.Assemble(DeviceReading{});
+    JET_CHECK(!released.IsDown(InputButton::W));
+    JET_CHECK(released.WasReleased(InputButton::W));
+}
+
+JET_TEST("A pointer moved during an excursion produces no delta on the frame focus returns") {
+    // The same rule the surface-loss case already carries, on the focus path:
+    // the pointer may have crossed the screen while nothing was watching, and
+    // reporting that as one frame's movement would fling a look control across
+    // the world (C6, FR-013).
+    InputSampleAssembler assembler;
+    InputFocusTracker focus;
+
+    (void)assembler.Assemble(At(100.0F, 100.0F));
+    (void)assembler.Assemble(At(110.0F, 100.0F));
+
+    JET_CHECK(focus.Observe(false) == InputFocusTracker::Transition::Lost);
+    const Application::InputSnapshot lost = assembler.Interrupt();
+    JET_CHECK(lost.pointerDeltaX == 0.0F);
+    JET_CHECK(lost.pointerDeltaY == 0.0F);
+    // The position is carried forward rather than fabricated at the origin.
+    JET_CHECK(lost.pointerX == 110.0F);
+    JET_CHECK(lost.pointerY == 100.0F);
+
+    JET_CHECK(focus.Observe(true) == InputFocusTracker::Transition::Regained);
+    const Application::InputSnapshot back = assembler.Assemble(At(900.0F, 700.0F));
+    JET_CHECK(back.pointerX == 900.0F);
+    JET_CHECK(back.pointerY == 700.0F);
+    JET_CHECK(back.pointerDeltaX == 0.0F);
+    JET_CHECK(back.pointerDeltaY == 0.0F);
+
+    // The frame after that derives normally again.
+    const Application::InputSnapshot next = assembler.Assemble(At(905.0F, 690.0F));
+    JET_CHECK(next.pointerDeltaX == 5.0F);
+    JET_CHECK(next.pointerDeltaY == -10.0F);
 }
 
 } // namespace

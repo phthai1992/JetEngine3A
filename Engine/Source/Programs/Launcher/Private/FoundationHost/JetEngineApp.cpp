@@ -4,6 +4,7 @@
 #endif
 #include "ForgeInputSource.h"
 #include "FoundationHostLifecyclePolicy.h"
+#include "InputFocusTracker.h"
 #include "InputSampleAssembler.h"
 #include "LauncherProjectBootstrap.h"
 
@@ -274,11 +275,37 @@ public:
 
     void Update(float deltaTime) override {
         if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
+        // Contract C7's third interruption trigger, and the only one that does
+        // not arrive at Unload. The foundation reports focus as a per-frame
+        // level on mSettings and routes it nowhere else: WM_KILLFOCUS assigns
+        // that flag and schedules no reload, and the Windows input layer has no
+        // focus handling at all, so its value array keeps the last key state
+        // while the run loop keeps calling this function. Reading the flag here
+        // is the whole of the host's focus knowledge.
+        const auto focus = inputFocus_.Observe(mSettings.mFocused);
         // One sample per frame the host updates, and none for a frame it skips
         // -- the early return above is exactly what contract C1 describes, and
         // what makes a skipped frame leave the assembler's previous mask alone.
-        const Application::InputSnapshot input = inputAssembler_.Assemble(SampleDevice());
+        //
+        // While focus is gone the sample is an interruption rather than a poll,
+        // for the whole excursion and not only on the frame it began. Publishing
+        // one release and then resuming the poll would satisfy the letter of C7
+        // and none of its point: the platform layer routes the player's key-up
+        // to whatever they alt-tabbed to and never clears its own value, so the
+        // very next frame would report that key held again and the viewpoint
+        // would walk on. Repeating Interrupt() is also what keeps the resume
+        // honest -- it leaves the assembler in its baseline state, so the first
+        // sample after focus returns adopts what is genuinely held and emits no
+        // press edge (contract C8).
+        const Application::InputSnapshot input = inputFocus_.IsFocused()
+                                                     ? inputAssembler_.Assemble(SampleDevice())
+                                                     : inputAssembler_.Interrupt();
         const auto result = runtime_->Tick(deltaTime, input);
+        // Recorded on the transition only, with the same stage name the Unload
+        // path uses, so one grep finds every interruption whatever triggered it.
+        if (focus == InputFocusTracker::Transition::Lost) {
+            Record("Input.Interrupt", "FocusLost", result ? "Success" : "Failure");
+        }
         Record("Tick", {}, result ? "Success" : "Failure");
         // Drained every update, not only at shutdown: on Android the process
         // can be killed while backgrounded, and the device validation reads
@@ -386,9 +413,12 @@ private:
     // Called from Unload, which is the one place the host learns that the
     // drawable surface is going away -- a resize, a device reset, an Android
     // backgrounding, or a shutdown all arrive here, and all four mean the same
-    // thing to input: JetEngine stops observing the player. Contract C7 names
-    // surface loss, backgrounding, and focus loss; on both platforms the host
-    // is told about them through this callback.
+    // thing to input: JetEngine stops observing the player.
+    //
+    // Contract C7 names three triggers and this callback carries two of them.
+    // The third, focus loss, arrives only as a per-frame flag on mSettings and
+    // is handled in Update against inputFocus_; it does not come through here,
+    // because the foundation schedules no reload for it.
     //
     // The sample is delivered as an ordinary Tick, because a release edge no
     // reader ever sees is not a release. Tick is legal here: it requires only
@@ -641,6 +671,11 @@ private:
     // platform loop last saw. Frame thread only; no synchronization.
     ForgeInputSource inputSource_;
     InputSampleAssembler inputAssembler_;
+    // The focus level the previous updated frame saw, retained for the same
+    // reason and with the same lifetime as the two above: an excursion has to
+    // be recognised once, and the object that recognises it must outlive the
+    // device-reset cycle.
+    InputFocusTracker inputFocus_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::vector<HostLifecycleEvent> events_;
     std::vector<GameDiagnosticEvent> gameDiagnostics_;

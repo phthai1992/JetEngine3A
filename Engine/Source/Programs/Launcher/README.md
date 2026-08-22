@@ -45,9 +45,10 @@ contract.
 The private host is the only producer of `Application::InputSnapshot` in the
 repository, and it is a production role rather than a test seam:
 `ForgeInputSource` registers an authored binding table with the foundation and
-polls it into a plain `DeviceReading`, and `InputSampleAssembler` turns
-consecutive readings into published samples. Both live in
-`Private/FoundationHost` and neither is visible above it.
+polls it into a plain `DeviceReading`, `InputSampleAssembler` turns consecutive
+readings into published samples, and `InputFocusTracker` turns the foundation's
+per-frame focus level into the transition the host acts on. All three live in
+`Private/FoundationHost` and none is visible above it.
 
 **Containment.** Every foundation input call is inside that directory.
 `ForgeInputSource.h` includes only the foundation's *interface* header
@@ -76,6 +77,29 @@ sample; deriving the pointer delta from consecutive positions rather than from
 any platform-supplied delta, which the phone zeroes every frame; publishing a
 release-everything sample on an interruption and a no-press baseline on the
 first sample after it. All of it is frame-thread only.
+
+**The three interruption triggers, and where each arrives.** Losing the drawable
+surface and being backgrounded both arrive at `IApp::Unload`, which the host
+classifies and answers with `PublishInputInterruption`. Losing focus arrives
+nowhere: the pinned foundation handles `WM_KILLFOCUS` by assigning
+`mSettings.mFocused` and scheduling no reload, and its Windows input layer has no
+focus handling at all, so its value array keeps the last key state while the run
+loop keeps calling `IApp::Update`. `JetEngineApp::Update` therefore reads that
+flag through `InputFocusTracker` and, for **every** frame focus is gone, makes
+that frame's sample an interruption instead of a poll. Publishing one release and
+then resuming the poll would not be enough: the player's key-up goes to whatever
+they alt-tabbed to, so the next poll would report the key held again. Repeating
+the interruption also leaves the assembler in its baseline state, so the first
+sample after focus returns adopts what is genuinely held and emits no press edge.
+The transition is recorded once per excursion as `Input.Interrupt` with reason
+`FocusLost`.
+
+One consequence the foundation puts out of reach: if the player releases a key
+while the application is unfocused, the platform layer never learns of it, so the
+first sample after focus returns reports that key as still held. It is adopted as
+a baseline rather than as a press, and it clears on the next key-up the
+application does receive. Closing it needs a focus reset in the platform input
+layer, which is a foundation change.
 
 While the automation **capture** option is enabled at runtime the device is not
 polled at all and a zeroed reading is published instead, so a stray mouse

@@ -4,7 +4,7 @@
 
 - Maturity: implemented and validation-backed
 - Scope: `EngineRuntime`, `World`, `GameFramework`, and `Projects`
-- Last reviewed: 2026-08-15
+- Last reviewed: 2026-08-22
 - Related: [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md), [ADR-0009](Decisions/0009-render-scene-boundary.md), [08-core-lifecycle-design.md](08-core-lifecycle-design.md)
 
 `JetEngineApp` owns the application run and one current `EngineRuntime`. The
@@ -181,7 +181,7 @@ The pinned Android foundation callback map is:
 | first `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind current window and load `InitialLoad` | First surface generation becomes drawable |
 | `APP_CMD_TERM_WINDOW` -> `Unload(RELOAD_TYPE_ALL)` | Mark non-drawable, unload `SurfaceRecreated`, then clear binding | Window-dependent resources end; session/game-instance/World survive |
 | later `APP_CMD_INIT_WINDOW` -> `Load(RELOAD_TYPE_ALL)` | Bind replacement and load `SurfaceRecreated` | Later surface generation becomes drawable |
-| pause/focus loss without window loss | Follow foundation scheduling | No ownership transition |
+| pause/focus loss without window loss | Follow foundation scheduling; the host publishes an input interruption for every frame focus is absent (see [Frame phases](#frame-phases)) | No ownership transition |
 | `Exit()` | Idempotent final shutdown and reverse-order release | Session/game-instance/World terminate exactly once |
 
 The observable pinned-foundation evidence for `APP_CMD_TERM_WINDOW` is logcat tag
@@ -230,6 +230,27 @@ nothing held, no edges, zero deltas, sequence zero.
 Input is committed whether or not a World is playing, and interpreting it
 requires no World. The engine interprets none of it: which button means "move"
 and what a drag does to a viewpoint are game decisions.
+
+**A frame is a call to `EngineRuntime::Tick`, not a call to `IApp::Update`.**
+Three things drive one, and every one of them runs the *whole* phase list above
+-- `BeginFrame` through `DeferredRelease`, advancing `tickIndex` -- rather than
+some reduced form:
+
+| Driver | When | Delta |
+|---|---|---|
+| `IApp::Update` | every frame the host updates, which excludes frames with no drawable surface | the real frame delta |
+| `IApp::Unload`, via the host's `PublishInputInterruption` | once per classified unload -- resize, device reset, Android backgrounding, shutdown -- before any teardown, so the release edge reaches the game while the session can still tick | `0.0` |
+| `IApp::Update` while focus is absent | every frame from the one focus is lost to the one it returns; the frame's sample is an interruption rather than a poll, because the platform layer keeps reporting the last key state | the real frame delta |
+
+The middle row is the one a reader is most likely to miss: it is a full frame the
+run loop never asked for, driven from a callback whose name says nothing about
+ticking. A zero delta is finite and non-negative, and the sample
+it carries releases everything and holds nothing, so a game that writes only on
+accumulated change performs no world write in it -- which is what keeps the
+reload gates' payloads byte-identical across an unload. The host's side of all
+three is described in
+[Launcher/README.md](../../Engine/Source/Programs/Launcher/README.md#the-host-as-the-input-producer)
+and [08-core-lifecycle-design.md](08-core-lifecycle-design.md).
 
 Two rules carry most of the value:
 

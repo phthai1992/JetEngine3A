@@ -34,11 +34,16 @@ the engine.
     `platformInitInput`, including the device-reset cycle this host survives),
     re-resolves every enum immediately, and returns the resolved count so a
     silent zero is visible.
-  - `JetEngineApp.cpp` — owns one `ForgeInputSource` and one
-    `InputSampleAssembler` on the long-lived host object; polls, assembles, and
-    passes the sample to `runtime_->Tick`; records `Input.Bindings` and
-    `Input.Interrupt` into the lifecycle report; calls `Interrupt()` on every
-    path it already classifies as a reload reason; and suppresses device polling
+  - `InputFocusTracker.h` — added during the review below. Turns the
+    foundation's per-frame focus *level* into the *transition* the host acts on,
+    as a pure type with no foundation include, so contract C7's third trigger is
+    measured headless like the other two rather than only read.
+  - `JetEngineApp.cpp` — owns one `ForgeInputSource`, one
+    `InputSampleAssembler`, and one `InputFocusTracker` on the long-lived host
+    object; polls, assembles, and passes the sample to `runtime_->Tick`; records
+    `Input.Bindings` and `Input.Interrupt` into the lifecycle report; calls
+    `Interrupt()` on every path it already classifies as a reload reason and on
+    every frame the application is not focused; and suppresses device polling
     while the automation **capture** option is on, gated on the runtime option
     rather than the build configuration.
 - **`Engine/Source/Runtime/EngineRuntime`** (L4): a committed
@@ -67,21 +72,27 @@ adds source-file entries to `JetEngineTests`, `JetEngineRuntimeTests`, and
 reference.
 
 **Nothing under `Engine/Source/Runtime/World/`, `RenderCore/`, `Renderer/`, or
-`ObjectRuntime/` changed.** The 009 diff touches 23 files and lists none of
-those directories.
+`ObjectRuntime/` changed.** `git diff --name-only cd56f03` — the merge base with
+`main` — lists no path under any of those four directories, before or after the
+review corrections below. (An earlier revision of this document put a file count
+here as well; it did not match any base this branch actually has, so the check
+above, which is the one that matters and is reproducible, replaces it.)
 
 ---
 
 ## Verification record
 
 Every count below was observed on 2026-08-22 on the tree at the tip of
-`009-input-path`.
+`009-input-path`. The first three rows were **re-observed after the review
+corrections below**, on a tree rebuilt clean in all three configurations; the
+counts they carried before those corrections were 30/30, the same runtime
+numbers, and 71/71 Debug and Automation with 60/60 Release.
 
 | Leg | Result |
 |---|---|
-| `JetEngineSandboxFoundationHostTests` (the rules, headless) | 30/30 in Debug, Release, Automation |
+| `JetEngineSandboxFoundationHostTests` (the rules, headless) | 34/34 in Debug, Release, Automation |
 | `JetEngineSandboxRuntimeTests` (commitment, phase order) | 51/51 Debug and Automation; 40/40 Release |
-| `JetEngineSandboxTests` (the consumer) | 71/71 Debug and Automation; 60/60 Release |
+| `JetEngineSandboxTests` (the consumer) | 72/72 Debug and Automation; 61/61 Release |
 | `ObjectRuntimeTests` / `WorldTests` / `RenderCoreTests` / `RendererTests` | 38/38, 39/39, 9/9, 5/5 in all three |
 | `HeadlessHostTests` / `JetEngineSandboxForgeBackendTests` | 5/5, 9/9 in all three |
 | `SandboxPublicContractCompile` | compiles and exits 0 in all three |
@@ -99,12 +110,99 @@ between that run and the feature tip:
 - `Sandbox.MarkerEntity`: `worldId=1;entityWorld=1;entityIndex=0;entityGeneration=1;alive=1;tx=2.500000;ty=-3.250000;tz=4.750000;rx=0.000000;ry=0.000000;rz=0.186403;rw=0.982473;sx=2.000000;sy=3.000000;sz=0.500000;w30=2.500000;w31=-3.250000;w32=4.750000`
 - `Sandbox.SceneEntities`: `firstIndex=1;firstGeneration=1;firstDrawable=1;fx=-0.200000;fy=0.300000;fz=3.000000;secondIndex=2;secondGeneration=1;secondDrawable=1;sx=0.300000;sy=-0.400000;sz=6.000000`
 
+**The focus interruption was observed in a real run, not only in tests.** The
+`render-surface-reload.ps1` run after the correction recorded, in one
+`entry-lifecycle.json`, **20 `Input.Interrupt` events with reason `FocusLost`**
+alongside the 20 `Resize` and one `Shutdown` it already produced — the scripted
+resize/minimize/restore cycles drive the focus flag through the foundation, so
+the new path is exercised by an existing gate rather than only by its own suite.
+Both compared payloads came back byte-identical to the strings above, so
+publishing an interruption on those frames changes nothing the reload gate
+measures. `run-entry-lifecycle-validation.ps1` passed its whole matrix on the
+same tree.
+
 **The binding names were confirmed at runtime, not only read.** Two Automation
 runs recorded `Input.Bindings resolved=18;expected=18`, and the
 `--inject-device-reset` run recorded it **again** in session generation 2 after
 the foundation cleared and rebuilt its custom-binding table. That second line is
 the register-every-`Init` decision under test on exactly the path a
 register-once-per-process design would have failed silently.
+
+---
+
+## Corrected after review (2026-08-22)
+
+A review of this branch raised six findings, all resolved on the branch rather
+than carried. Four are here: two changed behaviour, and each was driven by a test
+confirmed failing first; two were records the corpus was missing. The other two
+are records that belong to sections further down and were added there instead —
+FR-004's collapsed edge under "What was deferred", and the Android consequence
+under T006. They are listed here because the record above and below was written
+before them and would otherwise read as if none had ever been open.
+
+### 1. Focus loss did not reach the input path at all
+
+C7, `InputSnapshot.h`, and this document all named **three** interruption
+triggers. The host implemented two. `PublishInputInterruption` was called only
+from `IApp::Unload`, and the pinned foundation never routes focus loss there:
+`WindowsWindow.cpp:546-553` answers `WM_KILLFOCUS` by assigning
+`mSettings.mFocused` and scheduling no reload, `WindowsInput.cpp` has no focus
+handling at all so its value array keeps the last key state, and the run loop
+keeps calling `IApp::Update` while unfocused as long as the window is not
+minimized. Holding a movement key, alt-tabbing away, and releasing it in the
+other application left the Sandbox viewpoint walking forward for as long as you
+stayed there.
+
+**Fixed, not narrowed.** `JetEngineApp::Update` now reads `mSettings.mFocused`
+through the new `InputFocusTracker` and makes the frame's sample an interruption
+instead of a poll for **every** frame focus is absent, recording the transition
+once per excursion as `Input.Interrupt` with reason `FocusLost`.
+
+Publishing one interruption on the transition and then resuming the poll — the
+literal reading of the finding — was tried against the reproduction and does not
+fix it: the player's key-up goes to whatever they alt-tabbed to, the platform
+layer never clears its value, so the very next frame's baseline sample reports
+the key held again and the viewpoint walks on. Suppressing the poll for the whole
+excursion is what the clause actually needs, and it costs no extra `Tick`:
+the interruption *is* that frame's sample rather than an additional frame.
+Repeating `Interrupt()` also leaves the assembler in its baseline state for the
+whole excursion, so the first sample after focus returns adopts what is genuinely
+held and emits no press edge — C8, unchanged, on a path it previously never saw.
+
+Driven by four new cases in `InputSampleAssemblerTests`, including the alt-tab
+reproduction itself. They were confirmed failing first against a deliberately
+inert tracker: `31/34 tests passed`, with the three focus cases red.
+
+**What this does not fix, and cannot from here.** If the player releases a key
+while unfocused, the platform layer never learns of it, so the first sample after
+focus returns reports that key still held. It is adopted as a baseline rather
+than as a press, and it clears on the next key-up the application does receive.
+Closing it needs a focus reset inside the platform input layer, which is a
+foundation change.
+
+### 2. A saturated pitch wrote to the world every frame
+
+`SandboxGameInstance::SteerViewpoint` computed `turned` from the requested
+deltas, *before* the pitch clamp. Once pitch saturated, a player holding "look
+up" against the limit called `SetLocalTransform` with an identical placement on
+every frame, dirtying the viewpoint's subtree and re-entering the settle path —
+the exact cost R11's no-write rule exists to avoid, in the one case the rule as
+written did not cover. It now accumulates first and compares the accumulators
+against their previous values, so the question asked is "what changed" rather
+than "what was asked for". Driven by a new case in `SandboxInputSteeringTests`,
+confirmed failing first at `71/72 tests passed`.
+
+### 3. and 4. Two records the corpus was missing
+
+`Docs/Architecture/04-runtime-lifecycle.md` is the authority on the frame phase
+list and described a frame as what `IApp::Update` drives. It now names all three
+drivers, including the full frame that runs from `IApp::Unload` —
+`PublishInputInterruption` calls `runtime_->Tick(0.0, released)`, which runs
+`BeginFrame` through `DeferredRelease` and advances `tickIndex_`. 08's sequence
+diagram had it; 04 did not.
+
+The `hasPointer` gap is recorded below, alongside the `MOUSE_1` gap it is coupled
+to, and in [research Appendix A.7](research.md).
 
 ---
 
@@ -125,6 +223,24 @@ What *was* done for the phone: both configurations cross-compiled and linked for
 done), and the touch-fed signals were confirmed against the pinned foundation
 source (T049, recorded as research Appendix A.7).
 
+### FR-004's collapsed edge — implemented, tested, unreachable in production
+
+**FR-004** — a button pressed and released inside one sampling interval reports
+both edges — is exercised by `InputSampleAssemblerTests` and by nothing else.
+`DeviceReading::transient` is the field that expresses it, and **neither
+platform's poll populates it**, as `InputSampleAssembler.h` itself states at the
+field: the foundation exposes `inputGetValue` (state now) and
+`inputGetLastValue` (state at the previous *platform* update, whose cadence is
+not this host's), and neither can answer "did this go down and come back up
+between my last two samples". There is no sub-frame signal to read.
+
+The rule is kept rather than dropped because it is a rule of the contract (C3),
+because it is what a sub-frame or event-fed poll would populate, and because it
+costs one OR per frame. But it is deferred in the sense that matters here: on
+this pinned foundation, nothing in production can make it fire, so the tests are
+its only exercise and a reader should not take FR-004's passing cases as evidence
+that a real device ever produced a collapsed edge.
+
 ### The interactive desktop leg — partially deferred
 
 **T025's automated half passed** and is recorded there. Its interactive half —
@@ -144,9 +260,23 @@ list forbids outright. No manifest edit was made. The Android manifest therefore
 carries the production input path (through `JetEngineSandbox`) but not the host
 test targets, which run on Windows only.
 
+**The consequence, stated plainly: none of the three new test suites run on
+Android.** `InputSampleAssemblerTests`, the commitment suite in
+`JetEngineRuntimeTests`, and `SandboxInputSteeringTests` are Windows-only. What
+the ARM64 build compiles of this feature is the **production headers** —
+`InputSampleAssembler.h`, `InputFocusTracker.h`, and `ForgeInputSource.h`,
+reached through `JetEngineApp.cpp` — and nothing else. That is enough to catch a
+compile error on the phone toolchain and nothing more; every rule these suites
+assert is asserted on Windows only, and the argument that this is sufficient
+rests on the assembler being a pure value transform with no platform branch
+anywhere in it.
+
 ---
 
-## Two findings recorded rather than papered over
+## Three findings recorded rather than papered over
+
+The first two are one gap seen from two sides, and they are listed together for
+that reason: **closing either alone introduces a defect the other was masking.**
 
 ### 1. Touch does not feed the primary button (upstream gap)
 
@@ -174,7 +304,37 @@ The pointer half of FR-017 is fed and derived correctly. The primary-button half
 needs either a foundation change or a touch-down signal added to the interface.
 Recorded in research Appendix A.7 and inherited by T052.
 
-### 2. The capture-suppression negative control did not work
+### 2. `hasPointer` is unconditional, so C6's new-touch case cannot fire — and it is coupled to the gap above
+
+`ForgeInputSource::Poll` sets `reading.hasPointer = true` unconditionally, so the
+assembler's `hasPointer == false` branch is **dead in production**: it is reached
+only where the host supplies a reading it did not poll, which today is the
+automation capture suppression alone. Contract C6's third case — a zero pointer
+delta on "the first sample of a new touch" — is implemented and tested and can
+never fire on a device.
+
+On the phone that is not academic. `TouchInput.h:328-329` and `:361-362` write
+`gCursorPos` on touch events and **never reset it on lift**, and
+`AndroidInput.cpp:412-413` copies it into `MOUSE_X`/`MOUSE_Y` every frame — so a
+lift at one corner and a new touch at the other produce one frame whose pointer
+delta is the distance between them.
+
+**It is masked today only by finding 1.** Touch does not feed `MOUSE_1`, the
+sample game gates pointer look behind `MouseLeft`, and so nothing on the phone
+consumes the pointer delta at all. Whoever closes the `MOUSE_1` gap makes this
+delta live in the same change. **The two must be closed together; closing
+`MOUSE_1` alone introduces a visible defect.**
+
+Neither can be closed here. There is nothing on the binding interface to derive
+`hasPointer` from — `IInput.h` exposes `inputGetValue`, `inputGetLastValue`,
+character input and the gamepad calls, and `DECL_INPUTS` declares no touch input
+at all — and reaching `TouchInput.h` for the finger table would open a new
+foundation include boundary, which FR-022 makes an architecture change rather
+than an implementation detail. Recorded in research Appendix A.7 beside the
+`MOUSE_1` gap, in contract C6, and at the assignment itself in
+`ForgeInputSource.h`.
+
+### 3. The capture-suppression negative control did not work
 
 T057's positive result is solid: with a cursor driver making 4,604 verified
 moves during the reload run and 4,678 during the capture run — logged from
@@ -236,6 +396,15 @@ and cannot tell a pass from a silent failure. Its exit code is the only signal.
 
 ## Notes for the next reader
 
+- **Do not reduce the unfocused interruption to a single publish.** It is
+  tempting to read C7 as "one interruption per excursion" and interrupt only on
+  the `Lost` transition. The platform layer routes the player's key-up to
+  whatever they alt-tabbed to and never clears its own value array, so the next
+  poll reports the key still held and the viewpoint walks on — the exact
+  reproduction the correction above was raised against. The whole excursion has
+  to stop believing the poll, and the case in `InputSampleAssemblerTests` that
+  fails if someone makes that change is "A key held across a focus loss is
+  released once and never held while away".
 - **Do not "simplify" `previousHeld_` into `inputGetLastValue`.** The assembler's
   previous mask is deliberately its own. The foundation's previous-value store
   is stepped by a loop whose cadence differs from this host's whenever a frame is
@@ -260,8 +429,18 @@ and cannot tell a pass from a silent failure. Its exit code is the only signal.
 
 - T051 and T052, the two device legs, when ARM64 hardware is available. The
   Release APK from T050 is the artifact to run.
-- The `MOUSE_1`-from-touch gap, which needs a foundation change or a touch-down
-  signal on the interface. T052 cannot pass as written until it is closed.
+- The `MOUSE_1`-from-touch gap **and** the `hasPointer` gap, which are coupled
+  and must be closed together: both need a foundation change or a touch-down
+  signal on the interface. T052 cannot pass as written until `MOUSE_1` is closed,
+  and closing it without also closing `hasPointer` ships a whole-screen pointer
+  delta on the first frame of every new touch.
+- A key released while the application is unfocused. The platform input layer
+  never learns of it, so the first sample after focus returns reports that key
+  still held — adopted as a baseline, never as a press, and cleared by the next
+  key-up the application does receive. Closing it needs a focus reset inside the
+  foundation's platform input layer.
+- FR-004's collapsed edge, which no production poll can populate on this pinned
+  foundation and which therefore has no coverage outside its own tests.
 - A capture-suppression negative control that actually discriminates, if the
   claim is ever to rest on a differential measurement rather than on the three
   narrower facts above.

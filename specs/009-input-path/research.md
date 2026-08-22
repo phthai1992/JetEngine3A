@@ -560,3 +560,52 @@ the primary-button half is an **upstream** gap — the foundation's own `pt_down
 binding has the identical hole — and closing it needs either a foundation change
 or a touch-down signal added to the interface, both outside this feature's
 scope. Recorded here, in `closure.md`, and inherited by T052.
+
+**A second gap, coupled to the first: `hasPointer` is unconditional, so contract
+C6's new-touch case cannot fire.** Recorded on 2026-08-22 during the review of
+this feature, alongside the `MOUSE_1` gap rather than separately, because the two
+are the same missing signal seen from two sides and because **closing `MOUSE_1`
+alone would turn a hidden defect into a visible one**.
+
+`DeviceReading::hasPointer` exists so that a sample with no comparable pointer
+predecessor reports a zero delta — contract
+[C6](contracts/input-contract.md)'s third case, "the first sample of a new
+touch". `InputSampleAssembler` implements it (a reading with `hasPointer` false
+carries the previous position forward and drops the predecessor) and
+`InputSampleAssemblerTests` drives it. But `ForgeInputSource::Poll` assigns
+`reading.hasPointer = true` unconditionally, so in production the false branch is
+reached only where the **host** supplies a reading it did not poll — the
+automation capture suppression. Nothing on the phone ever produces it.
+
+The measurement, in the same pinned files A.5 and the table above were read from:
+
+| Fact | Where |
+|---|---|
+| `gCursorPos` is written on `TOUCH_BEGAN` and `TOUCH_ENDED` | `TouchInput.h:328-329` |
+| and on `TOUCH_MOVED` | `TouchInput.h:361-362` |
+| It is **never** reset on lift — no write clears it, and `ClearFingers` does not touch it | `TouchInput.h`, whole file |
+| It is copied into `MOUSE_X`/`MOUSE_Y` every frame regardless of whether anything is touching | `AndroidInput.cpp:412-413` |
+| The binding interface exposes no touch-down, finger-count, or pointer-present signal: `inputGetValue`, `inputGetLastValue`, `inputGetCharInput`, and the gamepad calls are all of it, and `DECL_INPUTS` declares no touch input at all | `Common_3/OS/Interfaces/IInput.h`, `InputCommon.h:37-188` |
+
+The consequence on hardware: a finger lifted at one corner leaves `gCursorPos`
+there, a new touch at the other corner moves it across, and the frame that
+observes the new touch reports a pointer delta equal to the distance between the
+two — a whole-screen delta for a gesture that travelled nothing. A look control
+reading that delta would swing the view across the world on the first frame of
+every new touch.
+
+Why it is invisible today, and why that is fragile: the sample game gates pointer
+look behind `MouseLeft` (`SandboxGameInstance.cpp`), and `MOUSE_1` is the gap
+above — touch does not feed it — so on the phone nothing consumes
+`pointerDeltaX`/`pointerDeltaY` at all. **The masking is the `MOUSE_1` gap
+itself.** Whoever closes `MOUSE_1` — by a foundation change, or by a touch-down
+signal added to the interface — makes this delta live in the same commit, and
+must close both together or ship a visible defect.
+
+Neither can be closed from inside the containment boundary. There is no
+pointer-present signal to derive `hasPointer` from, and reaching `TouchInput.h`
+to read the finger table directly would open a new foundation include boundary,
+which spec FR-022 makes an architecture change rather than an implementation
+detail. So this is recorded, not fixed, exactly as `MOUSE_1` was — and it is
+recorded *here*, in the same appendix, so the coupling cannot be missed by
+someone reading only one of them.

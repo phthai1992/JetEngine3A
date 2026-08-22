@@ -365,14 +365,24 @@ void SandboxGameInstance::SteerViewpoint(World::World& world,
     // WORLD WRITE. Not a write that happens to be identity: a write dirties
     // the entity's subtree and re-enters the settle path, which is exactly the
     // machinery four features' gates measure (research R11).
-    const bool turned = yawDelta != 0.0f || pitchDelta != 0.0f;
     const bool moved = forwardAxis != 0.0f || strafeAxis != 0.0f;
-    if (!turned && !moved) { return; }
+    if (yawDelta == 0.0f && pitchDelta == 0.0f && !moved) { return; }
 
+    // Accumulate first, then ask what actually changed. The clamp below can
+    // turn a requested turn into no turn at all -- a player holding "look up"
+    // against the limit asks every frame and moves nothing -- and R11's
+    // argument applies to that case exactly as it does to the no-input one:
+    // what matters is the change that happened, not the one that was asked
+    // for. Comparing the accumulators against their previous values is also
+    // the only form that stays right if a second limit is ever added.
+    const float previousYaw = viewYawRadians_;
+    const float previousPitch = viewPitchRadians_;
     viewYawRadians_ += yawDelta;
     viewPitchRadians_ += pitchDelta;
     if (viewPitchRadians_ > kMaxPitchRadians) { viewPitchRadians_ = kMaxPitchRadians; }
     if (viewPitchRadians_ < -kMaxPitchRadians) { viewPitchRadians_ = -kMaxPitchRadians; }
+    const bool turned = viewYawRadians_ != previousYaw || viewPitchRadians_ != previousPitch;
+    if (!turned && !moved) { return; }
 
     const Math::Quaternion orientation = ViewOrientation(viewYawRadians_, viewPitchRadians_);
     if (moved) {

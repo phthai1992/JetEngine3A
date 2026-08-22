@@ -5,7 +5,7 @@
 - Status: Accepted
 - Maturity: Implemented (004-core-lifecycle-architecture)
 - Scope: `EngineRuntime`, the World lifetime seat, and the game-side entry contract
-- Last reviewed: 2026-08-07
+- Last reviewed: 2026-08-22
 - Related modules: `EngineRuntime`, `Core`, `Application`, `GameFramework`, `Launcher/FoundationHost`
 - Related ADRs: ADR-0001, ADR-0004, ADR-0005; requires new ADR-0007 and ADR-0008
 - Supersedes in part: the lifetime assumptions in `04-runtime-lifecycle.md`
@@ -359,14 +359,18 @@ sequenceDiagram
     Note over Engine: SessionState = Running
 
     loop each frame
-        Host->>Host: poll device, assemble one InputSnapshot
+        alt focused
+            Host->>Host: poll device, assemble one InputSnapshot
+        else focus lost (mSettings.mFocused false)
+            Host->>Host: Interrupt() -- release everything held, no poll
+        end
         Host->>Engine: Tick(realDelta, input)
         Engine->>Engine: phase Input: copy the snapshot into session storage
         Engine->>Game: OnTick(context) -- context.input is the session's copy
         Host->>Engine: RenderFrame()
     end
 
-    opt surface lost, backgrounded, or focus lost
+    opt surface lost or backgrounded (IApp::Unload)
         Host->>Host: Interrupt() -- release everything held
         Host->>Engine: Tick(0, releasedSample)
     end
@@ -388,6 +392,21 @@ a sample releasing everything held; the first sample after it is a baseline that
 reports what is genuinely held and emits no press edges. All of this lives in
 `Engine/Source/Programs/Launcher/Private/FoundationHost` and none of it is
 visible to the engine, which receives a plain value.
+
+**The three interruption triggers do not arrive the same way.** Surface loss and
+backgrounding arrive at `IApp::Unload`, and the host answers them with the extra
+`Tick(0, releasedSample)` the diagram shows -- a full frame, run outside the run
+loop's own `Update`; see
+[04-runtime-lifecycle.md](04-runtime-lifecycle.md#frame-phases). Focus loss
+arrives at neither callback: the pinned foundation assigns `mSettings.mFocused`
+on `WM_KILLFOCUS` and schedules no reload, and its Windows input layer never
+clears its value array, so the run loop keeps calling `Update` with a poll that
+still reports the last key state. The host therefore reads that flag in `Update`
+and, for every frame focus is gone, makes that frame's own sample an interruption
+instead of a poll -- no extra frame, and no window in which a stale poll can move
+the game. It is one interruption per excursion rather than per frame in the sense
+that matters: the assembler stays in its baseline state throughout, so the first
+sample after focus returns emits no press edge.
 
 ## Frame phase model
 

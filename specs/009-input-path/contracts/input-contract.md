@@ -48,6 +48,20 @@ reported as measured and never clamped. `scrollDelta` is a per-frame direction �
 are zero whenever there is no previous position to compare with: the first sample,
 the first sample after an interruption, and the first sample of a new touch.
 
+> **The new-touch case cannot fire under the pinned foundation, and that is a
+> recorded gap rather than a narrowing of the clause.** The rule is implemented
+> and tested — a reading with no pointer drops the comparable predecessor — but
+> `ForgeInputSource::Poll` sets `hasPointer` unconditionally, because the
+> foundation's binding interface exposes no touch-down or pointer-present signal
+> to derive it from. It is **coupled to the `MOUSE_1` gap**: touch does not feed
+> the primary button either, so the sample game's pointer look is gated off on
+> the phone and nothing consumes the wrong delta today. Closing `MOUSE_1`
+> without closing this one turns the coupling into a visible defect — a lift at
+> one corner and a new touch at the other would produce one frame whose delta is
+> the distance between them. See
+> [research Appendix A.7](../research.md#a7-t049--the-touch-fed-signals-confirmed-against-the-pinned-foundation)
+> and [closure.md](../closure.md).
+
 ---
 
 ## Interruption
@@ -56,6 +70,15 @@ the first sample after an interruption, and the first sample of a new touch.
 backgrounded, or losing focus causes the host to publish a sample reporting
 nothing held, a release edge for everything that was held, and zero deltas. A game
 that latched state on a press can unlatch on that edge.
+
+The three triggers do not arrive the same way, and the clause is satisfied for
+each. Surface loss and backgrounding arrive at `IApp::Unload`. Focus loss arrives
+only as a per-frame flag — the foundation schedules no reload for it and its
+Windows input layer never clears its own value array — so the host reads that
+flag in `IApp::Update` and makes the sample of **every** frame focus is absent an
+interruption rather than a poll. Publishing one release and then resuming the poll
+would satisfy the wording and defeat the clause: the player's key-up goes to
+whatever they alt-tabbed to, so the next poll reports the key held again.
 
 **C8 — A resume adopts a baseline.** The first sample after an interruption
 reports what is genuinely held, emits **no** press edges, and carries zero deltas.
@@ -122,7 +145,7 @@ no platform branch.
 | C2, C3 | The assembler suite in `FoundationHostTests`, headless |
 | C4 | The same suite, across published, zeroed, and interrupted samples |
 | C5, C6 | The same suite for the rules; the device legs for the platform halves |
-| C7, C8, C9 | The same suite, driving interrupt and resume directly |
+| C7, C8, C9 | The same suite, driving interrupt and resume directly, including the focus cases that drive `InputFocusTracker` alongside the assembler |
 | C10, C11, C12, C15 | The commitment suite in `JetEngineRuntimeTests`, plus the phase-order assertion |
 | C13 | `Tests/Architecture/verify-foundation-boundary.ps1`, and a read of the include list |
 | C14 | The Sandbox suite, and the absence of any engine-side mapping |
