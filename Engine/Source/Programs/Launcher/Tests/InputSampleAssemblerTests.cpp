@@ -480,5 +480,197 @@ JET_TEST("No bit is ever in both released and down, across every sample a full r
         JET_CHECK((sample.pressed & ~(sample.down | sample.released)) == 0);
     }
 }
+// ---------------------------------------------------------------------------
+// T042-T045 -- interruption and resume (US4: FR-012, FR-013, FR-014, FR-015,
+// contract C7, C8, C9)
+// ---------------------------------------------------------------------------
+
+JET_TEST("An interruption publishes nothing held, a release for everything held, and no deltas") {
+    // FR-012, contract C7. A game that latched something on a press can
+    // unlatch it on this edge; without the edge the latch would survive an
+    // alt-tab with nothing to clear it.
+    InputSampleAssembler assembler;
+    const InputButtonMask held =
+        ToInputButtonMask(InputButton::W) | ToInputButtonMask(InputButton::MouseLeft);
+
+    (void)assembler.Assemble(DeviceReading{});
+    DeviceReading moving = At(400.0F, 300.0F);
+    moving.held = held;
+    (void)assembler.Assemble(moving);
+    moving = At(460.0F, 280.0F);
+    moving.held = held;
+    const auto lastOrdinary = assembler.Assemble(moving);
+    JET_CHECK(lastOrdinary.down == held);
+    JET_CHECK(lastOrdinary.pointerDeltaX == 60.0F);
+
+    const auto interruption = assembler.Interrupt();
+    JET_CHECK(interruption.down == 0);
+    JET_CHECK(interruption.released == held);
+    JET_CHECK(interruption.pressed == 0);
+    // FR-013: the deltas are zeroed rather than reporting whatever distance
+    // accumulated while the application was not observing.
+    JET_CHECK(interruption.pointerDeltaX == 0.0F);
+    JET_CHECK(interruption.pointerDeltaY == 0.0F);
+    JET_CHECK(interruption.scrollDelta == 0.0F);
+    // The position is carried forward, like any frame with no pointer
+    // reported: a defined value rather than a fabricated origin.
+    JET_CHECK(interruption.pointerX == 460.0F);
+    JET_CHECK(interruption.pointerY == 280.0F);
+    // It is a published sample, so it takes the next sequence number and the
+    // one after it goes to the next sample. C4 holds across an interruption.
+    JET_CHECK(interruption.sampleSequence == 3);
+    JET_CHECK(assembler.NextSequence() == 4);
+    JET_CHECK(assembler.IsBaselinePending());
+}
+
+JET_TEST("An interruption with nothing held still publishes a defined, empty sample") {
+    InputSampleAssembler assembler;
+    (void)assembler.Assemble(DeviceReading{});
+
+    const auto interruption = assembler.Interrupt();
+    JET_CHECK(interruption.down == 0);
+    JET_CHECK(interruption.pressed == 0);
+    JET_CHECK(interruption.released == 0);
+    JET_CHECK(interruption.sampleSequence == 1);
+}
+
+JET_TEST("The first sample after a resume reports what is held and emits no press edge") {
+    // FR-014, SC-004, contract C8. The player alt-tabbed away holding a key
+    // and came back still holding it. `down` reports the truth, because it is
+    // the truth; a press edge would be a lie about an event that never
+    // happened, and a game that acts on presses would act twice.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::W);
+
+    (void)assembler.Assemble(DeviceReading{});
+    (void)assembler.Assemble(Held(key));
+    const auto interruption = assembler.Interrupt();
+    JET_CHECK(interruption.released == key);
+
+    const auto resumed = assembler.Assemble(Held(key));
+    JET_CHECK(resumed.IsDown(InputButton::W));
+    JET_CHECK(!resumed.WasPressed(InputButton::W));
+    JET_CHECK(!resumed.WasReleased(InputButton::W));
+    JET_CHECK(!assembler.IsBaselinePending());
+
+    // Ordinary derivation resumes on the following sample: still held, still
+    // no edge; then let go, and exactly one release.
+    const auto next = assembler.Assemble(Held(key));
+    JET_CHECK(next.IsDown(InputButton::W));
+    JET_CHECK(!next.WasPressed(InputButton::W));
+
+    const auto letGo = assembler.Assemble(DeviceReading{});
+    JET_CHECK(!letGo.IsDown(InputButton::W));
+    JET_CHECK(letGo.WasReleased(InputButton::W));
+
+    // And a genuine press after all that is an ordinary press edge.
+    const auto pressedAgain = assembler.Assemble(Held(key));
+    JET_CHECK(pressedAgain.WasPressed(InputButton::W));
+}
+
+JET_TEST("A button pressed during an interruption produces no press edge on the resume sample") {
+    // The other half of the baseline rule: the assembler cannot know when
+    // during the gap the button went down, so it reports the state and no
+    // event. A game learns it is held through an ordinary press edge on a
+    // later frame or not at all.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::Space);
+
+    (void)assembler.Assemble(DeviceReading{});
+    (void)assembler.Interrupt();
+
+    const auto resumed = assembler.Assemble(Held(key));
+    JET_CHECK(resumed.IsDown(InputButton::Space));
+    JET_CHECK(!resumed.WasPressed(InputButton::Space));
+    JET_CHECK(!resumed.WasReleased(InputButton::Space));
+}
+
+JET_TEST("A gap in which no sample is assembled accumulates no edges when assembling resumes") {
+    // FR-015, contract C9. This is the property that follows from
+    // previousHeld_ changing only on the publication path: the device can
+    // change any number of times while the host is not updating, and the next
+    // sample still reports current state rather than a replay.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::D);
+
+    (void)assembler.Assemble(DeviceReading{});
+    const auto pressed = assembler.Assemble(Held(key));
+    JET_CHECK(pressed.WasPressed(InputButton::D));
+
+    // The gap. The device is doing plenty; the host is not updating, so no
+    // sample is assembled and nothing observes any of it.
+    const std::uint64_t sequenceBeforeGap = assembler.NextSequence();
+
+    // Assembling resumes, and the button is exactly where it was: held. No
+    // edge in either direction, however many times it moved during the gap.
+    const auto afterGap = assembler.Assemble(Held(key));
+    JET_CHECK(afterGap.IsDown(InputButton::D));
+    JET_CHECK(!afterGap.WasPressed(InputButton::D));
+    JET_CHECK(!afterGap.WasReleased(InputButton::D));
+    // The sequence advanced by exactly one across the gap: skipped frames
+    // produce no samples at all, rather than a burst of catch-up samples.
+    JET_CHECK(afterGap.sampleSequence == sequenceBeforeGap);
+    JET_CHECK(assembler.NextSequence() == sequenceBeforeGap + 1);
+
+    // And if the button is genuinely up when assembling resumes, that is one
+    // release edge -- not one per change that happened while nothing watched.
+    const auto releasedAfterGap = assembler.Assemble(DeviceReading{});
+    JET_CHECK(releasedAfterGap.WasReleased(InputButton::D));
+    const auto later = assembler.Assemble(DeviceReading{});
+    JET_CHECK(!later.WasReleased(InputButton::D));
+}
+
+JET_TEST("The first sample after a resume reports a zero pointer delta however far it moved") {
+    // FR-013. The pointer was at one corner when the surface was lost and at
+    // the other when it came back. Reporting that distance as a delta would
+    // fling a look control across the world on the first frame back, which is
+    // the defect this rule exists to prevent.
+    InputSampleAssembler assembler;
+
+    (void)assembler.Assemble(At(20.0F, 20.0F));
+    (void)assembler.Assemble(At(24.0F, 22.0F));
+    (void)assembler.Interrupt();
+
+    const auto resumed = assembler.Assemble(At(1900.0F, 1000.0F));
+    JET_CHECK(resumed.pointerX == 1900.0F);
+    JET_CHECK(resumed.pointerY == 1000.0F);
+    JET_CHECK(resumed.pointerDeltaX == 0.0F);
+    JET_CHECK(resumed.pointerDeltaY == 0.0F);
+
+    // The sample after that has a comparable predecessor again, so ordinary
+    // derivation resumes.
+    const auto moved = assembler.Assemble(At(1910.0F, 995.0F));
+    JET_CHECK(moved.pointerDeltaX == 10.0F);
+    JET_CHECK(moved.pointerDeltaY == -5.0F);
+}
+
+JET_TEST("Repeated interruptions and resumes never fabricate an edge and never lose one") {
+    // The volume form of the same two rules: a phone that is backgrounded and
+    // foregrounded over and over, with a key held throughout, must report
+    // exactly one release per interruption and never a press.
+    InputSampleAssembler assembler;
+    const InputButtonMask key = ToInputButtonMask(InputButton::MouseLeft);
+
+    (void)assembler.Assemble(DeviceReading{});
+    (void)assembler.Assemble(Held(key));
+
+    std::size_t releases = 0;
+    std::size_t presses = 0;
+    for (std::size_t cycle = 0; cycle < 100; ++cycle) {
+        const auto interruption = assembler.Interrupt();
+        if (interruption.WasReleased(InputButton::MouseLeft)) { ++releases; }
+        if (interruption.WasPressed(InputButton::MouseLeft)) { ++presses; }
+        // Resume, still held, then one ordinary frame still held.
+        const auto resumed = assembler.Assemble(Held(key));
+        const auto steady = assembler.Assemble(Held(key));
+        for (const auto& sample : {resumed, steady}) {
+            if (sample.WasReleased(InputButton::MouseLeft)) { ++releases; }
+            if (sample.WasPressed(InputButton::MouseLeft)) { ++presses; }
+            JET_CHECK(sample.IsDown(InputButton::MouseLeft));
+        }
+    }
+    JET_CHECK(releases == 100);
+    JET_CHECK(presses == 0);
+}
 
 } // namespace

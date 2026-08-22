@@ -243,6 +243,12 @@ public:
         if (!runtime_ || !graphics_) { return; }
         const auto reason = lifecyclePolicy_.ClassifyUnload(ToReloadKind(reload));
         const char* reasonName = ReasonName(reason);
+        // Every unload the host classifies is an interruption: the drawable
+        // surface is going away, so from here until it comes back JetEngine
+        // cannot see what the player is doing. Published here, at the same
+        // point the reason is classified, so the release reaches the game
+        // before any of the teardown below runs (FR-012).
+        PublishInputInterruption(reasonName);
         presentationPending_ = false;
         if (!lifecyclePolicy_.CanDraw()) {
             RecordLifecycle("surface.unload", reasonName, "skipped");
@@ -373,6 +379,43 @@ private:
         const bool complete = resolved == kForgeInputBindingCount;
         Record("Input.Bindings", detail, complete ? "Success" : "Failure");
         RecordLifecycle("input.bindings", detail, complete ? "success" : "failure");
+    }
+
+    // Publishes the interruption sample and re-baselines the assembler.
+    //
+    // Called from Unload, which is the one place the host learns that the
+    // drawable surface is going away -- a resize, a device reset, an Android
+    // backgrounding, or a shutdown all arrive here, and all four mean the same
+    // thing to input: JetEngine stops observing the player. Contract C7 names
+    // surface loss, backgrounding, and focus loss; on both platforms the host
+    // is told about them through this callback.
+    //
+    // The sample is delivered as an ordinary Tick, because a release edge no
+    // reader ever sees is not a release. Tick is legal here: it requires only
+    // a running session, and this runs before BeginShutdown and before the
+    // surface unload. A zero delta time is finite and non-negative, and the
+    // frame does no simulation work worth speaking of -- with nothing held,
+    // the sample is empty and the sample game performs no world write at all
+    // (research R11), which is what keeps the reload gate's payloads
+    // byte-identical.
+    //
+    // Interrupt() is called whether or not the sample can be delivered,
+    // because re-baselining is the safety property: an assembler that kept its
+    // old mask across a surface loss would fabricate exactly the press
+    // FR-014 forbids. In the case where the session cannot tick, no reader
+    // exists to observe the gap in the sequence.
+    //
+    // Exit() deliberately does not do this. It is the end of the session, so
+    // there is no later frame in which a release could matter.
+    void PublishInputInterruption(const char* reasonName) {
+        const Application::InputSnapshot released = inputAssembler_.Interrupt();
+        if (!runtime_->CanTick()) {
+            Record("Input.Interrupt", reasonName, "Skipped");
+            return;
+        }
+        const auto result = runtime_->Tick(0.0, released);
+        Record("Input.Interrupt", reasonName, result ? "Success" : "Failure");
+        AppendGameDiagnostics();
     }
 
     // The device reading this frame publishes.

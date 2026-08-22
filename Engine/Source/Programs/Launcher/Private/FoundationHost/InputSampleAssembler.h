@@ -106,6 +106,26 @@ public:
     // (FR-006, contract C4).
     [[nodiscard]] Application::InputSnapshot Assemble(const DeviceReading& reading) noexcept;
 
+    // Publishes the interruption sample and re-baselines. Called when the
+    // drawable surface is lost, the application is backgrounded, or focus is
+    // lost -- every point at which JetEngine stops being able to observe what
+    // the player is doing (FR-012, contract C7).
+    //
+    // The published sample reports **nothing held**, a **release edge for
+    // everything that was held**, and **zero deltas**. A game that latched
+    // something on a press unlatches it on that edge; without it, the latch
+    // would survive an alt-tab with nothing left to clear it. The deltas are
+    // zero rather than the distance accumulated while nothing was watching
+    // (FR-013), and the position is carried forward, exactly as for any frame
+    // that reports no pointer -- a defined value rather than a fabricated
+    // origin.
+    //
+    // It is a published sample and takes the next sequence number, so C4 holds
+    // across an interruption as it does everywhere else.
+    //
+    // Afterwards the next sample adopts a baseline: see Phase::Baseline.
+    [[nodiscard]] Application::InputSnapshot Interrupt() noexcept;
+
     // The sequence the *next* published sample will carry.
     [[nodiscard]] std::uint64_t NextSequence() const noexcept { return sequence_; }
 
@@ -114,9 +134,17 @@ public:
     [[nodiscard]] bool IsBaselinePending() const noexcept { return phase_ == Phase::Baseline; }
 
 private:
-    // Whether the next sample adopts a baseline instead of deriving press
-    // edges (data-model section 2). The transitions out of Baseline, and
-    // Interrupt() itself, land with user story 4.
+    // Whether the next sample adopts a baseline instead of deriving edges
+    // (data-model section 2).
+    //
+    // `Baseline` is the state after construction and after every interruption:
+    // the assembler knows what the device says *now* and nothing about how it
+    // got there. The one sample it publishes in that state reports what is
+    // genuinely held -- because that is the truth -- and emits **no** edges,
+    // because an edge is a claim about an event, and no event was observed. A
+    // player who alt-tabbed away holding a key and came back still holding it
+    // must not see that key press a second time (FR-014, contract C8).
+    // Ordinary derivation resumes on the sample after that.
     enum class Phase : std::uint8_t { Baseline, Normal };
 
     // The held mask of the last sample **this assembler produced** -- not the
@@ -169,9 +197,19 @@ inline Application::InputSnapshot InputSampleAssembler::Assemble(
     // below are symmetric, and the collapsed case falls out of that symmetry
     // rather than out of a branch. `transient & ~held` keeps a contradictory
     // reading -- a bit in both -- from fabricating an edge.
-    const Application::InputButtonMask transient = reading.transient & ~reading.held;
-    sample.pressed = (reading.held | transient) & ~previousHeld_;
-    sample.released = (previousHeld_ | transient) & ~reading.held;
+    //
+    // A baseline sample emits neither. It adopts the current device state
+    // without claiming any event produced it, which is the whole of the resume
+    // rule (contract C8). The state itself is still reported: `down` is
+    // assigned above, unconditionally, because what is held is a fact and not
+    // an event.
+    if (phase_ == Phase::Baseline) {
+        phase_ = Phase::Normal;
+    } else {
+        const Application::InputButtonMask transient = reading.transient & ~reading.held;
+        sample.pressed = (reading.held | transient) & ~previousHeld_;
+        sample.released = (previousHeld_ | transient) & ~reading.held;
+    }
 
     // The delta is DERIVED from consecutive positions, never taken from any
     // platform-supplied delta. The foundation's raw pointer delta is populated
@@ -225,6 +263,33 @@ inline Application::InputSnapshot InputSampleAssembler::Assemble(
     // be able to say so without comparing a single value (FR-006, contract C4).
     sample.sampleSequence = sequence_;
     ++sequence_;
+    return sample;
+}
+
+inline Application::InputSnapshot InputSampleAssembler::Interrupt() noexcept {
+    Application::InputSnapshot sample{};
+    // Nothing is held any more, and everything that was held is released.
+    // Both halves matter: `down` alone would leave a game that acts on edges
+    // holding a latch forever, and `released` alone would leave one that acts
+    // on state driving into a wall (contract C7).
+    sample.down = 0;
+    sample.pressed = 0;
+    sample.released = previousHeld_;
+    // Deltas are zero, never the distance covered while nothing was watching
+    // (FR-013). The position is carried forward for the same reason a frame
+    // with no pointer carries it forward: it is the only defined answer.
+    sample.pointerX = previousPointerX_;
+    sample.pointerY = previousPointerY_;
+    sample.sampleSequence = sequence_;
+    ++sequence_;
+
+    previousHeld_ = 0;
+    // No comparable predecessor survives an interruption. The pointer may have
+    // travelled the width of the screen while the surface was gone, and
+    // reporting that as one frame's movement would fling a look control across
+    // the world on the first frame back.
+    hasPreviousPointer_ = false;
+    phase_ = Phase::Baseline;
     return sample;
 }
 
