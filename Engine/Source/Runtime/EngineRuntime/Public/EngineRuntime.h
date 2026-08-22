@@ -66,6 +66,29 @@ public:
     [[nodiscard]] ObjectRuntime::ObjectTable& Objects() noexcept;
     [[nodiscard]] ObjectRuntime::ClassRegistry& Classes() noexcept;
 
+    // The input sample committed for the frame currently executing.
+    //
+    // **Owned by the session**, for the session's whole life, and **borrowed**
+    // by every reader. The reference is valid for the frame that committed it
+    // and must never be retained past that frame -- the storage is reused by
+    // the next frame's commitment. The value is a copyable scalar aggregate,
+    // so a reader that needs it longer copies it. **Frame thread only**: the
+    // input path has no thread affinity of its own and no synchronization
+    // (contract C11).
+    //
+    // The sample is assigned by value during FramePhase::Input, before any
+    // game update for that frame, so every reader in one frame -- the game's
+    // update, its viewpoint question, and anything else the session asks --
+    // observes identical values (FR-008, FR-009, contract C10). Before the
+    // first commitment, and in a session that has never ticked, this is the
+    // default snapshot: nothing held, no edges, zero deltas, sequence zero.
+    // It is never uninitialized (contract C12).
+    //
+    // The engine interprets none of it. The sequence is the producer's; the
+    // engine neither invents nor advances one, so a repeated sample is
+    // recognisable as a repeat by that number alone (contract C15).
+    [[nodiscard]] const Application::InputSnapshot& CurrentInput() const noexcept;
+
     // Time control. Affects only the scaled delta (FrameTime::deltaSeconds);
     // FrameTime::realDeltaSeconds is never affected by either control.
     void SetPaused(bool paused) noexcept;

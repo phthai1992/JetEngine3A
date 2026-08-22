@@ -470,3 +470,111 @@ JET_TEST("An object destroyed in the release flush has the entity its destructor
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
+
+// ---------------------------------------------------------------------------
+// T037 -- the input commitment happens in FramePhase::Input, before the game
+// update of the same frame (FR-008, contract C10)
+// ---------------------------------------------------------------------------
+
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+
+namespace {
+
+// A game that answers one question: what did the session's committed input
+// say while my update was running? Recorded through the session accessor
+// rather than through the update context, because the context's reference is
+// the thing under test.
+struct CommitWatch final {
+    std::uint64_t sequenceDuringUpdate = 0;
+    int updates = 0;
+};
+
+CommitWatch& Commit() {
+    static CommitWatch watch;
+    return watch;
+}
+
+class CommitObservingGameInstance final : public EngineRuntime::IGameInstance {
+public:
+    Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override {
+        engine_ = &context.engine;
+        return Core::RuntimeResult::Success();
+    }
+    World::WorldDesc StartupWorld() const override {
+        World::WorldDesc desc;
+        desc.name = "CommitOrder";
+        return desc;
+    }
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+        return Core::RuntimeResult::Success();
+    }
+    void OnWorldClosing(World::World&) noexcept override {}
+    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
+        if (engine_ != nullptr) {
+            Commit().sequenceDuringUpdate = EngineRuntime::SessionInput(*engine_).sampleSequence;
+        }
+        ++Commit().updates;
+        return Core::RuntimeResult::Success();
+    }
+    void OnShutdown() noexcept override {}
+
+private:
+    EngineRuntime::EngineRuntime* engine_ = nullptr;
+};
+
+EngineRuntime::GameInstancePtr CreateCommitObservingGameInstance() {
+    return std::make_unique<CommitObservingGameInstance>();
+}
+
+} // namespace
+
+JET_TEST("The frame's input is committed during the Input phase, before the game update") {
+    Commit() = CommitWatch{};
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateCommitObservingGameInstance, 9);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+
+    Application::InputSnapshot supplied{};
+    supplied.sampleSequence = 77;
+    supplied.down = Application::ToInputButtonMask(Application::InputButton::Space);
+
+    const std::size_t markBeforeFrame = runtime.Diagnostics().Events().size();
+    JET_CHECK(runtime.Tick(1.0 / 60.0, supplied));
+
+    // The behavioural half: by the time the game update ran, the session's own
+    // committed sample already carried this frame's values. A commitment made
+    // later -- or not made at all -- leaves the previous frame's sequence here.
+    JET_CHECK(Commit().updates == 1);
+    JET_CHECK(Commit().sequenceDuringUpdate == 77);
+
+    // The traced half: the commitment event is attributed to the Input phase
+    // and precedes the game update event of the same frame. The message
+    // carries the committed sequence, so this asserts the commitment rather
+    // than merely a label printed in the right place.
+    const auto& events = runtime.Diagnostics().Events();
+    std::size_t commitIndex = 0;
+    std::size_t gameTickIndex = 0;
+    bool sawCommit = false;
+    bool sawGameTick = false;
+    for (std::size_t index = markBeforeFrame; index < events.size(); ++index) {
+        const auto& event = events[index];
+        if (!sawCommit && event.stage == "InputSnapshot") {
+            JET_CHECK(std::string(event.phaseName) == "Input");
+            JET_CHECK(std::string(event.message) == "sampleSequence=77");
+            commitIndex = index;
+            sawCommit = true;
+        }
+        if (!sawGameTick && event.stage == "Game.Tick") {
+            JET_CHECK(std::string(event.phaseName) == "Tick");
+            gameTickIndex = index;
+            sawGameTick = true;
+        }
+    }
+    JET_CHECK(sawCommit);
+    JET_CHECK(sawGameTick);
+    JET_CHECK(commitIndex < gameTickIndex);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+#endif // JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS

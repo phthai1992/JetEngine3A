@@ -157,7 +157,25 @@ public:
         EnterPhase(FramePhase::BeginFrame);
         Record("BeginFrame");
         EnterPhase(FramePhase::Input);
-        Record("InputSnapshot");
+        // The commitment (FR-008, contract C10). By value, into storage the
+        // session owns, at this phase and before anything else in the frame
+        // reads input. After this line nothing the caller does to its own
+        // value is observable by any reader in this frame -- which is what
+        // turns "immutable for the frame" from a comment on a struct into a
+        // property of the code.
+        //
+        // The engine interprets none of it and rewrites none of it, the
+        // sequence included: a sample the producer did not refresh arrives
+        // with the sequence it already had, so a repeat is recognisable as a
+        // repeat without comparing a single value (FR-010, contract C15).
+        committedInput_ = input;
+        {
+            char inputMessage[48] = {};
+            (void)std::snprintf(
+                inputMessage, sizeof(inputMessage), "sampleSequence=%llu",
+                static_cast<unsigned long long>(committedInput_.sampleSequence));
+            Record("InputSnapshot", Core::DiagnosticOutcome::Success, inputMessage);
+        }
 
         EnterPhase(FramePhase::WorldTransition);
         // The engine's other safe point: this phase runs before Tick, so no
@@ -183,8 +201,12 @@ public:
             time.worldTimeSeconds = world->TimeSeconds();
         }
         Record("World.Tick");
-        auto gameResult = gameInstance_->OnTick(
-            GameUpdateContext{time, input, worldContext_.CurrentWorld(), &gameDiagnosticSink_});
+        // The context references the *committed* member, never the caller's
+        // argument: a game reading through the context and a game reading
+        // through SessionInput() must be reading the same storage, or the two
+        // could disagree inside one frame (FR-009, contract C10).
+        auto gameResult = gameInstance_->OnTick(GameUpdateContext{
+            time, committedInput_, worldContext_.CurrentWorld(), &gameDiagnosticSink_});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
         if (!gameResult) { ClearPhase(); return gameResult; }
@@ -395,6 +417,10 @@ public:
 
     [[nodiscard]] SessionState Session() const noexcept { return sessionState_; }
     [[nodiscard]] SurfaceState Surface() const noexcept { return surfaceState_; }
+    [[nodiscard]] const Application::InputSnapshot& CurrentInput() const noexcept {
+        return committedInput_;
+    }
+
     [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running; }
     [[nodiscard]] bool CanRender() const noexcept {
         return CanTick() && surfaceState_ == SurfaceState::Loaded;
@@ -557,6 +583,11 @@ private:
     // the start of Extract to the end of Render in the same frame.
     RenderCore::RenderScene renderScene_;
     GraphicsRHI::RenderSurfaceDesc surface_{};
+    // The frame's committed input, assigned by value during
+    // FramePhase::Input and lent to every reader in that frame.
+    // Default-constructed, so a session that has never ticked reports a
+    // defined sample rather than uninitialized memory (contract C12).
+    Application::InputSnapshot committedInput_{};
     RuntimeSessionGeneration sessionGeneration_ = 0;
     std::uint64_t surfaceGeneration_ = 0;
     std::uint64_t tickIndex_ = 0;
@@ -627,12 +658,20 @@ World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorl
 ObjectRuntime::ObjectTable& EngineRuntime::Objects() noexcept { return impl_->Objects(); }
 ObjectRuntime::ClassRegistry& EngineRuntime::Classes() noexcept { return impl_->Classes(); }
 
+const Application::InputSnapshot& EngineRuntime::CurrentInput() const noexcept {
+    return impl_->CurrentInput();
+}
+
 ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept {
     return engine.Objects();
 }
 
 ObjectRuntime::ClassRegistry& SessionClasses(EngineRuntime& engine) noexcept {
     return engine.Classes();
+}
+
+const Application::InputSnapshot& SessionInput(EngineRuntime& engine) noexcept {
+    return engine.CurrentInput();
 }
 
 void EngineRuntime::SetPaused(bool paused) noexcept { impl_->SetPaused(paused); }

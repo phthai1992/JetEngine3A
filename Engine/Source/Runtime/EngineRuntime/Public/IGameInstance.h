@@ -39,6 +39,25 @@ class EngineRuntime;
 [[nodiscard]] ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept;
 [[nodiscard]] ObjectRuntime::ClassRegistry& SessionClasses(EngineRuntime& engine) noexcept;
 
+// The input sample committed for the frame currently executing, reached from a
+// game module. EngineRuntime::CurrentInput() is the same thing; this seat
+// exists for the reason the two above it do -- EngineRuntime.h declares a
+// graphics surface descriptor by value, so a game project that owns no GPU
+// work cannot include it without acquiring a graphics include path ADR-0009
+// and the boundary scanner deliberately deny it.
+//
+// It is not a duplicate of GameUpdateContext::input. That reference is handed
+// to the update callback only; this one answers the same question from any
+// callback the session drives -- CurrentViewpoint(), which runs in a different
+// phase of the same frame, most of all. Two readers in two phases observing
+// identical values is what makes the frame's input immutable in fact rather
+// than by comment (FR-009, contract C10).
+//
+// **Borrowed for the frame**: owned by the session, valid for the frame that
+// committed it, never to be retained past it, frame thread only (contract
+// C11).
+[[nodiscard]] const Application::InputSnapshot& SessionInput(EngineRuntime& engine) noexcept;
+
 // Borrowed for the play session's whole life (OnInit..OnShutdown); must not be
 // destroyed or retained beyond it. `engine` exists so a game can request a
 // World transition (EngineRuntime::RequestOpenWorld) from inside its own
