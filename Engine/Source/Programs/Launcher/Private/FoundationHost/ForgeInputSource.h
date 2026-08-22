@@ -45,6 +45,23 @@ namespace JetEngine::Launcher::Private {
 // held-state poll needs. `released` would yield an edge computed against the
 // foundation's own previous-value array, whose cadence is not this host's --
 // see the note on InputSampleAssembler::previousHeld_ (research R3).
+// **The Android touch leg, confirmed against the pinned foundation (T049,
+// research Appendix A.7).** `MOUSE_X`/`MOUSE_Y` below are the signals the
+// Android platform layer feeds from touch: `TouchInput.h` writes the primary
+// touch position into `gCursorPos` and `AndroidInput.cpp` copies it into those
+// two inputs every frame, so the pointer entries are correctly named for the
+// phone as well as the desktop. `MOUSE_DX`/`MOUSE_DY` are deliberately absent
+// from this table: Android writes them to zero every frame and never sets
+// them, so a platform-supplied delta would be a constant zero on hardware and
+// nowhere else. The derived delta -- consecutive `MOUSE_X`/`MOUSE_Y`
+// differences, taken in InputSampleAssembler -- is what makes the phone work,
+// and it is the same rule on both platforms with no branch (FR-017, R4).
+//
+// `MOUSE_1` is the one honest gap: touch does not feed it upstream (the
+// foundation's own `pt_down` has the identical hole), so a finger down moves
+// the pointer and leaves MouseLeft clear. Recorded in Appendix A.7 and
+// closure.md rather than papered over -- closing it needs a signal the
+// interface does not expose.
 inline constexpr const char* kForgeInputBindingTable = R"(
 je_btn_escape; button; K_ESCAPE; pressed
 je_btn_enter; button; K_ENTER; pressed

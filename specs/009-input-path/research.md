@@ -500,3 +500,63 @@ line is A.4 under test on the exact path R6 was worried about: a
 register-once-per-process design would have shown a silent stale-enum failure
 here with no diagnostic to catch it, because the count would still have read 18
 from the first registration.
+
+### A.7 T049 — the touch-fed signals, confirmed against the pinned foundation
+
+Re-read on 2026-08-22 against the same pinned submodule, this time asking the
+narrower question T049 poses: do the pointer and primary-button entries in
+`ForgeInputSource.h` name the signals the **Android** platform layer feeds from
+touch? The three measurements below are the answer, and they are the same three
+A.5 recorded — repeated here as a confirmation, not as a fresh claim.
+
+| `ForgeInputSource.h` entry | Upstream name | Fed from touch on Android? | Where |
+|---|---|---|---|
+| `je_pointer_x` | `MOUSE_X` | **Yes** | `TouchInput.h:328,361` writes the primary touch position into `gCursorPos`; `AndroidInput.cpp:412` copies `gCursorPos[0]` into `gInputValues[MOUSE_X]` |
+| `je_pointer_y` | `MOUSE_Y` | **Yes** | Same pair, `AndroidInput.cpp:413` |
+| `je_btn_mouse1` | `MOUSE_1` | **No** | `AndroidInput.cpp:492` is the only write, and it sits inside the `AINPUT_SOURCE_MOUSE` branch. `MOUSE_1` does not appear in `TouchInput.h` at all |
+| *(not bound)* | `MOUSE_DX`/`MOUSE_DY` | **No — and zeroed** | `AndroidInput.cpp:389-390` writes both to `0` in `platformUpdateLastInputState` and nothing else ever writes them |
+
+`ENABLE_FORGE_TOUCH_INPUT` is defined automatically for `ANDROID && !QUEST_VR`
+(`Common_3/Application/Config.h:360-362`), so the touch path above is compiled
+in for this build with no manifest change.
+
+**Why the derived delta is what makes the phone work.** The last row is the
+load-bearing one. `MOUSE_DX`/`MOUSE_DY` are the foundation's own pointer delta,
+and on Android they are a constant zero — set to `0` every frame and never set
+to anything else. Had the assembler taken the platform delta, `pointerDeltaX`
+and `pointerDeltaY` would be zero on every phone frame no matter how far the
+finger travelled, and the defect would have been invisible on the desktop and
+invisible to every headless test, surfacing only on hardware. Deriving the delta
+from the difference between consecutive `MOUSE_X`/`MOUSE_Y` positions
+(`InputSampleAssembler::Assemble`) uses the one signal touch *does* feed, so a
+single rule produces a working delta on both platforms and no platform branch
+exists anywhere in the path — which is what FR-017 asks for and what
+[R4](#r4) decided in advance. This paragraph is T049's recorded finding.
+
+**The gap T049 records rather than closes.** `MOUSE_1` is not fed by touch, so a
+finger down moves the pointer and leaves `InputButton::MouseLeft` clear. The
+sample game's steering gates pointer look behind `MouseLeft`
+(`SandboxGameInstance.cpp:348`), so under this pinned foundation a drag turns
+the view on the desktop and does **not** turn it on the phone. A.5 offered two
+ways out — ungate the sample game's pointer look, or record the gap — and this
+is the recorded-gap branch, taken deliberately:
+
+- Ungating would change desktop behaviour (the view would swing on any mouse
+  move, held button or not), which is a regression against the interactive
+  expectation T025 and the quickstart describe, in exchange for a phone leg no
+  attached hardware can confirm either way this session.
+- Making the gate platform-conditional inside the game is forbidden outright:
+  FR-017, SC-009 and contract [C14](contracts/input-contract.md) require one
+  game source for both platforms, and T058 mechanically checks for exactly that
+  conditional.
+- Feeding `MOUSE_1` from touch inside `ForgeInputSource.h` is not possible
+  through the binding interface: the interface exposes no touch-down signal
+  (A.5), and reaching `TouchInput.h` would open a new foundation include
+  boundary, which FR-022 makes an architecture change rather than an
+  implementation detail.
+
+So the honest state is: the pointer half of FR-017 is fed and derived correctly;
+the primary-button half is an **upstream** gap — the foundation's own `pt_down`
+binding has the identical hole — and closing it needs either a foundation change
+or a touch-down signal added to the interface, both outside this feature's
+scope. Recorded here, in `closure.md`, and inherited by T052.
