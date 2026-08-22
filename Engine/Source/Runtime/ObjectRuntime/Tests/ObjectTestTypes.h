@@ -79,6 +79,39 @@ private:
     ObjectId target_{};
 };
 
+// Creates another object from its own destructor, optionally several levels
+// deep. Creation from a destructor is a documented, supported use -- ReleaseSlot
+// clears the slot *before* running the destructor precisely so that the dying
+// object's own slot may be handed to something that destructor creates -- and
+// teardown is where it matters, because an object that appears while the table
+// is tearing down has no later moment in which anything could release it.
+class SpawnerObject final : public CountedObject {
+    JET_OBJECT_BODY(SpawnerObject, CountedObject)
+
+public:
+    SpawnerObject() = default;
+
+    ~SpawnerObject() override {
+        if (table_ == nullptr || tally_ == nullptr || depth_ <= 0) { return; }
+        const ObjectId spawnedId = table_->Create<SpawnerObject>();
+        auto* spawned = Cast<SpawnerObject>(table_->Resolve(spawnedId));
+        if (spawned == nullptr) { return; }
+        spawned->Attach(*tally_, label_ + 1);
+        spawned->SpawnFrom(*table_, depth_ - 1);
+    }
+
+    // Borrowed for this object's whole life; the table outlives it by
+    // construction, since the table is what destroys it.
+    void SpawnFrom(ObjectTable& table, int depth) noexcept {
+        table_ = &table;
+        depth_ = depth;
+    }
+
+private:
+    ObjectTable* table_ = nullptr;
+    int depth_ = 0;
+};
+
 // A three-level hierarchy plus an unrelated branch, for the type questions.
 // Deliberately behaviour-free: what is under test is class identity, not what
 // these do.

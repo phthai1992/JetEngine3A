@@ -84,6 +84,16 @@ for its own consumer.
   diagnostics-gated tests are compiled out), `HeadlessHostTests` (5),
   `JetEngineTests` (56 / 46 in Release), `ForgeBackendTests` (9),
   `FoundationHostTests` (2), and `SandboxPublicContractCompile`.
+- **Re-observed after the 2026-08-22 corrections below**, on a tree rebuilt in
+  all three configurations with `0 Error(s)`: `ObjectRuntimeTests` 39,
+  `JetEngineRuntimeTests` 49 / 39 in Release, `JetEngineTests` 57 / 47 in
+  Release, and every other suite at the counts above. Both
+  `Tests/Architecture/verify-*.ps1 -RunFixtureTests` pass, and both Android
+  `arm64-v8a` configurations build (`Debug` 9,788,569 bytes, `Release`
+  7,593,089). The count changes are the four new cases in
+  `ObjectShutdownTests`, one new teardown case in `ObjectRegistrationTests`,
+  one new shortest-run case in `SandboxObjectConsumerTests`, and one assertion
+  in that file corrected from asserting the defect.
 - **Zero expectation changes in any pre-existing suite.** The only edits to
   existing test files are additions: two tests appended to
   `FramePhaseOrderTests.cpp` and a block of static assertions appended to
@@ -128,6 +138,91 @@ Recorded because both were real, and one was invisible on Windows.
    GraphicsRHI include path — ADR-0009 SC-004 keeps it that way, and
    `verify-foundation-boundary.ps1` enforces it. See *Deviations* item 1 for
    what was done instead.
+
+## Three defects a later review caught (2026-08-22)
+
+Found while reviewing feature `009-input-path`, all three in code this feature
+shipped and none a regression from 009. Fixed on branch
+`010-object-runtime-shutdown-safe-point`, with a test that failed first for each
+of the two that changed behaviour.
+
+1. **The shutdown path closed a World with no safe point open and never flushed
+   after it.** `EngineRuntime::BeginShutdown` called
+   `WorldContext::CloseCurrentWorld` directly, and so did
+   `RollbackFailedInitialize`. The in-frame path does neither of those things
+   bare: `WorldTransition` wraps the transition in an `ObjectTable::SafePointScope`
+   and `DeferredRelease` flushes. Two consequences:
+
+   - `DestroyImmediate` called from `IGameInstance::OnWorldClosing` — the one use
+     ADR-0011 documents for it — succeeded during a world switch and returned
+     `false` at shutdown, leaving those objects alive past the World they were
+     meant to be released ahead of. The game cannot tell the two calls apart from
+     the inside.
+   - The **deferred** request the game records in `OnWorldClosing` was never
+     applied, because `FlushPendingDestroy` ran only inside `Tick` and no `Tick`
+     follows shutdown. Every ordinary shutdown therefore reached `~ObjectTable`
+     with `AliveCount() != 0`. Nothing leaked in memory terms — teardown destroys
+     what it still holds — but the non-zero count is the condition `ObjectTable.h`
+     calls a leak and ADR-0011 treats as the guard that replaces the collector,
+     and a guard that trips on every clean run reports nothing.
+
+   **The fix is both a scope and a flush, because neither substitutes for the
+   other**: the scope does not apply a deferred request, and the flush does not
+   make an immediate destruction legal. Both now live in one private helper,
+   `Impl::CloseWorldOutsideTheFrame`, used by `BeginShutdown` and by
+   `RollbackFailedInitialize`. `FinalizeShutdown` and `CleanupFailure` reach it
+   through `BeginShutdown`, so all four teardown paths are covered.
+
+   **Whether it needed an ADR first, checked against constitution principle
+   IV: no.** The safe-point table in ADR-0011 lists *appliers*, and
+   `WorldTransition`'s entry is "World creation and destruction". Closing the
+   last World applies that same listed thing from a callback rather than a
+   phase, so no new kind of safe point is introduced — and the property the
+   scope asserts holds more plainly there than in either frame phase, because no
+   phase is executing at all. No module is added, no dependency direction
+   reversed, no public type or threading rule changed;
+   `EngineRuntime::BeginShutdown` keeps its signature and its documented
+   meaning. What changes is that ADR-0011's own promise starts to hold. Recorded
+   as a correction in ADR-0011's follow-up list, with the same reasoning and an
+   explicit invitation to say so if the owner reads it as a decision instead.
+
+   **This feature's own test asserted the defect.** The third case in
+   `SandboxObjectConsumerTests` checked that after `BeginShutdown` the count read
+   one alive and one pending, and its comment explained why that was the design.
+   It was not; it was the bug, written down. That case now asserts zero and zero,
+   and a shortest-possible-run case was added beside it — initialize, then
+   finalize, with no tick in between. Four cases in a new
+   `EngineRuntime/Tests/ObjectShutdownTests.cpp` drive a real session through a
+   world switch (the baseline that already worked), a shutdown, a shutdown with
+   no tick, and a startup that fails after the game has created objects.
+
+2. **`~ObjectTable` did not notice objects created during teardown.** It
+   snapshotted the owned slots before the release loop, so an object whose
+   destructor called `Create<T>` took a slot the snapshot did not contain. The
+   class documents creation from a destructor as supported — `ReleaseSlot`
+   clears the slot *before* running the destructor precisely so the dying
+   object's own slot may be reused — so this is reachable, not hypothetical.
+
+   **It was not a lost allocation, and saying so precisely matters.** The slot
+   vector is a member, and its own destruction destroys any `Core::Owned` still
+   sitting in a slot. What was wrong is *when*: after the teardown body returned
+   and after every other member of the table was already gone, which makes any
+   table call inside that destructor undefined. The single-level case therefore
+   looks harmless and is not observably broken from outside; the chained case is
+   what shows it, and is what the new test drives. Teardown now re-scans until
+   no owned slot remains. Contract clause C12 records it.
+
+3. **The declaration-order comment in `EngineRuntime.cpp` inverted its own
+   rationale.** It described the order correctly — the World and its entities
+   first, the table last — and then justified it with a sentence saying the
+   reverse order would let an object's destructor call into a World that no
+   longer exists. That is what the *chosen* order does. Research R1 confirms the
+   order is intended, so the code was right and only the justification was
+   backwards, which is the kind of comment that gets a future reader to swap the
+   two members. Rewritten to state the actual reason — the table is the service
+   and the World and play session are its users, so it must outlive them — and
+   the cost that order carries, which is that an object may hold identities but
+   never a `World&`.
 
 ## Deviations from the planning artifacts
 
@@ -249,7 +344,8 @@ approved all five on 2026-08-21 and they are complete:
 
 ## Open
 
-**ADR-0011 stage 3**, and nothing else from this feature. `World` becoming an
+**ADR-0011 stage 3**, and nothing else from this feature. The three defects above
+are closed, not open. `World` becoming an
 `Object`, the widened 16-byte `EntityId`, the `dirty` flag move that keeps
 `EntitySlot` at 144 bytes, the deletion of `WorldId.h`, and the migration of
 `GameWorldId()` and the launcher diagnostics all wait for a consumer that

@@ -600,6 +600,49 @@ an entry in the table — a per-World table could not hold it.
       and invariants. Done by feature `008-object-runtime-core`, with a
       thread-safety section and a *What this module is not* section naming every
       rejected mechanism.
+- [x] **Correction, 2026-08-22.** *Safe points* above enumerates the two that
+      exist **in the frame**, and 008 implemented exactly those. The session
+      also closes a World from two places that are not in a frame —
+      `BeginShutdown` and the startup-failure rollback — and did so with no
+      scope open and no flush after. Two consequences, both now fixed on the
+      session side with no change to this module's shape: the
+      `DestroyImmediate` this ADR sanctions for the world-closing path succeeded
+      during a world switch and returned `false` at shutdown, leaving objects
+      alive past the World they were meant to precede; and the deferred request
+      a game records in `OnWorldClosing` was never applied, so **every** clean
+      shutdown reached `~ObjectTable` with a live count above zero — making the
+      leak guard that replaces the collector trip on every run and therefore
+      report nothing.
+
+      **Why this is a correction and not a superseding ADR, under constitution
+      principle IV.** The safe-point table above lists *appliers*, and
+      `WorldTransition`'s entry is "World creation and destruction". Closing the
+      last World applies that same listed thing, reached from a callback instead
+      of a phase; no new kind of safe point is introduced, and the property the
+      scope asserts holds more plainly there than in either phase, because no
+      phase is executing at all. No module is added, no dependency direction
+      changes, no public type changes, and no threading rule changes.
+      `EngineRuntime::BeginShutdown` keeps its signature and its documented
+      meaning. What changes is that this ADR's own stated promise — every owned
+      object is released by someone, and a non-zero live count at teardown is a
+      leak — begins to hold. The constitution's carve-out for "a private
+      refactor that preserves all documented boundaries and contracts" is the
+      one that applies; the boundaries are preserved and one contract stops
+      being violated. Recorded here, and the subordinate documents that said
+      "exactly two" — `08-core-lifecycle-design.md`, `09-runtime-layers.md`,
+      `ObjectRuntime/README.md`, and 008's contract C5 — were updated in the
+      same change. If the repository owner reads this as a decision rather than
+      a defect, this entry is the place to say so.
+- [x] **Correction, 2026-08-22.** `~ObjectTable` walked a single snapshot of the
+      owned slots. Creating from a destructor is supported — `ReleaseSlot`
+      clears the slot before running the destructor precisely so the dying
+      object's own slot may be reused — so an object could appear in a slot no
+      scan had seen, and be left for the slot vector's own destruction to
+      destroy, after the teardown body had returned and every other member was
+      already gone. No memory is lost; the destructor runs against a table that
+      no longer exists, so any table call it makes is undefined. Teardown now
+      re-scans until no owned slot remains. Contract clause C12 was added for
+      it.
 
 ## Validation
 

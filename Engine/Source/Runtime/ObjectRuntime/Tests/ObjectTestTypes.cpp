@@ -4,6 +4,7 @@ namespace JetEngine::ObjectRuntime::Tests {
 
 JET_OBJECT_IMPL(CountedObject, Object)
 JET_OBJECT_IMPL(DestroyerObject, CountedObject)
+JET_OBJECT_IMPL(SpawnerObject, CountedObject)
 JET_OBJECT_IMPL(BaseThing, Object)
 JET_OBJECT_IMPL(MiddleThing, BaseThing)
 JET_OBJECT_IMPL(LeafThing, MiddleThing)

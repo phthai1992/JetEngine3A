@@ -136,11 +136,33 @@ JET_TEST("Across a real session the object is built on world open, used during t
     JET_CHECK(engine.Objects().PendingDestroyCount() == 0);
 
     JET_CHECK(engine.BeginShutdown());
-    // Shutdown closed the last World, so the release was requested; the engine
-    // runs no further frame, so the request is still pending and the count
-    // still reads one. Teardown destroys what remains, which is what makes a
-    // forgotten release a leak the count can show rather than a silent one.
-    JET_CHECK(engine.Objects().PendingDestroyCount() == 1);
-    JET_CHECK(engine.Objects().AliveCount() == 1);
+    // Shutdown closed the last World, the project asked for its object's
+    // release there, and shutdown applied it. No further frame runs, so this is
+    // the only moment left in which it could have been applied -- which is why
+    // the session flushes on this path rather than leaving the request standing.
+    //
+    // The count reaching zero here is the whole point of having a count. A run
+    // that ends with the table still holding what the game made is a leak, and
+    // the guard can only say so if a clean run leaves nothing behind. An
+    // earlier revision of this test asserted the opposite -- one alive, one
+    // pending -- and so recorded the defect as if it were the design.
+    JET_CHECK(engine.Objects().PendingDestroyCount() == 0);
+    JET_CHECK(engine.Objects().AliveCount() == 0);
     JET_CHECK(engine.FinalizeShutdown());
+    JET_CHECK(engine.Objects().AliveCount() == 0);
+}
+
+JET_TEST("A session that shuts down without ever ticking still leaves nothing alive") {
+    // The shortest possible run: open, then close. The startup World's object
+    // is created during Initialize and released during BeginShutdown, with no
+    // frame in between to carry a flush -- so this is the case that would look
+    // fine only because nothing ever had a chance to go wrong.
+    Tests::NullGraphicsDevice graphics;
+    EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 1);
+    JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(engine.Objects().AliveCount() == 1);
+
+    JET_CHECK(engine.FinalizeShutdown());
+    JET_CHECK(engine.Objects().AliveCount() == 0);
+    JET_CHECK(engine.Objects().PendingDestroyCount() == 0);
 }

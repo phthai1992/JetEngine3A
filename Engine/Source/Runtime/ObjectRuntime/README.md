@@ -79,17 +79,49 @@ rejection rather than corrupting state, and returns `false`.
 A safe point is a moment when nothing is traversing object or entity storage.
 This module sits at L2 and frame phases live at L4, so the table cannot
 identify a safe point itself — the caller declares one by opening a
-`SafePointScope`. The table knows only *that* a safe point is open, never which
-phase it is. The engine session opens one in exactly two places, the
-`WorldTransition` and `DeferredRelease` phases. `Extract`, `Render`, and
-`Present` are never safe points.
+`SafePointScope`. The table knows only *that* a safe point is open, never where
+it is. The engine session opens one in three places: the `WorldTransition` and
+`DeferredRelease` phases, and the path that closes a World from **outside** the
+frame loop — `BeginShutdown`, and the startup-failure rollback. That third one
+does to the last World exactly what `WorldTransition` does to any other, and the
+game is given `OnWorldClosing` there the same way, so what it may ask for there
+is the same. `Extract`, `Render`, and `Present` are never safe points.
 
 The flush is step 1 of `DeferredRelease`, ahead of the World release flush and
 the transform settle, so an object destroyed there that releases entity storage
 from its destructor has that release applied in the same frame. The flush walks
 by index and re-reads the queue length each iteration, so a request appended by
-a destructor is serviced in the **same** flush; it terminates because an object
-is destroyed at most once and destruction creates nothing.
+a destructor is serviced in the **same** flush; it terminates because a slot is
+released at most once per occupancy and nothing enters the queue but a request.
+
+The engine session also flushes on the out-of-frame world-closing path, because
+no frame follows shutdown. Without that, a release the game requests in
+`OnWorldClosing` would never be applied and every ordinary shutdown would reach
+teardown with a live count above zero — which would make the leak guard below
+useless, since it would trip on every clean run.
+
+## Teardown
+
+`~ObjectTable` destroys the owned objects it still holds, in reverse creation
+order within each pass, and leaves registered entries alone — it never owned
+those, and their owners are responsible for them.
+
+**A non-zero `AliveCount()` immediately before teardown is a leak.** It is the
+guard that cutting the collector makes necessary, and it means something only
+because a clean run reaches teardown at zero.
+
+Teardown re-scans until no owned slot remains, because a destructor may
+**create**. That is supported: `ReleaseSlot` clears the slot before running the
+destructor precisely so the dying object's own slot may be handed to something
+that destructor creates. Walking a single snapshot would leave such an object in
+the slot vector, and the slot vector is a member — its own destruction would
+then destroy that object after the teardown body had returned and after every
+other member was already gone. Nothing is lost in memory terms, which is why one
+straggler looks harmless; what is wrong is that its destructor runs against a
+table that no longer exists, so any table call it makes is undefined. The loop
+ends as soon as a pass finds nothing. It does not terminate for a destructor
+that creates unconditionally, and no other strategy would either: such a program
+has no final object to reach.
 
 ## Invariants
 

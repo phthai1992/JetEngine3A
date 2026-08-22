@@ -200,9 +200,9 @@ Named so their absence is not mistaken for an oversight.
   generation. ADR-0008's rejection of tracing collection is reaffirmed by
   ADR-0011, not narrowed, and now covers L2 as well as L5. Safety comes from
   the handle rather than from a collector: a stale `ObjectId` resolves to null,
-  exactly as a stale `EntityId` does. Destruction is explicit and applied at one
-  of the two named safe points, so frame cost stays bounded by what was asked
-  for rather than by the size of the live graph. Anything that "needs
+  exactly as a stale `EntityId` does. Destruction is explicit and applied only
+  at a named safe point, so frame cost stays bounded by what was asked for
+  rather than by the size of the live graph. Anything that "needs
   reflection" — an editor, a script VM, save games, level serialization,
   replication — is a new decision, not an extension.
 - **No entity is an `Object`.** L2 gives the tiers above it typed objects; L5
