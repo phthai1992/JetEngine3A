@@ -2,7 +2,9 @@
 #if JETENGINE_ENABLE_AUTOMATION
 #include "AutomationOptions.h"
 #endif
+#include "ForgeInputSource.h"
 #include "FoundationHostLifecyclePolicy.h"
+#include "InputSampleAssembler.h"
 #include "LauncherProjectBootstrap.h"
 
 #include "EngineRuntime.h"
@@ -14,6 +16,7 @@
 #include "Common_3/Utilities/Interfaces/ILog.h"
 
 #include <cstdint>
+#include <cstdio>
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 #include <chrono>
 #include <filesystem>
@@ -147,6 +150,7 @@ public:
         }
         RecordLifecycle("session.init", {}, "success");
         Record("Initialize");
+        RegisterInputBindings();
         RecordWorldOpen();
         return true;
     }
@@ -264,10 +268,10 @@ public:
 
     void Update(float deltaTime) override {
         if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
-        Application::InputSnapshot input{};
-#if JETENGINE_ENABLE_AUTOMATION
-        input.sampleSequence = runState_.completedFrames;
-#endif
+        // One sample per frame the host updates, and none for a frame it skips
+        // -- the early return above is exactly what contract C1 describes, and
+        // what makes a skipped frame leave the assembler's previous mask alone.
+        const Application::InputSnapshot input = inputAssembler_.Assemble(SampleDevice());
         const auto result = runtime_->Tick(deltaTime, input);
         Record("Tick", {}, result ? "Success" : "Failure");
         // Drained every update, not only at shutdown: on Android the process
@@ -345,6 +349,51 @@ private:
             return FoundationReloadKind::RenderTarget;
         }
         return FoundationReloadKind::All;
+    }
+
+    // Registers the authored binding table and records how many of its names
+    // the foundation actually resolved.
+    //
+    // The count is recorded rather than merely asserted because an
+    // unresolvable name trips an upstream assertion only in a debug build and
+    // is otherwise a silent constant zero -- it presents as "that key does
+    // nothing" on one platform (research R7). The device legs run release
+    // builds and the automation gates parse this report, so a diagnostic
+    // reaches further than an assertion ever could. A count below the expected
+    // total is recorded as a failure outcome so it is greppable rather than
+    // merely present.
+    void RegisterInputBindings() {
+        const std::size_t resolved = inputSource_.Register();
+        char detail[64] = {};
+        // NOLINTNEXTLINE(cert-err33-c) -- truncation is impossible for two
+        // small integers, and a diagnostic must never fail startup.
+        (void)std::snprintf(detail, sizeof(detail), "resolved=%llu;expected=%llu",
+                            static_cast<unsigned long long>(resolved),
+                            static_cast<unsigned long long>(kForgeInputBindingCount));
+        const bool complete = resolved == kForgeInputBindingCount;
+        Record("Input.Bindings", detail, complete ? "Success" : "Failure");
+        RecordLifecycle("input.bindings", detail, complete ? "success" : "failure");
+    }
+
+    // The device reading this frame publishes.
+    //
+    // While the automation **capture** option is enabled at runtime, the
+    // device is not polled at all and a zeroed reading is published instead.
+    // The visual reference gate compares a captured frame, and the sample game
+    // now moves its viewpoint when input arrives, so a stray mouse movement
+    // across the window during a capture run would change the image and fail
+    // the gate with no defect behind it (research R10).
+    //
+    // Gated on the runtime option, never on the build configuration: an
+    // Automation-configuration build that is not capturing keeps exercising
+    // the real device path. The sample is still assembled and the sequence
+    // still advances, so the commitment and sequence rules stay under test in
+    // that configuration too.
+    [[nodiscard]] DeviceReading SampleDevice() const noexcept {
+#if JETENGINE_ENABLE_AUTOMATION
+        if (automation_.Enabled() && automation_.CaptureTriangle()) { return DeviceReading{}; }
+#endif
+        return inputSource_.Poll();
     }
 
     static const char* ReasonName(Application::ReloadReason reason) noexcept {
@@ -542,6 +591,13 @@ private:
     std::unique_ptr<GraphicsRHI::IGraphicsDevice> graphics_;
     std::unique_ptr<EngineRuntime::EngineRuntime> runtime_;
     FoundationHostLifecyclePolicy lifecyclePolicy_;
+    // The input producer, owned by the long-lived host object and therefore
+    // surviving the device-reset Exit -> Init cycle, exactly like
+    // lifecyclePolicy_ and runState_. That is what makes "the previous mask"
+    // mean the previous mask JetEngine published rather than whatever the
+    // platform loop last saw. Frame thread only; no synchronization.
+    ForgeInputSource inputSource_;
+    InputSampleAssembler inputAssembler_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::vector<HostLifecycleEvent> events_;
     std::vector<GameDiagnosticEvent> gameDiagnostics_;

@@ -470,3 +470,33 @@ steering must therefore not gate pointer look behind `MouseLeft` if T052 is
 ever to pass, or T049 must record the gap. This is a mapping question inside
 `ForgeInputSource.h` and the game's own rules -- it widens no public contract
 and opens no new include boundary, so it is not an FR-022 stop.
+
+### A.6 The names, confirmed at runtime (T019's diagnostic in action)
+
+Appendix A.1 and A.2 were read from the source. This is the same table checked
+against the running foundation, which is the only thing that proves a spelling
+rather than asserting one.
+
+`JetEngineApp::RegisterInputBindings` records `Input.Bindings` into the
+lifecycle report with the resolved and expected counts. Two runs of the
+Automation build:
+
+```
+--automation
+  {"stage":"Input.Bindings","reason":"resolved=18;expected=18","outcome":"Success",
+   "sessionGeneration":1,...}
+
+--automation --inject-device-reset
+  {"stage":"Input.Bindings","reason":"resolved=18;expected=18","outcome":"Success",
+   "sessionGeneration":1,...}
+  {"stage":"DeviceReset.Requested","outcome":"Success","sessionGeneration":1,...}
+  {"stage":"Input.Bindings","reason":"resolved=18;expected=18","outcome":"Success",
+   "sessionGeneration":2,...}
+```
+
+All eighteen names resolve, and they resolve **again** in session generation 2
+after the foundation cleared and rebuilt its custom-binding table. That second
+line is A.4 under test on the exact path R6 was worried about: a
+register-once-per-process design would have shown a silent stale-enum failure
+here with no diagnostic to catch it, because the count would still have read 18
+from the first registration.

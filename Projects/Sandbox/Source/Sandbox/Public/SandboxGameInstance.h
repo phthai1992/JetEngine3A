@@ -67,7 +67,40 @@ public:
     // Invalid before the first World opens and after it closes.
     [[nodiscard]] World::EntityId MarkerEntity() const noexcept { return markerEntity_; }
 
+    // The accumulated viewpoint steering. Reported so the input path can be
+    // measured without a window: what a player does is only observable through
+    // what the game did with it.
+    //
+    // Yaw is positive turning right, pitch is positive looking up, and the
+    // position is in world units. All three are reset when a World closes,
+    // because the next World issues a new viewpoint entity at its own authored
+    // placement.
+    [[nodiscard]] float ViewYawRadians() const noexcept { return viewYawRadians_; }
+    [[nodiscard]] float ViewPitchRadians() const noexcept { return viewPitchRadians_; }
+    [[nodiscard]] float ViewPositionX() const noexcept { return viewPositionX_; }
+    [[nodiscard]] float ViewPositionY() const noexcept { return viewPositionY_; }
+    [[nodiscard]] float ViewPositionZ() const noexcept { return viewPositionZ_; }
+
+    // How many times this instance has written the viewpoint entity's
+    // transform since the World opened.
+    //
+    // This exists to make FR-026 measurable rather than argued. "The transform
+    // ends up unchanged" is not the property US6 needs -- a write dirties the
+    // entity's subtree and re-enters the settle path, which is exactly the
+    // machinery four features' gates measure. The property is that a frame
+    // with no input performs **no write at all**, and a counter is the only
+    // way a test can see that (research R11).
+    [[nodiscard]] std::uint64_t ViewpointWriteCount() const noexcept {
+        return viewpointWriteCount_;
+    }
+
 private:
+    // Turns one frame's snapshot into accumulated steering and, only when that
+    // frame's accumulated change is non-zero, one transform write. `world` is
+    // borrowed for the call.
+    void SteerViewpoint(World::World& world, const Application::InputSnapshot& input,
+                        float deltaSeconds);
+
     // Emits the marker entity's identity, liveness, and placement on the
     // engine's diagnostic channel. Emitted from here rather than sampled by
     // the host: the host cannot see a Sandbox-owned EntityId, so only this
@@ -94,6 +127,20 @@ private:
     // bracketed by markers, while the trace stays a few dozen events rather
     // than one per frame.
     static constexpr std::uint64_t kMarkerTickInterval = 30;
+    // The accumulated look and position the viewpoint entity is placed from
+    // (data-model section 5). Plain floats, not math value types: this is a
+    // public header, and none of the three needs to be anything more.
+    //
+    // What an input *means* is decided here and nowhere else. The engine
+    // delivers the sample and interprets none of it -- there is no action,
+    // binding, mapping, or sensitivity mechanism anywhere below this class,
+    // and there is no platform branch in it either (FR-025, contract C14).
+    float viewYawRadians_ = 0.0F;
+    float viewPitchRadians_ = 0.0F;
+    float viewPositionX_ = 0.0F;
+    float viewPositionY_ = 0.0F;
+    float viewPositionZ_ = 0.0F;
+    std::uint64_t viewpointWriteCount_ = 0;
     bool worldPlaying_ = false;
 };
 

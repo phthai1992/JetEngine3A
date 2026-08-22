@@ -3,6 +3,7 @@
 #include "ClassRegistry.h"
 #include "EntityTransform.h"
 #include "FrameTime.h"
+#include "InputSnapshot.h"
 #include "ObjectTable.h"
 #include "World.h"
 
@@ -71,6 +72,32 @@ constexpr float kFirstDrawableZ = 3.0f;
 constexpr float kSecondDrawableX = 0.30f;
 constexpr float kSecondDrawableY = -0.40f;
 constexpr float kSecondDrawableZ = 6.0f;
+
+// The steering rules. Every one of these is a GAME decision and lives nowhere
+// else: the engine delivers a sample and interprets none of it, and there is
+// no action, binding, mapping, or sensitivity mechanism below this file
+// (FR-025, contract C14). There is also no platform branch here -- the same
+// four lines drive the desktop and the phone (SC-009).
+constexpr float kMoveUnitsPerSecond = 3.0f;
+constexpr float kKeyLookRadiansPerSecond = 1.2f;
+// Radians per surface pixel of pointer movement. Deliberately expressed per
+// pixel rather than per second: a pointer delta is a distance the player
+// already moved, not a rate, so scaling it by frame time would make the same
+// drag turn by different amounts at different frame rates.
+constexpr float kPointerLookRadiansPerPixel = 0.0025f;
+// Just under a quarter turn, so the viewpoint can look nearly straight up or
+// down and can never invert. A game rule, not an engine one.
+constexpr float kMaxPitchRadians = 1.5533430f; // 89 degrees
+
+// The viewpoint's orientation for an accumulated yaw and pitch.
+//
+// Yaw turns about the world up axis; pitch then turns about the view's own
+// right axis. Positive pitch looks UP, which is why it is applied as a
+// negative rotation -- the foundation's rotationX turns the +Z forward axis
+// toward -Y for a positive angle.
+Math::Quaternion ViewOrientation(float yawRadians, float pitchRadians) {
+    return Math::Quaternion::rotationY(yawRadians) * Math::Quaternion::rotationX(-pitchRadians);
+}
 
 } // namespace
 
@@ -180,6 +207,15 @@ void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
     firstDrawable_ = World::EntityId{};
     secondDrawable_ = World::EntityId{};
     viewpointEntity_ = World::EntityId{};
+    // The next World issues its own viewpoint entity at its own authored
+    // placement, so the accumulated steering starts from nothing again. Left
+    // standing it would silently offset the next World's opening frame.
+    viewYawRadians_ = 0.0F;
+    viewPitchRadians_ = 0.0F;
+    viewPositionX_ = 0.0F;
+    viewPositionY_ = 0.0F;
+    viewPositionZ_ = 0.0F;
+    viewpointWriteCount_ = 0;
 }
 
 EngineRuntime::ViewpointDesc SandboxGameInstance::CurrentViewpoint() const {
@@ -271,6 +307,14 @@ Core::RuntimeResult SandboxGameInstance::OnTick(
         RecordMarker(*context.world, *context.diagnostics);
     }
 
+    // The consumer that makes the input path real. A World is not guaranteed
+    // to exist -- input is delivered whether or not one is playing (FR-011) --
+    // so steering is skipped rather than assumed.
+    if (context.world != nullptr) {
+        SteerViewpoint(*context.world, context.input,
+                       static_cast<float>(context.time.deltaSeconds));
+    }
+
     // A real use of the live instance, resolved through its identity each time
     // rather than held as a pointer: the identity is the supported way to keep
     // a reference, and resolving it is what makes a stale one a rejection
@@ -282,6 +326,72 @@ Core::RuntimeResult SandboxGameInstance::OnTick(
         }
     }
     return Core::RuntimeResult::Success();
+}
+
+void SandboxGameInstance::SteerViewpoint(World::World& world,
+                                         const Application::InputSnapshot& input,
+                                         float deltaSeconds) {
+    if (!viewpointEntity_.IsValid()) { return; }
+    using Application::InputButton;
+
+    // Look. Arrow keys turn at a rate; a pointer drag turns by a distance.
+    // The drag is gated on the primary button being held, which is what makes
+    // a mouse moving across the window leave the view alone -- and the reason
+    // the phone leg is still open, since the pinned foundation does not feed
+    // the primary button from a touch (research Appendix A.5).
+    float yawDelta = 0.0f;
+    float pitchDelta = 0.0f;
+    if (input.IsDown(InputButton::Right)) { yawDelta += kKeyLookRadiansPerSecond * deltaSeconds; }
+    if (input.IsDown(InputButton::Left)) { yawDelta -= kKeyLookRadiansPerSecond * deltaSeconds; }
+    if (input.IsDown(InputButton::Up)) { pitchDelta += kKeyLookRadiansPerSecond * deltaSeconds; }
+    if (input.IsDown(InputButton::Down)) { pitchDelta -= kKeyLookRadiansPerSecond * deltaSeconds; }
+    if (input.IsDown(InputButton::MouseLeft)) {
+        yawDelta += input.pointerDeltaX * kPointerLookRadiansPerPixel;
+        // Surface y increases downward, and pushing the pointer up should look
+        // up, so the sign is inverted exactly once and only here.
+        pitchDelta -= input.pointerDeltaY * kPointerLookRadiansPerPixel;
+    }
+
+    // Move. Forward and strafe, relative to where the view is pointing.
+    float forwardAxis = 0.0f;
+    float strafeAxis = 0.0f;
+    if (input.IsDown(InputButton::W)) { forwardAxis += 1.0f; }
+    if (input.IsDown(InputButton::S)) { forwardAxis -= 1.0f; }
+    if (input.IsDown(InputButton::D)) { strafeAxis += 1.0f; }
+    if (input.IsDown(InputButton::A)) { strafeAxis -= 1.0f; }
+
+    // The whole of FR-026, in one branch. With no accumulated change this
+    // frame -- no input at all, or inputs that cancel -- the game performs NO
+    // WORLD WRITE. Not a write that happens to be identity: a write dirties
+    // the entity's subtree and re-enters the settle path, which is exactly the
+    // machinery four features' gates measure (research R11).
+    const bool turned = yawDelta != 0.0f || pitchDelta != 0.0f;
+    const bool moved = forwardAxis != 0.0f || strafeAxis != 0.0f;
+    if (!turned && !moved) { return; }
+
+    viewYawRadians_ += yawDelta;
+    viewPitchRadians_ += pitchDelta;
+    if (viewPitchRadians_ > kMaxPitchRadians) { viewPitchRadians_ = kMaxPitchRadians; }
+    if (viewPitchRadians_ < -kMaxPitchRadians) { viewPitchRadians_ = -kMaxPitchRadians; }
+
+    const Math::Quaternion orientation = ViewOrientation(viewYawRadians_, viewPitchRadians_);
+    if (moved) {
+        // Derived from the same quaternion the placement carries, so the
+        // direction the view faces and the direction W walks can never
+        // disagree about a sign.
+        const Math::Vec3 forward = rotate(orientation, Math::Vec3(0.0f, 0.0f, 1.0f));
+        const Math::Vec3 right = rotate(orientation, Math::Vec3(1.0f, 0.0f, 0.0f));
+        const float step = kMoveUnitsPerSecond * deltaSeconds;
+        const Math::Vec3 offset = (forward * forwardAxis + right * strafeAxis) * step;
+        viewPositionX_ += static_cast<float>(offset.getX());
+        viewPositionY_ += static_cast<float>(offset.getY());
+        viewPositionZ_ += static_cast<float>(offset.getZ());
+    }
+
+    Math::Transform placement = Math::Transform::identity();
+    placement.rotation = orientation;
+    placement.translation = Math::Vec3(viewPositionX_, viewPositionY_, viewPositionZ_);
+    if (world.SetLocalTransform(viewpointEntity_, placement)) { ++viewpointWriteCount_; }
 }
 
 void SandboxGameInstance::OnShutdown() noexcept { engine_ = nullptr; }
