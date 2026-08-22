@@ -1,0 +1,139 @@
+#pragma once
+
+#include "InputSnapshot.h"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace JetEngine::Launcher::Private {
+
+// One frame's raw device reading, produced by the poll and consumed by the
+// assembler in the same statement. Never stored.
+//
+// It deliberately carries **no foundation type**: no InputEnum, no port index,
+// no device handle -- only a mask, four floats, and three flags. That is what
+// lets InputSampleAssembler be a pure value transform, and therefore what puts
+// every rule this feature is judged on -- edges, delta, sequence, interruption
+// -- inside a headless test with no device and no window attached
+// (data-model section 1, research R8).
+//
+// It carries no edges, no deltas, and no sequence. Those belong to the
+// assembler, because only the assembler knows what came before.
+struct DeviceReading final {
+    // One bit per Application::InputButton, set when the device reported that
+    // button non-zero this frame. See MakeHeldMask.
+    Application::InputButtonMask held{0};
+    // Pointer position in drawable-surface pixels, origin top-left, x right
+    // and y down (research R5, contract C5). Reported as measured; a position
+    // outside the surface is never clamped.
+    float pointerX{0.0F};
+    float pointerY{0.0F};
+    // Whether a pointer position was reported at all this frame. False on a
+    // phone with nothing touching the screen.
+    bool hasPointer{false};
+    // The two per-frame wheel flags the foundation reports. Scroll is a
+    // direction, not a magnitude (research R12, contract C5).
+    bool wheelUp{false};
+    bool wheelDown{false};
+};
+
+// Packs `count` polled values into a held mask: bit i is set when values[i] is
+// non-zero.
+//
+// **Non-zero, never `== 1.0f`.** The foundation's binding registration is
+// additive and its poll sums a binding's elements, so a binding registered
+// twice reads 2.0 for one held button. Comparing against 1.0 would report that
+// button as *not held* -- the worst of the three possible outcomes. This is the
+// half of the double-registration mitigation a test can reach; the other half
+// is registering exactly once per session init (research R6, and research
+// Appendix A.4 for why "once per process" is the wrong guard).
+//
+// A null `values` yields an empty mask. Values past the declared button count
+// are ignored rather than shifted off the end of the mask.
+[[nodiscard]] inline Application::InputButtonMask MakeHeldMask(const float* values,
+                                                               std::size_t count) noexcept {
+    if (values == nullptr) { return Application::InputButtonMask{0}; }
+    constexpr std::size_t kMaxButtons = static_cast<std::size_t>(Application::InputButton::Count);
+    const std::size_t limit = count < kMaxButtons ? count : kMaxButtons;
+    Application::InputButtonMask mask{0};
+    for (std::size_t index = 0; index < limit; ++index) {
+        if (values[index] != 0.0F) { mask |= (Application::InputButtonMask{1} << index); }
+    }
+    return mask;
+}
+
+// Turns a device reading into the engine-owned snapshot, deriving everything
+// the reading does not carry from its own retained state.
+//
+// **Ownership and affinity.** One of these is owned by the long-lived private
+// host object, so it survives the device-reset Exit->Init cycle the host
+// deliberately survives -- which is what makes "the previous mask" mean the
+// previous mask *JetEngine published*, not the previous frame some other loop
+// saw. It is **not thread-safe** and has no thread affinity of its own: it is
+// plain state with no synchronization, driven exclusively from the frame
+// thread, exactly as FR-007 and contract C11 require. Nothing in it may be
+// touched from a second thread.
+//
+// **The previous mask is the assembler's own, and deliberately not the
+// foundation's.** Do not "simplify" this into inputGetLastValue: see the note
+// on previousHeld_ below.
+class InputSampleAssembler final {
+public:
+    InputSampleAssembler() = default;
+
+    InputSampleAssembler(const InputSampleAssembler&) = delete;
+    InputSampleAssembler& operator=(const InputSampleAssembler&) = delete;
+
+    // Publishes one sample. Advances the sequence on every call, including a
+    // call whose reading is entirely zero and a call identical to the last one
+    // (FR-006, contract C4).
+    [[nodiscard]] Application::InputSnapshot Assemble(const DeviceReading& reading) noexcept;
+
+    // The sequence the *next* published sample will carry.
+    [[nodiscard]] std::uint64_t NextSequence() const noexcept { return sequence_; }
+
+    // Whether the next sample adopts a baseline instead of deriving press
+    // edges. True after construction and after any interruption.
+    [[nodiscard]] bool IsBaselinePending() const noexcept { return phase_ == Phase::Baseline; }
+
+private:
+    // Whether the next sample adopts a baseline instead of deriving press
+    // edges (data-model section 2). The transitions out of Baseline, and
+    // Interrupt() itself, land with user story 4.
+    enum class Phase : std::uint8_t { Baseline, Normal };
+
+    // The held mask of the last sample **this assembler produced** -- not the
+    // last frame the platform layer saw. The two cadences diverge exactly when
+    // it matters: the host skips Update whenever there is nothing drawable
+    // while the platform loop keeps stepping its own previous-value array
+    // underneath. Deriving against this mask is what makes a skipped frame
+    // produce no backlog and a resume fabricate no press (research R3).
+    //
+    // It changes **only when a sample is published**.
+    Application::InputButtonMask previousHeld_{0};
+    // The pointer position of the last sample that had one, and whether a
+    // delta can be computed against it at all. False after construction and
+    // after any interruption, so a sample with no comparable predecessor
+    // reports a zero delta (FR-005, contract C6).
+    float previousPointerX_{0.0F};
+    float previousPointerY_{0.0F};
+    bool hasPreviousPointer_{false};
+    // Count of samples published. The first published sample carries 0.
+    std::uint64_t sequence_{0};
+    Phase phase_{Phase::Baseline};
+};
+
+inline Application::InputSnapshot InputSampleAssembler::Assemble(
+    const DeviceReading& reading) noexcept {
+    Application::InputSnapshot sample{};
+    sample.down = reading.held;
+    // Assigned before the increment, so the first published sample carries 0.
+    // The increment is unconditional: a zeroed reading and a reading identical
+    // to the last one both produce a genuinely new sample, and a reader must
+    // be able to say so without comparing a single value (FR-006, contract C4).
+    sample.sampleSequence = sequence_;
+    ++sequence_;
+    return sample;
+}
+
+} // namespace JetEngine::Launcher::Private
