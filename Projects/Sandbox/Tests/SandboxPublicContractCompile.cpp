@@ -20,6 +20,10 @@
 #include "ObjectId.h"
 #include "ObjectTable.h"
 
+// The public input contract, for the same reason and for the shape guard
+// below: a game reads a snapshot without any graphics type in scope.
+#include "InputSnapshot.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -180,6 +184,75 @@ static_assert(std::is_same_v<ConstResolveResult, const Object*>);
 static_assert(std::is_same_v<DestroyResult, bool>);
 static_assert(std::is_same_v<AliveCountResult, std::size_t>);
 static_assert(std::is_same_v<JetEngine::Core::Owned<Object>, std::unique_ptr<Object>>);
+
+
+// ---------------------------------------------------------------------------
+// Application input contract (feature 009, FR-021, contract C14).
+// ---------------------------------------------------------------------------
+
+namespace Application = JetEngine::Application;
+using Application::InputButton;
+using Application::InputButtonMask;
+using Application::InputSnapshot;
+
+// FR-021 fixes the snapshot's shape. Every field below has exactly one
+// producer -- the private host's InputSampleAssembler -- and every consumer
+// reads it as a plain value. Widening the snapshot is an architecture change
+// under FR-022, not an implementation detail, so it must fail *here*, loudly,
+// rather than compile quietly and leave the assembler silently not filling a
+// new field. This is the same guard 008 applied to ClassInfo.
+//
+// The size is pinned rather than derived: a derived expression would move with
+// the struct and prove nothing. 56 = one 8-byte sequence + three 8-byte masks
+// + five 4-byte floats (52), rounded up to the 8-byte alignment the sequence
+// requires.
+static_assert(sizeof(InputSnapshot) == 56);
+static_assert(alignof(InputSnapshot) == 8);
+static_assert(std::is_standard_layout_v<InputSnapshot>);
+static_assert(std::is_trivially_copyable_v<InputSnapshot>);
+static_assert(std::is_trivially_destructible_v<InputSnapshot>);
+
+// Presence and type of each declared field. A field that is renamed, removed,
+// or retyped fails one of these; a field that is *added* fails the size pin
+// above.
+static_assert(std::is_same_v<decltype(InputSnapshot::sampleSequence), std::uint64_t>);
+static_assert(std::is_same_v<decltype(InputSnapshot::down), InputButtonMask>);
+static_assert(std::is_same_v<decltype(InputSnapshot::pressed), InputButtonMask>);
+static_assert(std::is_same_v<decltype(InputSnapshot::released), InputButtonMask>);
+static_assert(std::is_same_v<decltype(InputSnapshot::pointerX), float>);
+static_assert(std::is_same_v<decltype(InputSnapshot::pointerY), float>);
+static_assert(std::is_same_v<decltype(InputSnapshot::pointerDeltaX), float>);
+static_assert(std::is_same_v<decltype(InputSnapshot::pointerDeltaY), float>);
+static_assert(std::is_same_v<decltype(InputSnapshot::scrollDelta), float>);
+static_assert(std::is_same_v<InputButtonMask, std::uint64_t>);
+
+// The mask must keep holding every declared button, and the button set itself
+// is part of the pinned shape: a fifteenth button changes what a saved
+// binding table means and what every producer must fill.
+static_assert(static_cast<std::uint8_t>(InputButton::Count) == 14);
+static_assert(static_cast<std::uint8_t>(InputButton::Count) <= 64);
+
+// The three readers are const, value-returning, and constexpr -- the snapshot
+// lends nothing and computes nothing that could observe outside itself.
+static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().IsDown(
+                                 InputButton::W)),
+                             bool>);
+static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().WasPressed(
+                                 InputButton::W)),
+                             bool>);
+static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().WasReleased(
+                                 InputButton::W)),
+                             bool>);
+
+// A default-constructed snapshot is the defined "nothing happened" value that
+// contract C12 requires a session to report before its first tick.
+static_assert(InputSnapshot{}.sampleSequence == 0);
+static_assert(InputSnapshot{}.down == 0);
+static_assert(InputSnapshot{}.pressed == 0);
+static_assert(InputSnapshot{}.released == 0);
+static_assert(!InputSnapshot{}.IsDown(InputButton::W));
+static_assert(!InputSnapshot{}.WasPressed(InputButton::W));
+static_assert(!InputSnapshot{}.WasReleased(InputButton::W));
 
 } // namespace
 
