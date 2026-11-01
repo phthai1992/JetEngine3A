@@ -5,13 +5,15 @@
 - Decision owners: JetEngine project
 - Scope: Windows process entry, FoundationHost, and device-reset lifecycle
 - Supersedes: 0002 only for the permitted The Forge include path
-- Superseded by: 0006 only for the exact Core public math gateway and eight alias-only types
+- Superseded by: 0006 for the math gateway; 0016 with Constitution 4.0.0 only for the additional private read-only cooked-byte role; 0019 only for the thin Android entry and private native input acquisition
 
 > Lineage note (2026-08-06): ADR-0006 partially supersedes only this ADR's
 > absolute public-Forge-type wording for the exact
 > `Engine/Source/Runtime/Core/Public/Math.h` exception. FoundationHost remains a
 > private application/lifecycle boundary, and every ownership, lifetime,
 > Windows host, reset, and shutdown decision below remains authoritative.
+
+> Lineage update 2026-10-31: ADR0016 and Constitution 4.0.0 add only the private IFileSystem cooked-byte adapter. All loop, window, reset and public-type containment decisions remain in force.
 
 ## Context
 

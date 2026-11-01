@@ -9,9 +9,12 @@
 #include "SceneRenderer.h"
 #include "ViewMatrices.h"
 #include "WorldContext.h"
+#include "FramePacketPool.h"
+#include "BoundedWorkExecutor.h"
 
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <optional>
 #if JETENGINE_ENABLE_THREAD_VALIDATION
 #include <thread>
@@ -37,9 +40,14 @@ bool EndsRuntimeSession(Application::ReloadReason reason) noexcept {
 class EngineRuntime::Impl final {
 public:
     Impl(GraphicsRHI::IGraphicsDevice& graphics, GameInstanceFactory factory,
-         RuntimeSessionGeneration generation, RuntimeFailureInjection failureInjection)
+         RuntimeSessionGeneration generation, RuntimeFailureInjection failureInjection,
+         Asset::IAssetByteSource* bytes,const Asset::ProjectContentDesc* content,Asset::ProjectContentLimits contentLimits,IGameDiagnosticSink* observer,std::uint32_t preparationWorkers)
         : graphics_(graphics), factory_(factory), sessionGeneration_(generation),
-          failureInjection_(failureInjection) {
+          failureInjection_(failureInjection),preparationWorkers_(preparationWorkers),preparationExecutor_(preparationWorkers) {
+        startupContent_=content;
+        byteSource_=bytes;contentLimits_=contentLimits;
+        diagnosticObserver_=observer;
+        if(bytes && content){contentLoader_=std::make_unique<Asset::ProjectContentLoader>(*bytes,generation,contentLimits);}
         Record("Constructed");
     }
 
@@ -48,6 +56,12 @@ public:
             return result;
         }
         Record("Initialize.Begin");
+        if(preparationWorkers_>2)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Preparation.Workers","Only zero, one or two workers are supported.");
+        if(startupContent_ && !contentLoader_){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Source","Selected content requires a byte source.");}
+        if (!objectTable_.IsUsable()) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InitializationFailed,
+                "ObjectRuntime.Domain", "Registry domain space is exhausted.");
+        }
         if (ConsumeFailure(RuntimeFailureStage::Initialize)) {
             return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::InjectedFailure, "Initialize",
@@ -63,6 +77,12 @@ public:
         auto result = graphics_.Initialize();
         if (!result) { return RollbackFailedInitialize(result); }
         graphicsInitialized_ = true;
+        Asset::AssetServiceLimits assetLimits;assetLimits.content=contentLimits_;
+        assets_=std::make_unique<Asset::AssetSessionService>(byteSource_,sessionGeneration_,startupContent_,assetLimits);
+        result=assets_->Initialize();if(!result)return RollbackFailedInitialize(result);
+        result=assets_->OpenScope(sessionAssets_);if(!result)return RollbackFailedInitialize(result);
+        worldContext_.SetAssetService(assets_.get());
+        sceneRenderer_.SetAssetService(assets_.get());
         // The session's one snapshot buffer: capacity reserved to the cap
         // here and never released, so no frame -- including the first --
         // allocates to build the snapshot (research R6).
@@ -81,7 +101,7 @@ public:
         }
 
         Record("Game.Init");
-        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner()});
+        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_)});
         if (!result) { return RollbackFailedInitialize(result); }
         gameInitialized_ = true;
         sessionState_ = SessionState::Initialized;
@@ -97,12 +117,12 @@ public:
         EnterPhase(FramePhase::WorldTransition);
         Record("WorldTransition.Begin");
         {
-            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
-            result = worldContext_.ApplyPendingTransition(*gameInstance_);
+            result = worldContext_.ApplyPendingTransition(*gameInstance_, objectTable_.Control());
         }
         ClearPhase();
         if (!result) { return RollbackFailedInitialize(result); }
 
+        if(worldContext_.CurrentWorld())Record("World.Open",Core::DiagnosticOutcome::Success,nullptr,true);
         sessionState_ = SessionState::Running;
         Record("Initialize.Complete");
         return Core::RuntimeResult::Success();
@@ -154,6 +174,21 @@ public:
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Tick",
                                                 "Delta time must be finite and non-negative.");
         }
+        const double scaledDelta = paused_ ? 0.0 : realDeltaSeconds * timeDilation_;
+        if (!std::isfinite(scaledDelta)) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                "Tick", "Scaled delta time must be finite.",
+                Core::RuntimeResultSeverity::Recoverable);
+        }
+        if (input.events.count > Application::kInputEventCapacity ||
+            input.contactCount > Application::kInputContactCapacity) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                "Input", "Input counts exceed fixed storage.", Core::RuntimeResultSeverity::Recoverable);
+        }
+        if (committedInput_.inputEpoch && input.inputEpoch < committedInput_.inputEpoch) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
+                "Input", "Input epoch predates the committed epoch.", Core::RuntimeResultSeverity::Recoverable);
+        }
         EnterPhase(FramePhase::BeginFrame);
         Record("BeginFrame");
         EnterPhase(FramePhase::Input);
@@ -180,22 +215,25 @@ public:
         EnterPhase(FramePhase::WorldTransition);
         // The engine's other safe point: this phase runs before Tick, so no
         // traversal is in flight while a World is created or destroyed.
+        const bool changingWorld=worldContext_.HasPendingRequest();
+        if(changingWorld && worldContext_.CurrentWorld())Record("World.Close",Core::DiagnosticOutcome::Success,nullptr,true);
         auto transition = [this]() {
-            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
-            return worldContext_.ApplyPendingTransition(*gameInstance_);
+            return worldContext_.ApplyPendingTransition(*gameInstance_, objectTable_.Control());
         }();
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
                                              : Core::DiagnosticOutcome::Failure,
                transition ? nullptr : transition.Message().c_str());
         if (!transition) { ClearPhase(); return transition; }
+        if(changingWorld && worldContext_.CurrentWorld())Record("World.Open",Core::DiagnosticOutcome::Success,nullptr,true);
 
         Application::FrameTime time{};
         time.realDeltaSeconds = realDeltaSeconds;
-        time.deltaSeconds = paused_ ? 0.0 : realDeltaSeconds * timeDilation_;
+        time.deltaSeconds = scaledDelta;
         time.tickIndex = tickIndex_;
         time.frameIndex = frameIndex_;
         time.paused = paused_;
         EnterPhase(FramePhase::Tick);
+        if(assets_){auto completed=PrepareAssets();if(!completed){ClearPhase();return completed;}}
         worldContext_.TickCurrentWorld(time);
         if (const auto* world = worldContext_.CurrentWorld()) {
             time.worldTimeSeconds = world->TimeSeconds();
@@ -206,7 +244,7 @@ public:
         // through SessionInput() must be reading the same storage, or the two
         // could disagree inside one frame (FR-009, contract C10).
         auto gameResult = gameInstance_->OnTick(GameUpdateContext{
-            time, committedInput_, worldContext_.CurrentWorld(), &gameDiagnosticSink_});
+            time, committedInput_, worldContext_.CurrentWorld(), &gameDiagnosticSink_,worldContext_.CurrentWorld()?worldContext_.Assets():assets_->Access(sessionAssets_)});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
         if (!gameResult) { ClearPhase(); return gameResult; }
@@ -217,18 +255,18 @@ public:
             // One of the engine's two safe points: this phase runs after Tick
             // and before Extract, so nothing is traversing object or entity
             // storage while it executes (contract C5).
-            const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
+            auto safePoint = objectTable_.Control().OpenApplyScope();
             // Step 1, ahead of the World release flush on purpose: an object
             // destroyed here whose destructor releases an entity has that
             // release applied by step 2, in this same frame rather than the
             // next (ADR-0011, contract C7).
-            objectTable_.FlushPendingDestroy();
+            (void)objectTable_.Control().FlushPendingDestroy();
             Record("ObjectRelease");
             worldContext_.FlushCurrentWorldRelease();
             Record("DeferredRelease");
             // Last, always: the World must be fully settled before Extract
             // reads it.
-            worldContext_.SettleCurrentWorldTransforms();
+            PrepareWorld();
             Record("World.TransformSettle");
         }
         ClearPhase();
@@ -254,35 +292,41 @@ public:
             // than redrawing a stale snapshot.
             RenderCore::RenderSceneBuilder builder(renderScene_);
             builder.Begin();
+        renderScene_.scope=worldContext_.AssetScope();
             if (const World::World* world = worldContext_.CurrentWorld()) {
                 const ViewpointDesc viewpoint = gameInstance_->CurrentViewpoint();
                 Record("Game.CurrentViewpoint");
                 Math::Mat4 viewpointWorld = Math::Mat4::identity();
                 // The extent is guarded before resolving -- a zero-sized
                 // extent divides to an infinite or NaN aspect -- and
-                // MakePerspective's non-finite rejection backs it up. An
+                // TryMakePerspective's non-finite rejection backs it up. An
                 // invalid viewpoint entity fails the placement read, leaving
                 // the identity view and an empty snapshot: a defined frame
                 // that draws nothing, never an undefined view.
                 if (surface_.HasDrawableExtent() &&
                     world->GetWorldMatrix(viewpoint.entity, viewpointWorld)) {
                     RenderCore::RenderView view{};
-                    view.view = RenderCore::MakeViewFromWorld(viewpointWorld);
-                    view.projection = RenderCore::MakePerspective(
+                    auto viewResult = RenderCore::TryMakeViewFromWorld(viewpointWorld, view.view);
+                    auto projectionResult = RenderCore::TryMakePerspective(
                         viewpoint.verticalFovRadians,
                         static_cast<float>(surface_.width) / static_cast<float>(surface_.height),
-                        viewpoint.nearPlane, viewpoint.farPlane);
-                    builder.SetView(view);
-                    world->ExtractRenderScene(builder);
-                    Record("World.ExtractRenderScene");
-                    // FR-017: the drop is observable to diagnostics, not
-                    // merely queryable on the builder.
-                    char dropMessage[64] = {};
-                    (void)std::snprintf(dropMessage, sizeof(dropMessage),
-                                        "droppedItems=%llu;itemCount=%llu",
-                                        static_cast<unsigned long long>(builder.DroppedCount()),
-                                        static_cast<unsigned long long>(builder.ItemCount()));
-                    Record("Extract.DroppedItems", Core::DiagnosticOutcome::Success, dropMessage);
+                        viewpoint.nearPlane, viewpoint.farPlane, view.projection);
+                    if (!viewResult || !projectionResult) {
+                        Record("Extract.InvalidView", Core::DiagnosticOutcome::Skipped,
+                               "Viewpoint failed numerical validation (NV1).");
+                    } else {
+                        builder.SetView(view);
+                        world->ExtractRenderScene(builder);
+                        Record("World.ExtractRenderScene");
+                        if(builder.DroppedCount()){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"Extract.Scene","Snapshot allocation failed; partial scene rejected.",Core::RuntimeResultSeverity::Recoverable);}
+                        // FR-017: expose truncation until the content cutover.
+                        char dropMessage[64] = {};
+                        (void)std::snprintf(dropMessage, sizeof(dropMessage),
+                                            "droppedItems=%llu;itemCount=%llu",
+                                            static_cast<unsigned long long>(builder.DroppedCount()),
+                                            static_cast<unsigned long long>(builder.ItemCount()));
+                        Record("Extract.DroppedItems", Core::DiagnosticOutcome::Success, dropMessage);
+                    }
                 }
             }
         }
@@ -300,7 +344,21 @@ public:
         if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
         Record("Graphics.AcquireFrame");
 
-        auto result = sceneRenderer_.Render(renderScene_, frame);
+        framePackets_.CollectReturned();
+        std::shared_ptr<RenderCore::GpuContentStore> resourcePins;
+        auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins);
+        if(!pinResult){graphics_.DiscardFrame(frame);ClearPhase();return pinResult;}
+        if (!framePackets_.Publish(renderScene_,sessionGeneration_,
+                worldContext_.CurrentWorld()?worldContext_.CurrentWorld()->Generation():0,frameIndex_,std::move(resourcePins),surfaceGeneration_)) {
+            graphics_.DiscardFrame(frame);
+            if(framePackets_.LastFailure()==Private::FramePacketPool::PublishFailure::CapacityExceeded){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"FramePublication.Capacity","Packet reservation exceeded.",Core::RuntimeResultSeverity::Recoverable);}
+            Record("FramePublication.Backpressure",Core::DiagnosticOutcome::Skipped);
+            ClearPhase();return Core::RuntimeResult::Success();
+        }
+        auto packetLease=framePackets_.Acquire();
+        if(!packetLease){graphics_.DiscardFrame(frame);ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Acquire","Published packet unavailable.");}
+        if(packetLease.Surface()!=frame.surfaceGeneration){graphics_.DiscardFrame(frame);ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.SurfaceEpoch","Surface changed before consumption.",Core::RuntimeResultSeverity::Recoverable);}
+        auto result = sceneRenderer_.Render(packetLease.Scene(), frame,packetLease.Pins());
         if (!result) {
             graphics_.DiscardFrame(frame);
             ClearPhase();
@@ -312,6 +370,17 @@ public:
         result = graphics_.SubmitFrame(frame);
         if (!result) { ClearPhase(); return result; }
         Record("Present");
+        if(frameIndex_%120==0){char packetMessage[96]={};
+            (void)std::snprintf(packetMessage,sizeof(packetMessage),"age_us=%llu;backpressure=%llu;bytes=%llu",
+                static_cast<unsigned long long>(packetLease.AgeMicroseconds()),static_cast<unsigned long long>(framePackets_.Backpressure()),static_cast<unsigned long long>(framePackets_.StorageBytes()));
+            Record("FramePublication",Core::DiagnosticOutcome::Success,packetMessage);
+            if(diagnosticObserver_)diagnosticObserver_->Record("FramePublication",packetMessage);
+        }
+        const auto contentStats=sceneRenderer_.LastContentStats();
+        char contentMessage[160]={};(void)std::snprintf(contentMessage,sizeof(contentMessage),"items=%llu;rendered=%llu;loading=%llu;batches=%llu",
+            static_cast<unsigned long long>(contentStats.items),static_cast<unsigned long long>(contentStats.rendered),static_cast<unsigned long long>(contentStats.loading),static_cast<unsigned long long>(contentStats.batches));
+        Record("Render.Content",Core::DiagnosticOutcome::Success,contentMessage);
+        if(diagnosticObserver_&&frameIndex_%30==0)diagnosticObserver_->Record("Render.Content",contentMessage);
         ++frameIndex_;
 
         EnterPhase(FramePhase::EndFrame);
@@ -327,17 +396,19 @@ public:
             // safe idempotent no-op, not a failure.
             return Core::RuntimeResult::Success();
         }
-        if (sessionState_ == SessionState::ShuttingDown) {
-            return Core::RuntimeResult::Success();
-        }
-
+        if(!framePackets_.Drain())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);
         sessionState_ = SessionState::ShuttingDown;
+        objectTable_.Control().BeginShutdown();
+        if(assets_)(void)assets_->BeginShutdown();
         Record("BeginShutdown");
         Core::RuntimeResult result = Core::RuntimeResult::Success();
-        if (gameInitialized_ && gameInstance_) {
+        if (graphicsInitialized_ && !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
             result = graphics_.WaitIdle();
             graphicsIdleForShutdown_ = result.Succeeded();
+            if (!result) { return result; }
+        }
+        if (gameInitialized_ && gameInstance_) {
             CloseWorldOutsideTheFrame();
             Record("World.Closed");
         }
@@ -354,13 +425,13 @@ public:
 
         const bool shutdown = EndsRuntimeSession(reason);
         Record("UnloadRenderSurface.Begin");
-        Record("SceneRenderer.SurfaceUnloading");
-        sceneRenderer_.UnloadSurface(surface_.generation);
         if (!shutdown || !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
             auto result = graphics_.WaitIdle();
             if (!result) { return result; }
         }
+        Record("SceneRenderer.SurfaceUnloading");
+        sceneRenderer_.UnloadSurface(surface_.generation);
         Record("GraphicsSurface.Unload");
         graphics_.UnloadRenderSurface(surface_.generation);
         surfaceState_ = SurfaceState::None;
@@ -374,9 +445,12 @@ public:
         if (sessionState_ == SessionState::Terminated) { return Core::RuntimeResult::Success(); }
 
         Core::RuntimeResult firstFailure = BeginShutdown();
+        // A failed wait establishes no completion. Keep resources intact for
+        // retry, including the renderer's persistent buffers.
+        if (!firstFailure) { return firstFailure; }
         if (surfaceState_ == SurfaceState::Loaded) {
             auto unload = UnloadRenderSurface(Application::ReloadReason::Shutdown);
-            if (firstFailure && !unload) { firstFailure = std::move(unload); }
+            if (!unload) { return unload; }
         }
         if (gameInitialized_ && gameInstance_) {
             Record("Game.Shutdown");
@@ -384,12 +458,16 @@ public:
         }
         gameInstance_.reset();
         gameInitialized_ = false;
+        objectTable_.Control().DestroyAll();
+        objectTable_.Control().CloseRegistrations();
         if (graphicsInitialized_) {
             // Renderer-owned GPU resources are released strictly before the
             // graphics device is shut down.
             sceneRenderer_.Shutdown();
             sceneRendererLoaded_ = false;
             Record("EngineServices.Finalize");
+        if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
+            sceneRenderer_.SetAssetService(nullptr);
             graphics_.Shutdown();
             graphicsInitialized_ = false;
         }
@@ -408,12 +486,25 @@ public:
     }
 
     [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
+    std::size_t LastExtractedItemCount()const noexcept{return renderScene_.items.size();}
+    std::size_t LastRenderedItemCount()const noexcept{return static_cast<std::size_t>(sceneRenderer_.LastContentStats().rendered);}
+    Asset::AssetServiceStats AssetStats()const noexcept{return assets_?assets_->Stats():Asset::AssetServiceStats{};}
+    std::size_t RenderContentMetadataBytes()const noexcept{return sceneRenderer_.ContentMetadataBytes();}
 
-    [[nodiscard]] ObjectRuntime::ObjectTable& Objects() noexcept { return objectTable_; }
+    [[nodiscard]] ObjectRuntime::ObjectAccess Objects() noexcept { return objectTable_.Access(); }
     [[nodiscard]] ObjectRuntime::ClassRegistry& Classes() noexcept { return classRegistry_; }
 
     void SetPaused(bool paused) noexcept { paused_ = paused; }
-    void SetTimeDilation(double dilation) noexcept { timeDilation_ = dilation < 0.0 ? 0.0 : dilation; }
+    Core::RuntimeResult SetTimeDilation(double dilation) {
+        if (auto result = ValidateThread("SetTimeDilation"); !result) { return result; }
+        if (!std::isfinite(dilation)) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                "SetTimeDilation", "Time dilation must be finite.",
+                Core::RuntimeResultSeverity::Recoverable);
+        }
+        timeDilation_ = dilation < 0.0 ? 0.0 : dilation;
+        return Core::RuntimeResult::Success();
+    }
 
     [[nodiscard]] SessionState Session() const noexcept { return sessionState_; }
     [[nodiscard]] SurfaceState Surface() const noexcept { return surfaceState_; }
@@ -434,27 +525,24 @@ public:
         const auto* world = worldContext_.CurrentWorld();
         return world ? world->Id().Value() : 0;
     }
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept {
         return diagnostics_;
     }
-#endif
 
     // Stamped with the same session, surface, world, and executing-phase
     // context as an engine-authored event -- a game cannot claim a phase it
     // did not run in -- but flagged game-authored so consumers never mistake
     // it for an engine lifecycle stage.
     void RecordGameDiagnostic(const char* stage, const char* message) noexcept {
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        if(diagnosticObserver_)diagnosticObserver_->Record(stage,message);
+
         diagnostics_.Record(stage != nullptr ? stage : "Game.Diagnostic",
                             Core::DiagnosticOutcome::Success, sessionGeneration_,
                             surfaceGeneration_, message,
                             currentPhase_ ? FramePhaseName(*currentPhase_) : "",
-                            worldContext_.Generation(), /*gameAuthored=*/true);
-#else
-        (void)stage;
-        (void)message;
-#endif
+                            worldContext_.Generation(), /*gameAuthored=*/true,
+                            currentPhase_&&*currentPhase_==FramePhase::WorldTransition?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Automatic);
+
     }
 
     // The engine's implementation of the game-facing diagnostic seat. Kept as
@@ -529,6 +617,7 @@ private:
     // surface can be loaded yet during Initialize).
     Core::RuntimeResult RollbackFailedInitialize(const Core::RuntimeResult& failure) {
         Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
+        if(assets_)(void)assets_->BeginShutdown();
         if (gameInitialized_ && gameInstance_) {
             // The world close is a no-op if the startup World never opened --
             // but the flush inside is not. A transition that failed while
@@ -536,10 +625,17 @@ private:
             // recorded there has no later frame to be applied in.
             CloseWorldOutsideTheFrame();
             Record("Game.Shutdown");
+            auto closeScope = objectTable_.Control().OpenCloseScope();
             gameInstance_->OnShutdown();
         }
-        gameInstance_.reset();
+        {
+            auto cleanupScope = objectTable_.Control().OpenApplyScope();
+            gameInstance_.reset();
+            objectTable_.Control().DestroyAll();
+            objectTable_.Control().CloseRegistrations();
+        }
         gameInitialized_ = false;
+        if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
         if (graphicsInitialized_) {
             Record("EngineServices.Finalize");
             graphics_.Shutdown();
@@ -584,9 +680,8 @@ private:
     // destructor must not reach into the World it was associated with in either
     // case, and this path introduces no new obligation.
     void CloseWorldOutsideTheFrame() {
-        const ObjectRuntime::ObjectTable::SafePointScope safePoint(objectTable_);
-        worldContext_.CloseCurrentWorld(*gameInstance_);
-        objectTable_.FlushPendingDestroy();
+        worldContext_.CloseCurrentWorld(*gameInstance_, objectTable_.Control());
+        (void)objectTable_.Control().FlushPendingDestroy();
     }
 
     // The single source of truth for "what phase is actually executing right
@@ -594,22 +689,48 @@ private:
     // call site, so a diagnostic event's phase can never drift from where it
     // was actually recorded. Empty (nullopt) outside the Tick/RenderFrame
     // frame-phase sequence (e.g. during Initialize or shutdown).
-    void EnterPhase(FramePhase phase) noexcept { currentPhase_ = phase; }
+    void EnterPhase(FramePhase phase) noexcept { currentPhase_ = phase;diagnostics_.SetFrame(frameIndex_); }
     void ClearPhase() noexcept { currentPhase_.reset(); }
 
     void Record(const char* stage, Core::DiagnosticOutcome outcome = Core::DiagnosticOutcome::Success,
-                const char* message = nullptr) {
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+                const char* message = nullptr,bool critical=false) {
         diagnostics_.Record(stage, outcome, sessionGeneration_, surfaceGeneration_, message,
                             currentPhase_ ? FramePhaseName(*currentPhase_) : "",
-                            worldContext_.Generation());
-#else
-        (void)stage;
-        (void)outcome;
-        (void)message;
-#endif
+                            worldContext_.Generation(),false,critical?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Automatic);
     }
 
+
+    Core::RuntimeResult PrepareAssets() {
+        auto pumped=assets_->Pump(true);if(!pumped)return pumped;
+        std::array<Asset::AssetSessionService::PreparationWork,64> captured;
+        std::size_t count=0;Core::RuntimeResult admission=Core::RuntimeResult::Success();
+        for(;count<captured.size();++count){
+            auto result=assets_->CapturePreparation(captured[count]);
+            if(!result){if(result.Code()!=Core::RuntimeResultCode::NotFound)admission=result;break;}
+            Private::BoundedWorkExecutor::Work work;work.context=&captured[count];
+            work.prepare=[](void* context){Asset::AssetSessionService::Prepare(*static_cast<Asset::AssetSessionService::PreparationWork*>(context));};
+            const auto ranges=captured[count].Access();
+            for(std::size_t i=0;i<ranges.size();++i)work.access[i]={ranges[i].begin,ranges[i].size,ranges[i].write};
+            if(!preparationExecutor_.Admit(work))Asset::AssetSessionService::Prepare(captured[count]);
+        }
+        try{preparationExecutor_.Fence();}catch(...){for(std::size_t i=0;i<count;++i)Asset::AssetSessionService::Prepare(captured[i]);}
+        for(std::size_t i=0;i<count;++i){auto applied=assets_->ApplyPreparation(captured[i]);if(!applied)return applied;}
+        if(!admission && admission.Code()!=Core::RuntimeResultCode::CapacityExceeded)return admission;
+        // Tight pool admission falls back to private owner-thread preparation;
+        // it never bypasses memory caps or creates an unbounded hidden queue.
+        return !admission ? assets_->Pump(false) : Core::RuntimeResult::Success();
+    }
+    void PrepareWorld() {
+        auto* world=worldContext_.CurrentWorld();if(!world)return;
+        World::World::SettlementWork captured;
+        if(!world->CaptureSettlement(captured)){worldContext_.SettleCurrentWorldTransforms();return;}
+        Private::BoundedWorkExecutor::Work work;work.context=&captured;
+        work.prepare=[](void* context){World::World::Prepare(*static_cast<World::World::SettlementWork*>(context));};
+        const auto ranges=captured.Access();for(std::size_t i=0;i<ranges.size();++i)work.access[i]={ranges[i].begin,ranges[i].size,ranges[i].write};
+        if(!preparationExecutor_.Admit(work))World::World::Prepare(captured);
+        try{preparationExecutor_.Fence();}catch(...){World::World::Prepare(captured);}
+        if(!world->ApplySettlement(captured))worldContext_.SettleCurrentWorldTransforms();
+    }
     GraphicsRHI::IGraphicsDevice& graphics_;
     GameInstanceFactory factory_ = nullptr;
     // Declared before the play session and before the World slot, so teardown
@@ -636,18 +757,28 @@ private:
     // frame (research R1, ADR-0011).
     ObjectRuntime::ObjectTable objectTable_;
     ObjectRuntime::ClassRegistry classRegistry_;
+    std::unique_ptr<Asset::ProjectContentLoader> contentLoader_;
+    Asset::IAssetByteSource* byteSource_=nullptr;
+    Asset::ProjectContentLimits contentLimits_{};
+    std::unique_ptr<Asset::AssetSessionService> assets_;
+    Asset::AssetScope sessionAssets_{};
+    const Asset::ProjectContentDesc* startupContent_=nullptr;
     GameInstancePtr gameInstance_;
     WorldContext worldContext_;
     Renderer::SceneRenderer sceneRenderer_;
     // The session's single snapshot buffer, refilled every frame; valid from
     // the start of Extract to the end of Render in the same frame.
     RenderCore::RenderScene renderScene_;
+    Private::FramePacketPool framePackets_;
+    std::uint32_t preparationWorkers_=0;
+    Private::BoundedWorkExecutor preparationExecutor_;
     GraphicsRHI::RenderSurfaceDesc surface_{};
     // The frame's committed input, assigned by value during
     // FramePhase::Input and lent to every reader in that frame.
     // Default-constructed, so a session that has never ticked reports a
     // defined sample rather than uninitialized memory (contract C12).
     Application::InputSnapshot committedInput_{};
+    IGameDiagnosticSink* diagnosticObserver_=nullptr;
     RuntimeSessionGeneration sessionGeneration_ = 0;
     std::uint64_t surfaceGeneration_ = 0;
     std::uint64_t tickIndex_ = 0;
@@ -660,9 +791,7 @@ private:
 #if JETENGINE_ENABLE_THREAD_VALIDATION
     std::thread::id ownerThread_ = std::this_thread::get_id();
 #endif
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     Core::DiagnosticRecorder diagnostics_;
-#endif
     std::optional<FramePhase> currentPhase_;
     double timeDilation_ = 1.0;
     bool graphicsInitialized_ = false;
@@ -676,14 +805,20 @@ private:
 EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
                              GameInstanceFactory gameFactory,
                              RuntimeSessionGeneration sessionGeneration,
-                             RuntimeFailureInjection failureInjection)
+                             RuntimeFailureInjection failureInjection,Asset::IAssetByteSource* bytes,
+                             const Asset::ProjectContentDesc* content,Asset::ProjectContentLimits contentLimits,IGameDiagnosticSink* observer,std::uint32_t preparationWorkers)
     : impl_(std::make_unique<Impl>(graphicsDevice, gameFactory, sessionGeneration,
-                                  failureInjection)) {
+                                  failureInjection,bytes,content,contentLimits,observer,preparationWorkers)) {
     impl_->SetOwner(this);
 }
 
 EngineRuntime::~EngineRuntime() {
-    if (impl_) { (void)impl_->FinalizeShutdown(); }
+    if (impl_) {
+        (void)impl_->FinalizeShutdown();
+        // Destruction cannot report a retryable wait failure. Fail closed
+        // instead of freeing possibly in-flight allocations in member teardown.
+        if (impl_->Session() != SessionState::Terminated) { std::terminate(); }
+    }
 }
 
 Core::RuntimeResult EngineRuntime::Initialize(const Application::ApplicationLaunchDesc& launch) {
@@ -708,6 +843,10 @@ Core::RuntimeResult EngineRuntime::UnloadRenderSurface(Application::ReloadReason
 }
 
 Core::RuntimeResult EngineRuntime::FinalizeShutdown() { return impl_->FinalizeShutdown(); }
+std::size_t EngineRuntime::LastExtractedItemCount()const noexcept{return impl_->LastExtractedItemCount();}
+std::size_t EngineRuntime::LastRenderedItemCount()const noexcept{return impl_->LastRenderedItemCount();}
+Asset::AssetServiceStats EngineRuntime::AssetStats()const noexcept{return impl_->AssetStats();}
+std::size_t EngineRuntime::RenderContentMetadataBytes()const noexcept{return impl_->RenderContentMetadataBytes();}
 
 Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
     return impl_->RequestOpenWorld(std::move(desc));
@@ -715,14 +854,14 @@ Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
 
 World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
 
-ObjectRuntime::ObjectTable& EngineRuntime::Objects() noexcept { return impl_->Objects(); }
+ObjectRuntime::ObjectAccess EngineRuntime::Objects() noexcept { return impl_->Objects(); }
 ObjectRuntime::ClassRegistry& EngineRuntime::Classes() noexcept { return impl_->Classes(); }
 
 const Application::InputSnapshot& EngineRuntime::CurrentInput() const noexcept {
     return impl_->CurrentInput();
 }
 
-ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept {
+ObjectRuntime::ObjectAccess SessionObjects(EngineRuntime& engine) noexcept {
     return engine.Objects();
 }
 
@@ -735,7 +874,9 @@ const Application::InputSnapshot& SessionInput(EngineRuntime& engine) noexcept {
 }
 
 void EngineRuntime::SetPaused(bool paused) noexcept { impl_->SetPaused(paused); }
-void EngineRuntime::SetTimeDilation(double dilation) noexcept { impl_->SetTimeDilation(dilation); }
+Core::RuntimeResult EngineRuntime::SetTimeDilation(double dilation) {
+    return impl_->SetTimeDilation(dilation);
+}
 
 SessionState EngineRuntime::Session() const noexcept { return impl_->Session(); }
 SurfaceState EngineRuntime::Surface() const noexcept { return impl_->Surface(); }
@@ -749,10 +890,8 @@ std::uint64_t EngineRuntime::SurfaceGeneration() const noexcept {
     return impl_->SurfaceGeneration();
 }
 std::uint64_t EngineRuntime::GameWorldId() const noexcept { return impl_->GameWorldId(); }
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 const Core::DiagnosticRecorder& EngineRuntime::Diagnostics() const noexcept {
     return impl_->Diagnostics();
 }
-#endif
 
 } // namespace JetEngine::EngineRuntime

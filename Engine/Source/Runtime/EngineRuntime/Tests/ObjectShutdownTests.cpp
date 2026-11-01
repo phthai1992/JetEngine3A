@@ -25,6 +25,7 @@
 #include "WorldDesc.h"
 
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -49,6 +50,9 @@ struct ShutdownObservation final {
     bool safePointOpenAtClose = false;
     bool immediateSucceeded = false;
     bool failNextOpening = false;
+    ObjectRuntime::ObjectCloseAccess retainedClose;
+    bool wrongThreadRejected = false;
+    bool creationRejected = false;
 };
 
 ShutdownObservation* gObservation = nullptr;
@@ -70,7 +74,7 @@ public:
     }
 
     Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
-        auto& objects = engine_->Objects();
+        auto objects = engine_->Objects();
         gObservation->immediate = objects.Create<TrackedObject>();
         gObservation->deferred = objects.Create<TrackedObject>();
         if (gObservation->failNextOpening) {
@@ -81,14 +85,20 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&) noexcept override {
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         ++gObservation->closings;
-        auto& objects = engine_->Objects();
+        auto objects = engine_->Objects();
+        gObservation->retainedClose = closeAccess;
+        gObservation->creationRejected = !objects.Create<TrackedObject>().IsValid();
+        bool rejected = false;
+        std::thread worker([&] { rejected = !closeAccess.DestroyImmediate(gObservation->immediate); });
+        worker.join();
+        gObservation->wrongThreadRejected = rejected;
         // ADR-0011 names the world-closing path as DestroyImmediate's one
         // anticipated caller, so this is that caller, asking the question the
         // contract says it may ask.
-        gObservation->safePointOpenAtClose = objects.SafePointOpen();
-        gObservation->immediateSucceeded = objects.DestroyImmediate(gObservation->immediate);
+        gObservation->safePointOpenAtClose = closeAccess.IsActive();
+        gObservation->immediateSucceeded = closeAccess.DestroyImmediate(gObservation->immediate);
         (void)objects.Destroy(gObservation->deferred);
         gObservation->immediate = ObjectRuntime::ObjectId{};
         gObservation->deferred = ObjectRuntime::ObjectId{};
@@ -105,6 +115,32 @@ EngineRuntime::GameInstancePtr CreateObjectOwningGame() {
 }
 
 } // namespace
+
+JET_TEST("Copied closing access expires after transition failed open and shutdown in every build") {
+    for(int mode=0;mode<3;++mode){
+        ShutdownObservation observation;
+        gObservation=&observation;
+        Tests::NullGraphicsDevice graphics;
+        EngineRuntime::EngineRuntime engine(graphics,&CreateObjectOwningGame,201+mode);
+        if(mode==1){observation.failNextOpening=true;JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));}
+        else{
+            JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
+            if(mode==0){
+                World::WorldDesc next;next.name="Replacement";
+                JET_CHECK(engine.RequestOpenWorld(next));
+                JET_CHECK(engine.Tick(0.01,Application::InputSnapshot{}));
+                JET_CHECK(!observation.retainedClose.DestroyImmediate(observation.immediate));
+                JET_CHECK(engine.Objects().AliveCount()==2);
+            }else{JET_CHECK(engine.BeginShutdown());}
+        }
+        JET_CHECK(observation.closings>0);
+        JET_CHECK(observation.wrongThreadRejected);
+        JET_CHECK(observation.creationRejected);
+        JET_CHECK(!observation.retainedClose.IsActive());
+        JET_CHECK(engine.FinalizeShutdown());
+        JET_CHECK(!observation.retainedClose.IsActive());
+    }
+}
 
 JET_OBJECT_IMPL(TrackedObject, ObjectRuntime::Object)
 

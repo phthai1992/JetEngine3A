@@ -4,8 +4,82 @@
 #include "RenderSceneBuilder.h"
 
 #include <cassert>
+#include <algorithm>
+#include <limits>
+#include <atomic>
+#include <new>
 
 namespace JetEngine::World {
+
+struct World::SettlementWork::Data final {
+    struct Row final {std::uint32_t source=0,parent=UINT32_MAX,generation=0;TransformRecord transform{};bool drawable=false;};
+    WorldId id{};WorldGeneration generation=0;std::uint64_t revision=0;
+    std::vector<Row> rows;std::vector<DirtyState> state;
+    std::vector<std::uint32_t> path,drawables;
+    std::atomic<bool> prepared{false};
+};
+World::SettlementWork::SettlementWork()=default;
+World::SettlementWork::~SettlementWork()=default;
+World::SettlementWork::SettlementWork(SettlementWork&&)noexcept=default;
+World::SettlementWork& World::SettlementWork::operator=(SettlementWork&&)noexcept=default;
+std::array<World::SettlementWork::MemoryRange,8> World::SettlementWork::Access()const noexcept {
+    std::array<MemoryRange,8> ranges{};if(!data_)return ranges;
+    ranges[0]={reinterpret_cast<std::uintptr_t>(data_.get()),sizeof(Data),true};
+    ranges[1]={reinterpret_cast<std::uintptr_t>(data_->rows.data()),data_->rows.capacity()*sizeof(Data::Row),true};
+    ranges[2]={reinterpret_cast<std::uintptr_t>(data_->state.data()),data_->state.capacity()*sizeof(DirtyState),true};
+    ranges[3]={reinterpret_cast<std::uintptr_t>(data_->path.data()),data_->path.capacity()*sizeof(std::uint32_t),true};
+    ranges[4]={reinterpret_cast<std::uintptr_t>(data_->drawables.data()),data_->drawables.capacity()*sizeof(std::uint32_t),true};return ranges;
+}
+Core::RuntimeResult World::CaptureSettlement(SettlementWork& output) {
+    if(output.data_ || settlementInFlight_)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"World.Capture","Settlement already outstanding.");
+    constexpr auto rowBytes=sizeof(SettlementWork::Data::Row)+sizeof(DirtyState)+2*sizeof(std::uint32_t);
+    if(revision_==UINT64_MAX || activeIndices_.size()>(4*1024*1024-sizeof(SettlementWork::Data))/rowBytes)
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"World.Capture","Settlement snapshot budget exhausted.",Core::RuntimeResultSeverity::Recoverable);
+    try {
+        auto captured=std::make_unique<SettlementWork::Data>();
+        captured->id=id_;captured->generation=generation_;captured->revision=revision_;
+        const auto count=activeIndices_.size();captured->rows.reserve(count);captured->state.resize(count,DirtyState::Unresolved);
+        captured->path.reserve(count);captured->drawables.reserve(count);
+        // Compact live rows avoid copying sparse high-water slots or unrelated
+        // render content. Parent indices refer only to this immutable capture.
+        for(const auto source:activeIndices_){
+            const auto& slot=slots_[source];std::uint32_t parent=UINT32_MAX;
+            if(FindAliveSlot(slot.transform.parent))parent=static_cast<std::uint32_t>(std::lower_bound(activeIndices_.begin(),activeIndices_.end(),slot.transform.parent.index)-activeIndices_.begin());
+            captured->rows.push_back({source,parent,slot.generation,slot.transform,slot.drawable});
+        }
+        output.data_=std::move(captured);settlementInFlight_=true;
+    }catch(const std::bad_alloc&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"World.Capture","Settlement allocation failed.",Core::RuntimeResultSeverity::Recoverable);}
+    return Core::RuntimeResult::Success();
+}
+void World::Prepare(SettlementWork& work) {
+    if(!work.data_ || work.data_->prepared.load(std::memory_order_acquire))return;
+    auto& data=*work.data_;
+    for(std::uint32_t index=0;index<data.rows.size();++index){
+        if(data.state[index]!=DirtyState::Unresolved)continue;
+        auto current=index;
+        while(data.state[current]==DirtyState::Unresolved){data.path.push_back(current);const auto parent=data.rows[current].parent;if(parent==UINT32_MAX)break;current=parent;}
+        while(!data.path.empty()){
+            const auto child=data.path.back();data.path.pop_back();auto& row=data.rows[child];
+            const bool dirty=row.transform.dirty || (row.parent!=UINT32_MAX&&data.state[row.parent]==DirtyState::Dirty);
+            if(dirty){const auto local=ToWorldMatrix(row.transform.local);row.transform.world=row.parent!=UINT32_MAX?data.rows[row.parent].transform.world*local:local;}
+            data.state[child]=dirty?DirtyState::Dirty:DirtyState::Clean;row.transform.dirty=false;
+        }
+    }
+    for(const auto& row:data.rows)if(row.drawable)data.drawables.push_back(row.source);
+    data.prepared.store(true,std::memory_order_release);
+}
+Core::RuntimeResult World::ApplySettlement(SettlementWork& work) {
+    if(!work.data_ || !work.data_->prepared.load(std::memory_order_acquire))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"World.Apply","Preparation is not fenced.");
+    auto& data=*work.data_;
+    if(data.id!=id_ || data.generation!=generation_)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"World.Apply","Foreign settlement.");
+    settlementInFlight_=false;
+    if(data.revision!=revision_){work.data_.reset();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"World.Apply","Captured placement is stale.",Core::RuntimeResultSeverity::Recoverable);}
+    for(const auto& row:data.rows)if(row.source>=slots_.size() || !slots_[row.source].alive || slots_[row.source].generation!=row.generation){
+        work.data_.reset();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"World.Apply","Captured entity generation is stale.",Core::RuntimeResultSeverity::Recoverable);
+    }
+    for(std::size_t row=0;row<data.rows.size();++row){auto& target=slots_[data.rows[row].source].transform;if(data.state[row]==DirtyState::Dirty)target.world=data.rows[row].transform.world;target.dirty=false;}
+    drawableIndices_.swap(data.drawables);work.data_.reset();Touch();return Core::RuntimeResult::Success();
+}
 
 World::World(WorldId id, WorldGeneration generation) noexcept
     : id_(id), generation_(generation),
@@ -48,6 +122,10 @@ EntityId World::CreateEntity() {
     // FR-008: no new objects once the World is ending play or destroyed.
     if (phase_ != WorldPhase::Created && phase_ != WorldPhase::Playing) { return EntityId{}; }
 
+    if (freeList_.empty() && slots_.size() >= std::numeric_limits<std::uint32_t>::max()) return {};
+    if (activeIndices_.size() == activeIndices_.capacity()) {
+        activeIndices_.reserve(activeIndices_.empty() ? 8 : activeIndices_.size() * 2);
+    }
     std::uint32_t index = 0;
     if (!freeList_.empty()) {
         index = freeList_.back();
@@ -57,7 +135,9 @@ EntityId World::CreateEntity() {
         slots_.emplace_back();
     }
 
+    activeIndices_.insert(std::lower_bound(activeIndices_.begin(), activeIndices_.end(), index), index);
     EntitySlot& slot = slots_[index];
+    Touch();
     slot.alive = true;
     slot.pendingDestroy = false;
     // Explicit identity placement: a recycled slot must not inherit anything
@@ -77,6 +157,7 @@ bool World::DestroyEntity(EntityId id) {
     // Already scheduled: the destruction is and remains queued, so this is a
     // safe no-op rather than a rejection, and it must not queue the slot twice.
     if (slot->pendingDestroy) { return true; }
+    Touch();
     slot->pendingDestroy = true;
     pendingDestroy_.push_back(id.index);
     return true;
@@ -85,6 +166,7 @@ bool World::DestroyEntity(EntityId id) {
 bool World::SetLocalTransform(EntityId id, const Math::Transform& local) {
     EntitySlot* slot = FindAliveSlot(id);
     if (slot == nullptr) { return false; }
+    Touch();
     slot->transform.local = local;
     slot->transform.dirty = true;
     return true;
@@ -113,6 +195,7 @@ bool World::SetParent(EntityId child, EntityId parent) {
     }
 
     EntitySlot& slot = slots_[child.index];
+    Touch();
     slot.transform.parent = parent;
     slot.transform.dirty = true;
     return true;
@@ -121,6 +204,7 @@ bool World::SetParent(EntityId child, EntityId parent) {
 bool World::ClearParent(EntityId child) {
     EntitySlot* slot = FindAliveSlot(child);
     if (slot == nullptr) { return false; }
+    Touch();
     slot->transform.parent = EntityId{};
     slot->transform.dirty = true;
     return true;
@@ -136,8 +220,21 @@ bool World::GetParent(EntityId child, EntityId& out) const {
 bool World::SetDrawable(EntityId id, bool drawable) {
     EntitySlot* slot = FindAliveSlot(id);
     if (slot == nullptr) { return false; }
+    Touch();
+    if (drawable != slot->drawable) {
+        const auto position = std::lower_bound(drawableIndices_.begin(), drawableIndices_.end(), id.index);
+        if (drawable) drawableIndices_.insert(position, id.index);
+        else drawableIndices_.erase(position);
+    }
     slot->drawable = drawable;
+    if(!drawable&&id.index<renderContent_.size())renderContent_[id.index]={};
     return true;
+}
+bool World::SetRenderContent(EntityId id,RenderCore::RenderContent content){
+    if(!FindAliveSlot(id)||!content.IsValid())return false;
+    try{if(renderContent_.size()<slots_.size())renderContent_.resize(slots_.size());}catch(const std::bad_alloc&){return false;}
+    Touch();
+    renderContent_[id.index]={id.generation,content};return true;
 }
 
 bool World::IsDrawable(EntityId id) const noexcept {
@@ -152,66 +249,51 @@ bool World::GetWorldMatrix(EntityId id, Math::Mat4& out) const {
     return true;
 }
 
-bool World::ResolveEffectiveDirty(std::uint32_t index, std::vector<DirtyState>& state) const {
-    if (state[index] != DirtyState::Unresolved) { return state[index] == DirtyState::Dirty; }
-
-    const EntitySlot& slot = slots_[index];
-    // An entity is effectively dirty if its own placement changed or if any
-    // ancestor's did -- a parent moving must move everything beneath it.
-    bool dirty = slot.transform.dirty;
-    if (!dirty) {
-        const EntityId parentId = slot.transform.parent;
-        if (FindAliveSlot(parentId) != nullptr) {
-            dirty = ResolveEffectiveDirty(parentId.index, state);
+void World::UpdateTransforms() {
+    Touch();
+    // Retained storage: each live ancestor is evaluated once, parents first.
+    transformState_.resize(slots_.size(), DirtyState::Unresolved);
+    for (const auto index : activeIndices_) transformState_[index] = DirtyState::Unresolved;
+    // Complete every allocation before clearing any dirty flag. If growth
+    // fails, retrying must still observe all ancestor changes.
+    transformPath_.reserve(activeIndices_.size());
+    transformPath_.clear();
+    for (const auto index : activeIndices_) {
+        if (transformState_[index] != DirtyState::Unresolved) continue;
+        auto& root = slots_[index].transform;
+        if (!FindAliveSlot(root.parent)) {
+            if (root.dirty) root.world = ToWorldMatrix(root.local);
+            transformState_[index] = root.dirty ? DirtyState::Dirty : DirtyState::Clean;
+            root.dirty = false;
+            continue;
+        }
+        auto current = index;
+        while (transformState_[current] == DirtyState::Unresolved) {
+            transformPath_.push_back(current);
+            const auto parent = slots_[current].transform.parent;
+            if (!FindAliveSlot(parent)) break;
+            current = parent.index;
+        }
+        while (!transformPath_.empty()) {
+            const auto child = transformPath_.back();
+            transformPath_.pop_back();
+            auto& transform = slots_[child].transform;
+            const auto parent = transform.parent;
+            const bool hasParent = FindAliveSlot(parent) != nullptr;
+            const bool dirty = transform.dirty ||
+                (hasParent && transformState_[parent.index] == DirtyState::Dirty);
+            if (dirty) {
+                const auto local = ToWorldMatrix(transform.local);
+                transform.world = hasParent ? slots_[parent.index].transform.world * local : local;
+            }
+            transformState_[child] = dirty ? DirtyState::Dirty : DirtyState::Clean;
+            transform.dirty = false;
         }
     }
-    state[index] = dirty ? DirtyState::Dirty : DirtyState::Clean;
-    return dirty;
-}
-
-void World::RecomputeWorldMatrix(std::uint32_t index, const std::vector<DirtyState>& state,
-                                 std::vector<bool>& visited) {
-    if (visited[index]) { return; }
-    visited[index] = true;
-
-    // Parents first: a child composes against its parent's *current* world
-    // matrix, so the parent must already have been brought up to date.
-    const EntityId parentId = slots_[index].transform.parent;
-    const bool hasParent = FindAliveSlot(parentId) != nullptr;
-    if (hasParent) { RecomputeWorldMatrix(parentId.index, state, visited); }
-
-    // Clean entities keep their cached matrix untouched -- not recomputed to
-    // the same value, but genuinely left alone.
-    if (state[index] != DirtyState::Dirty) { return; }
-
-    const Math::Mat4 local = ToWorldMatrix(slots_[index].transform.local);
-    // A root -- including one detached by a parent's release -- takes its
-    // world placement from its local placement alone.
-    slots_[index].transform.world =
-        hasParent ? slots_[parentId.index].transform.world * local : local;
-}
-
-void World::UpdateTransforms() {
-    const std::size_t count = slots_.size();
-    if (count == 0) { return; }
-
-    std::vector<DirtyState> state(count, DirtyState::Unresolved);
-    for (std::uint32_t index = 0; index < count; ++index) {
-        if (!slots_[index].alive) { continue; }
-        (void)ResolveEffectiveDirty(index, state);
-    }
-
-    std::vector<bool> visited(count, false);
-    for (std::uint32_t index = 0; index < count; ++index) {
-        if (!slots_[index].alive) { continue; }
-        RecomputeWorldMatrix(index, state, visited);
-    }
-
-    for (EntitySlot& slot : slots_) { slot.transform.dirty = false; }
 }
 
 void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
-    for (std::uint32_t index = 0; index < slots_.size(); ++index) {
+    for (const auto index : drawableIndices_) {
         const EntitySlot& slot = slots_[index];
         if (!slot.alive || !slot.drawable) { continue; }
         // Index in the low 32 bits, generation in the high 32 (research R5).
@@ -221,52 +303,53 @@ void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
         // the value-snapshot rule forbids.
         const std::uint64_t objectId =
             (static_cast<std::uint64_t>(slot.generation) << 32U) | index;
-        // Past the cap AddItem appends nothing and counts the drop; the loop
-        // keeps offering the remainder so the count is the true excess.
-        (void)builder.AddItem(objectId, slot.transform.world);
+        const auto content=index<renderContent_.size()&&renderContent_[index].generation==slot.generation?renderContent_[index].content:RenderCore::RenderContent{};
+        if(!builder.AddItem(objectId,slot.transform.world,content))break;
     }
 }
 
 std::size_t World::AliveEntityCount() const noexcept {
-    std::size_t count = 0;
-    for (const EntitySlot& slot : slots_) {
-        if (slot.alive) { ++count; }
-    }
-    return count;
+    return activeIndices_.size();
 }
 
 std::size_t World::PendingDestroyCount() const noexcept { return pendingDestroy_.size(); }
 
 void World::FlushPendingRelease() {
-    for (const std::uint32_t index : pendingDestroy_) {
-        EntitySlot& slot = slots_[index];
-        if (!slot.alive) { continue; }
-
-        // Detach the surviving children before the slot is recycled: each
-        // becomes a root, keeps its local placement, and is marked dirty so
-        // the next update computes its world placement from that alone
-        // (FR-017). Children are found by scanning -- slots store only a
-        // parent, never child links.
-        const EntityId releasedId{worldTag_, index, slot.generation};
-        for (EntitySlot& candidate : slots_) {
-            if (!candidate.alive) { continue; }
-            if (candidate.transform.parent != releasedId) { continue; }
+    if (pendingDestroy_.empty()) return;
+    Touch();
+    freeList_.reserve(freeList_.size() + pendingDestroy_.size());
+    // Resolve all detachments before changing generations. One scan per batch.
+    for (const auto active : activeIndices_) {
+        auto& candidate = slots_[active];
+        if (!candidate.alive) continue;
+        const auto* parent = FindAliveSlot(candidate.transform.parent);
+        if (parent && parent->pendingDestroy) {
             candidate.transform.parent = EntityId{};
             candidate.transform.dirty = true;
         }
+    }
+    for (const std::uint32_t index : pendingDestroy_) {
+        EntitySlot& slot = slots_[index];
+        if (!slot.alive) { continue; }
 
         slot.alive = false;
         slot.pendingDestroy = false;
         slot.transform = TransformRecord{};
         slot.drawable = false;
+        if(index<renderContent_.size())renderContent_[index]={};
         // The generation advances here and only here: every identity issued for
         // this occupancy is now permanently rejectable (FR-006).
-        ++slot.generation;
-        freeList_.push_back(index);
+        if (slot.generation != std::numeric_limits<std::uint32_t>::max()) {
+            ++slot.generation;
+            freeList_.push_back(index);
+        } // Saturated slots retire permanently; stale identities never alias.
     }
+    const auto dead = [this](std::uint32_t index) { return !slots_[index].alive; };
+    activeIndices_.erase(std::remove_if(activeIndices_.begin(), activeIndices_.end(), dead), activeIndices_.end());
+    drawableIndices_.erase(std::remove_if(drawableIndices_.begin(), drawableIndices_.end(), dead), drawableIndices_.end());
     pendingDestroy_.clear();
 }
 
-void World::EndPlay() noexcept { phase_ = WorldPhase::EndingPlay; }
+void World::EndPlay() noexcept { Touch();phase_ = WorldPhase::EndingPlay; }
 
 } // namespace JetEngine::World

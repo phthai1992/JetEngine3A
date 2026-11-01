@@ -43,7 +43,7 @@ JET_TEST("A registered name constructs an instance of that exact class (FR-019)"
     JET_CHECK(table.AliveCount() == 1);
 
     JET_CHECK(table.Destroy(id));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     JET_CHECK(table.AliveCount() == 0);
 }
 
@@ -104,7 +104,7 @@ JET_TEST("A class whose factory is null cannot be constructed by name, and fails
     JET_CHECK(direct.IsValid());
     JET_CHECK(table.AliveCount() == 1);
     JET_CHECK(table.Destroy(direct));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     JET_CHECK(table.AliveCount() == 0);
 }
 
@@ -153,14 +153,14 @@ JET_TEST("Two registries and two tables hold different sets at the same time, wi
     JET_CHECK(&rightTable.Resolve(branch)->GetClass() == &OtherBranchThing::StaticClass());
 
     JET_CHECK(leftTable.Destroy(leaf));
-    leftTable.FlushPendingDestroy();
+    leftTable.Control().FlushPendingDestroy();
     // Flushing one table does not touch the other's objects.
     JET_CHECK(leftTable.AliveCount() == 0);
     JET_CHECK(rightTable.AliveCount() == 1);
     JET_CHECK(rightTable.Resolve(branch) != nullptr);
 
     JET_CHECK(rightTable.Destroy(branch));
-    rightTable.FlushPendingDestroy();
+    rightTable.Control().FlushPendingDestroy();
     JET_CHECK(rightTable.AliveCount() == 0);
 }
 

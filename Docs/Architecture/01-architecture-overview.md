@@ -34,10 +34,12 @@ flowchart TD
     Runtime --> Renderer["Renderer"]
     Renderer --> RenderCore
     RenderCore --> RHI["GraphicsRHI"]
-    RHI --> ForgeBackend["ForgeBackend"]
+    ForgeBackend["ForgeBackend"] --> RHI
     ForgeBackend --> TheForge["Foundation / The Forge"]
     Launcher["Launcher / FoundationHost"] --> Runtime
     Launcher --> TheForge
+    Launcher --> ForgeBackend
+    Launcher --> Asset
     Runtime --> Asset["Asset"]
     Runtime --> Platform["Platform and Application"]
     Asset --> Core["Core"]
@@ -80,8 +82,8 @@ Engine does not own concrete game rules, player classes, enemy behavior, quests,
 
 Framework owns reusable game semantics:
 
-- game instance and world lifetime;
-- scenes, entities, actors, and components;
+- gameplay semantics built on the EngineRuntime-owned session and WorldContext-owned World lifetime;
+- scene composition and gameplay facades over engine-owned entity storage;
 - gameplay update phases;
 - pawn, character, controller, and camera ownership rules;
 - game mode and game state concepts;
@@ -152,3 +154,27 @@ and tests include the Core gateway rather than a foundation header directly.
 5. **Game projects are consumers, not extensions made by editing the engine.**
 6. **Generated output never becomes source architecture.**
 7. **Document a boundary before implementing a cross-module dependency.**
+
+## Accepted remediation authority of 2026-10-31
+
+ADR0012–0018 are Accepted with repository-owner approval, and Constitution4.0.0 incorporates the exact read-only cooked-byte role. [Feature010](../../specs/010-architecture-remediation/plan.md) distinguishes the accepted target from current source; no production migration is claimed by this documentation sync. Current API examples above describe legacy implementation where the accepted target has not landed.
+
+The accepted target restricts session object clients to request/resolve access, reserves apply authority to the sequencer and expires close access before World release. A documented ObjectRuntime-only atomic dispenser issues nonreused domains; it owns no object graph. World:Object stage3 and EntityId widening remain deferred.
+
+Compile direction is `ForgeBackend -> GraphicsRHI`, with Launcher choosing the device; RHI never depends on its implementation. `Asset -> Core`, `AssetCooker -> Asset/Core`, `RenderCore -> Asset/GraphicsRHI`, and `EngineRuntime -> Asset` are the accepted content edges. Host injects the Asset-owned public byte source; Runtime never depends on Programs. The private source may use only public `Common_3/Utilities/Interfaces/IFileSystem.h` for read-only cooked bytes, with native types and source-content writes prohibited from public/runtime consumers.
+
+[Session/World demand lifecycle](../../specs/010-architecture-remediation/contracts/asset-session-lifecycle.md) requires service initialization before OnInit, scope closure before World release, owner-thread completion after transition/before Tick, and cancellation/drain before service/host teardown. New worker behavior, input event integration, generic bindings and checked view results remain source tasks with native PC/Android and physical-device gates. Current same-frame snapshot and reverse-Z rules survive; jobs/publication/retention changes still need their separate later decisions.
+
+## Feature010 implementation checkpoint
+
+Shared ownership/source/target metadata now lives in `Scripts/Build/JetEngineModules.psd1`; both platform generators and graph consumers use `ResolveJetEngineBuildGraph.ps1`. Windows resolution does not read/probe Android tools. ObjectRuntime remains L2/Core-only, with restricted client access, owner-controlled apply, expiring close access and 16-byte domain-scoped ObjectId (ADR0012/0013). EngineRuntime sequences object flush before entity release/transform settlement; closing requests drain before World memory release. World:Object stage3 and World/EntityId layout remain deferred. Numeric safety follows NV1; GPU surface unload waits before renderer release. This checkpoint does not close input/content/device P1 obligations.
+
+## Native input acquisition (ADR0019)
+
+Launcher/Private/FoundationHost owns NativeInputAdapter on the native owner
+thread. Windows subclasses the borrowed host window; Android composes public
+native-app-glue callbacks and delegates a thin native entry through public
+RUN_APPLICATION_MAIN. The Forge still owns the window, loop, queue consumption
+and host lifecycle. Detach callbacks before session teardown; no native types or
+IDs enter Application/Runtime/game contracts. The upstream pin is unmodified.
+This is platform adaptation at L4, not a new Core or Runtime dependency.

@@ -1,51 +1,60 @@
 # Renderer
 
-- Status: implemented (006-render-scene-boundary, 007-depth-reverse-z)
-- Layer: Engine (L3 -- see [09-runtime-layers.md](../../../../Docs/Architecture/09-runtime-layers.md))
-- Owns: `SceneRenderer` -- turning the frame's `RenderScene` snapshot into draw commands -- and its GPU resources (vertex buffer, scene-constant buffer, pipeline)
-- Allowed dependencies: `RenderCore`, `GraphicsRHI`, `Core`
-- Forbidden dependencies: `World`, Framework modules, projects, and the reserved gameplay vocabulary -- no actor, pawn, controller, game-mode, or camera concept may enter this module
+SceneRenderer consumes a same-frame immutable RenderScene. It depends on
+RenderCore, GraphicsRHI and Core; it never traverses World or project objects.
+There is no built-in sample geometry, project shader selection or semantic
+inference. Missing content clears the target and reports loading explicitly.
 
-The Renderer consumes extracted render-scene data and never traverses
-gameplay objects (constitution, Architectural Constraints). `Render` reads
-the snapshot only, within its validity window -- start of `Extract` to end of
-`Render`, same frame -- and mutates neither the scene nor any world state.
+RenderCore's GpuContentStore owns scoped asset demands and mesh/material/texture
+residency. CPU Ready payloads are copied through bounded upload tickets; draws
+start only after real GPU completion publishes Resident. Material shader keys
+must resolve to generated declared recipes with a matching layout/version.
 
-**Per frame**: the view-projection matrix is composed once
-(`projection * view`, the pinned column-vector order, asserted against a
-CPU-computed expectation in `SceneRendererTests`), each item's world matrix is
-copied into the `SceneConstants` block in snapshot order, the block is
-uploaded with one `UpdateBuffer`, and the items are drawn with one constant
-bind and one instanced draw. Zero descriptor work per item (research R2).
+The complete snapshot is grouped by declared mesh/material bindings. Each
+128-item upload batch receives independent uniform storage and binding sets.
+The renderer composes projection * view and copies world matrices in order,
+then issues indexed instanced draws. Scene population is not capped at 128.
+Capacity or invalid recording rejects the frame rather than drawing a partial
+snapshot. The native backend pins every referenced resource for actual use.
 
-**Lifecycle**: `Initialize` / `LoadSurface` / `UnloadSurface` / `Render` /
-`Shutdown`, deliberately the shape the deleted `BuiltinTriangle` had, so the
-presentation-surface lifecycle tests apply unchanged. Resources are released
-before the graphics device shuts down; `device` is borrowed for the object's
-whole life, `frame` for one `Render` call.
+Initialize/LoadSurface/UnloadSurface/Render/Shutdown retain explicit ownership.
+Surface unload retires pipelines; session content can survive surface recreation.
+World scope replacement releases old demands and resources; session shutdown
+releases renderer/cache ownership before Asset and graphics-device destruction.
+EngineRuntime confirms completion before surface teardown; an inconclusive wait
+retains resources and fails closed. Streaming resource release uses retirement,
+without steady-state WaitIdle.
 
-**Depth**: `SceneRenderer` opts into both pipeline depth flags -- `depthTest`
-and `depthWrite` -- and passes the frame's borrowed `depthTarget` to
-`ClearRenderTarget`, so colour and depth reset together in the bind the render
-pass already needs. Opaque items therefore resolve by distance from the
-viewpoint rather than by the order the game described them in, which
-`SceneRendererTests` pins: the same two items at different view depths,
-described in both orders, record identical command streams. What the
-comparison actually *is* -- the compare function, the clear value, the depth
-format -- belongs to the engine's depth convention and is deliberately not
-something this module can name or observe (ADR-0010). A frame that lends no
-depth target still renders: every depth behaviour is simply skipped.
+Reverse-Z remains an engine convention: clear depth 0 and the backend's matching
+comparison. SceneRenderer enables depth test/write and borrows frame attachments.
+SceneRendererTests cover declared indexed content, matrix composition, 129 items
+split 128+1, loading/empty frames, stale leases and exactly-once shutdown release.
+Native production tests additionally exercise both games and real fences.
+<!-- module-contract-v1 -->
+## Module ownership
 
-## The last of the built-in-triangle arrangement
+Renderer owns draw submission from extracted values and declared content/bindings; it never traverses World storage.
 
-The sample geometry compiled into `Private/SceneRenderer.cpp` -- one triangle,
-one colour per corner so two overlapping items can be told apart on screen --
-and the
-project-authored shader it names (`Triangle.vert`/`Triangle.frag`, owned by
-`Projects/Sandbox/Content/Shaders/Triangle/`) are the final residue of the
-temporary path ADR-0007 recorded as debt. The engine's sample-drawing code
-naming project content is a real Engine-consumes-Project edge; it stays
-visible here and is removed when an asset path lets a game supply drawable
-content instead of being compiled into the engine's launcher target. Moving
-the shaders into the Engine would deepen the debt, not repay it -- they are
-project content and stay where they are.
+## Module contract
+
+The owning [contract source](Public/SceneRenderer.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+Stale surface leases reject before recording. Device-epoch mismatch is Cancelled; invalid content is DataInvalid; capacity pressure does not truncate a scene.
+
+## Module compatibility
+
+The two-argument Render call remains source-compatible through an optional residency pin. Initial publication/consumption stays on the owner thread; no render thread is enabled. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0022-publish-bounded-frame-packets-with-leases.md).
+
+## Leased packet consumption (ADR0022)
+
+PinFrame pre-admits bounded distinct content references and returns a RenderCore
+residency pin. Render accepts that optional pin without changing legacy two-argument
+call sites. The cache uses its own technical demand scope; old World closure does
+not invalidate a leased frame. Switching scenes drops the renderer's cache owner
+but does not forcibly close a cache held by a packet. Binding/constant/pipeline
+submission refs continue through the backend's actual GPU fences. An epoch mismatch
+is Cancelled before recording. This contribution enables no render thread.

@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 
+
 namespace {
 
 using namespace JetEngine;
@@ -101,7 +102,7 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&) noexcept override {}
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
 
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         Probe().fromUpdateContext = context.input;
@@ -355,5 +356,47 @@ JET_TEST("Ticking twice with the same sample presents it unchanged and never as 
     JET_CHECK(runtime.Tick(1.0 / 60.0, DistinctiveInput(13)));
     JET_CHECK(Probe().fromUpdateContext.sampleSequence == 13);
 
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Ordered events and contacts are committed by value even while simulation is paused") {
+    Probe() = InputProbe{};
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 300);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    runtime.SetPaused(true);
+    InputSnapshot supplied{}; supplied.sampleSequence = 21; supplied.inputEpoch = 4;
+    supplied.contactCount = 1; supplied.contacts[0].id = {4, 7}; supplied.contacts[0].x = 30;
+    supplied.events.count = 1; supplied.events.values[0].kind = Application::InputEventKind::ContactDown;
+    supplied.events.values[0].contact = {4, 7}; supplied.events.values[0].x = 30;
+    JET_CHECK(runtime.Tick(0.1, supplied));
+    supplied.contacts[0].x = 999; supplied.events.values[0].x = 999;
+    JET_CHECK(runtime.CurrentInput().events.count == 1);
+    JET_CHECK(runtime.CurrentInput().events.values[0].x == 30);
+    JET_CHECK(Probe().fromUpdateContext.contacts[0].x == 30);
+    JET_CHECK(Probe().fromSessionDuringUpdate.events.values[0].contact == (Application::InputContactId{4, 7}));
+    JET_CHECK(Probe().updates == 1);
+    auto stale = supplied; stale.inputEpoch = 3;
+    const auto rejected = runtime.Tick(0.1, stale);
+    JET_CHECK(!rejected && rejected.Code() == Core::RuntimeResultCode::InvalidTransition);
+    JET_CHECK(runtime.CurrentInput().inputEpoch == 4 && Probe().updates == 1);
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Input batch count violations reject a tick before commitment or game delivery") {
+    Probe() = InputProbe{};
+    ReadyGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 301);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    InputSnapshot accepted{}; accepted.sampleSequence = 9;
+    JET_CHECK(runtime.Tick(0.01, accepted));
+    auto bad = accepted; bad.sampleSequence = 10; bad.events.count = Application::kInputEventCapacity + 1;
+    auto result = runtime.Tick(0.01, bad);
+    JET_CHECK(!result && result.Code() == Core::RuntimeResultCode::InvalidArgument);
+    JET_CHECK(runtime.CurrentInput().sampleSequence == 9 && Probe().updates == 1);
+    bad.events.count = 0; bad.contactCount = Application::kInputContactCapacity + 1;
+    result = runtime.Tick(0.01, bad);
+    JET_CHECK(!result && result.Code() == Core::RuntimeResultCode::InvalidArgument);
+    JET_CHECK(runtime.CurrentInput().sampleSequence == 9 && Probe().updates == 1);
     JET_CHECK(runtime.FinalizeShutdown());
 }

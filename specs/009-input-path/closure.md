@@ -275,65 +275,24 @@ anywhere in it.
 
 ## Three findings recorded rather than papered over
 
-The first two are one gap seen from two sides, and they are listed together for
-that reason: **closing either alone introduces a defect the other was masking.**
+### 1. Corrected source premise (2026-10-31, feature010 T004)
 
-### 1. Touch does not feed the primary button (upstream gap)
+The previous claim that Android only writes `MOUSE_1` for a mouse was incorrect.
+At the unchanged pin `7443530ef7e888771f307de74b7872becfd64450`, AndroidInput's
+source condition accepts touchscreen **or** mouse; its DOWN/UP branch writes
+`MOUSE_1` for either. Touch can therefore activate the sample's MouseLeft gate.
+See corrected [research A.5/A.7](research.md#a5-corrected-android-source-evidence-2026-10-31-feature-010-t004).
+This correction establishes no new observed device result.
 
-`MOUSE_X`/`MOUSE_Y` **are** fed from touch on Android — `TouchInput.h` writes
-the primary touch position into `gCursorPos` and `AndroidInput.cpp` copies it
-into those two inputs every frame. `MOUSE_1` is **not**: its only Android write
-sits inside the `AINPUT_SOURCE_MOUSE` branch, and it appears nowhere in
-`TouchInput.h`. A finger down therefore moves the pointer and leaves
-`InputButton::MouseLeft` clear. The foundation's own `pt_down` binding has the
-identical hole, so this is upstream behaviour, not a JetEngine mapping error.
+### 2. Production contact/event/baseline gaps remain open
 
-The sample game gates pointer look behind `MouseLeft`, so under this pinned
-foundation a drag turns the view on the desktop and would not turn it on the
-phone. Research A.5 offered two ways out and the **recorded-gap** branch was
-taken deliberately: ungating would regress the desktop feel in exchange for a
-phone leg no attached hardware can confirm either way; a platform-conditional
-gate inside the game is forbidden by FR-017, SC-009, and contract C14 and is
-mechanically checked by T058; and feeding `MOUSE_1` from touch inside
-`ForgeInputSource.h` is impossible through the binding interface, which exposes
-no touch-down signal — reaching `TouchInput.h` would open a new foundation
-include boundary, which FR-022 makes an architecture change rather than an
-implementation detail.
-
-The pointer half of FR-017 is fed and derived correctly. The primary-button half
-needs either a foundation change or a touch-down signal added to the interface.
-Recorded in research Appendix A.7 and inherited by T052.
-
-### 2. `hasPointer` is unconditional, so C6's new-touch case cannot fire — and it is coupled to the gap above
-
-`ForgeInputSource::Poll` sets `reading.hasPointer = true` unconditionally, so the
-assembler's `hasPointer == false` branch is **dead in production**: it is reached
-only where the host supplies a reading it did not poll, which today is the
-automation capture suppression alone. Contract C6's third case — a zero pointer
-delta on "the first sample of a new touch" — is implemented and tested and can
-never fire on a device.
-
-On the phone that is not academic. `TouchInput.h:328-329` and `:361-362` write
-`gCursorPos` on touch events and **never reset it on lift**, and
-`AndroidInput.cpp:412-413` copies it into `MOUSE_X`/`MOUSE_Y` every frame — so a
-lift at one corner and a new touch at the other produce one frame whose pointer
-delta is the distance between them.
-
-**It is masked today only by finding 1.** Touch does not feed `MOUSE_1`, the
-sample game gates pointer look behind `MouseLeft`, and so nothing on the phone
-consumes the pointer delta at all. Whoever closes the `MOUSE_1` gap makes this
-delta live in the same change. **The two must be closed together; closing
-`MOUSE_1` alone introduces a visible defect.**
-
-Neither can be closed here. There is nothing on the binding interface to derive
-`hasPointer` from — `IInput.h` exposes `inputGetValue`, `inputGetLastValue`,
-character input and the gamepad calls, and `DECL_INPUTS` declares no touch input
-at all — and reaching `TouchInput.h` for the finger table would open a new
-foundation include boundary, which FR-022 makes an architecture change rather
-than an implementation detail. Recorded in research Appendix A.7 beside the
-`MOUSE_1` gap, in contract C6, and at the assignment itself in
-`ForgeInputSource.h`.
-
+`ForgeInputSource::Poll` unconditionally sets `hasPointer=true`, so a new touch
+can compare against the previous contact's last position. The MouseLeft gate
+can consume that delta; a missing button signal does not mask it. Public polls
+still lose transitions collapsed within a tick and expose no ordered contact
+identity/Cancel or trustworthy resumed baseline. Feature010/ADR0014 own the
+maintained producer and coordinated API/consumer migration. Synthetic assembler
+coverage and source inspection do not close the original deferred T051/T052.
 ### 3. The capture-suppression negative control did not work
 
 T057's positive result is solid: with a cursor driver making 4,604 verified
@@ -429,11 +388,7 @@ and cannot tell a pass from a silent failure. Its exit code is the only signal.
 
 - T051 and T052, the two device legs, when ARM64 hardware is available. The
   Release APK from T050 is the artifact to run.
-- The `MOUSE_1`-from-touch gap **and** the `hasPointer` gap, which are coupled
-  and must be closed together: both need a foundation change or a touch-down
-  signal on the interface. T052 cannot pass as written until `MOUSE_1` is closed,
-  and closing it without also closing `hasPointer` ships a whole-screen pointer
-  delta on the first frame of every new touch.
+- Ordered event/contact cancellation and lift/recontact baseline support in the actual producer (feature010); the mouse-only premise is corrected above.
 - A key released while the application is unfocused. The platform input layer
   never learns of it, so the first sample after focus returns reports that key
   still held — adopted as a baseline, never as a press, and cleared by the next
@@ -444,3 +399,33 @@ and cannot tell a pass from a silent failure. Its exit code is the only signal.
 - A capture-suppression negative control that actually discriminates, if the
   claim is ever to rest on a differential measurement rather than on the three
   narrower facts above.
+
+## Feature010 source migration follow-up
+
+The historical gaps above describe the former7443530 poll producer. Feature010
+now selects maintained foundation4e36a24e, with public ordered events, contact
+activations/Cancel and explicit epoch/baseline capabilities. The actual host
+drains that API and no longer samples held polls or ticks gameplay from Unload.
+Windows focus reconciliation queries native current state; Android explicitly
+reports an unavailable complete focus baseline and resumes neutral/new observed
+transitions. Source-independent cases run on both native targets.
+
+Actual Windows and selected MuMu Debug source/translation/commitment/consumer
+tests and their disconnected-translation negative controls passed. Exact logs
+and artifact/device hashes are under Saved/Validation/input-production-*.
+This does not retroactively close physical-device, Release/default-present,
+Home/surface or the broader feature010 P1 obligations.
+
+## No-fork successor correction
+
+Accepted feature010 ADR0019 supersedes the maintained-foundation experiment
+above: production returns to unmodified upstream7443530 and uses private native
+Windows/Android input adapters. Existing source-independent contract/consumer
+work is retained. Prior fork-based traces are historical and cannot close the
+new producer's acceptance; follow feature010's current evidence ledger.
+
+The no-fork producer checkpoint now passes Windows/MuMu source-to-consumer and
+negative controls, ten-contact common native scenarios and Home/confirmed
+surface recreation. See feature010 validation-matrix.md for exact reports,
+artifact hashes and raw-present/MuMu limits; this does not claim full P1 content
+or default-present acceptance.

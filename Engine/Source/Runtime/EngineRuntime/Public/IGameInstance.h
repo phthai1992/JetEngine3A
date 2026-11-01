@@ -1,9 +1,11 @@
 #pragma once
 
 #include "EntityId.h"
+#include "ObjectAccess.h"
 #include "RuntimeLifecycleTypes.h"
 #include "RuntimeResult.h"
 #include "WorldDesc.h"
+#include "AssetSessionService.h"
 
 #include <cstdint>
 
@@ -15,6 +17,7 @@ struct InputSnapshot;
 namespace JetEngine::World {
 class World;
 } // namespace JetEngine::World
+namespace JetEngine::Asset {class ProjectContentLoader;struct ProjectContentDesc;}
 
 namespace JetEngine::ObjectRuntime {
 class ClassRegistry;
@@ -25,18 +28,9 @@ namespace JetEngine::EngineRuntime {
 
 class EngineRuntime;
 
-// The session's one object table and one class registry, reached from a game
-// module (ADR-0011). EngineRuntime::Objects() and ::Classes() are the same
-// two things; these exist because EngineRuntime.h declares a graphics surface
-// descriptor by value and so cannot be included by a project that owns no GPU
-// work -- ADR-0009 keeps a game's include path graphics-free, and this seat
-// keeps it that way while still handing the game the table through the
-// EngineRuntime reference GameInstanceContext already carries.
-//
-// Both are **borrowed for the call**: owned by the session, valid for its whole
-// life, and never to be retained past it. A game must not flush the table --
-// the session does that as step 1 of its release phase.
-[[nodiscard]] ObjectRuntime::ObjectTable& SessionObjects(EngineRuntime& engine) noexcept;
+// Restricted session object access and the explicit class registry. Values are
+// session-bound borrows; clients cannot recover store control or apply releases.
+[[nodiscard]] ObjectRuntime::ObjectAccess SessionObjects(EngineRuntime& engine) noexcept;
 [[nodiscard]] ObjectRuntime::ClassRegistry& SessionClasses(EngineRuntime& engine) noexcept;
 
 // The input sample committed for the frame currently executing, reached from a
@@ -65,6 +59,9 @@ class EngineRuntime;
 struct GameInstanceContext final {
     RuntimeSessionGeneration sessionGeneration = 0;
     EngineRuntime& engine;
+    Asset::ProjectContentLoader* content=nullptr;
+    const Asset::ProjectContentDesc* startupContent=nullptr;
+    Asset::AssetAccess assets{};
 };
 
 // Narrow, graphics-free seat for game-authored diagnostic events. A game owns
@@ -73,8 +70,10 @@ struct GameInstanceContext final {
 // from the game side rather than sampled from outside. Implemented by the
 // engine; borrowed for the callback that hands it over and never retained
 // beyond it. `stage` and `message` are copied by the recorder; neither pointer
-// is retained. Recording is a no-op, never a failure, in a configuration built
-// without runtime diagnostics, so game code needs no build-config branch.
+// is retained. Without a recorder or an explicitly supplied session observer,
+// recording is a no-op. An optional observer is borrowed until final shutdown,
+// called synchronously on the owner thread, and must not reenter the session.
+// It adds no event queue or retention policy; game code needs no config branch.
 class IGameDiagnosticSink {
 public:
     virtual ~IGameDiagnosticSink() = default;
@@ -109,6 +108,7 @@ struct GameUpdateContext final {
     World::World* world = nullptr;
     // Borrowed for this callback only; never null while the engine drives it.
     IGameDiagnosticSink* diagnostics = nullptr;
+    Asset::AssetAccess assets{};
 };
 
 // The single seat a game project implements: the play session. It brackets
@@ -136,6 +136,9 @@ public:
     // Once, immediately after OnInit. Returns the descriptor of the first
     // World to open. An unusable descriptor is a named startup failure.
     [[nodiscard]] virtual World::WorldDesc StartupWorld() const = 0;
+    // Called immediately before OnWorldOpening with the newly opened scope.
+    // The seat stays session-borrowed, but this scope expires on World close.
+    virtual void OnWorldAssetScope(Asset::AssetAccess) {}
 
     // Once per World, while it is in phase Created. Everything the World needs
     // at open must exist before begin-play; nothing is populated after
@@ -147,7 +150,7 @@ public:
     // Once per World, after end-play and before destruction. Must be
     // idempotent and safe after a partial open. `world` is borrowed for this
     // callback only.
-    virtual void OnWorldClosing(World::World& world) noexcept = 0;
+    virtual void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept = 0;
 
     // Optional game-global update, after the World tick. Runs even when no
     // World is playing. The default implementation does nothing.

@@ -46,7 +46,7 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World& world) noexcept override {
+    void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         gObservation->events.push_back({WorldEvent::Kind::Closing, world.Id().Value()});
     }
 

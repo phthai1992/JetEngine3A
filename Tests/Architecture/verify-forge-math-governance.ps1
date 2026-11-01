@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$RepositoryRoot
 )
@@ -18,7 +18,7 @@ function Read-RepositoryFile {
         $violations.Add("Required governance file is missing: $RelativePath")
         return ''
     }
-    return [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8)
+    return [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8).Replace("`r`n", "`n")
 }
 
 function Require-Literal {
@@ -82,8 +82,8 @@ foreach ($literal in @(
     'Compatibility impact',
     'Migration plan',
     'Required authoritative-architecture updates',
-    '**Version**: 3.0.0',
-    '**Last Amended**: 2026-08-06',
+    '**Version**: 4.0.0',
+    '**Last Amended**: 2026-10-31',
     $gateway,
     $foundationHeader
 )) {
@@ -99,6 +99,20 @@ $constitutionApprovals = [regex]::Matches(
 if ($constitutionApprovals.Count -ne 8) {
     $violations.Add("$constitutionPath must record eight affected-owner approval rows; found $($constitutionApprovals.Count)")
 }
+# Current private-role amendment is validated separately from the eight historical
+# math-gateway approvals above. Never drop those approvals when versions advance.
+$currentApprovals = [regex]::Matches($constitution,
+    '(?m)^\|[^\r\n]+\|\s*Repository owner / task requester\s*\|\s*2026-10-31\s*\|[^\r\n]+\|$')
+if ($currentApprovals.Count -ne 5) {
+    $violations.Add("$constitutionPath must record five current cooked-byte approval rows; found $($currentApprovals.Count)")
+}
+Require-Literal $constitution 'Common_3/Utilities/Interfaces/IFileSystem.h' $constitutionPath
+Require-Literal $constitution 'read-only' $constitutionPath
+$amendmentPath = '.specify/memory/proposals/0001-cooked-content-byte-source.md'
+$amendment = Read-RepositoryFile $amendmentPath
+Require-Pattern $amendment '(?m)^- Status:\s*Accepted on 2026-10-31;' 'accepted current amendment' $amendmentPath
+Require-Literal $amendment 'Constitution 4.0.0' $amendmentPath
+Require-Literal $amendment 'Approval evidence:' $amendmentPath
 foreach ($alias in $aliases) { Require-Literal $constitution $alias $constitutionPath }
 foreach ($entry in $forbiddenPatterns.GetEnumerator()) {
     Require-Pattern $constitution $entry.Value $entry.Key $constitutionPath
@@ -192,4 +206,4 @@ if ($violations.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'Forge math governance validation passed: Constitution 3.0.0, ADR-0006 approval, preserved ADR lineage, and synchronized boundary documentation agree.'
+Write-Host 'Forge math governance validation passed: Constitution 4.0.0, preserved ADR-0006 math approval and accepted cooked-byte amendment, preserved ADR lineage, and synchronized boundary documentation agree.'

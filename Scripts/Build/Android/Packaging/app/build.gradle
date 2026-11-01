@@ -3,6 +3,8 @@ apply plugin: 'com.android.application'
 def jetEngineStaging = project.findProperty('JETENGINE_STAGING_ROOT')
 def jetEngineCMakeFile = project.findProperty('JETENGINE_CMAKE_FILE')
 def jetEngineRepository = project.findProperty('JETENGINE_REPOSITORY_ROOT')
+def jetEngineProject = project.findProperty('JETENGINE_SELECTED_PROJECT') ?: 'Sandbox'
+def jetEngineNativeBuild = project.findProperty('JETENGINE_NATIVE_BUILD_ROOT')
 if (jetEngineStaging == null || jetEngineStaging.trim().isEmpty()) {
     throw new GradleException('JETENGINE_STAGING_ROOT must identify generated Android staging.')
 }
@@ -11,6 +13,9 @@ if (jetEngineCMakeFile == null || jetEngineCMakeFile.trim().isEmpty()) {
 }
 if (jetEngineRepository == null || jetEngineRepository.trim().isEmpty()) {
     throw new GradleException('JETENGINE_REPOSITORY_ROOT must identify the JetEngine checkout.')
+}
+if (jetEngineNativeBuild == null || jetEngineNativeBuild.trim().isEmpty()) {
+    throw new GradleException('JETENGINE_NATIVE_BUILD_ROOT must preserve configuration-specific compiler evidence.')
 }
 
 android {
@@ -71,6 +76,7 @@ android {
 
     externalNativeBuild {
         cmake {
+            buildStagingDirectory file(jetEngineNativeBuild)
             path file(jetEngineCMakeFile)
             version '3.22.1'
         }
@@ -81,7 +87,7 @@ android {
     // native/static-STL graph from the AndroidX AAR.
     buildFeatures { prefab false }
 
-    aaptOptions { noCompress '.bin', '.gltf', '.svt', '.ktx', '.zip', '.buny', '.spv' }
+    aaptOptions { noCompress '.bin', '.gltf', '.svt', '.ktx', '.zip', '.buny', '.spv', '.jec' }
     applicationVariants.all { variant ->
         variant.outputs.all { outputFileName = 'JetEngineSandbox.apk' }
     }
@@ -96,13 +102,17 @@ buildDir = project.findProperty('JETENGINE_GRADLE_BUILD_ROOT') ?: buildDir
 
 def jetEngineCompileShaders = tasks.register('jetEngineCompileShaders', Exec) {
     workingDir jetEngineRepository
+    // powershell.exe is Windows PowerShell 5.1. A caller running PowerShell 7
+    // can otherwise inject incompatible built-in module paths through Gradle.
+    environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/CompileAndroidShaders.ps1",
-        '-RepositoryRoot', jetEngineRepository
+        '-RepositoryRoot', jetEngineRepository, '-Project', jetEngineProject
 }
 def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
     dependsOn jetEngineCompileShaders
     workingDir jetEngineRepository
+    environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/StageAndroidRuntime.ps1",
         '-RepositoryRoot', jetEngineRepository, '-AssetsOnly'

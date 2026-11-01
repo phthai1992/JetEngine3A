@@ -71,9 +71,9 @@ $unexpectedShaders = @()
 foreach ($shader in $allShaderFiles) {
     $relative = $shader.FullName.Substring($ShaderOutputRoot.Length).TrimStart('\','/')
     if ($relative -match '^(?i:Sources)[\\/]') { continue }
-    if ($shader.Name -match '^(?i:Triangle\.(?:vert|frag)(?:[._].*)?)$') {
+    if ($shader.Name -match '^(?i:(?:UnlitColor|UnlitTextured)\.(?:vert|frag)(?:[._].*)?)$') {
         if ($shader.Length -eq 0) {
-            throw "[Stage.Runtime] compiled triangle shader output is empty: $relative"
+            throw "[Stage.Runtime] compiled material shader output is empty: $relative"
         }
         $shaderFiles += $shader
     } else { $unexpectedShaders += $relative }
@@ -81,12 +81,12 @@ foreach ($shader in $allShaderFiles) {
 if ($unexpectedShaders.Count) {
     throw "[Stage.Runtime] unrelated/reload shader output is forbidden: $($unexpectedShaders -join ', ')"
 }
-if ($shaderFiles.Count -eq 0) { throw '[Stage.Runtime] compiled triangle shader output is empty.' }
-if (-not ($shaderFiles.Name -match 'Triangle\.vert')) {
-    throw '[Stage.Runtime] compiled Triangle vertex shader output is missing.'
+if ($shaderFiles.Count -eq 0) { throw '[Stage.Runtime] compiled material shader output is empty.' }
+if (-not ($shaderFiles.Name -match 'UnlitColor\.vert')) {
+    throw '[Stage.Runtime] compiled UnlitColor vertex shader output is missing.'
 }
-if (-not ($shaderFiles.Name -match 'Triangle\.frag')) {
-    throw '[Stage.Runtime] compiled Triangle fragment shader output is missing.'
+if (-not ($shaderFiles.Name -match 'UnlitColor\.frag')) {
+    throw '[Stage.Runtime] compiled UnlitColor fragment shader output is missing.'
 }
 
 $allLibraries = @(@($NativeLibraryPath) + @($RuntimeLibraryPaths) | Where-Object { $_ })
@@ -111,6 +111,7 @@ $jniRoot = Join-Path $Destination "jniLibs\$Abi"
 $assetRoot = Join-Path $Destination 'assets'
 $compiledDestination = Join-Path $assetRoot 'CompiledShaders'
 New-Item -ItemType Directory -Force -Path $jniRoot,$compiledDestination | Out-Null
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot
 
 foreach ($library in $allLibraries) {
     Copy-Item -LiteralPath ([IO.Path]::GetFullPath($library)) -Destination $jniRoot -Force

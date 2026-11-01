@@ -106,6 +106,7 @@ JET_OBJECT_IMPL(SandboxConfiguredObject, ObjectRuntime::Object)
 Core::RuntimeResult SandboxGameInstance::OnInit(
     const EngineRuntime::GameInstanceContext& context) {
     engine_ = &context.engine;
+    startupContent_=context.startupContent;
     // Explicit registration, here and nowhere else: the declaration macros
     // install class identity and a factory but register nothing anywhere, so
     // what this project's configuration can name is decided in one visible
@@ -128,6 +129,7 @@ World::WorldDesc SandboxGameInstance::StartupWorld() const {
 
 Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                                          const World::WorldDesc&) {
+    if(startupContent_)for(std::size_t i=0;i<contentDemands_.size();++i){auto result=assets_.Request(startupContent_->files[i].payload.id,contentDemands_[i]);if(!result)return result;}
     currentWorldId_ = world.Id();
     worldPlaying_ = true;
 
@@ -186,10 +188,18 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                             "Sandbox.WorldOpening",
                                             "Sandbox scene placements could not be stored.");
     }
+    if(startupContent_){const RenderCore::RenderContent content{startupContent_->files[0].payload.id,startupContent_->files[2].payload.id};
+        if(!world.SetRenderContent(firstDrawable_,content)||!world.SetRenderContent(secondDrawable_,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Drawable content references failed.");
+        for(std::uint32_t index=0;index<192;++index){const auto entity=world.CreateEntity();auto local=Math::Transform::identity();
+            local.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,2.0f);local.scale=Math::Vec3(0.08f,0.08f,0.08f);
+            if(!world.SetLocalTransform(entity,local)||!world.SetDrawable(entity,true)||!world.SetRenderContent(entity,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Content population failed.");
+        }
+    }
     return Core::RuntimeResult::Success();
 }
 
-void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
+void SandboxGameInstance::OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept {
+    for(auto& demand:contentDemands_)if(demand.IsValid()){(void)assets_.Release(demand);demand={};}
     worldPlaying_ = false;
     // Every owned object must be released by someone: that is the cost of
     // having no collector, and the reason the table's live count is a leak
@@ -211,6 +221,7 @@ void SandboxGameInstance::OnWorldClosing(World::World&) noexcept {
     // placement, so the accumulated steering starts from nothing again. Left
     // standing it would silently offset the next World's opening frame.
     viewYawRadians_ = 0.0F;
+    lookContact_={};
     viewPitchRadians_ = 0.0F;
     viewPositionX_ = 0.0F;
     viewPositionY_ = 0.0F;
@@ -297,6 +308,10 @@ Core::RuntimeResult SandboxGameInstance::OnTick(
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Sandbox.Tick",
                                             "Sandbox World is not playing.");
     }
+    for(auto demand:contentDemands_)if(demand.IsValid()){
+        Asset::AssetRequestStatus status;auto result=context.assets.Poll(demand,status);if(!result)return result;
+        if(status.state==Asset::AssetRequestState::Failed)return Core::RuntimeResult::Failure(status.result.Code(),"Sandbox.Content","Required cooked content failed.");
+    }
 
     // Sampled on a tick cadence rather than on a surface event: the game
     // contract deliberately hides presentation state, so the game reports what
@@ -313,6 +328,13 @@ Core::RuntimeResult SandboxGameInstance::OnTick(
     if (context.world != nullptr) {
         SteerViewpoint(*context.world, context.input,
                        static_cast<float>(context.time.deltaSeconds));
+    }
+    if(context.diagnostics && (context.input.events.count || context.input.discontinuity || context.time.tickIndex%kMarkerTickInterval==0)){
+        char message[256]={};
+        (void)std::snprintf(message,sizeof(message),"sample=%llu;epoch=%llu;events=%u;writes=%llu;yaw=%.6f;pitch=%.6f",
+            static_cast<unsigned long long>(context.input.sampleSequence),static_cast<unsigned long long>(context.input.inputEpoch),
+            context.input.events.count,static_cast<unsigned long long>(viewpointWriteCount_),viewYawRadians_,viewPitchRadians_);
+        context.diagnostics->Record("Sandbox.InputEffect",message);
     }
 
     // A real use of the live instance, resolved through its identity each time
@@ -334,22 +356,56 @@ void SandboxGameInstance::SteerViewpoint(World::World& world,
     if (!viewpointEntity_.IsValid()) { return; }
     using Application::InputButton;
 
-    // Look. Arrow keys turn at a rate; a pointer drag turns by a distance.
-    // The drag is gated on the primary button being held, which is what makes
-    // a mouse moving across the window leave the view alone -- and the reason
-    // the phone leg is still open, since the pinned foundation does not feed
-    // the primary button from a touch (research Appendix A.5).
+    // Arrow keys turn at a rate. Mouse drag and the oldest active touch turn
+    // by distance. Touch deltas already compare one contact activation; a new
+    // distant finger never inherits the previous finger's position.
     float yawDelta = 0.0f;
     float pitchDelta = 0.0f;
     if (input.IsDown(InputButton::Right)) { yawDelta += kKeyLookRadiansPerSecond * deltaSeconds; }
     if (input.IsDown(InputButton::Left)) { yawDelta -= kKeyLookRadiansPerSecond * deltaSeconds; }
     if (input.IsDown(InputButton::Up)) { pitchDelta += kKeyLookRadiansPerSecond * deltaSeconds; }
     if (input.IsDown(InputButton::Down)) { pitchDelta -= kKeyLookRadiansPerSecond * deltaSeconds; }
-    if (input.IsDown(InputButton::MouseLeft)) {
-        yawDelta += input.pointerDeltaX * kPointerLookRadiansPerPixel;
-        // Surface y increases downward, and pushing the pointer up should look
-        // up, so the sign is inverted exactly once and only here.
-        pitchDelta -= input.pointerDeltaY * kPointerLookRadiansPerPixel;
+    using Kind=Application::InputEventKind;
+    bool mouseEvents=false,touchEvents=false,touchDown=false;
+    const auto eventCount=input.events.count<input.events.values.size()?input.events.count:input.events.values.size();
+    for(std::size_t i=0;i<eventCount;++i){const auto& event=input.events.values[i];
+        mouseEvents|=event.kind==Kind::PointerMove || ((event.kind==Kind::ButtonDown || event.kind==Kind::ButtonUp) && event.button==InputButton::MouseLeft);
+        touchEvents|=event.kind==Kind::ContactDown || event.kind==Kind::ContactMove || event.kind==Kind::ContactUp || event.kind==Kind::ContactCancel;
+        touchDown|=event.kind==Kind::ContactDown;
+    }
+    float mouseX=0,mouseY=0,touchX=0,touchY=0;
+    if(mouseEvents){
+        bool held=input.IsDown(InputButton::MouseLeft);
+        for(std::size_t i=eventCount;i>0;--i){const auto& event=input.events.values[i-1];
+            if(event.button!=InputButton::MouseLeft)continue;
+            if(event.kind==Kind::ButtonDown)held=false;else if(event.kind==Kind::ButtonUp)held=true;
+        }
+        for(std::size_t i=0;i<eventCount;++i){const auto& event=input.events.values[i];
+            if(event.button==InputButton::MouseLeft){if(event.kind==Kind::ButtonDown)held=true;else if(event.kind==Kind::ButtonUp)held=false;}
+            if(held && event.kind==Kind::PointerMove){mouseX+=event.deltaX;mouseY+=event.deltaY;}
+        }
+    }else if(input.IsDown(InputButton::MouseLeft)){mouseX=input.pointerDeltaX;mouseY=input.pointerDeltaY;}
+    const Application::InputContactSnapshot* touch=nullptr;
+    for(std::size_t i=0;i<input.contactCount && i<input.contacts.size();++i){
+        const auto& contact=input.contacts[i];
+        if(!contact.id.IsValid())continue;
+        if(!touch || contact.id.activation<touch->id.activation)touch=&contact;
+    }
+    if(input.discontinuity)lookContact_={};
+    if(touchEvents){
+        if(!lookContact_.IsValid() && !touchDown && touch)lookContact_=touch->id;
+        for(std::size_t i=0;i<eventCount;++i){const auto& event=input.events.values[i];
+            if(event.kind==Kind::ContactDown && !lookContact_.IsValid())lookContact_=event.contact;
+            if(event.kind==Kind::ContactMove && event.contact==lookContact_){touchX+=event.deltaX;touchY+=event.deltaY;}
+            if((event.kind==Kind::ContactUp || event.kind==Kind::ContactCancel) && event.contact==lookContact_)lookContact_={};
+        }
+    }else{
+        lookContact_=touch?touch->id:Application::InputContactId{};
+        if(touch){touchX=touch->deltaX;touchY=touch->deltaY;}
+    }
+    if(!input.discontinuity){
+        yawDelta+=(mouseX+touchX)*kPointerLookRadiansPerPixel;
+        pitchDelta-=(mouseY+touchY)*kPointerLookRadiansPerPixel;
     }
 
     // Move. Forward and strafe, relative to where the view is pointing.

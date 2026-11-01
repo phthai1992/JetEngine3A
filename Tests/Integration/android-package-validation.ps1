@@ -7,6 +7,7 @@ param(
     [ValidateSet('Debug','Release')]
     [string]$Configuration = 'Debug',
     [switch]$RunSelfTests
+    ,[ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,8 @@ function Assert-True([bool]$Condition, [string]$Message) {
 }
 
 function Assert-AndroidSourceComposition {
+    param([string]$RendererSourcePath = (Join-Path $repoRoot `
+        'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'))
     $sourcePaths = @(git -C $repoRoot ls-files --cached --others --exclude-standard -- `
         Engine Framework Projects Scripts) | Where-Object {
         $_ -and $_ -notmatch '^Engine/Foundation/TheForge(?:/|$)'
@@ -71,11 +74,9 @@ function Assert-AndroidSourceComposition {
         '(?s)#if\s+defined\(ANDROID\)\s*&&\s*defined\(JETENGINE_DEBUG\).*?ConfigureAndroidVulkanPresentDiagnostics\(\).*?#endif') `
         'ForgeBackend present-diagnostic include/call must be Android Debug-only.'
 
-    $triangleRenderer = Get-Content -Raw -LiteralPath (Join-Path $repoRoot `
-        'Projects\Sandbox\Source\Sandbox\Private\TriangleRenderer.cpp')
-    Assert-True ($triangleRenderer -cmatch 'vertexShader\s*=\s*"Triangle\.vert"' -and
-        $triangleRenderer -cmatch 'fragmentShader\s*=\s*"Triangle\.frag"') `
-        'runtime shader names must preserve the exact case emitted by Triangle shaders.list for Android assets.'
+    $rendererSource=Get-Content -Raw -LiteralPath $RendererSourcePath
+    Assert-True ($rendererSource -match 'contentStore_->Ensure' -and $rendererSource -match 'DrawIndexed') `
+        'Renderer must consume declared content and indexed commands, not built-in geometry.'
 
     $javaOrKotlin = @($sourcePaths | Where-Object { $_ -match '(?i)\.(?:java|kt)$' })
     Assert-True ($javaOrKotlin.Count -eq 0) `
@@ -197,6 +198,54 @@ function Test-ApkEntryContainsAscii([string]$Path, [string]$Name, [string]$Needl
     } finally { $archive.Dispose() }
 }
 
+function Get-ApkCompressionMethods([string]$Path) {
+    $stream=[IO.File]::OpenRead($Path);$reader=[IO.BinaryReader]::new($stream)
+    try {
+        $tailLength=[int][Math]::Min(65557,$stream.Length);[void]$stream.Seek(-$tailLength,[IO.SeekOrigin]::End)
+        $tail=$reader.ReadBytes($tailLength);$end=-1
+        for($index=$tail.Length-22;$index -ge 0;--$index){if([BitConverter]::ToUInt32($tail,$index) -eq 0x06054b50){$end=$index;break}}
+        Assert-True ($end -ge 0) 'ZIP central directory end is missing.'
+        $count=[BitConverter]::ToUInt16($tail,$end+10);$offset=[BitConverter]::ToUInt32($tail,$end+16)
+        Assert-True ($count -lt 65535 -and $offset -lt $stream.Length) 'ZIP64/invalid central directory is outside this APK profile.'
+        [void]$stream.Seek($offset,[IO.SeekOrigin]::Begin);$methods=@{}
+        for($entry=0;$entry -lt $count;++$entry){
+            $header=$reader.ReadBytes(46);Assert-True ($header.Length -eq 46 -and [BitConverter]::ToUInt32($header,0) -eq 0x02014b50) 'Invalid ZIP central entry.'
+            $nameLength=[BitConverter]::ToUInt16($header,28);$extraLength=[BitConverter]::ToUInt16($header,30);$commentLength=[BitConverter]::ToUInt16($header,32)
+            $name=[Text.Encoding]::UTF8.GetString($reader.ReadBytes($nameLength))
+            Assert-True (-not $methods.ContainsKey($name)) "Duplicate package entry: $name"
+            $methods[$name]=[BitConverter]::ToUInt16($header,10)
+            [void]$stream.Seek($extraLength+$commentLength,[IO.SeekOrigin]::Current)
+        }
+        return $methods
+    } finally {$reader.Dispose();$stream.Dispose()}
+}
+function Assert-CookedFixtures([string]$Path) {
+    $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $manifestText=Read-ApkTextEntry $Path 'assets/Cooked/manifest.json'
+        Assert-True ([bool]$manifestText) 'Cooked fixture manifest is missing.'
+        $manifest=$manifestText|ConvertFrom-Json
+        Assert-True ($manifest.Profile -ceq 'cooker-v1-Android' -or ($RunSelfTests -and $manifest.Profile -ceq 'fixture-portable-v1')) 'Cooked content has the wrong target-platform profile.'
+        Assert-True ($manifest.SchemaVersion -eq 1 -and @($manifest.Assets).Count -eq 6) 'Expected six version1 cooked fixture records.'
+        $methods=Get-ApkCompressionMethods $Path;$ids=@{};$names=@{}
+        foreach($asset in $manifest.Assets){
+            Assert-True ($asset.Path -cmatch '^(Sandbox|ContentValidation)/(mesh|texture|material)\.jec$') 'Cooked package path is invalid.'
+            Assert-True (-not $ids.ContainsKey($asset.Id) -and -not $names.ContainsKey($asset.Path)) 'Duplicate cooked identity/path.'
+            $ids[$asset.Id]=$true;$names[$asset.Path]=$true
+            $name='assets/Cooked/'+$asset.Path;$entry=$archive.GetEntry($name)
+            Assert-True ($entry -and $entry.Length -ge 96 -and $entry.Length -le 16*1024*1024 -and $entry.Length -eq $asset.ByteSize) "Cooked payload size/missing entry: $name"
+            Assert-True ($methods[$name] -eq 0) "Cooked range-readable payload must be stored: $name"
+            $memory=[IO.MemoryStream]::new();$input=$entry.Open()
+            try {$input.CopyTo($memory);$bytes=$memory.ToArray()} finally {$input.Dispose();$memory.Dispose()}
+            Assert-True ([Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK1' -and [BitConverter]::ToUInt32($bytes,8) -eq 1) "Invalid cooked schema: $name"
+            Assert-True ([BitConverter]::ToUInt32($bytes,84) -eq $asset.Kind) "Invalid cooked kind: $name"
+            $sha=[Security.Cryptography.SHA256]::Create()
+            try {$digest=([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+            Assert-True ($digest -ceq $asset.Digest) "Cooked integrity mismatch: $name"
+        }
+    } finally {$archive.Dispose()}
+}
+
 function Assert-AndroidPackage {
     param(
         [Parameter(Mandatory=$true)][string]$Path,
@@ -212,6 +261,7 @@ function Assert-AndroidPackage {
     catch { throw "Package.Inspect: APK is not a readable ZIP: $($_.Exception.Message)" }
     $entries = @($entryRecords | Select-Object -ExpandProperty Name)
     Assert-True ($entries.Count -gt 0) 'APK is empty.'
+    Assert-CookedFixtures $resolved
 
     if (-not $Badging -or -not $Manifest) {
         $resolvedAapt = Resolve-Aapt $Aapt
@@ -225,9 +275,8 @@ function Assert-AndroidPackage {
         }
     }
 
-    $expectedApplicationId = if ($BuildConfiguration -eq 'Debug') {
-        'com.jetengine.sandbox.debug'
-    } else { 'com.jetengine.sandbox' }
+    $projectDescriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$Project/Project.psd1")
+    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
     Assert-True ($Badging -match ("package:\s+name='" +
         [regex]::Escape($expectedApplicationId) + "'")) `
         "application id for $BuildConfiguration must be $expectedApplicationId."
@@ -269,6 +318,19 @@ function Assert-AndroidPackage {
         'JetEngineVulkanPresent',
         'debug.jetengine.present_mode',
         'JetEngineLifecycle ',
+        'JetEngineInputReady',
+        'JetEngineInputSource',
+        'JetEngineInputFrame',
+        'JetEngineInputConsumer',
+        'JetEngineGameDiagnostic ',
+        'JetEngineGpuLifetimeProbe',
+        'JetEngineGpuUploadProbe',
+        'JetEngineResources profile=',
+        'JetEngineLifecycleAction',
+        'debug.jetengine.lifecycle_action',
+        'debug.jetengine.gpu_probe',
+        'debug.jetengine.input_trace',
+        'debug.jetengine.input_drop',
         '__wrap_SwappyVk_queuePresent',
         '__wrap_SwappyVk_setQueueFamilyIndex'
     )
@@ -291,17 +353,13 @@ function Assert-AndroidPackage {
         $pathStatement -match '(?m)^RD_PIPELINE_CACHE = PipelineCaches/$' -and
         $pathStatement -match '(?m)^bundled RD_OTHER_FILES = $') `
         'PathStatement must mount shader/GPU reads as bundled assets and keep the cache writable.'
-    Assert-True (@($entryRecords | Where-Object {
-        $_.Name -match '^assets/CompiledShaders/.+Triangle\.vert' -and $_.Length -gt 0
-    }).Count -gt 0) `
-        'compiled triangle vertex shader output is missing.'
-    Assert-True (@($entryRecords | Where-Object {
-        $_.Name -match '^assets/CompiledShaders/.+Triangle\.frag' -and $_.Length -gt 0
-    }).Count -gt 0) `
-        'compiled triangle fragment shader output is missing.'
+    foreach($shader in @('UnlitColor.vert','UnlitColor.frag','UnlitTextured.vert','UnlitTextured.frag')){
+        $pattern='^assets/CompiledShaders/.+'+[regex]::Escape($shader)+'(?:[._].*)?$'
+        Assert-True (@($entryRecords|Where-Object {$_.Name -cmatch $pattern -and $_.Length -gt 0}).Count -gt 0) "compiled declared shader output missing: $shader"
+    }
     $unrelatedShaders = @($entries | Where-Object {
         $_ -match '^assets/CompiledShaders/' -and
-        $_ -notmatch '(?i)^assets/CompiledShaders/(?:.+/)?Triangle\.(?:vert|frag)(?:[._].*)?$'
+        $_ -notmatch '(?i)^assets/CompiledShaders/(?:.+/)?(?:UnlitColor|UnlitTextured)\.(?:vert|frag)(?:[._].*)?$'
     })
     Assert-True ($unrelatedShaders.Count -eq 0) `
         "unrelated/reload shader output found: $($unrelatedShaders -join ', ')"
@@ -337,10 +395,41 @@ function Assert-AndroidPackage {
     }
 }
 
+function Convert-FixtureToStoredZip([string]$Path) {
+    # .NET Framework emits deflate even for NoCompression. Construct real
+    # method0 fixture records so the stored-entry regression is meaningful.
+    if(-not ('JetFixtureCrc32' -as [type])){Add-Type @'
+public static class JetFixtureCrc32 {
+ public static uint Compute(byte[] bytes) {uint value=0xffffffff;foreach(byte b in bytes){value^=b;for(int i=0;i<8;i++){value=(value>>1)^((value&1)!=0?0xedb88320u:0u);}}return ~value;}
+}
+'@}
+    $archive=[IO.Compression.ZipFile]::OpenRead($Path);$entries=@()
+    try{foreach($entry in $archive.Entries){$memory=[IO.MemoryStream]::new();$input=$entry.Open();try{$input.CopyTo($memory);$entries+=@{Name=$entry.FullName;Bytes=$memory.ToArray()}}finally{$input.Dispose();$memory.Dispose()}}}finally{$archive.Dispose()}
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::Create);$writer=[IO.BinaryWriter]::new($stream);$records=@()
+    try{
+        foreach($entry in $entries){
+            $name=[Text.Encoding]::UTF8.GetBytes($entry.Name);$crc=[JetFixtureCrc32]::Compute($entry.Bytes)
+            $records+=@{Name=$name;Crc=$crc;Size=$entry.Bytes.Length;Offset=$stream.Position}
+            $writer.Write([uint32]0x04034b50);foreach($value in @(20,0,0,0,0)){$writer.Write([uint16]$value)}
+            $writer.Write([uint32]$crc);$writer.Write([uint32]$entry.Bytes.Length);$writer.Write([uint32]$entry.Bytes.Length)
+            $writer.Write([uint16]$name.Length);$writer.Write([uint16]0);$writer.Write($name);$writer.Write([byte[]]$entry.Bytes)
+        }
+        $centralOffset=$stream.Position
+        foreach($entry in $records){
+            $writer.Write([uint32]0x02014b50);foreach($value in @(20,20,0,0,0,0)){$writer.Write([uint16]$value)}
+            $writer.Write([uint32]$entry.Crc);$writer.Write([uint32]$entry.Size);$writer.Write([uint32]$entry.Size)
+            $writer.Write([uint16]$entry.Name.Length);foreach($value in @(0,0,0,0)){$writer.Write([uint16]$value)}
+            $writer.Write([uint32]0);$writer.Write([uint32]$entry.Offset);$writer.Write([byte[]]$entry.Name)
+        }
+        $centralSize=$stream.Position-$centralOffset;$writer.Write([uint32]0x06054b50);$writer.Write([uint16]0);$writer.Write([uint16]0)
+        $writer.Write([uint16]$records.Count);$writer.Write([uint16]$records.Count);$writer.Write([uint32]$centralSize);$writer.Write([uint32]$centralOffset);$writer.Write([uint16]0)
+    }finally{$writer.Dispose();$stream.Dispose()}
+}
 function New-FixtureApk([string]$Path, [string[]]$ExtraEntries = @(),
                         [string[]]$OmitEntries = @(), [string[]]$EmptyEntries = @(),
                         [ValidateSet('Debug','Release')][string]$BuildConfiguration = 'Debug',
-                        [string]$PathStatementText = "bundled RD_SHADER_BINARIES = CompiledShaders/`nRD_PIPELINE_CACHE = PipelineCaches/`nbundled RD_OTHER_FILES = `n") {
+                        [string]$PathStatementText = "bundled RD_SHADER_BINARIES = CompiledShaders/`nRD_PIPELINE_CACHE = PipelineCaches/`nbundled RD_OTHER_FILES = `n",
+                        [switch]$CompressCooked) {
     if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
     $required = @(
         'AndroidManifest.xml',
@@ -348,13 +437,25 @@ function New-FixtureApk([string]$Path, [string[]]$ExtraEntries = @(),
         'lib/arm64-v8a/libForgeGame.so',
         'assets/gpu.data',
         'assets/PathStatement.txt',
-        'assets/CompiledShaders/VULKAN/Triangle.vert.spv',
-        'assets/CompiledShaders/VULKAN/Triangle.frag.spv'
-    ) | Where-Object { $_ -notin $OmitEntries }
+        'assets/CompiledShaders/VULKAN/UnlitColor.vert.spv',
+        'assets/CompiledShaders/VULKAN/UnlitColor.frag.spv',
+        'assets/CompiledShaders/VULKAN/UnlitTextured.vert.spv',
+        'assets/CompiledShaders/VULKAN/UnlitTextured.frag.spv'
+    )
+    $cookedRoot=Join-Path $repoRoot 'DerivedData/CookedFixtures'
+    $required+=@('assets/Cooked/manifest.json')
+    $required+=@(Get-ChildItem -LiteralPath $cookedRoot -Recurse -File -Filter '*.jec'|ForEach-Object {'assets/Cooked/'+$_.FullName.Substring($cookedRoot.Length+1).Replace('\','/')})
+    $required=@($required|Where-Object { $_ -notin $OmitEntries })
     $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew)
     $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($name in @($required) + @($ExtraEntries)) {
+            if($name.StartsWith('assets/Cooked/')){
+                $level=if($CompressCooked){[IO.Compression.CompressionLevel]::Optimal}else{[IO.Compression.CompressionLevel]::NoCompression}
+                $entry=$archive.CreateEntry($name,$level);$output=$entry.Open()
+                try{if($name -notin $EmptyEntries){$bytes=[IO.File]::ReadAllBytes((Join-Path $cookedRoot $name.Substring('assets/Cooked/'.Length)));$output.Write($bytes,0,$bytes.Length)}}finally{$output.Dispose()}
+                continue
+            }
             $entry = $archive.CreateEntry($name)
             $writer = [IO.StreamWriter]::new($entry.Open())
             try {
@@ -362,7 +463,7 @@ function New-FixtureApk([string]$Path, [string[]]$ExtraEntries = @(),
                 if ($name -eq 'assets/PathStatement.txt') { $writer.Write($PathStatementText) }
                 elseif ($name -eq 'lib/arm64-v8a/libForgeGame.so' -and
                     $BuildConfiguration -eq 'Debug') {
-                    $writer.Write('fixture JetEngineVulkanPresent debug.jetengine.present_mode JetEngineLifecycle __wrap_SwappyVk_queuePresent __wrap_SwappyVk_setQueueFamilyIndex')
+                    $writer.Write('fixture JetEngineVulkanPresent debug.jetengine.present_mode JetEngineLifecycle JetEngineInputReady JetEngineInputSource JetEngineInputFrame JetEngineInputConsumer JetEngineGameDiagnostic JetEngineGpuLifetimeProbe JetEngineGpuUploadProbe JetEngineResources profile= JetEngineLifecycleAction debug.jetengine.lifecycle_action debug.jetengine.gpu_probe debug.jetengine.input_trace debug.jetengine.input_drop __wrap_SwappyVk_queuePresent __wrap_SwappyVk_setQueueFamilyIndex')
                 }
                 elseif ($name -eq 'classes.dex') {
                     $writer.Write('Lcom/google/android/games/paddleboat/GameControllerManager;')
@@ -371,10 +472,12 @@ function New-FixtureApk([string]$Path, [string[]]$ExtraEntries = @(),
             } finally { $writer.Dispose() }
         }
     } finally { $archive.Dispose(); $stream.Dispose() }
+    if(-not $CompressCooked){Convert-FixtureToStoredZip $Path}
 }
 
 function Invoke-SelfTests {
     Assert-AndroidSourceComposition
+    & (Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1')
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('JetEngine APK fixture ' + [Guid]::NewGuid())
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
     $validBadging = "package: name='com.jetengine.sandbox.debug'`nsdkVersion:'31'`ntargetSdkVersion:'31'`napplication-debuggable`nlaunchable-activity: name='com.forge.unittest.ForgeBaseActivity'"
@@ -382,6 +485,28 @@ function Invoke-SelfTests {
     $validManifest = `
         'android.app.lib_name ForgeGame android.hardware.vulkan.version 0x401000 android.hardware.vulkan.level 0x1'
     try {
+        # Exercise the current renderer owner and retain case-sensitive checks.
+        # A removed source path must fail explicitly, never silently skip inspection.
+        foreach ($sourceCase in @(
+            @{ Name='missing renderer'; Content=$null },
+            @{ Name='missing content provider'; Content='DrawIndexed();' },
+            @{ Name='missing indexed command'; Content='contentStore_->Ensure();' }
+        )) {
+            $sourcePath = Join-Path $temp ($sourceCase.Name + '.cpp')
+            if ($null -ne $sourceCase.Content) {
+                [IO.File]::WriteAllText($sourcePath, $sourceCase.Content)
+            }
+            $rejected = $false
+            try { Assert-AndroidSourceComposition -RendererSourcePath $sourcePath }
+            catch {
+                $rejected = if ($null -eq $sourceCase.Content) {
+                    $_.CategoryInfo.Category -eq 'ObjectNotFound'
+                } else {
+                    $_.Exception.Message -match '^Package\.Inspect: Renderer must consume declared content'
+                }
+            }
+            if (-not $rejected) { throw "Source fixture unexpectedly passed: $($sourceCase.Name)" }
+        }
         $valid = Join-Path $temp 'valid.apk'
         New-FixtureApk $valid
         [void](Assert-AndroidPackage -Path $valid -BuildConfiguration Debug `
@@ -407,6 +532,8 @@ function Invoke-SelfTests {
         }
 
         foreach ($case in @(
+            @{ Name='missing cooked payload'; Extra=@(); Omit=@('assets/Cooked/Sandbox/mesh.jec'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='compressed cooked payload'; Extra=@(); Omit=@(); CompressCooked=$true; Badging=$validBadging; Manifest=$validManifest },
             @{ Name='unsupported ABI'; Extra=@('lib/x86_64/libForgeGame.so'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='unknown unsupported ABI'; Extra=@('lib/riscv64/libForgeGame.so'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='ReloadServer content'; Extra=@('assets/ReloadServer/config.json'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
@@ -415,9 +542,12 @@ function Invoke-SelfTests {
             @{ Name='example source'; Extra=@('assets/Examples_3/Unit_Tests/src/example.cpp'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='custom Activity source'; Extra=@('assets/com/jetengine/JetEngineActivity.java'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='unrelated shader'; Extra=@('assets/CompiledShaders/VULKAN/Example.frag.spv'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='missing fragment shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/Triangle.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='missing fragment shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='missing textured vertex shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitTextured.vert.spv'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='missing textured fragment shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitTextured.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='wrong shader asset case'; Extra=@('assets/CompiledShaders/VULKAN/unlitcolor.frag.spv'); Omit=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='missing Paddleboat manager'; Extra=@(); Omit=@('classes.dex'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='empty fragment shader'; Extra=@(); Omit=@(); Empty=@('assets/CompiledShaders/VULKAN/Triangle.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
+            @{ Name='empty fragment shader'; Extra=@(); Omit=@(); Empty=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
             @{ Name='unbundled PathStatement'; Extra=@(); Omit=@(); PathStatement="RD_SHADER_BINARIES = CompiledShaders/`nRD_PIPELINE_CACHE = PipelineCaches/`nRD_OTHER_FILES = `n"; Badging=$validBadging; Manifest=$validManifest },
             @{ Name='wrong API'; Extra=@(); Omit=@(); Badging=$validBadging.Replace("sdkVersion:'31'","sdkVersion:'30'"); Manifest=$validManifest },
             @{ Name='wrong Vulkan'; Extra=@(); Omit=@(); Badging=$validBadging; Manifest=$validManifest.Replace('0x401000','0x400000') },
@@ -432,6 +562,7 @@ function Invoke-SelfTests {
                 OmitEntries = $case.Omit
             }
             if ($case.Empty) { $fixtureArguments.EmptyEntries = $case.Empty }
+            if ($case.CompressCooked) { $fixtureArguments.CompressCooked = $true }
             if ($case.PathStatement) {
                 $fixtureArguments.PathStatementText = $case.PathStatement
             }
@@ -458,7 +589,7 @@ if ($RunSelfTests) {
 Assert-AndroidSourceComposition
 if (-not $ApkPath) {
     $ApkPath = Join-Path $repoRoot `
-        "Binaries\Android\arm64-v8a\$Configuration\JetEngineSandbox.apk"
+        "Binaries\Android\arm64-v8a\$Configuration\JetEngine$Project.apk"
 }
 $result = Assert-AndroidPackage -Path $ApkPath -BuildConfiguration $Configuration `
     -Badging $BadgingText -Manifest $ManifestText -Aapt $AaptPath

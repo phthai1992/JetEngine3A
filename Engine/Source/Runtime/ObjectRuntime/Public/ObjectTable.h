@@ -1,183 +1,63 @@
 #pragma once
-
 #include "ClassInfo.h"
 #include "Object.h"
 #include "ObjectId.h"
 #include "RuntimeResult.h"
-
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace JetEngine::ObjectRuntime {
-
 class ClassRegistry;
+class ObjectAccess;
+class ObjectControl;
+class ObjectApplyScope;
+class ObjectCloseAccess;
 
-// The owner and the resolver. It holds every live object, hands out
-// identities, answers resolution, records destruction requests, and applies
-// them at a safe point.
-//
-// **There is no ambient table.** Whoever needs one is handed one: the engine
-// session owns exactly one and passes it explicitly, and a test constructs its
-// own. Two tables may exist at once and identities do not cross between them.
-// A global table would be more convenient and would defeat the requirement
-// that every capability be unit-testable headless, because two tests could not
-// then hold independent object graphs.
-//
-// **Not thread-safe, and with no thread affinity of its own.** The engine
-// drives it from the frame thread. Any use from another thread is a new
-// decision, not an allowed use of this contract.
+// Independent owned store. Only its owner retains this object/control; clients
+// receive an ObjectAccess value with no route back to ownership (ADR-0012).
 class ObjectTable final {
 public:
-    // Declares that nothing is traversing object or entity storage right now,
-    // which is what makes DestroyImmediate legal. The table cannot identify
-    // such a moment itself -- frame phases live at L4 and this module is at L2
-    // -- so the caller declares it by opening one of these. The table therefore
-    // knows only *that* a safe point is open, never which phase it is, and the
-    // rule stays testable with no engine session (research R3, contract C5).
-    //
-    // Opening a scope is not permission to destroy carelessly. It is the
-    // caller asserting a property the table cannot check.
-    class SafePointScope final {
-    public:
-        explicit SafePointScope(ObjectTable& table) noexcept : table_(&table) {
-            ++table_->safePointDepth_;
-        }
-        ~SafePointScope() { --table_->safePointDepth_; }
-
-        SafePointScope(const SafePointScope&) = delete;
-        SafePointScope& operator=(const SafePointScope&) = delete;
-        SafePointScope(SafePointScope&&) = delete;
-        SafePointScope& operator=(SafePointScope&&) = delete;
-
-    private:
-        ObjectTable* table_;
-    };
-
-    ObjectTable() = default;
-    // Destroys the owned objects it still holds, in reverse creation order, and
-    // leaves registered entries alone -- it never owned those. A non-zero
-    // AliveCount() immediately before teardown is a leak, and is the guard that
-    // cutting the collector makes necessary -- which it can only be because a
-    // clean run reaches here at zero.
-    //
-    // It re-scans until no owned slot remains, because a destructor may
-    // **create**, and an object that appears during teardown has no later
-    // moment in which anything could release it. Reverse creation order holds
-    // within a pass; an object created during teardown is released in a later
-    // pass than its creator, which is the only order available to it.
+    ObjectTable();
     ~ObjectTable();
-
     ObjectTable(const ObjectTable&) = delete;
     ObjectTable& operator=(const ObjectTable&) = delete;
     ObjectTable(ObjectTable&&) = delete;
     ObjectTable& operator=(ObjectTable&&) = delete;
-
-    // Owned mode. Allocates a slot, constructs a T, stamps its identity, and
-    // returns it. The generation is never advanced by creation -- only release
-    // advances it, which is what makes every identity issued for a previous
-    // occupancy permanently rejectable.
-    //
-    // The instance is constructed before the slot is claimed, so a constructor
-    // that itself creates an object cannot observe a half-prepared slot. The
-    // observable rule is unchanged either way: an object must not use its own
-    // identity inside its constructor, because Id() is stamped after
-    // construction returns (research R10).
-    template <typename T, typename... Args>
-    ObjectId Create(Args&&... args) {
-        static_assert(std::is_base_of<Object, T>::value,
-                      "ObjectTable::Create<T> requires T to derive from Object.");
+    [[nodiscard]] ObjectAccess Access() noexcept;
+    [[nodiscard]] ObjectControl Control() noexcept;
+    [[nodiscard]] std::uint64_t Domain() const noexcept { return domain_; }
+    [[nodiscard]] bool IsUsable() const noexcept { return domain_ != 0; }
+    template <typename T, typename... Args> ObjectId Create(Args&&... args) {
+        static_assert(std::is_base_of<Object,T>::value, "Create<T> requires Object.");
+        if (!CanCreate()) { return {}; } // before any constructor side effect
         return Adopt(Core::Owned<Object>(new T(std::forward<Args>(args)...)));
     }
-
-    // Owned mode, from a name as configuration supplies it. The registry is
-    // taken explicitly rather than reached through some ambient one, so a test
-    // builds a registry holding exactly the classes it wants (research R6).
-    //
-    // Returns the invalid identity and constructs nothing for a name that is
-    // not registered, and for a class whose factory is null -- a class that is
-    // deliberately not constructible from configuration fails exactly the way
-    // an unknown name does, with no partially constructed object either way.
-    [[nodiscard]] ObjectId CreateByName(const ClassRegistry& registry, std::string_view name);
-
-    // Registered mode. Records identity and type for an instance whose lifetime
-    // is owned by the caller; the table stores a non-owning pointer.
-    //
-    // The caller's obligation is to Unregister **before** destroying the
-    // instance. A registered instance destroyed without unregistering leaves
-    // the table holding a pointer to freed memory, and the table cannot detect
-    // it. Registering the same instance twice is rejected and returns the
-    // invalid identity: one instance, one identity.
-    [[nodiscard]] ObjectId Register(Object& object);
-
-    // Releases a registered slot **immediately**, not at the flush, precisely
-    // because the caller is about to destroy the instance. The identity is
-    // rejected from the moment this returns. Rejects an identity that names an
-    // owned slot: the table releases what it owns through Destroy.
-    bool Unregister(ObjectId id);
-
-    // A **borrow**, valid only until the next operation that could release the
-    // object -- a flush, an immediate destruction, an unregister, or table
-    // teardown. It must never be stored past the expression that obtained it;
-    // the supported way to hold a reference between objects is an ObjectId,
-    // resolved each time it is used.
-    //
-    // Checks index range, then aliveness, then generation, in that order, and
-    // returns null reading nothing further at the first failure. A caller
-    // cannot distinguish "never existed" from "released" from "belongs to
-    // another table": all three are the same answer.
-    [[nodiscard]] Object* Resolve(ObjectId id) noexcept;
-    [[nodiscard]] const Object* Resolve(ObjectId id) const noexcept;
-
-    // Records a destruction request and returns. The object stays alive and
-    // resolvable until the flush. A repeated request for an object already
-    // pending is a safe no-op that reports success and does not queue the slot
-    // twice. An invalid, released, or foreign identity reports failure and
-    // mutates nothing, as does an identity naming a registered slot -- the
-    // table destroys only what it owns.
-    bool Destroy(ObjectId id);
-
-    // Destroys at once. **Valid only while a SafePointScope is open.** It
-    // exists for one situation: an owner must destroy what it owns before
-    // something those objects borrow disappears in the same phase.
-    //
-    // Calling it with no scope open is a defect. The table reports the
-    // rejection rather than corrupting state, so the rule is observable in
-    // every configuration instead of only where assertions are compiled in.
-    bool DestroyImmediate(ObjectId id);
-
-    // Applies every recorded request. Called by the engine session as step 1 of
-    // its release phase, ahead of the World release flush, so an object
-    // destroyed here that releases entity storage from its destructor has that
-    // release applied in the same frame.
-    //
-    // Also called by the session on the path that closes a World from outside
-    // the frame loop -- shutdown, and the startup-failure rollback -- because
-    // no frame follows those, and a request the game records in its
-    // world-closing callback there would otherwise never be applied.
-    //
-    // The walk is by index and re-reads the queue length each iteration, so a
-    // request appended by a destructor is serviced in the **same** flush. It
-    // terminates because a slot is released at most once per occupancy and
-    // nothing enters the queue but a request, so the queued set strictly
-    // shrinks (research R4). An object a destructor *creates* is not queued by
-    // its creation, and so does not extend the walk.
-    void FlushPendingDestroy();
-
-    // An object whose destruction has been requested but not yet applied is
-    // still alive, matching the rule World uses for entity slots.
-    [[nodiscard]] std::size_t AliveCount() const noexcept { return aliveCount_; }
-    [[nodiscard]] std::size_t PendingDestroyCount() const noexcept { return pendingDestroyCount_; }
-
-    // True while at least one SafePointScope is open.
-    [[nodiscard]] bool SafePointOpen() const noexcept { return safePointDepth_ > 0; }
-
+    [[nodiscard]] ObjectId CreateByName(const ClassRegistry&, std::string_view);
+    [[nodiscard]] Object* Resolve(ObjectId) noexcept;
+    [[nodiscard]] const Object* Resolve(ObjectId) const noexcept;
+    bool Destroy(ObjectId);
+    [[nodiscard]] std::size_t AliveCount() const noexcept { return OnOwnerThread() ? aliveCount_ : 0; }
+    [[nodiscard]] std::size_t PendingDestroyCount() const noexcept { return OnOwnerThread() ? pendingDestroyCount_ : 0; }
+    [[nodiscard]] bool SafePointOpen() const noexcept { return OnOwnerThread() && safePointDepth_ != 0; }
 private:
+    friend class ObjectAccess;
+    friend class ObjectControl;
+    friend class ObjectApplyScope;
+    friend class ObjectCloseAccess;
     friend struct ObjectTableTestAccess;
-
+    static std::uint64_t IssueDomain(std::atomic<std::uint64_t>&) noexcept;
+    bool OnOwnerThread() const noexcept { return std::this_thread::get_id() == ownerThread_; }
+    bool CanCreate() const noexcept { return OnOwnerThread() && IsUsable() && !shuttingDown_ && safePointDepth_ == 0 && !flushing_; }
+    [[nodiscard]] ObjectId Register(Object&);
+    bool Unregister(ObjectId);
+    bool DestroyImmediate(ObjectId);
+    void FlushPendingDestroy();
     struct Slot final {
         // Exactly one of these is set while the slot is alive: `owned` in owned
         // mode, `borrowed` in registered mode.
@@ -211,17 +91,86 @@ private:
     [[nodiscard]] std::size_t FreeSlotCountForTest() const noexcept { return freeList_.size(); }
     [[nodiscard]] std::size_t SlotCountForTest() const noexcept { return slots_.size(); }
 
+    const std::uint64_t domain_;
+    const std::thread::id ownerThread_ = std::this_thread::get_id();
     std::vector<Slot> slots_;
     std::vector<std::uint32_t> freeList_;
     std::vector<std::uint32_t> pendingDestroy_;
     std::uint64_t nextSequence_ = 0;
+    std::uint64_t nextEpoch_ = 1;
+    std::uint64_t activeEpoch_ = 0;
     std::size_t aliveCount_ = 0;
     std::size_t pendingDestroyCount_ = 0;
     std::uint32_t safePointDepth_ = 0;
-    // Re-entering the flush from a destructor would walk a queue that the outer
-    // walk is already draining. The outer walk already services what a
-    // destructor appends, so the inner call has nothing to do.
+    bool closeAccessActive_ = false;
+    bool shuttingDown_ = false;
     bool flushing_ = false;
 };
 
+class ObjectAccess final {
+public:
+    template <typename T, typename... Args> ObjectId Create(Args&&... args) const {
+        return table_->Create<T>(std::forward<Args>(args)...);
+    }
+    ObjectId CreateByName(const ClassRegistry& registry, std::string_view name) const { return table_->CreateByName(registry,name); }
+    Object* Resolve(ObjectId id) const noexcept { return table_->Resolve(id); }
+    bool Destroy(ObjectId id) const { return table_->Destroy(id); }
+    std::size_t AliveCount() const noexcept { return table_->AliveCount(); }
+    std::size_t PendingDestroyCount() const noexcept { return table_->PendingDestroyCount(); }
+private:
+    friend class ObjectTable;
+    explicit ObjectAccess(ObjectTable& table) noexcept : table_(&table) {}
+    ObjectTable* table_;
+};
+
+// Copyable, session-bound borrow. A copy does not extend its store/thread/epoch.
+class ObjectCloseAccess final {
+public:
+    ObjectCloseAccess() = default; // invalid value for optional client storage
+    [[nodiscard]] bool IsActive() const noexcept;
+    bool DestroyImmediate(ObjectId id) const;
+private:
+    friend class ObjectApplyScope;
+    ObjectCloseAccess(ObjectTable& table, std::uint64_t epoch) noexcept : table_(&table), epoch_(epoch) {}
+    ObjectTable* table_ = nullptr;
+    std::uint64_t epoch_ = 0;
+};
+
+class ObjectApplyScope final {
+public:
+    ~ObjectApplyScope();
+    ObjectApplyScope(const ObjectApplyScope&) = delete;
+    ObjectApplyScope& operator=(const ObjectApplyScope&) = delete;
+    ObjectApplyScope(ObjectApplyScope&&) = delete;
+    ObjectApplyScope& operator=(ObjectApplyScope&&) = delete;
+    [[nodiscard]] bool IsActive() const noexcept { return epoch_ != 0; }
+    [[nodiscard]] ObjectCloseAccess CloseAccess() const noexcept;
+    void ExpireCloseAccess() noexcept;
+private:
+    friend class ObjectControl;
+    ObjectApplyScope(ObjectTable&, bool close) noexcept;
+    ObjectTable* table_;
+    std::uint64_t epoch_ = 0;
+};
+
+class ObjectControl final {
+public:
+    [[nodiscard]] ObjectApplyScope OpenApplyScope() const noexcept { return ObjectApplyScope(*table_,false); }
+    [[nodiscard]] ObjectApplyScope OpenCloseScope() const noexcept { return ObjectApplyScope(*table_,true); }
+    ObjectId Register(Object& object) const { return table_->Register(object); }
+    bool Unregister(ObjectId id) const { return table_->Unregister(id); }
+    bool DestroyImmediate(ObjectId id) const { return table_->DestroyImmediate(id); }
+    bool FlushPendingDestroy() const;
+    void BeginShutdown() const noexcept;
+    void DestroyAll() const;
+    [[nodiscard]] std::size_t RegisteredCount() const noexcept;
+    void CloseRegistrations() const;
+private:
+    friend class ObjectTable;
+    explicit ObjectControl(ObjectTable& table) noexcept : table_(&table) {}
+    ObjectTable* table_;
+};
+
+inline ObjectAccess ObjectTable::Access() noexcept { return ObjectAccess(*this); }
+inline ObjectControl ObjectTable::Control() noexcept { return ObjectControl(*this); }
 } // namespace JetEngine::ObjectRuntime

@@ -6,7 +6,7 @@
 - Scope: two new Engine runtime modules; the `World` public contract and its dependency row; the `GraphicsRHI` public contract; the `IGameInstance` public contract; the `Extract` and `Render` frame phases; the `EngineRuntime` dependency row in `02-module-map.md`; both authored build manifests
 - Layer placement: governed by [09-runtime-layers.md](../09-runtime-layers.md)
 - Supersedes: one clause of [ADR-0008](0008-handle-based-entity-core.md) — see *Correcting one clause of ADR-0008*
-- Superseded by: none
+- Superseded by: 0015 for resource retirement/bindings and upload-capacity coupling; 0016 for built-in content; 0018 for view-construction failure semantics
 
 ## Approval gate
 
@@ -24,6 +24,8 @@
 | Windows build | Thai Pham (repository owner) | 2026-08-15 | Explicit response `duyệt ADR-0009` after this ADR was presented for review |
 | Android build | Thai Pham (repository owner) | 2026-08-15 | Explicit response `duyệt ADR-0009` after this ADR was presented for review |
 | Architecture/test infrastructure | Thai Pham (repository owner) | 2026-08-15 | Explicit response `duyệt ADR-0009` after this ADR was presented for review |
+
+> Lineage update 2026-10-31: ADR0015/0016/0018 supersede only the named clauses. World-to-render extraction and the same-frame snapshot remain authoritative; accepted targets are not yet implemented.
 
 ## Context
 

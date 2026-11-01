@@ -171,6 +171,10 @@ function Assert-LifecycleReport {
         throw "Lifecycle report is not valid JSON: $Path. $($_.Exception.Message)"
     }
 
+    if ($document.PSObject.Properties['diagnosticsInconclusive'] -and $document.diagnosticsInconclusive) {
+        throw 'Lifecycle evidence is Inconclusive: required diagnostics were lost.'
+    }
+
     $events = @(Get-LifecycleEvents -Document $document)
     if ($events.Count -eq 0) { throw 'Lifecycle report contains no events.' }
 

@@ -1,43 +1,50 @@
+# Authored Windows toolchain/packaging overlay. Resolve through ResolveJetEngineBuildGraph.ps1.
 @{
-    SolutionName = 'JetEngine'
-    Platform = 'x64'
-    Configurations = @{
-        Debug = @{ Optimize = $false; Defines = @('JETENGINE_DEBUG'; 'JETENGINE_ENABLE_THREAD_VALIDATION=1'; 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'; 'JETENGINE_ENABLE_AUTOMATION=0'; 'D3D12_AGILITY_SDK_VERSION=715') }
-        Release = @{ Optimize = $true; Defines = @('JETENGINE_RELEASE'; 'NDEBUG'; 'JETENGINE_ENABLE_THREAD_VALIDATION=0'; 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0'; 'JETENGINE_ENABLE_AUTOMATION=0'; 'D3D12_AGILITY_SDK_VERSION=715') }
-        Automation = @{ Optimize = $true; Defines = @('JETENGINE_AUTOMATION'; 'AUTOMATED_TESTING'; 'JETENGINE_ENABLE_THREAD_VALIDATION=1'; 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'; 'JETENGINE_ENABLE_AUTOMATION=1'; 'D3D12_AGILITY_SDK_VERSION=715') }
+    'Catalog' = 'Scripts/Build/JetEngineModules.psd1'
+    'CatalogSchemaVersion' = 1
+    'Configurations' = @{
+        'Automation' = @{
+            'Defines' = @(
+                'JETENGINE_AUTOMATION'
+                'AUTOMATED_TESTING'
+                'JETENGINE_ENABLE_THREAD_VALIDATION=1'
+                'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'
+                'JETENGINE_ENABLE_AUTOMATION=1'
+                'D3D12_AGILITY_SDK_VERSION=715'
+            )
+            'Optimize' = $true
+        }
+        'Debug' = @{
+            'Defines' = @(
+                'JETENGINE_DEBUG'
+                'JETENGINE_ENABLE_THREAD_VALIDATION=1'
+                'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'
+                'JETENGINE_ENABLE_AUTOMATION=0'
+                'D3D12_AGILITY_SDK_VERSION=715'
+            )
+            'Optimize' = $false
+        }
+        'Release' = @{
+            'Defines' = @(
+                'JETENGINE_RELEASE'
+                'NDEBUG'
+                'JETENGINE_ENABLE_THREAD_VALIDATION=0'
+                'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0'
+                'JETENGINE_ENABLE_AUTOMATION=0'
+                'D3D12_AGILITY_SDK_VERSION=715'
+            )
+            'Optimize' = $true
+        }
     }
-    Foundation = @{
-        Commit = '7443530ef7e888771f307de74b7872becfd64450'
-        MathIncludeRoot = 'Engine/Foundation/TheForge'
-        MathGatewayIncludeRoot = 'Engine/Source/Runtime'
-        Toolset = 'v142'
-        RendererProject = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/Renderer/Renderer.vcxproj'
-        OsProject = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/OS/OS.vcxproj'
-        FslTargets = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/VS/fsl.targets'
+    'Foundation' = @{
+        'Commit' = '7443530ef7e888771f307de74b7872becfd64450'
+        'FslTargets' = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/VS/fsl.targets'
+        'MathGatewayIncludeRoot' = 'Engine/Source/Runtime'
+        'MathIncludeRoot' = 'Engine/Foundation/TheForge'
+        'OsProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/OS/OS.vcxproj'
+        'RendererProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/Renderer/Renderer.vcxproj'
+        'Toolset' = 'v142'
     }
-    Projects = @(
-        @{ Name='JetEngineCore'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp'); Includes=@('Engine/Source/Runtime/Core/Public'); UsesFoundationMath=$true },
-        # L2 Object Runtime (ADR-0011). Deliberately authored WITHOUT
-        # UsesFoundationMath: the module must be physically unable to include a
-        # foundation header, because the include root never reaches its command
-        # line (research R8). Its only allowed edge is Core (L1).
-        @{ Name='ObjectRuntime'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/ObjectRuntime/Private/Object.cpp','Engine/Source/Runtime/ObjectRuntime/Private/ClassRegistry.cpp','Engine/Source/Runtime/ObjectRuntime/Private/ObjectTable.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public') },
-        @{ Name='ObjectRuntimeTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ObjectTestTypes.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ObjectIdTests.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ObjectLifetimeTests.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ObjectRegistrationTests.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ClassIdentityTests.cpp','Engine/Source/Runtime/ObjectRuntime/Tests/ClassRegistryTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public'); References=@('JetEngineCore','ObjectRuntime') },
-        @{ Name='World'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/World/Private/World.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public'); UsesFoundationMath=$true },
-        @{ Name='JetEngineRuntime'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp','Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/EngineRuntime/Private'); UsesFoundationMath=$true },
-        @{ Name='RenderCore'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp','Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/RenderCore/Public'); UsesFoundationMath=$true },
-        @{ Name='Renderer'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/Renderer/Private'); UsesFoundationMath=$true },
-        @{ Name='ForgeBackend'; Type='StaticLibrary'; Sources=@('Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp','Engine/Source/Runtime/ForgeBackend/Private/ForgeCommandList.cpp','Engine/Source/Runtime/ForgeBackend/Private/ForgeResourceRegistry.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/ForgeBackend/Public','Engine/Source/Runtime/ForgeBackend/Private','Engine/Foundation/TheForge') },
-        @{ Name='Sandbox'; Type='StaticLibrary'; Sources=@('Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/EngineRuntime/Public','Projects/Sandbox/Source/Sandbox/Public','Projects/Sandbox/Source/Sandbox/Private'); UsesFoundationMath=$true },
-        @{ Name='JetEngineSandbox'; Type='Application'; Sources=@('Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp','Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp','Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.cpp'); Includes=@('Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/ForgeBackend/Public','Projects/Sandbox/Source/Sandbox/Public','Engine/Source/Programs/Launcher/Private','Engine/Source/Programs/Launcher/Private/FoundationHost','Engine/Foundation/TheForge'); References=@('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime','ForgeBackend','Sandbox','FoundationRenderer','FoundationOS'); UsesFoundationMath=$true; Shaders=@('Projects/Sandbox/Content/Shaders/Triangle/Triangle.vert.fsl','Projects/Sandbox/Content/Shaders/Triangle/Triangle.frag.fsl','Projects/Sandbox/Content/Shaders/Triangle/Triangle.srt.h','Projects/Sandbox/Content/Shaders/Triangle/shaders.list') },
-        @{ Name='JetEngineTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Tests/HeadlessHost.cpp','Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp','Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/LifecycleObserverTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/InputCommitTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/WorldLifecycleTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxObjectConsumerTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxInputSteeringTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/EngineRuntime/Private','Projects/Sandbox/Source/Sandbox/Public','Projects/Sandbox/Source/Sandbox/Private'); References=@('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime','Sandbox'); UsesFoundationMath=$true },
-        @{ Name='JetEngineRuntimeTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Tests/HeadlessHost.cpp','Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/LifecycleObserverTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/InputCommitTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/ObjectShutdownTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/EngineRuntime/Private'); References=@('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime'); UsesFoundationMath=$true },
-        @{ Name='RenderCoreTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp','Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/RenderCore/Public'); References=@('JetEngineCore','RenderCore'); UsesFoundationMath=$true },
-        @{ Name='RendererTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/Renderer/Tests/SceneRendererTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/Renderer/Public'); References=@('JetEngineCore','RenderCore','Renderer'); UsesFoundationMath=$true },
-        @{ Name='WorldTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp','Engine/Source/Runtime/World/Tests/EntityIdTests.cpp','Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp','Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp','Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp','Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public'); References=@('JetEngineCore','World','RenderCore'); UsesFoundationMath=$true },
-        @{ Name='HeadlessHostTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Tests/HeadlessHost.cpp','Engine/Tests/HeadlessHostSmokeTests.cpp','Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/EngineRuntime/Public'); References=@('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime'); UsesFoundationMath=$true },
-        @{ Name='ForgeBackendTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/ForgeBackend/Tests/ForgeSurfaceBindingStateTests.cpp','Engine/Source/Runtime/ForgeBackend/Tests/ForgeSurfaceBindingContractTests.cpp','Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/ForgeBackend/Public','Engine/Source/Runtime/ForgeBackend/Private','Engine/Foundation/TheForge'); References=@('JetEngineCore','ForgeBackend','FoundationRenderer','FoundationOS') },
-        @{ Name='FoundationHostTests'; Type='Application'; Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Programs/Launcher/Tests/FoundationHostLifecyclePolicyTests.cpp','Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Programs/Launcher/Private/FoundationHost'); References=@('JetEngineCore') },
-        @{ Name='SandboxPublicContractCompile'; Type='Application'; Sources=@('Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp','Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'); Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/ObjectRuntime/Public','Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/World/Public','Engine/Source/Runtime/EngineRuntime/Public','Projects/Sandbox/Source/Sandbox/Public'); References=@('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime','Sandbox'); UsesFoundationMath=$true }
-    )
+    'Platform' = 'x64'
+    'SolutionName' = 'JetEngine'
 }

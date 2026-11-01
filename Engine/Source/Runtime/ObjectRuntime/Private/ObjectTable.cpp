@@ -3,63 +3,50 @@
 #include "ClassRegistry.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace JetEngine::ObjectRuntime {
 
+std::uint64_t ObjectTable::IssueDomain(std::atomic<std::uint64_t>& counter) noexcept {
+    auto next = counter.load(std::memory_order_relaxed);
+    while (next != 0) {
+        const auto following = next == UINT64_MAX ? 0 : next + 1;
+        if (counter.compare_exchange_weak(next, following, std::memory_order_relaxed)) { return next; }
+    }
+    return 0;
+}
+
+ObjectTable::ObjectTable() : domain_([] {
+    // Identifier issuance only: no object graph/global resolver. Never reset.
+    static std::atomic<std::uint64_t> next{1};
+    return IssueDomain(next);
+}()) {}
+
 ObjectTable::~ObjectTable() {
-    // Reverse creation order, so an object created later -- and therefore able
-    // to hold identities issued earlier -- goes away before the objects it may
-    // name. Slot index is not creation order once the free list starts
-    // recycling, which is what the per-slot sequence is for.
-    //
-    // **Re-scanned until nothing owned is left, because a destructor may
-    // create.** Creation from a destructor is supported -- ReleaseSlot clears
-    // the slot before running the destructor precisely so the dying object's
-    // own slot may be handed to something that destructor creates -- so an
-    // object can appear in a slot no earlier scan had seen. Walking one
-    // snapshot would leave it sitting in the slot vector, and the slot vector
-    // is a member: its own destruction would then destroy that object *after*
-    // this body returned and after every other member of the table was already
-    // gone. It is not a lost allocation, which is why the single-level case
-    // looks harmless; it is a destructor running against a table that no longer
-    // exists, and any table call it makes is undefined. Hence the loop.
-    //
-    // Each pass releases everything it saw, so the loop ends as soon as a pass
-    // finds nothing -- one extra scan over the slots. It does not terminate for
-    // a destructor that creates unconditionally, and neither would any other
-    // strategy: such a program has no final object to reach.
-    //
-    // Reverse creation order holds *within* a pass. An object created during
-    // teardown is released in a later pass than its creator, which is the only
-    // order available: it did not exist when the earlier pass began.
-    std::vector<std::uint32_t> ownedIndices;
-    ownedIndices.reserve(slots_.size());
-    while (true) {
-        ownedIndices.clear();
-        for (std::size_t index = 0; index < slots_.size(); ++index) {
-            const Slot& slot = slots_[index];
-            if (slot.alive && slot.owned != nullptr) {
-                ownedIndices.push_back(static_cast<std::uint32_t>(index));
-            }
-        }
-        if (ownedIndices.empty()) { break; }
-        std::sort(ownedIndices.begin(), ownedIndices.end(),
-                  [this](std::uint32_t lhs, std::uint32_t rhs) noexcept {
-                      return slots_[lhs].sequence > slots_[rhs].sequence;
-                  });
-        for (const std::uint32_t index : ownedIndices) {
-            // A destructor may have released this one already, or a destructor
-            // may have created into this very slot -- in which case the new
-            // occupant is released here rather than a pass later, which is
-            // still correct: it has to go either way.
-            if (!slots_[index].alive || slots_[index].owned == nullptr) { continue; }
+    shuttingDown_ = true;
+    // Admission is closed before the first destructor: a finite set of objects.
+    std::vector<std::uint32_t> owned;
+    for (std::size_t index=0; index<slots_.size(); ++index) {
+        if (slots_[index].alive && slots_[index].owned) { owned.push_back(static_cast<std::uint32_t>(index)); }
+    }
+    std::sort(owned.begin(),owned.end(),[this](auto a,auto b){return slots_[a].sequence>slots_[b].sequence;});
+    for (auto index:owned) {
+        if (slots_[index].alive) {
+            std::fprintf(stderr,"ObjectRuntime.OutstandingOwned type=%s domain=%llu index=%u generation=%u\n",
+                slots_[index].owned->GetClass().name,static_cast<unsigned long long>(domain_),index,slots_[index].generation);
             ReleaseSlot(index);
         }
     }
-    // Registered entries are deliberately left alone: the table never owned
-    // those, and their owners are responsible for them.
+    for (std::size_t index=0; index<slots_.size(); ++index) {
+        if (slots_[index].alive && slots_[index].borrowed) {
+            const auto* instance=slots_[index].borrowed;
+            std::fprintf(stderr,"ObjectRuntime.OutstandingRegistration type=%s domain=%llu index=%u generation=%u\n",
+                instance->GetClass().name,static_cast<unsigned long long>(domain_),
+                static_cast<unsigned>(index),slots_[index].generation);
+            ReleaseSlot(static_cast<std::uint32_t>(index));
+        }
+    }
 }
-
 auto ObjectTable::FindAliveSlot(ObjectId id) noexcept -> Slot* {
     const auto* slot = static_cast<const ObjectTable*>(this)->FindAliveSlot(id);
     return const_cast<Slot*>(slot);
@@ -70,7 +57,7 @@ auto ObjectTable::FindAliveSlot(ObjectId id) const noexcept -> const Slot* {
     // then aliveness, then generation. Each failure returns without reading
     // anything further, so a rejected identity never observes storage -- and
     // the caller cannot tell which check rejected it.
-    if (id.index >= slots_.size()) { return nullptr; }
+    if (!OnOwnerThread() || id.domain == 0 || id.domain != domain_ || id.index >= slots_.size()) { return nullptr; }
     const Slot& slot = slots_[id.index];
     if (!slot.alive) { return nullptr; }
     // A live slot's generation is never 0, so the invalid identity is rejected
@@ -92,7 +79,7 @@ std::uint32_t ObjectTable::AcquireSlot() {
 }
 
 ObjectId ObjectTable::Adopt(Core::Owned<Object> instance) {
-    if (!instance) { return ObjectId{}; }
+    if (!instance || !CanCreate()) { return ObjectId{}; }
     // AcquireSlot may grow the slot vector, so the reference is taken after it.
     const std::uint32_t index = AcquireSlot();
     if (index == kNoSlot) { return ObjectId{}; }
@@ -108,10 +95,11 @@ ObjectId ObjectTable::Adopt(Core::Owned<Object> instance) {
     // appended slot, or the value its last release assigned. Creation never
     // advances it; that is what makes every identity issued for a previous
     // occupancy permanently rejectable, and it mirrors World::CreateEntity.
-    const ObjectId id{index, slot.generation};
+    const ObjectId id{domain_, index, slot.generation};
     // Stamped only now, after construction returned: an object must not use its
     // own identity inside its constructor (research R10).
     slot.owned->id_ = id;
+    slot.owned->owner_ = this;
     return id;
 }
 
@@ -126,8 +114,10 @@ void ObjectTable::ReleaseSlot(std::uint32_t index) {
             // A registered instance outlives its registration, so its identity
             // is cleared rather than left naming a slot it no longer occupies.
             slot.borrowed->id_ = ObjectId{};
+            slot.borrowed->owner_ = nullptr;
             slot.borrowed = nullptr;
         }
+        if (slot.owned) { slot.owned->owner_ = nullptr; slot.owned->id_ = {}; }
         dying = std::move(slot.owned);
         --aliveCount_;
         if (slot.generation >= kRetirementGeneration) {
@@ -141,10 +131,8 @@ void ObjectTable::ReleaseSlot(std::uint32_t index) {
             freeList_.push_back(index);
         }
     }
-    // The destructor runs with the slot already fully released, so a
-    // destructor that resolves this identity gets null, and one that creates an
-    // object may safely be handed this very slot -- with the advanced
-    // generation, so the new identity differs from the dying one's.
+    // Invalidate the identity before user destruction. Apply/shutdown admission
+    // rejects constructor/factory work; destructors may request existing objects.
     dying.reset();
 }
 
@@ -176,6 +164,7 @@ bool ObjectTable::Destroy(ObjectId id) {
 }
 
 ObjectId ObjectTable::CreateByName(const ClassRegistry& registry, std::string_view name) {
+    if (!CanCreate()) { return {}; }
     const ClassInfo* info = registry.Find(name);
     if (info == nullptr) { return ObjectId{}; }
     // A null factory is a normal state, not an error: the class is simply not
@@ -192,7 +181,7 @@ ObjectId ObjectTable::Register(Object& object) {
     // standing registration is a rejection rather than a second slot. An
     // instance whose registration has already been released carries the invalid
     // identity again and may be registered afresh.
-    if (object.id_.IsValid() && Resolve(object.id_) == &object) { return ObjectId{}; }
+    if (!CanCreate() || object.owner_ != nullptr || object.id_.IsValid()) { return ObjectId{}; }
 
     const std::uint32_t index = AcquireSlot();
     if (index == kNoSlot) { return ObjectId{}; }
@@ -207,8 +196,9 @@ ObjectId ObjectTable::Register(Object& object) {
     // Registration never advances the generation either: the rule is the same
     // whichever mode produced the identity, so a stale identity is rejected
     // identically.
-    const ObjectId id{index, slot.generation};
+    const ObjectId id{domain_, index, slot.generation};
     object.id_ = id;
+    object.owner_ = this;
     return id;
 }
 
@@ -247,15 +237,14 @@ void ObjectTable::FlushPendingDestroy() {
     // Re-entered from a destructor: the outer walk already services whatever
     // that destructor appended, so there is nothing for the inner call to do,
     // and draining the queue from underneath the outer walk would be a defect.
-    if (flushing_) { return; }
+    if (!SafePointOpen() || flushing_) { return; }
     flushing_ = true;
     // By index, re-reading the length each iteration: a request appended by a
     // destructor lands in this same flush. This terminates without any
     // iteration cap because a slot is released at most once per occupancy and
     // nothing enters this queue but a request, so the queued set strictly
-    // shrinks (research R4). A destructor may also *create*, which teardown
-    // has to cope with -- but creation queues nothing, so it does not extend
-    // this walk.
+    // shrinks. Creation/registration is rejected before side effects while
+    // this owner apply scope is active, so no new occupancy can extend it.
     for (std::size_t position = 0; position < pendingDestroy_.size(); ++position) {
         const std::uint32_t index = pendingDestroy_[position];
         if (index >= slots_.size()) { continue; }

@@ -1,0 +1,87 @@
+#pragma once
+#include "ProjectContent.h"
+#include <memory>
+namespace JetEngine::Asset {
+struct AssetScope final {
+    std::uint64_t domain=0;std::uint32_t index=UINT32_MAX,generation=0;
+    bool IsValid()const noexcept{return domain&&index!=UINT32_MAX&&generation;}
+};
+struct AssetDemand final {
+    std::uint64_t domain=0;std::uint32_t index=UINT32_MAX,generation=0;
+    bool IsValid()const noexcept{return domain&&index!=UINT32_MAX&&generation;}
+};
+enum class AssetRequestState:std::uint8_t{Pending,Ready,Failed,Cancelled};
+struct AssetRequestStatus final {
+    AssetRequestState state=AssetRequestState::Pending;
+    Core::RuntimeResult result=Core::RuntimeResult::Success();
+    // Service-owned immutable bytes. Borrow only while this demand and its
+    // scope remain open; copied handles do not extend storage lifetime.
+    const CookedPayloadView* payload=nullptr;
+};
+struct AssetServiceLimits final {
+    ProjectContentLimits content;
+    std::uint32_t demands=1024,requests=64,scopes=32;
+    std::uint32_t maxGeneration=UINT32_MAX;
+};
+struct AssetServiceStats final {
+    std::uint64_t allocatedBytes=0,peakBytes=0,metadataBytes=0,cacheHits=0,readBytes=0;
+    std::uint32_t demands=0,requests=0,scopes=0,pending=0;
+};
+class AssetSessionService;
+// Graphics-free scoped request seat. Borrowed until session shutdown, owner
+// thread only. Closing scopes reject requests/reads but permit demand release.
+class AssetAccess final {
+public:
+    AssetAccess()=default;
+    Core::RuntimeResult Request(AssetId,AssetDemand&)const;
+    Core::RuntimeResult Poll(AssetDemand,AssetRequestStatus&)const;
+    Core::RuntimeResult Release(AssetDemand)const;
+    Core::RuntimeResult Shader(ContentKey,CookedShaderVariant&)const;
+    AssetScope Scope()const noexcept{return scope_;}
+    bool IsValid()const noexcept{return owner_&&scope_.IsValid();}
+private:
+    friend class AssetSessionService;
+    AssetSessionService* owner_=nullptr;AssetScope scope_{};
+};
+// Runtime owns one service; injected IO outlives it. No worker receives a World
+// pointer or invokes gameplay. Pump applies validated completions on the owner
+// thread. Close/Drain await IO acknowledgement before session destruction.
+class AssetSessionService final {
+public:
+    // Captured CPU bytes/metadata and result; no live service pointer on workers.
+    class PreparationWork final {
+    public:
+        PreparationWork()=default;~PreparationWork();
+        PreparationWork(PreparationWork&&)noexcept;
+        PreparationWork& operator=(PreparationWork&&)noexcept;
+        struct MemoryRange {std::uintptr_t begin=0;std::size_t size=0;bool write=false;};
+        std::array<MemoryRange,8> Access()const noexcept;
+        PreparationWork(const PreparationWork&)=delete;
+        PreparationWork& operator=(const PreparationWork&)=delete;
+    private:friend class AssetSessionService;struct Data;Data* data_=nullptr;void Reset()noexcept;
+    };
+    Core::RuntimeResult CapturePreparation(PreparationWork&);
+    static void Prepare(PreparationWork&);
+    Core::RuntimeResult ApplyPreparation(PreparationWork&);
+
+    AssetSessionService(IAssetByteSource*,std::uint64_t session,const ProjectContentDesc*,AssetServiceLimits={});
+    ~AssetSessionService();
+    Core::RuntimeResult Initialize();
+    Core::RuntimeResult OpenScope(AssetScope&);
+    Core::RuntimeResult BeginCloseScope(AssetScope);
+    Core::RuntimeResult CloseScope(AssetScope);
+    AssetAccess Access(AssetScope)noexcept;
+    Core::RuntimeResult Pump(bool deferPreparation=false);
+    Core::RuntimeResult Drain();
+    Core::RuntimeResult BeginShutdown();
+    Core::RuntimeResult Shutdown();
+    AssetServiceStats Stats()const noexcept;
+private:
+    friend class AssetAccess;
+    Core::RuntimeResult Request(AssetScope,AssetId,AssetDemand&);
+    Core::RuntimeResult Poll(AssetScope,AssetDemand,AssetRequestStatus&);
+    Core::RuntimeResult Release(AssetScope,AssetDemand);
+    Core::RuntimeResult Shader(AssetScope,ContentKey,CookedShaderVariant&);
+    struct Impl;std::unique_ptr<Impl> impl_;
+};
+}

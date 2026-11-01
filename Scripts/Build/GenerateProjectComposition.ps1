@@ -1,0 +1,51 @@
+[CmdletBinding()]
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows')
+$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
+if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
+if($Project -notmatch '^[A-Za-z][A-Za-z0-9_]*$'){throw 'Invalid project identifier.'}
+$RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
+if(-not $OutputDirectory.StartsWith((Join-Path $RepositoryRoot 'Intermediate')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Composition output must be under Intermediate.'}
+$descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
+if($descriptor.SchemaVersion -ne 1 -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
+New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
+$fixtureDirectory=Join-Path $OutputDirectory 'cooked'
+& (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform -OutputDirectory $fixtureDirectory|Out-Null
+$manifest=Get-Content -Raw (Join-Path $fixtureDirectory 'manifest.json')|ConvertFrom-Json
+function Bytes([string]$Hex){(@(for($index=0;$index -lt $Hex.Length;$index+=2){'0x'+$Hex.Substring($index,2)}) -join ',')}
+$records=@()
+$resourceProfileHash=(Get-FileHash (Join-Path $RepositoryRoot 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+foreach($kind in @('mesh','texture','material')){
+    $asset=@($manifest.Assets|Where-Object Path -ceq "$Project/$kind.jec")
+    if($asset.Count -ne 1){throw 'Selected project content record missing.'};$asset=$asset[0]
+    $id=Bytes $asset.Id.Replace('-','');$key=Bytes $asset.Key;$digest=Bytes $asset.Digest
+    $records+='{"Cooked/'+$asset.Path+'",{{{'+$id+'}},{{'+$key+'}},{{'+$digest+'}},static_cast<JetEngine::Asset::AssetKind>('+[string]$asset.Kind+'),'+[string]$asset.ByteSize+'ULL}}'
+}
+$shaders=@($manifest.Shaders|Where-Object Project -ceq $Project)
+if($shaders.Count -ne 1){throw 'Selected project shader variant missing.'}
+$shader=$shaders[0];$shaderKey=Bytes $shader.Key
+$header=@"
+// Generated from the selected authored project descriptor and native cooked content.
+#pragma once
+#include "$($descriptor.Header)"
+#include "ProjectContent.h"
+namespace JetEngine::Launcher::Private {
+inline EngineRuntime::GameInstancePtr CreateSelectedProjectGame(){return $($descriptor.Factory)();}
+inline const Asset::ProjectContentDesc& SelectedProjectContent(){
+    static const Asset::ProjectContentDesc value=[] {
+        Asset::ProjectContentDesc data;
+        data.files[0]=Asset::CookedFileDesc$($records[0]);
+        data.files[1]=Asset::CookedFileDesc$($records[1]);
+        data.files[2]=Asset::CookedFileDesc$($records[2]);
+        data.shaderCount=1;
+        data.shaders[0]=Asset::CookedShaderVariant{{{$shaderKey}},$($shader.LayoutKey)ULL,$($shader.LayoutVersion),$($shader.Variant),"$($shader.Vertex)","$($shader.Fragment)"};
+        return data;
+    }();
+    return value;
+}
+inline const char* SelectedProjectTitle(){return "$($descriptor.Title)";}
+inline const char* SelectedResourceProfileHash(){return "$resourceProfileHash";}
+}
+"@
+[IO.File]::WriteAllText((Join-Path $OutputDirectory 'JetEngineProjectSelection.h'),$header)
+return $OutputDirectory

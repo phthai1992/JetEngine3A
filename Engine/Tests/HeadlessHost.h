@@ -30,7 +30,7 @@ public:
     [[nodiscard]] Core::RuntimeResult RenderFrame();
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
     void SetPaused(bool paused) noexcept;
-    void SetTimeDilation(double dilation) noexcept;
+    [[nodiscard]] Core::RuntimeResult SetTimeDilation(double dilation);
     [[nodiscard]] Core::RuntimeResult Shutdown();
 
     [[nodiscard]] EngineRuntime::EngineRuntime& Runtime() noexcept { return runtime_; }

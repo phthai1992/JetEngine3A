@@ -2,15 +2,15 @@
 param(
     [ValidateSet('Debug')][string]$Configuration = 'Debug',
     [string]$RepositoryRoot,
-    [string]$OutputRoot
+    [string]$OutputRoot,
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$manifest = Import-PowerShellDataFile -LiteralPath `
-    (Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1')
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project
 $androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'Intermediate\Android'))
 if (-not $OutputRoot) { $OutputRoot = Join-Path $androidIntermediate 'CompiledShaders' }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
@@ -32,38 +32,25 @@ function Resolve-RepoPath([string]$Path) {
 
 $python = Resolve-RepoPath $manifest.Foundation.EmbeddedPython
 $fsl = Resolve-RepoPath $manifest.Foundation.FslScript
-$shaderList = Resolve-RepoPath `
-    (@($manifest.Shaders.Sources | Where-Object { $_ -like '*.list' }) | Select-Object -First 1)
-foreach ($required in @($python,$fsl,$shaderList)) {
-    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
-        throw "[Build.Shaders] required FSL input is missing: $required"
-    }
+$shaderLists=@($manifest.Shaders.Sources|Where-Object {$_ -like '*.list'}|ForEach-Object {Resolve-RepoPath $_})
+foreach($required in @($python,$fsl)+$shaderLists){
+    if(-not(Test-Path -LiteralPath $required -PathType Leaf)){throw "[Build.Shaders] required FSL input is missing: $required"}
 }
-
-$arguments = @(
-    $fsl,
-    $shaderList,
-    '-d', $sourceOutput,
-    '-b', $OutputRoot,
-    '-i', $intermediateOutput,
-    '-l', 'ANDROID_VULKAN',
-    '--compile',
-    '--debug',
-    '--verbose'
-)
-& $python @arguments
-if ($LASTEXITCODE -ne 0) {
-    throw "[Build.Shaders] FSL ANDROID_VULKAN compilation failed with exit code $LASTEXITCODE."
+if(-not $shaderLists.Count){throw '[Build.Shaders] shader-list inventory is empty.'}
+foreach($shaderList in $shaderLists){
+    $arguments=@($fsl,$shaderList,'-d',$sourceOutput,'-b',$OutputRoot,'-i',$intermediateOutput,'-l','ANDROID_VULKAN','--compile','--debug','--verbose')
+    & $python @arguments
+    if($LASTEXITCODE -ne 0){throw "[Build.Shaders] FSL ANDROID_VULKAN compilation failed with exit code $LASTEXITCODE."}
 }
 
 $compiled = @(Get-ChildItem -LiteralPath $OutputRoot -File -Recurse | Where-Object {
     $_.FullName -notlike "$sourceOutput*" -and
     $_.FullName -notlike "$intermediateOutput*" -and
-    $_.Name -match '^(?i:Triangle\.(?:vert|frag)(?:[._].*)?)$'
+    $_.Name -match '^(?i:(?:UnlitColor|UnlitTextured)\.(?:vert|frag)(?:[._].*)?)$'
 })
 foreach ($stage in @('vert','frag')) {
-    if (-not @($compiled | Where-Object { $_.Name -match "(?i)Triangle\.$stage" -and $_.Length -gt 0 }).Count) {
-        throw "[Build.Shaders] compiled Triangle $stage output is missing or empty."
+    if (-not @($compiled | Where-Object { $_.Name -match "(?i)UnlitColor\.$stage" -and $_.Length -gt 0 }).Count) {
+        throw "[Build.Shaders] compiled UnlitColor $stage output is missing or empty."
     }
 }
 if (Test-Path -LiteralPath (Join-Path $OutputRoot 'reload-server.txt')) {

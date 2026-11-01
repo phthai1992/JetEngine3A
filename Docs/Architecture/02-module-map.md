@@ -18,7 +18,7 @@ spans five layers; being "in Engine" does not decide placement.
 | L1 | `Platform` | OS, filesystem, time, threads, process abstraction | `Core`; private platform implementations | Renderer and gameplay policy |
 | L1 | `Application` | Contract types that cross the host boundary — `FrameTime`, `InputSnapshot`, the raw input boundary — today the module's entire content; window and event contracts as consumers appear | `Core`, `Platform` | World, Actor, GameMode; the application loop, which stays with the foundation host (The Forge `IApp` inside `Launcher`) |
 | L2 | `ObjectRuntime` | The object tier: the generation-checked `ObjectId` value handle, the `Object` base with a virtual destructor, the `ObjectTable` that owns or names every object and applies destruction at a safe point, class-level identity (`ClassInfo`, `JET_OBJECT_BODY`/`JET_OBJECT_IMPL`, `Cast`, `IsA`), and the explicitly populated `ClassRegistry` that turns a configured type name into an instance | `Core` only | A garbage collector; strong or weak pointer types; property reflection, serialization, or code generation; a global or ambient table; per-object tick or message dispatch; object names, outers, or packages; gameplay vocabulary; any dependency on a module above it |
-| L3 | `Asset` | Asset identifiers, registry, loading/caching contracts, cooking boundary | `Core`, `Platform` | Gameplay components and rendering policy |
+| L3 | `Asset` | Asset identifiers, registry, loading/caching contracts, cooking boundary | `Core`; host injects the Asset-owned byte source under accepted ADR0016 | Gameplay components, native IO and rendering policy |
 | L3 | `GraphicsRHI` | Engine-owned GPU resource and command contracts | `Core` | The Forge public types and scene rendering |
 | L3 | `ForgeBackend` | Translation from `GraphicsRHI` contracts to The Forge; private late-bound presentation-surface binding, including every backend coordinate-convention quirk; the per-surface depth buffer and the comparison half of the depth convention (compare function, clear value, depth format), none of which is public | `Core`, `GraphicsRHI`; The Forge and platform window types in `Private/**` only | Gameplay, asset policy, public Forge/Android types, native-window ownership |
 | L3 | `RenderCore` | Render-scene data — the immutable per-frame snapshot (`RenderView`, `RenderItem`, `RenderScene`), the builder that fills it, and the view/projection matrix helpers — and later shaders, materials, meshes, and render resources | `Core`, `Asset`, `GraphicsRHI` | `World`, Framework, or project dependencies; camera semantics; game rules |
@@ -26,7 +26,7 @@ spans five layers; being "in Engine" does not decide placement.
 | L3 | `PhysicsCore` | Physics-world and query interfaces, backend boundary | `Core` | Character rules and gameplay damage |
 | L3 | `AudioCore` | Audio device, resources, voices, mixer boundary | `Core`, `Asset` | Music state and gameplay cues |
 | L5 | `World` | The `World` container, its lifecycle phase, accumulated time, the deferred-release queue, and entity storage: generation-checked `EntityId` handles, one implicit transform record per entity, one drawable record per entity, the parenting and transform-propagation rules over them, and the extraction pass that pushes drawable entities down into a render-scene builder | `Core` (including the `Core/Public/Math.h` gateway), `Application`, and the `RenderCore` public contract | Game mode, controller, pawn, camera, or any other gameplay rule; view semantics; GPU resources; which entity the player sees through |
-| L4 | `EngineRuntime` | Engine session lifecycle, the `WorldContext` slot that sequences World transitions, the nine named frame phases, session/surface state, diagnostics, the `IGameInstance` play-session contract, the single reused `RenderScene` buffer, the per-frame resolution of the game's viewpoint into view and projection matrices, and the session's one `ObjectTable` and one `ClassRegistry`, flushed as step 1 of `DeferredRelease` | `Core`, `ObjectRuntime`, `Application`, `World`, `GraphicsRHI`, `RenderCore`, `Renderer` | Specific game rules; Framework implementations; GPU resource ownership; simulation logic |
+| L4 | `EngineRuntime` | Engine session lifecycle, the `WorldContext` slot that sequences World transitions, the nine named frame phases, session/surface state, diagnostics, the `IGameInstance` play-session contract, the single reused `RenderScene` buffer, the per-frame resolution of the game's viewpoint into view and projection matrices, and the session's one `ObjectTable` and one `ClassRegistry`, flushed as step 1 of `DeferredRelease` | `Core`, `ObjectRuntime`, `Application`, `World`, `GraphicsRHI`, `RenderCore`, `Renderer`; accepted target adds `Asset` for session demands | Specific game rules; Framework implementations; GPU resource ownership; simulation logic |
 
 ## Framework modules
 
@@ -123,3 +123,40 @@ ModuleName/
 ```
 
 Files under `Private` must never be referenced by another module. A public header must not expose a private dependency's types through parameters, return values, inheritance, or data members.
+
+## Accepted remediation authority of 2026-10-31
+
+ADR0012–0018 are Accepted with repository-owner approval, and Constitution4.0.0 incorporates the exact read-only cooked-byte role. [Feature010](../../specs/010-architecture-remediation/plan.md) distinguishes the accepted target from current source; no production migration is claimed by this documentation sync. Current API examples above describe legacy implementation where the accepted target has not landed.
+
+The accepted target restricts session object clients to request/resolve access, reserves apply authority to the sequencer and expires close access before World release. A documented ObjectRuntime-only atomic dispenser issues nonreused domains; it owns no object graph. World:Object stage3 and EntityId widening remain deferred.
+
+Compile direction is `ForgeBackend -> GraphicsRHI`, with Launcher choosing the device; RHI never depends on its implementation. `Asset -> Core`, `AssetCooker -> Asset/Core`, `RenderCore -> Asset/GraphicsRHI`, and `EngineRuntime -> Asset` are the accepted content edges. Host injects the Asset-owned public byte source; Runtime never depends on Programs. The private source may use only public `Common_3/Utilities/Interfaces/IFileSystem.h` for read-only cooked bytes, with native types and source-content writes prohibited from public/runtime consumers.
+
+[Session/World demand lifecycle](../../specs/010-architecture-remediation/contracts/asset-session-lifecycle.md) requires service initialization before OnInit, scope closure before World release, owner-thread completion after transition/before Tick, and cancellation/drain before service/host teardown. New worker behavior, input event integration, generic bindings and checked view results remain source tasks with native PC/Android and physical-device gates. Current same-frame snapshot and reverse-Z rules survive; jobs/publication/retention changes still need their separate later decisions.
+
+## Feature010 implementation checkpoint
+
+Shared ownership/source/target metadata now lives in `Scripts/Build/JetEngineModules.psd1`; both platform generators and graph consumers use `ResolveJetEngineBuildGraph.ps1`. Windows resolution does not read/probe Android tools. ObjectRuntime remains L2/Core-only, with restricted client access, owner-controlled apply, expiring close access and 16-byte domain-scoped ObjectId (ADR0012/0013). EngineRuntime sequences object flush before entity release/transform settlement; closing requests drain before World memory release. World:Object stage3 and World/EntityId layout remain deferred. Numeric safety follows NV1; GPU surface unload waits before renderer release. This checkpoint does not close input/content/device P1 obligations.
+
+## Native input acquisition (ADR0019)
+
+Launcher/Private/FoundationHost owns NativeInputAdapter on the native owner
+thread. Windows subclasses the borrowed host window; Android composes public
+native-app-glue callbacks and delegates a thin native entry through public
+RUN_APPLICATION_MAIN. The Forge still owns the window, loop, queue consumption
+and host lifecycle. Detach callbacks before session teardown; no native types or
+IDs enter Application/Runtime/game contracts. The upstream pin is unmodified.
+This is platform adaptation at L4, not a new Core or Runtime dependency.
+
+## Feature010 content source checkpoint (2026-11-01)
+
+AssetSessionService owns bounded CPU demands, scoped delivery and validated
+payloads. EngineRuntime owns its lifecycle and transition/Pump order. Launcher
+injects a bounded read-only worker plus generated project/content/shader metadata.
+AssetCooker is a Windows host tool used for both target platforms, never a runtime
+dependency. RenderCore owns the scoped typed GPU cache over GraphicsRHI; Renderer
+owns declared pipeline/batch submission. World copies opaque mesh/material IDs
+only. ForgeBackend owns native allocation, binding translation, upload/fence
+completion and physical retirement. No built-in project geometry/shader path
+remains. Full P1 acceptance still requires the artifact/device-matched ledger;
+this checkpoint does not open P2 storage, jobs or retention work.

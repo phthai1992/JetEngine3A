@@ -21,7 +21,7 @@ public:
     Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override {}
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
     void OnShutdown() noexcept override {}
 };
 
@@ -53,7 +53,7 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override { viewpoint_ = World::EntityId{}; }
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override { viewpoint_ = World::EntityId{}; }
     void OnShutdown() noexcept override {}
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
         EngineRuntime::ViewpointDesc viewpoint{};

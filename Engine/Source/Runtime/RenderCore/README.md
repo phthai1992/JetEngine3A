@@ -1,45 +1,59 @@
 # RenderCore
 
-- Status: implemented (006-render-scene-boundary, 007-depth-reverse-z)
-- Layer: Engine (L3 -- see [09-runtime-layers.md](../../../../Docs/Architecture/09-runtime-layers.md))
-- Owns: the immutable per-frame render-scene snapshot (`RenderScene`, `RenderItem`, `RenderView`), its only writer (`RenderSceneBuilder`), the item cap (`kMaxItems`), and the view construction helpers (`MakeViewFromWorld`, `MakePerspective`)
-- Allowed dependencies: `Core` (the approved math gateway)
-- Forbidden dependencies: `World`, Framework modules, projects, `GraphicsRHI`, and the reserved gameplay vocabulary -- no actor, pawn, controller, game-mode, or camera concept may enter this module
+RenderCore owns immutable RenderScene/RenderItem/RenderView values, their sole
+writer RenderSceneBuilder, checked view/projection math and GpuContentStore.
+Dependencies are Core, Asset and GraphicsRHI. World, projects and gameplay
+vocabulary are forbidden. Render content carries opaque AssetIds and a scope
+value; no World pointer or resolvable EntityId crosses the snapshot boundary.
 
-RenderCore describes renderable data as values. The snapshot holds no
-pointer, no `EntityId`, and nothing requiring a `World` to interpret
-(ADR-0009); an item's `objectId` is opaque and one-way. That rule is what
-lets the `Render` phase move to another thread later without a contract
-change.
+EngineRuntime owns/refills the snapshot each frame. Begin clears without losing
+capacity. The snapshot has no population cap; allocation failure rejects the
+whole frame. kUploadBatchItems is 128, sized for the common uniform block, and
+Renderer splits all items into independent batches. kMaxItems is a predecessor
+source spelling for that batch size, not a maximum scene population.
 
-**Ownership and validity**: `EngineRuntime` owns one `RenderScene` for the
-whole session and refills it every frame through a stack-lived
-`RenderSceneBuilder`. The snapshot is valid from the start of the `Extract`
-phase until the end of the `Render` phase of the same frame; reading it
-outside that window is a contract violation. `Begin()` clears without
-releasing capacity, so a steady-state frame allocates nothing.
+GpuContentStore manages bounded CPU demands and device-epoch GPU usage records.
+It distinguishes CPU Ready, upload Pending and fence-confirmed Resident. Shader
+keys resolve against generated recipes through the open asset scope; layout,
+version, variant and resource bindings are declared. Scope replacement cancels
+pending work and releases ownership. Backend retirement retains actual submitted
+resources; no World pointer is retained by IO or GPU workers.
 
-**The cap**: `kMaxItems = 128`, sized so the per-frame constant block fits
-Vulkan's guaranteed 16 KiB uniform range (research R2). Overflow is a counted,
-diagnosable outcome -- `DroppedCount()` -- never an overrun and never a failed
-frame.
+TryMakeViewFromWorld and TryMakePerspective implement NV1: unchanged output and
+recoverable InvalidArgument on failure, binary64 affine conditioning with
+rcond > 2^-17, finite 0 < FOV < pi, positive aspect and 0 < near < far. Reverse-Z
+maps near to depth 1 and far to 0. EngineRuntime skips an invalid viewpoint;
+ordinary zero-scale entities remain legal. Identical scalar convention/oracle
+tests compile under Windows SSE and Android ARM64 NEON.
 
-**The maths**: `MakeViewFromWorld` is a full-precision affine inverse, correct
-under non-uniform scale. `MakePerspective` takes the conventional vertical
-field of view and width-over-height aspect and converts to the pinned
-foundation's horizontal-FOV, inverse-aspect form internally (research R1);
-every degenerate input a minimized window can produce returns identity. Both
-are pinned by `ViewMatrixConventionTests` on SSE and NEON alike.
+See ADR0009, ADR0010, ADR0016 and feature010 contracts/resource profile. Runtime
+layers place these render responsibilities in Engine, independently of World
+storage and gameplay policy.
+<!-- module-contract-v1 -->
+## Module ownership
 
-## One half of the depth convention lives here
+RenderCore owns value render data, view mathematics and GPU residency pins independent of a World pointer.
 
-`MakePerspective` produces a **reverse-Z** projection: the near plane maps to
-NDC depth 1 and the far plane to 0, spending float precision at distance where
-a uniform mapping wastes it (ADR-0010). This is one of exactly two places the
-engine's depth convention exists. The other is the compare function and clear
-value in `ForgeBackend/Private`, which no public type can name; the two halves
-must agree or the far item wins every overlap, so each is pinned by its own
-test and neither can flip alone. The pin here is named for what it asserts:
-a point on the near plane projects to NDC depth 1 and one on the far plane
-to 0, asserted through the matrix rather than against the function's own
-output.
+## Module contract
+
+The owning [contract source](Public/GpuContentStore.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+Invalid/singular views reject under NV1. Unsupported uploads, capacity pressure and epoch mismatch are explicit results; loading does not imply residency.
+
+## Module compatibility
+
+InitializeLifetime creates a technical Asset scope held by residency pins. It is separate from a closing game World scope and must drain before Asset/device destruction. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0022-publish-bounded-frame-packets-with-leases.md).
+
+## Publication residency ownership (ADR0022)
+
+GpuContentStore::InitializeLifetime creates a technical Asset scope separate from
+World demand. Renderer/packet pins share the cache. Closing a World cannot revoke
+these scoped CPU requests or invalidate a leased packet's geometry/material uploads.
+The last owner closes that scope and invalidates its GPU handles on the owner
+thread; ADR0015 actual-fence retirement still controls physical destruction.
+Pins must return before the Asset service and graphics device are destroyed.
+RenderScene itself stays value data with no World or backend pointer.

@@ -31,6 +31,20 @@ remains.
 
 ## The committed input sample
 
+`SetTimeDilation` returns a result: NaN/Infinity is rejected without changing
+the previous dilation; finite negative values clamp to zero. Tick rejects invalid
+raw time and non-finite effective scaled delta before committing input, applying
+World transitions, advancing counters or updating game/World time (NV1).
+Pause makes the effective delta zero but still rejects invalid raw time.
+
+Surface unload waits for confirmed GPU completion before releasing the renderer
+pipeline or unloading the graphics surface. A failed wait leaves resources and
+the surface generation intact. Shutdown retains persistent renderer buffers on
+failure; the host must retry `FinalizeShutdown` before destroying the session.
+Destroying a session with unconfirmed GPU completion fails closed via
+`std::terminate`, preventing member teardown from releasing in-flight resources.
+`RenderSurfaceLifecycleTests.cpp` covers ordering and retry paths.
+
 During `FramePhase::Input`, and before any game update of that frame, the
 session **copies** the `Application::InputSnapshot` handed to `Tick` into a
 member it owns, and `GameUpdateContext.input` points at that member rather than
@@ -58,3 +72,88 @@ World is playing, and interpreting it requires nothing from a World.
 The session interprets none of it. `sampleSequence` is carried through
 unchanged, so a frame running on a sample the producer did not refresh presents
 it as exactly the sample it is and never as a newer one.
+
+## Accepted target and implementation status
+
+Implemented in feature010: restricted `ObjectAccess` session values, owner-only
+apply, callback-expiring `ObjectCloseAccess`, domain-scoped object identity,
+wait-before-renderer-unload and NV1 numeric rejection. Closing callbacks receive
+the same capability in transition, failed-open cleanup and shutdown; requests
+drain before the World disappears. Admission closes before shutdown and rejects
+constructor/factory side effects during apply/close. World:Object remains deferred.
+
+Input commitment now copies the complete fixed event/contact snapshot, including
+while simulation is paused. Count violations and an input epoch older than the
+committed epoch reject the tick before commitment, transitions or game delivery.
+The private producer owns normalization; the runtime does not interpret controls
+or advance sample sequences. Native producer/consumer acceptance remains a
+separate feature010 device gate.
+
+For production-source acceptance, an explicitly supplied IGameDiagnosticSink can
+observe game-authored diagnostics synchronously until final shutdown. The host
+keeps it alive longer than the session and logs only selected developer records;
+no callback is queued and neither string pointer is retained. This reuses the
+existing diagnostic seat without enabling desktop filesystem/report storage on
+Android or changing trace retention.
+
+Runtime owns AssetSessionService, initialized before OnInit, and lends scoped
+AssetAccess through game/session/World update contexts. World scopes close
+admission and delivery before close callbacks; cancellation drains before Asset
+or byte-source destruction. Pump applies checked IO completions before game Tick.
+Failed OnInit/open, delayed IO across replacement, scope generations and shutdown
+are exercised by the integrated service tests. Renderer/cache shutdown precedes
+Asset destruction. World storage and parenting remain unchanged.
+
+Authority: Constitution4.0.0 and accepted ADR0012–0018; [migration and PC/Android gates](../../../../specs/010-architecture-remediation/plan.md). Source/tests/owning docs must co-land in each contribution; later audits cannot defer the first contract update.
+
+Read-only extracted/rendered item counts distinguish an empty/loading frame
+from a complete submitted content frame. Automation waits for the latter;
+this does not block the asynchronous service or alter normal gameplay flow.
+
+<!-- module-contract-v1 -->
+## Module ownership
+
+EngineRuntime owns session/World sequencing, phase fences, the64-record private executor and three leased publication slots.
+
+## Module contract
+
+The owning [contract source](Public/EngineRuntime.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+Invalid time leaves committed state unchanged. Scope/revision mismatches discard preparation; full packets report counted backpressure and oversized packets return CapacityExceeded.
+
+## Module compatibility
+
+Preparation workers default to0 and accept only0/1/2. Variable-step time and existing input tick edges remain unchanged. Snapshot/GPU pins drain before teardown. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
+
+## ADR0021-0023 implementation checkpoint
+
+EngineRuntime owns a64-record private executor with at most8 declared memory
+ranges per record and selectable0/1/2 workers (constructor default0). Capture
+and apply stay on the owner. Fence joins every admitted preparation before game
+Tick for Asset and before Extract for World; worker completion order does not
+change apply order. Overlapping writes/read-write ranges serialize in admission
+order. No fixed-step accumulation, input edge replay or worker gameplay callback
+is introduced. Capacity pressure uses bounded owner-thread fallback.
+
+Three private packet slots publish copied RenderScene values with release/acquire
+state transitions and move-only leases. Each packet including metadata/pin costs
+is admitted under8 MiB, with no partial publication. Full slots count backpressure;
+oversized allocation returns CapacityExceeded and discards the acquired graphics
+frame. Initial consume stays on the native owner thread. Returned GPU/cache pins
+are collected by that owner; shutdown refuses while a lease is outstanding.
+Surface/device epoch mismatch discards recording rather than submitting stale
+work. Packet CPU age, byte storage and missed-publication counts are observable.
+
+Residency pins refer to RenderCore-owned cache scopes, independent of a closing
+World. They retain CPU requests/uploads/native-resource ownership until owner
+collection; actual GPU completion still governs native destruction in the backend.
+See feature010/p2-policy-implementation.md for oracles, measurements and limits.
+
+T098 adversarial tests cancel during active fences for0/1/2 workers and run a
+slow consumer thread through1000 packets with forced saturation, out-of-order
+lease return and exact immutable item/frame/surface oracles. Thread joins precede
+final storage/pin assertions. This does not enable a production render thread.

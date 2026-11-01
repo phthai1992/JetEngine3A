@@ -1,0 +1,75 @@
+#include "ProjectContent.h"
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <new>
+#include <thread>
+
+namespace JetEngine::Asset {
+namespace {Core::RuntimeResult Fail(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"Asset.TypedLoad","Load rejected.",Core::RuntimeResultSeverity::Recoverable);}}
+struct LoadedCookedPayload::Storage {
+    std::unique_ptr<std::uint8_t[]> bytes;CookedPayloadView view;std::uint64_t charged=0;ProjectContentStats* stats=nullptr;
+    ~Storage(){if(stats){stats->currentBytes-=charged;}}
+};
+struct ProjectContentLoader::Impl {
+    IAssetByteSource& source;std::uint64_t session;ProjectContentLimits limits;ProjectContentStats stats;
+    std::thread::id owner=std::this_thread::get_id();
+    Impl(IAssetByteSource& bytes,std::uint64_t generation,ProjectContentLimits cfg):source(bytes),session(generation),limits(cfg){}
+};
+LoadedCookedPayload::LoadedCookedPayload()=default;LoadedCookedPayload::~LoadedCookedPayload()=default;
+LoadedCookedPayload::LoadedCookedPayload(LoadedCookedPayload&&) noexcept=default;
+LoadedCookedPayload& LoadedCookedPayload::operator=(LoadedCookedPayload&&) noexcept=default;
+const CookedPayloadView& LoadedCookedPayload::View() const noexcept {static const CookedPayloadView empty;return storage_ ? storage_->view : empty;}
+ProjectContentLoader::ProjectContentLoader(IAssetByteSource& bytes,std::uint64_t session,ProjectContentLimits limits):impl_(std::make_unique<Impl>(bytes,session,limits)){}
+ProjectContentLoader::~ProjectContentLoader()=default;
+ProjectContentStats ProjectContentLoader::Stats() const noexcept {return impl_->stats;}
+Core::RuntimeResult ProjectContentLoader::Load(const CookedFileDesc& file,LoadedCookedPayload& output){
+    auto& self=*impl_;const auto size=file.payload.byteSize;
+    if(!self.session || !IsPortableCookedPath(file.path) || size<96 || !self.limits.readChunkBytes){return Fail(Core::RuntimeResultCode::InvalidArgument);}
+    if(size>self.limits.validation.maxPayloadBytes || size>SIZE_MAX-63-sizeof(LoadedCookedPayload::Storage)){return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+    const auto charged=((size+63)&~std::uint64_t(63))+sizeof(LoadedCookedPayload::Storage);
+    if(charged>self.limits.maxCpuBytes-self.stats.currentBytes){return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+    LoadedCookedPayload candidate;
+    self.stats.currentBytes+=charged;
+    try{candidate.storage_=std::make_unique<LoadedCookedPayload::Storage>();candidate.storage_->bytes=std::make_unique<std::uint8_t[]>(static_cast<std::size_t>(charged-sizeof(LoadedCookedPayload::Storage)));}
+    catch(const std::bad_alloc&){self.stats.currentBytes-=charged;return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+    candidate.storage_->charged=charged;candidate.storage_->stats=&self.stats;
+    self.stats.peakBytes=std::max(self.stats.peakBytes,self.stats.currentBytes);
+    for(std::uint64_t offset=0;offset<size;){
+        const auto count=static_cast<std::uint32_t>(std::min<std::uint64_t>(size-offset,self.limits.readChunkBytes));
+        ByteReadTicket ticket;auto result=self.source.BeginRead({file.path,offset,count,self.session},ticket);if(!result){return result;}
+        ByteReadCompletion completion;
+        for(;;){
+            result=self.source.Poll(ticket,completion);if(!result){(void)self.source.Cancel(ticket);return result;}
+            if(completion.state!=ByteReadState::Pending){break;}std::this_thread::yield();
+        }
+        if(completion.state!=ByteReadState::Ready || completion.bytes.size!=count){
+            (void)self.source.Release(ticket);return completion.result ? Fail(Core::RuntimeResultCode::IoFailure) : completion.result;
+        }
+        std::memcpy(candidate.storage_->bytes.get()+offset,completion.bytes.data,count);
+        result=self.source.Release(ticket);if(!result){return result;}offset+=count;
+    }
+    auto result=ValidateCookedPayload({candidate.storage_->bytes.get(),static_cast<std::size_t>(size)},file.payload,self.limits.validation,candidate.storage_->view);
+    if(!result){return result;}output=std::move(candidate);return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& content,LoadedProjectContent& output){
+    auto& self=*impl_;if(self.owner!=std::this_thread::get_id()){return Fail(Core::RuntimeResultCode::ThreadViolation);}
+    const auto begin=std::chrono::steady_clock::now();LoadedProjectContent candidate;
+    Core::RuntimeResult result=Core::RuntimeResult::Success();
+    for(std::size_t index=0;index<3;++index){
+        if(content.files[index].payload.kind!=static_cast<AssetKind>(index+1)){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+        result=Load(content.files[index],candidate.payloads[index]);if(!result){break;}
+    }
+    if(result){
+        const auto& material=candidate.payloads[2].View();const auto& chunk=material.chunks[0];
+        // The typed decoder already validated the layout/count. A textured
+        // material must name the exact texture selected with this project.
+        if(chunk.length==64 && !std::equal(candidate.payloads[1].View().descriptor.id.bytes.begin(),
+            candidate.payloads[1].View().descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48)){
+            result=Fail(Core::RuntimeResultCode::DataInvalid);
+        }
+    }
+    self.stats.blockingMicroseconds+=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-begin).count());
+    if(!result){return result;}output=std::move(candidate);return Core::RuntimeResult::Success();
+}
+}

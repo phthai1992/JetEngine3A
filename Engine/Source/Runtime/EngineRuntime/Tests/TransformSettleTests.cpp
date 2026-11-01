@@ -77,7 +77,7 @@ public:
         JET_CHECK(world.SetParent(Script().childB, Script().parent));
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override {}
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         World::World* world = context.world;
         JET_CHECK(world != nullptr);

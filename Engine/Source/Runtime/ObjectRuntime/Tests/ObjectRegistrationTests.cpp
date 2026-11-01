@@ -3,6 +3,7 @@
 #include "Object.h"
 
 #include "ObjectTable.h"
+#include "ClassRegistry.h"
 #include "ObjectTestTypes.h"
 #include "TestFramework.h"
 
@@ -15,8 +16,45 @@ using JetEngine::ObjectRuntime::ObjectId;
 using JetEngine::ObjectRuntime::ObjectTable;
 using JetEngine::ObjectRuntime::Tests::CountedObject;
 using JetEngine::ObjectRuntime::Tests::SpawnerObject;
+int gAdmissionFactoryCalls=0;
+JetEngine::ObjectRuntime::Object* AdmissionFactory() {
+    ++gAdmissionFactoryCalls;
+    return new CountedObject;
+}
 
 } // namespace
+
+JET_TEST("Foreign table registration rejects without changing instance identity or counts") {
+    CountedObject external;
+    ObjectTable owner;
+    ObjectTable foreign;
+    const ObjectId id = owner.Control().Register(external);
+    JET_CHECK(id.IsValid());
+    const auto duplicate = foreign.Control().Register(external);
+    const bool rejected = !duplicate.IsValid();
+    // Restore the old implementation's accidental registration before assertions,
+    // so failing-before evidence never leaves a dangling external registration.
+    if (duplicate.IsValid()) { foreign.Control().Unregister(duplicate); }
+    JET_CHECK(rejected);
+    JET_CHECK(external.Id() == id);
+    JET_CHECK(owner.Resolve(id) == &external);
+    JET_CHECK(owner.AliveCount() == 1);
+    JET_CHECK(foreign.AliveCount() == 0);
+    JET_CHECK(owner.Control().Unregister(id));
+}
+
+JET_TEST("Register rejects an instance owned by another table") {
+    ObjectTable owner;
+    ObjectTable foreign;
+    const ObjectId id = owner.Create<CountedObject>();
+    auto* instance = owner.Resolve(id);
+    const auto duplicate = foreign.Control().Register(*instance);
+    const bool rejected = !duplicate.IsValid();
+    if (duplicate.IsValid()) { foreign.Control().Unregister(duplicate); }
+    JET_CHECK(rejected);
+    JET_CHECK(instance->Id() == id);
+    JET_CHECK(foreign.AliveCount() == 0);
+}
 
 // ---------------------------------------------------------------------------
 // US2 -- registered mode: the table names and types what someone else owns.
@@ -32,7 +70,7 @@ JET_TEST("A stack-allocated object registers, resolves, and reports its class (F
     // identity from a table, and this one has not met one yet.
     JET_CHECK(!owned.Id().IsValid());
 
-    const ObjectId id = table.Register(owned);
+    const ObjectId id = table.Control().Register(owned);
     JET_CHECK(id.IsValid());
     JET_CHECK(owned.Id() == id);
     JET_CHECK(table.AliveCount() == 1);
@@ -44,7 +82,7 @@ JET_TEST("A stack-allocated object registers, resolves, and reports its class (F
     JET_CHECK(tally.constructed == 1);
     JET_CHECK(tally.live == 1);
 
-    JET_CHECK(table.Unregister(id));
+    JET_CHECK(table.Control().Unregister(id));
     JET_CHECK(tally.destroyed == 0);
 }
 
@@ -54,10 +92,10 @@ JET_TEST("Unregister takes effect at once, with no flush in between (FR-010)") {
     CountedObject owned;
     owned.Attach(tally, 1);
 
-    const ObjectId id = table.Register(owned);
+    const ObjectId id = table.Control().Register(owned);
     JET_CHECK(table.Resolve(id) != nullptr);
 
-    JET_CHECK(table.Unregister(id));
+    JET_CHECK(table.Control().Unregister(id));
     // Immediately, on the very next resolution -- unlike an owned Destroy,
     // which leaves the object resolvable until the flush. The difference is the
     // whole point: the owner is about to destroy the instance, and a table
@@ -73,7 +111,7 @@ JET_TEST("Unregister takes effect at once, with no flush in between (FR-010)") {
     JET_CHECK(!owned.Id().IsValid());
 
     // A second unregister is a rejection, not a second release.
-    JET_CHECK(!table.Unregister(id));
+    JET_CHECK(!table.Control().Unregister(id));
 }
 
 JET_TEST("Registering the same instance twice returns the invalid identity") {
@@ -82,22 +120,22 @@ JET_TEST("Registering the same instance twice returns the invalid identity") {
     CountedObject owned;
     owned.Attach(tally, 1);
 
-    const ObjectId first = table.Register(owned);
+    const ObjectId first = table.Control().Register(owned);
     JET_CHECK(first.IsValid());
     // One instance, one identity. A second identity for the same instance would
     // let two references to the same object disagree about whether it is alive.
-    const ObjectId second = table.Register(owned);
+    const ObjectId second = table.Control().Register(owned);
     JET_CHECK(!second.IsValid());
     JET_CHECK(table.AliveCount() == 1);
     JET_CHECK(owned.Id() == first);
 
     // After unregistering, the same instance may be registered again -- it is a
     // fresh registration of a live instance, not a duplicate of a standing one.
-    JET_CHECK(table.Unregister(first));
-    const ObjectId third = table.Register(owned);
+    JET_CHECK(table.Control().Unregister(first));
+    const ObjectId third = table.Control().Register(owned);
     JET_CHECK(third.IsValid());
     JET_CHECK(third != first);
-    JET_CHECK(table.Unregister(third));
+    JET_CHECK(table.Control().Unregister(third));
 }
 
 JET_TEST("The correct order -- unregister, then destroy -- leaves the table with nothing "
@@ -108,13 +146,13 @@ JET_TEST("The correct order -- unregister, then destroy -- leaves the table with
     {
         CountedObject owned;
         owned.Attach(tally, 1);
-        id = table.Register(owned);
+        id = table.Control().Register(owned);
         JET_CHECK(table.Resolve(id) != nullptr);
         // The obligation contract C6 places on the caller, in the order it
         // places it: unregister first, and only then let the instance go. The
         // table cannot detect the reverse order, which is exactly why the
         // obligation is stated rather than checked.
-        JET_CHECK(table.Unregister(id));
+        JET_CHECK(table.Control().Unregister(id));
     }
     JET_CHECK(table.Resolve(id) == nullptr);
     JET_CHECK(table.AliveCount() == 0);
@@ -128,7 +166,7 @@ JET_TEST("Destroy rejects a registered identity: the table releases only what it
     CountedObject owned;
     owned.Attach(tally, 1);
 
-    const ObjectId id = table.Register(owned);
+    const ObjectId id = table.Control().Register(owned);
     // Deferred destruction would mean the table destroying an instance it does
     // not own. Unregister is the only release for a registered slot.
     JET_CHECK(!table.Destroy(id));
@@ -137,13 +175,13 @@ JET_TEST("Destroy rejects a registered identity: the table releases only what it
     JET_CHECK(tally.destroyed == 0);
 
     {
-        const ObjectTable::SafePointScope safePoint(table);
-        JET_CHECK(!table.DestroyImmediate(id));
+        auto safePoint = table.Control().OpenApplyScope();
+        JET_CHECK(!table.Control().DestroyImmediate(id));
     }
     JET_CHECK(table.Resolve(id) != nullptr);
     JET_CHECK(tally.destroyed == 0);
 
-    JET_CHECK(table.Unregister(id));
+    JET_CHECK(table.Control().Unregister(id));
 }
 
 // ---------------------------------------------------------------------------
@@ -159,9 +197,9 @@ JET_TEST("DestroyImmediate inside an open safe point destroys at once (FR-011)")
     JET_CHECK(table.AliveCount() == 1);
 
     {
-        const ObjectTable::SafePointScope safePoint(table);
+        auto safePoint = table.Control().OpenApplyScope();
         JET_CHECK(table.SafePointOpen());
-        JET_CHECK(table.DestroyImmediate(id));
+        JET_CHECK(table.Control().DestroyImmediate(id));
         // At once, inside the scope -- no flush, and the identity is rejected
         // from this moment.
         JET_CHECK(table.Resolve(id) == nullptr);
@@ -184,7 +222,7 @@ JET_TEST("DestroyImmediate with no safe point open is rejected (contract C5)") {
     // claimed it, and it refuses rather than corrupting state. Reported rather
     // than asserted, so the rule holds in every configuration and not only
     // where assertions are compiled in.
-    JET_CHECK(!table.DestroyImmediate(id));
+    JET_CHECK(!table.Control().DestroyImmediate(id));
     JET_CHECK(table.Resolve(id) != nullptr);
     JET_CHECK(table.AliveCount() == 1);
     JET_CHECK(tally.destroyed == 0);
@@ -192,13 +230,13 @@ JET_TEST("DestroyImmediate with no safe point open is rejected (contract C5)") {
     // Scopes nest: the rule is "at least one open", so an inner scope closing
     // does not end an outer one.
     {
-        const ObjectTable::SafePointScope outer(table);
+        auto outer = table.Control().OpenApplyScope();
         {
-            const ObjectTable::SafePointScope inner(table);
+            auto inner = table.Control().OpenApplyScope();
             JET_CHECK(table.SafePointOpen());
         }
         JET_CHECK(table.SafePointOpen());
-        JET_CHECK(table.DestroyImmediate(id));
+        JET_CHECK(table.Control().DestroyImmediate(id));
     }
     JET_CHECK(!table.SafePointOpen());
     JET_CHECK(tally.destroyed == 1);
@@ -214,8 +252,8 @@ JET_TEST("DestroyImmediate of an object already pending destruction leaves the f
     JET_CHECK(table.PendingDestroyCount() == 1);
 
     {
-        const ObjectTable::SafePointScope safePoint(table);
-        JET_CHECK(table.DestroyImmediate(id));
+        auto safePoint = table.Control().OpenApplyScope();
+        JET_CHECK(table.Control().DestroyImmediate(id));
     }
     JET_CHECK(table.PendingDestroyCount() == 0);
     JET_CHECK(tally.destroyed == 1);
@@ -224,7 +262,7 @@ JET_TEST("DestroyImmediate of an object already pending destruction leaves the f
     const ObjectId reused = table.Create<CountedObject>();
     Cast<CountedObject>(table.Resolve(reused))->Attach(tally, 2);
     JET_CHECK(reused.index == id.index);
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     JET_CHECK(table.Resolve(reused) != nullptr);
     JET_CHECK(table.AliveCount() == 1);
     JET_CHECK(tally.destroyed == 1);
@@ -246,7 +284,7 @@ JET_TEST("Teardown destroys remaining owned objects in reverse creation order, l
             const ObjectId id = table.Create<CountedObject>();
             Cast<CountedObject>(table.Resolve(id))->Attach(tally, label);
         }
-        const ObjectId registered = table.Register(external);
+        const ObjectId registered = table.Control().Register(external);
         JET_CHECK(registered.IsValid());
 
         // Deliberately no destroy and no flush: this is the leak case, and the
@@ -274,54 +312,87 @@ JET_TEST("Teardown destroys remaining owned objects in reverse creation order, l
     // it, because resolution needs a table to ask. This is the concrete reason
     // contract C6 puts the obligation on the caller: unregister before letting
     // either side go, and neither is left holding a claim on the other.
-    JET_CHECK(external.Id().IsValid());
+    JET_CHECK(!external.Id().IsValid());
 }
 
-JET_TEST("Teardown keeps releasing until no owned slot remains, so an object created by a "
-         "destructor is released by the table rather than by whatever is left") {
-    // Creation from a destructor is supported -- ReleaseSlot clears the slot
-    // before running the destructor precisely so the dying object's own slot
-    // may be reused by something that destructor creates. Teardown is where it
-    // has to keep working: an object that appears while the table is tearing
-    // down has no later moment in which anything could release it.
-    //
-    // **One level deep is not the case that shows the defect, and that is worth
-    // stating.** The slot vector is itself a member, and its own destruction
-    // destroys any `Core::Owned` still sitting in a slot -- so a single
-    // straggler's destructor does run and its allocation is not lost. What is
-    // wrong is *when*: it runs after the teardown body has finished and after
-    // every other member of the table is already gone, which makes any table
-    // call inside that destructor undefined. This test therefore chains, so the
-    // straggler's destructor makes exactly such a call.
-    //
-    // The chain also separates "re-scan once after the loop" from "loop until
-    // nothing owned is left": with a single extra pass, three of the five below
-    // would still be unaccounted for.
-    constexpr int kDepth = 4;
+JET_TEST("Teardown rejects destructor creation before constructing a replacement") {
     CountedObject::Tally tally;
     {
         ObjectTable table;
-        const ObjectId id = table.Create<SpawnerObject>();
-        auto* spawner = Cast<SpawnerObject>(table.Resolve(id));
-        JET_CHECK(spawner != nullptr);
-        spawner->Attach(tally, 1);
-        spawner->SpawnFrom(table, kDepth);
-
-        JET_CHECK(table.AliveCount() == 1);
-        JET_CHECK(tally.constructed == 1);
+        const auto id=table.Create<SpawnerObject>();
+        auto* spawner=Cast<SpawnerObject>(table.Resolve(id));
+        spawner->Attach(tally,1);
+        spawner->SpawnFrom(table,4);
     }
+    JET_CHECK(tally.constructed==1);
+    JET_CHECK(tally.destroyed==1);
+    JET_CHECK(tally.live==0);
+}
 
-    // Five objects existed over the table's life: the one this test created and
-    // the four its teardown produced. Every one of them is destroyed, and every
-    // one of them by the table.
-    JET_CHECK(tally.constructed == kDepth + 1);
-    JET_CHECK(tally.destroyed == kDepth + 1);
-    JET_CHECK(tally.live == 0);
-    // Each spawned object is labelled one higher than its creator, so the
-    // destruction order says the chain ran to its end rather than stopping
-    // somewhere in the middle with the counts happening to agree.
-    JET_CHECK(tally.destructionOrderCount == kDepth + 1);
-    for (int position = 0; position <= kDepth; ++position) {
-        JET_CHECK(tally.destructionOrder[position] == position + 1);
+JET_TEST("Apply and close scopes reject admission before constructor and factory side effects") {
+    struct Effect final : JetEngine::ObjectRuntime::Object {
+        explicit Effect(int& calls) { ++calls; }
+    };
+    ObjectTable table;
+    int calls=0;
+    JetEngine::ObjectRuntime::ClassRegistry registry;
+    const JetEngine::ObjectRuntime::ClassInfo info{"AdmissionProbe",nullptr,sizeof(CountedObject),&AdmissionFactory};
+    JET_CHECK(registry.Register(info));
+    gAdmissionFactoryCalls=0;
+    {
+        auto scope=table.Control().OpenApplyScope();
+        JET_CHECK(scope.IsActive());
+        JET_CHECK(!table.Access().Create<Effect>(calls).IsValid());
+        JET_CHECK(calls==0);
+        JET_CHECK(!table.Access().CreateByName(registry,"AdmissionProbe").IsValid());
+        JET_CHECK(gAdmissionFactoryCalls==0);
+        CountedObject external;
+        JET_CHECK(!table.Control().Register(external).IsValid());
+        auto nested=table.Control().OpenCloseScope();
+        JET_CHECK(!nested.IsActive());
     }
+    JET_CHECK(table.Access().Create<Effect>(calls).IsValid());
+    JET_CHECK(calls==1);
+    table.Control().BeginShutdown();
+    JET_CHECK(!table.Access().Create<Effect>(calls).IsValid());
+    JET_CHECK(calls==1);
+    table.Control().DestroyAll();
+    JET_CHECK(table.AliveCount()==0);
+}
+
+JET_TEST("A close capability cannot release a foreign-store identity or survive expiry") {
+    ObjectTable first;
+    ObjectTable second;
+    const auto a=first.Create<CountedObject>();
+    const auto b=second.Create<CountedObject>();
+    JetEngine::ObjectRuntime::ObjectCloseAccess copy;
+    {
+        auto scope=first.Control().OpenCloseScope();
+        copy=scope.CloseAccess();
+        JET_CHECK(copy.IsActive());
+        JET_CHECK(!copy.DestroyImmediate(b));
+        scope.ExpireCloseAccess();
+        JET_CHECK(!copy.DestroyImmediate(a));
+    }
+    auto later=first.Control().OpenCloseScope();
+    JET_CHECK(!copy.IsActive());
+    JET_CHECK(!copy.DestroyImmediate(a));
+    JET_CHECK(later.CloseAccess().DestroyImmediate(a));
+    JET_CHECK(second.Resolve(b)!=nullptr);
+}
+
+JET_TEST("Owner shutdown clears leftover registration bindings without destroying external memory") {
+    CountedObject external;
+    ObjectTable table;
+    const auto id=table.Control().Register(external);
+    JET_CHECK(id.IsValid());
+    JET_CHECK(table.Control().RegisteredCount()==1);
+    table.Control().BeginShutdown();
+    table.Control().CloseRegistrations();
+    JET_CHECK(table.Control().RegisteredCount()==0);
+    JET_CHECK(table.AliveCount()==0);
+    JET_CHECK(!external.Id().IsValid());
+    JET_CHECK(table.Resolve(id)==nullptr);
+    table.Control().CloseRegistrations();
+    JET_CHECK(table.Control().RegisteredCount()==0);
 }

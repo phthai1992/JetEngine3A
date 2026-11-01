@@ -18,6 +18,9 @@ namespace JetEngine::ObjectRuntime {
 // Production code never reaches these; nothing outside ObjectRuntime/Tests
 // includes this header.
 struct ObjectTableTestAccess final {
+    static std::uint64_t IssueIsolatedDomain(std::atomic<std::uint64_t>& model) noexcept {
+        return ObjectTable::IssueDomain(model);
+    }
     [[nodiscard]] static constexpr std::uint32_t RetirementGeneration() noexcept {
         return ObjectTable::kRetirementGeneration;
     }

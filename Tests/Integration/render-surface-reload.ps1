@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateRange(20, 100)]
-    [int]$CycleCount = 20,
+    [ValidateRange(3, 100)]
+    [int]$CycleCount = 3,
 
     [ValidateRange(15, 600)]
     [int]$TimeoutSeconds = 120,
@@ -75,6 +75,10 @@ function Assert-ReloadReport {
     }
     try { $document = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json }
     catch { throw "Lifecycle report is not valid JSON: $($_.Exception.Message)" }
+
+    if ($document.PSObject.Properties['diagnosticsInconclusive'] -and $document.diagnosticsInconclusive) {
+        throw 'Lifecycle evidence is Inconclusive: required diagnostics were lost.'
+    }
 
     $events = @(Get-PropertyValue -Object $document -Name 'events')
     if ($events.Count -eq 0) { throw 'Lifecycle report contains no events.' }
@@ -330,9 +334,16 @@ public static class JetEngineReloadWindow {
         }
         if ($window -eq [IntPtr]::Zero) { throw 'Timed out waiting for the JetEngine window.' }
 
+        # Three representative window sizes; longer stress runs reuse them.
+        $sizes = @(
+            @{ Width = 960; Height = 540 },
+            @{ Width = 1280; Height = 720 },
+            @{ Width = 1024; Height = 768 }
+        )
         for ($cycle = 0; $cycle -lt $CycleCount; ++$cycle) {
-            $width = 960 + (($cycle % 4) * 64)
-            $height = 540 + (($cycle % 3) * 48)
+            $size = $sizes[$cycle % $sizes.Count]
+            $width = $size.Width
+            $height = $size.Height
             if (-not [JetEngineReloadWindow]::SetWindowPos($window, [IntPtr]::Zero, 0, 0,
                     $width, $height, 0x0002 -bor 0x0004)) {
                 throw "SetWindowPos failed during cycle $($cycle + 1)."

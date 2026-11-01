@@ -1,4 +1,5 @@
 #pragma once
+#include "RenderContent.h"
 
 #include "EntityId.h"
 #include "EntityTransform.h"
@@ -8,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <memory>
+#include <array>
 
 namespace JetEngine::Application {
 struct FrameTime;
@@ -39,6 +42,22 @@ enum class WorldPhase : std::uint8_t {
 class World final {
 public:
     World(WorldId id, WorldGeneration generation) noexcept;
+    // ADR0021: move-only captured placement data; no reference to the live World.
+    class SettlementWork final {
+    public:
+        SettlementWork();~SettlementWork();
+        SettlementWork(SettlementWork&&)noexcept;
+        SettlementWork& operator=(SettlementWork&&)noexcept;
+        struct MemoryRange {std::uintptr_t begin=0;std::size_t size=0;bool write=false;};
+        std::array<MemoryRange,8> Access()const noexcept;
+        SettlementWork(const SettlementWork&)=delete;
+        SettlementWork& operator=(const SettlementWork&)=delete;
+    private:friend class World;struct Data;std::unique_ptr<Data> data_;
+    };
+    Core::RuntimeResult CaptureSettlement(SettlementWork&);
+    static void Prepare(SettlementWork&);
+    Core::RuntimeResult ApplySettlement(SettlementWork&);
+
 
     [[nodiscard]] WorldId Id() const noexcept { return id_; }
     [[nodiscard]] WorldGeneration Generation() const noexcept { return generation_; }
@@ -90,6 +109,7 @@ public:
     // foreign identity on the same terms as every other operation, mutating
     // and observing nothing for a rejected identity.
     bool SetDrawable(EntityId id, bool drawable);
+    bool SetRenderContent(EntityId id,RenderCore::RenderContent content);
     [[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
 
     // World placement -----------------------------------------------------
@@ -108,8 +128,8 @@ public:
     // property of the type rather than a promise in a document (ADR-0009,
     // layer rule 09: L5 pushes down into L3).
     //
-    // Entities past the builder's cap append nothing; the builder counts
-    // them, so the drop is observable rather than silent. World names no
+    // The snapshot has no population cap. Allocation failure is observable
+    // and rejects the whole frame at the runtime boundary. World names no
     // view and no viewpoint: it fills items only. The identifier is one-way
     // by contract -- nothing may resolve an item back to an EntityId.
     void ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const;
@@ -123,7 +143,7 @@ public:
 private:
     friend class EngineRuntime::WorldContext;
     // Test-only access point to the engine-only lifecycle operations below,
-    // used exclusively by World/Tests/WorldLifetimeTests.cpp. Production code
+    // used by the World test suite and standalone benchmark. Production code
     // must go through WorldContext.
     friend struct WorldTestAccess;
 
@@ -161,14 +181,13 @@ private:
     [[nodiscard]] auto FindAliveSlot(EntityId id) noexcept -> EntitySlot*;
     [[nodiscard]] auto FindAliveSlot(EntityId id) const noexcept -> const EntitySlot*;
 
-    // UpdateTransforms passes. `state` and `visited` are per-call memoization
-    // buffers indexed by slot; both recursions terminate because SetParent
-    // keeps the parent graph acyclic.
     enum class DirtyState : std::uint8_t { Unresolved, Clean, Dirty };
-    bool ResolveEffectiveDirty(std::uint32_t index, std::vector<DirtyState>& state) const;
-    void RecomputeWorldMatrix(std::uint32_t index, const std::vector<DirtyState>& state,
-                              std::vector<bool>& visited);
+    std::vector<DirtyState> transformState_;
+    std::vector<std::uint32_t> transformPath_;
 
+    void Touch()noexcept{if(revision_!=UINT64_MAX)++revision_;}
+    std::uint64_t revision_=1;
+    bool settlementInFlight_=false;
     WorldId id_;
     WorldGeneration generation_;
     WorldPhase phase_ = WorldPhase::Created;
@@ -177,8 +196,12 @@ private:
     // by every operation. Asserted non-zero by the constructor.
     std::uint32_t worldTag_ = 0;
     std::vector<EntitySlot> slots_;
+    std::vector<std::uint32_t> activeIndices_;
+    std::vector<std::uint32_t> drawableIndices_;
     std::vector<std::uint32_t> freeList_;
     std::vector<std::uint32_t> pendingDestroy_;
+    struct DrawContentRecord final {std::uint32_t generation=0;RenderCore::RenderContent content{};};
+    std::vector<DrawContentRecord> renderContent_;
 };
 
 } // namespace JetEngine::World

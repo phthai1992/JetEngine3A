@@ -13,11 +13,23 @@
 
 namespace {
 
-using JetEngine::RenderCore::MakePerspective;
-using JetEngine::RenderCore::MakeViewFromWorld;
+using JetEngine::RenderCore::TryMakePerspective;
+using JetEngine::RenderCore::TryMakeViewFromWorld;
 namespace Math = JetEngine::Math;
 
 constexpr float kEpsilon = 1e-5f;
+
+Math::Mat4 MakePerspective(float fov, float aspect, float nearPlane, float farPlane) {
+    auto output = Math::Mat4::identity();
+    JET_CHECK(TryMakePerspective(fov, aspect, nearPlane, farPlane, output));
+    return output;
+}
+
+Math::Mat4 MakeViewFromWorld(const Math::Mat4& placement) {
+    auto output = Math::Mat4::identity();
+    JET_CHECK(TryMakeViewFromWorld(placement, output));
+    return output;
+}
 
 void CheckScalar(float actual, float expected) {
     JET_CHECK(std::fabs(actual - expected) <= kEpsilon);
@@ -132,30 +144,67 @@ JET_TEST("The near plane projects to NDC depth 1 and the far plane to 0") {
     CheckScalar(farClip.getZ() / farClip.getW(), 0.0f);
 }
 
-JET_TEST("A non-positive field of view returns identity, not a plausible wrong matrix") {
-    CheckMatrixIsIdentity(MakePerspective(0.0f, 16.0f / 9.0f, 0.1f, 100.0f));
-    CheckMatrixIsIdentity(MakePerspective(-1.0f, 16.0f / 9.0f, 0.1f, 100.0f));
-    CheckMatrixIsIdentity(
-        MakePerspective(std::numeric_limits<float>::quiet_NaN(), 16.0f / 9.0f, 0.1f, 100.0f));
+JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const float cases[][4] = {
+        {0,1,0.1f,100}, {-1,1,0.1f,100}, {3.14159274f,1,0.1f,100},
+        {4,1,0.1f,100}, {nan,1,0.1f,100}, {inf,1,0.1f,100},
+        {1,0,0.1f,100}, {1,-1,0.1f,100}, {1,nan,0.1f,100}, {1,inf,0.1f,100},
+        {1,1,0,100}, {1,1,-1,100}, {1,1,1,1}, {1,1,100,1},
+        {1,1,nan,100}, {1,1,inf,100}, {1,1,0.1f,nan}, {1,1,0.1f,inf}
+    };
+    const auto sentinel = Math::Mat4::translation(Math::Vec3(7,8,9));
+    for (const auto& values : cases) {
+        auto output = sentinel;
+        const auto result = TryMakePerspective(values[0], values[1], values[2], values[3], output);
+        JET_CHECK(!result);
+        JET_CHECK(result.Code() == JetEngine::Core::RuntimeResultCode::InvalidArgument);
+        CheckMatricesMatch(output, sentinel);
+    }
 }
 
-JET_TEST("An inverted or degenerate depth range returns identity") {
-    CheckMatrixIsIdentity(MakePerspective(1.0f, 16.0f / 9.0f, 100.0f, 0.1f));
-    CheckMatrixIsIdentity(MakePerspective(1.0f, 16.0f / 9.0f, 1.0f, 1.0f));
-    CheckMatrixIsIdentity(
-        MakePerspective(1.0f, 16.0f / 9.0f, std::numeric_limits<float>::quiet_NaN(), 100.0f));
+JET_TEST("NV1 affine view rejects singular non-affine and non-finite inputs unchanged") {
+    const auto sentinel = Math::Mat4::translation(Math::Vec3(7,8,9));
+    for (int kind = 0; kind < 5; ++kind) {
+        auto input = Math::Mat4::identity();
+        if (kind == 0) { input.setElem(0,0,0.0f); }
+        if (kind == 1) { input.setElem(0,3,2e-6f); }
+        if (kind == 2) { input.setElem(3,1,std::numeric_limits<float>::quiet_NaN()); }
+        if (kind == 3) { input.setElem(1,1,std::numeric_limits<float>::infinity()); }
+        if (kind == 4) {
+            input = Math::Mat4::scale(Math::Vec3(1e-20f,1e-20f,1e-20f));
+            input.setElem(3,0,1e30f); // inverse translation overflows float32
+        }
+        auto output = sentinel;
+        JET_CHECK(!TryMakeViewFromWorld(input, output));
+        CheckMatricesMatch(output, sentinel);
+    }
 }
 
-JET_TEST("A zero-sized view extent returns identity in every form a minimized window produces") {
-    // Zero width: aspect divides to 0.
-    CheckMatrixIsIdentity(MakePerspective(1.0f, 0.0f, 0.1f, 100.0f));
-    // Zero height: aspect divides to infinity -- finite-ness, not sign, is
-    // what catches this.
-    CheckMatrixIsIdentity(
-        MakePerspective(1.0f, std::numeric_limits<float>::infinity(), 0.1f, 100.0f));
-    // Zero-by-zero: 0/0 is NaN, which no sign check catches either.
-    CheckMatrixIsIdentity(
-        MakePerspective(1.0f, std::numeric_limits<float>::quiet_NaN(), 0.1f, 100.0f));
-    // Negative aspect cannot arise from an extent, but reject it anyway.
-    CheckMatrixIsIdentity(MakePerspective(1.0f, -1.0f, 0.1f, 100.0f));
+JET_TEST("NV1 rcond exact boundary and uniform scales follow the binary64 oracle") {
+    for (int exponent : {-20, 20}) {
+        const float scale = std::ldexp(1.0f, exponent);
+        const auto view = MakeViewFromWorld(Math::Mat4::scale(Math::Vec3(scale,scale,scale)));
+        for (int axis = 0; axis < 3; ++axis) {
+            const float expected = std::ldexp(1.0f, -exponent);
+            JET_CHECK(std::fabs(static_cast<float>(view.getElem(axis,axis)) - expected) <=
+                      1e-6f + 2e-5f * std::fabs(expected));
+        }
+    }
+    for (int exponent : {-16,-17,-18}) {
+        auto output = Math::Mat4::identity();
+        const auto input = Math::Mat4::scale(Math::Vec3(1,1,std::ldexp(1.0f,exponent)));
+        const auto result = TryMakeViewFromWorld(input, output);
+        JET_CHECK(result.Succeeded() == (exponent == -16));
+    }
+    const auto large = Math::Mat4::translation(Math::Vec3(1e30f,-1e30f,1e30f));
+    const auto view = MakeViewFromWorld(large);
+    JET_CHECK(static_cast<float>(view.getElem(3,0)) == -1e30f);
+}
+
+JET_TEST("NV1 projection avoids intermediate overflow for finite representable output") {
+    const auto projection = MakePerspective(1.0f, 1.0f, 1e20f, 2e20f);
+    JET_CHECK(std::isfinite(static_cast<float>(projection.getElem(3,2))));
+    JET_CHECK(std::fabs(static_cast<float>(projection.getElem(3,2)) / 2e20f - 1.0f) < 2e-5f);
 }

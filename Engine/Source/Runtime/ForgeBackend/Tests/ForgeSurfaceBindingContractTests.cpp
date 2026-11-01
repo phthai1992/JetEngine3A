@@ -60,7 +60,7 @@ JET_TEST("Forge surface adapters reject a non-Forge backend") {
 }
 
 JET_TEST("Forge surface adapters preserve unbound state after failures") {
-    auto forge = ForgeBackend::CreateForgeGraphicsDevice();
+    auto forge = ForgeBackend::CreateForgeGraphicsDevice(1);
     JET_CHECK(forge != nullptr);
 
     const auto zero = ForgeBackend::BindForgeApplicationWindow(*forge, 0);

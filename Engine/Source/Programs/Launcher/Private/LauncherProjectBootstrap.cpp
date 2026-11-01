@@ -1,6 +1,9 @@
 #include "LauncherProjectBootstrap.h"
 
-#include "SandboxGameInstance.h"
+#if !defined(JETENGINE_PROJECT_COMPOSITION)
+#error Generated project composition is required.
+#endif
+#include "JetEngineProjectSelection.h"
 
 #if JETENGINE_ENABLE_AUTOMATION
 #include <cstring>
@@ -28,15 +31,15 @@ LauncherProjectBootstrap BuildLauncherProjectBootstrap(int argc, const char* con
     (void)argv;
 #endif
     Application::ApplicationLaunchDesc launch;
-    launch.windowTitle = "JetEngine Sandbox";
+    launch.windowTitle=SelectedProjectTitle();
     launch.clientWidth = 1280;
     launch.clientHeight = 720;
+    LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
+    result.resourceProfileHash=SelectedResourceProfileHash();
 #if JETENGINE_ENABLE_AUTOMATION
-    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameInstance,
-                                    AutomationOptions{automation, capture, failure, reset}};
-#else
-    return LauncherProjectBootstrap{launch, &Sandbox::CreateSandboxGameInstance};
+    result.automation=AutomationOptions{automation,capture,failure,reset};
 #endif
+    return result;
 }
 
 } // namespace JetEngine::Launcher::Private

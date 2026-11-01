@@ -150,3 +150,60 @@ reference into it: every read returns a copy through an out-parameter, every
 identity is a value. `Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp`
 asserts this at compile time. All operations have frame-thread affinity per the
 engine's single-threaded policy; none blocks or dispatches.
+
+## Accepted target and implementation status
+
+The entity container remains slot-based and WorldContext-owned. ObjectId domain migration does not turn World into an Object or widen EntityId. Accepted content extraction changes are separate tasks from World storage/parenting optimization; this P1 checkpoint leaves storage optimization to the P2 contribution below.
+
+SetRenderContent stores opaque mesh/material AssetIds in generation-tagged
+render-only records. Extraction copies those values and world transforms into
+the complete snapshot, without a population cap or a World pointer. Unmarking
+or releasing an entity clears its render content. This adds no asset IO, GPU
+ownership, material interpretation or gameplay vocabulary to World.
+
+Authority: Constitution4.0.0 and accepted ADR0012–0018; [migration and PC/Android gates](../../../../specs/010-architecture-remediation/plan.md). Source/tests/owning docs must co-land in each contribution; later audits cannot defer the first contract update.
+
+## P2 measured storage contribution
+
+Settlement retains dirty-state scratch and an iterative ancestor path. Active
+and drawable indices stay sorted by slot, preserving extraction order. Batch
+release detaches children in one active scan, then prunes both lists once.
+Survivors keep local placement. Saturated generations retire permanently.
+No public borrow, identity layout, extraction API or threading contract changes.
+Sorted membership edits can move indices. Scratch and slots retain high-water
+capacity until World destruction; sparse iteration does not reclaim dead slots.
+WorldScaleBenchmark has a separate main/global allocation instrumentation and
+must not be linked into the normal unit-test runner. It is catalogued on both
+platforms. See specs/010-architecture-remediation/p2-world-measurements.md.
+
+<!-- module-contract-v1 -->
+## Module ownership
+
+World owns entity slots, placement hierarchy, drawable selection and captured settlement data; gameplay vocabulary stays above World.
+
+## Module contract
+
+The owning [contract source](Public/World.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+Invalid EntityId operations reject. Stale settlement apply returns Cancelled; capture admission returns CapacityExceeded without partial publication.
+
+## Module compatibility
+
+EntityId remains12 bytes and public reads copy out. Captured work is move-only, compact over live rows and bounded to4 MiB; no ECS or World:Object stage3 is introduced. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
+
+## Captured settlement (ADR0021)
+
+CaptureSettlement creates one move-only, at-most4 MiB private snapshot over live
+rows. Parent references become indices into that compact capture, so sparse
+high-water slots and unrelated render content are not copied. Prepare runs only
+on these owned placement/visibility values and uses pre-reserved iterative scratch.
+ApplySettlement checks World identity/generation/revision on the owner before
+copying dirty results and replacing the sorted drawable selection. Mutation after
+capture returns Cancelled without applying the stale result. Capture admission
+failure permits the sequencer to retain the existing owner-thread settle path.
+Every admitted work must be fenced before apply, replacement or destruction.
+This adds no general component model or World:Object inheritance.

@@ -16,6 +16,12 @@ enum class RuntimeResultCode {
     GameFailure,
     ThreadViolation,
     InjectedFailure,
+    Unsupported,
+    Cancelled,
+    NotFound,
+    IoFailure,
+    DataInvalid,
+    CapacityExceeded,
 };
 
 // Set by the operation that fails, never derived from the code -- the same

@@ -393,3 +393,26 @@ JET_TEST("Updating transforms on an empty or already-clean world is a no-op") {
 }
 
 } // namespace
+
+JET_TEST("Deep reverse-slot hierarchy settles iteratively and batch release detaches survivors") {
+    JetEngine::World::World world(JetEngine::World::WorldId{45}, 1);
+    std::vector<JetEngine::World::EntityId> ids;
+    for (unsigned i=0;i<4096;++i) ids.push_back(world.CreateEntity());
+    auto local=Math::Transform::identity(); local.translation=Math::Vec3(1,0,0);
+    for (unsigned i=0;i<ids.size();++i) {
+        JET_CHECK(world.SetLocalTransform(ids[i],local));
+        if (i+1<ids.size()) JET_CHECK(world.SetParent(ids[i],ids[i+1]));
+    }
+    world.UpdateTransforms();
+    auto matrix=Math::Mat4::identity();
+    JET_CHECK(world.GetWorldMatrix(ids[0],matrix));
+    JET_CHECK(std::abs(float(matrix.getCol3().getX())-4096.f)<0.01f);
+    for (unsigned i=1;i<ids.size();i+=2) JET_CHECK(world.DestroyEntity(ids[i]));
+    JetEngine::World::WorldTestAccess::FlushPendingRelease(world);
+    world.UpdateTransforms();
+    JET_CHECK(world.AliveEntityCount()==2048);
+    for (unsigned i=0;i<ids.size();i+=2) {
+        JET_CHECK(world.GetWorldMatrix(ids[i],matrix));
+        JET_CHECK(std::abs(float(matrix.getCol3().getX())-1.f)<0.01f);
+    }
+}

@@ -61,9 +61,9 @@ JET_TEST("A rejected resolution observes nothing and mutates nothing (FR-003)") 
     // The invalid identity: rejected before any storage is touched.
     JET_CHECK(table.Resolve(ObjectId{}) == nullptr);
     // Out of range: rejected at the index check, which is first.
-    JET_CHECK((table.Resolve(ObjectId{9999, 1}) == nullptr));
+    JET_CHECK((table.Resolve(ObjectId{live.domain, 9999, 1}) == nullptr));
     // In range, live slot, wrong occupancy: rejected at the generation check.
-    JET_CHECK((table.Resolve(ObjectId{live.index, live.generation + 1}) == nullptr));
+    JET_CHECK((table.Resolve(ObjectId{live.domain, live.index, live.generation + 1}) == nullptr));
 
     // Nothing above changed a count, and the live object is untouched.
     JET_CHECK(table.AliveCount() == aliveBefore);
@@ -79,7 +79,7 @@ JET_TEST("A released identity resolves to nothing") {
 
     const ObjectId id = CreateCounted(table, tally, 1);
     JET_CHECK(table.Destroy(id));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
 
     JET_CHECK(table.Resolve(id) == nullptr);
     JET_CHECK(table.AliveCount() == 0);
@@ -120,7 +120,7 @@ JET_TEST("An identity issued by one table does not resolve against another (FR-0
     const ObjectId secondSecond = CreateCounted(second, secondTally, 3);
     JET_CHECK(second.Destroy(secondFirst));
     JET_CHECK(second.Destroy(secondSecond));
-    second.FlushPendingDestroy();
+    second.Control().FlushPendingDestroy();
     const ObjectId fromSecond = CreateCounted(second, secondTally, 4);
 
     JET_CHECK(second.Resolve(fromFirst) == nullptr);
@@ -136,7 +136,7 @@ JET_TEST("An identity issued by one table does not resolve against another (FR-0
 
     // Destroying in one table leaves the other's count alone.
     JET_CHECK(first.Destroy(fromFirst));
-    first.FlushPendingDestroy();
+    first.Control().FlushPendingDestroy();
     JET_CHECK(first.AliveCount() == 0);
     JET_CHECK(second.AliveCount() == 1);
 }
@@ -169,7 +169,7 @@ JET_TEST("Slot reuse permanently rejects every identity of every earlier occupan
 
         retired.push_back(id);
         JET_CHECK(table.Destroy(id));
-        table.FlushPendingDestroy();
+        table.Control().FlushPendingDestroy();
         JET_CHECK(table.Resolve(id) == nullptr);
     }
 
@@ -192,7 +192,7 @@ JET_TEST("Destroying an invalid, released, or foreign identity reports failure a
     const ObjectId live = CreateCounted(table, tally, 1);
     const ObjectId released = CreateCounted(table, tally, 2);
     JET_CHECK(table.Destroy(released));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
 
     const std::size_t aliveBefore = table.AliveCount();
     const std::size_t pendingBefore = table.PendingDestroyCount();
@@ -200,7 +200,7 @@ JET_TEST("Destroying an invalid, released, or foreign identity reports failure a
 
     JET_CHECK(!table.Destroy(ObjectId{}));
     JET_CHECK(!table.Destroy(released));
-    JET_CHECK((!table.Destroy(ObjectId{9999, 1})));
+    JET_CHECK((!table.Destroy(ObjectId{live.domain, 9999, 1})));
 
     // An identity from a second table, naming a slot index this table has
     // never appended. See the cross-table test above for why the guarantee is
@@ -216,7 +216,7 @@ JET_TEST("Destroying an invalid, released, or foreign identity reports failure a
     JET_CHECK(other.Destroy(otherFirst));
     JET_CHECK(other.Destroy(otherSecond));
     JET_CHECK(other.Destroy(foreign));
-    other.FlushPendingDestroy();
+    other.Control().FlushPendingDestroy();
 
     JET_CHECK(table.AliveCount() == aliveBefore);
     JET_CHECK(table.PendingDestroyCount() == pendingBefore);
@@ -235,7 +235,7 @@ JET_TEST("A slot whose occupancy counter saturates is retired, never reused (res
     const ObjectId first = CreateCounted(table, tally, 1);
     JET_CHECK(first.index == 0);
     JET_CHECK(table.Destroy(first));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     JET_CHECK(ObjectTableTestAccess::FreeSlotCount(table) == 1);
 
     ObjectTableTestAccess::ForceSlotGeneration(table, 0,
@@ -245,7 +245,7 @@ JET_TEST("A slot whose occupancy counter saturates is retired, never reused (res
     JET_CHECK(saturated.generation == ObjectTableTestAccess::RetirementGeneration());
 
     JET_CHECK(table.Destroy(saturated));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     // Retired: the slot did not go back on the free list, so its index can
     // never be issued again and its identity can never be revalidated.
     JET_CHECK(ObjectTableTestAccess::FreeSlotCount(table) == 0);
@@ -257,7 +257,7 @@ JET_TEST("A slot whose occupancy counter saturates is retired, never reused (res
     JET_CHECK(ObjectTableTestAccess::SlotCount(table) == 2);
 
     JET_CHECK(table.Destroy(afterRetirement));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     JET_CHECK(table.AliveCount() == 0);
     JET_CHECK(tally.live == 0);
 }
@@ -283,7 +283,7 @@ JET_TEST("Destruction is a request: the object stays alive and resolvable until 
     JET_CHECK(tally.live == 1);
     JET_CHECK(tally.destroyed == 0);
 
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
 
     JET_CHECK(table.Resolve(id) == nullptr);
     JET_CHECK(table.AliveCount() == 0);
@@ -305,7 +305,7 @@ JET_TEST("A repeated destruction request reports success, queues once, and destr
     JET_CHECK(table.Destroy(id));
     JET_CHECK(table.PendingDestroyCount() == 1);
 
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
     // The destructor counter is what proves it, not the count: a slot queued
     // three times would have been released three times.
     JET_CHECK(tally.destroyed == 1);
@@ -331,7 +331,7 @@ JET_TEST("An object whose destructor destroys another leaves both gone after a s
     // that is already running, because the walk is by index and re-reads the
     // queue length -- a range-for would have missed it and left the target
     // alive for another frame.
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
 
     JET_CHECK(table.Resolve(destroyer) == nullptr);
     JET_CHECK(table.Resolve(target) == nullptr);
@@ -359,7 +359,7 @@ JET_TEST("A destructor-issued request is serviced even when it is chained severa
     JET_CHECK(table.AliveCount() == kChainLength);
 
     JET_CHECK(table.Destroy(ids[0]));
-    table.FlushPendingDestroy();
+    table.Control().FlushPendingDestroy();
 
     JET_CHECK(table.AliveCount() == 0);
     JET_CHECK(table.PendingDestroyCount() == 0);

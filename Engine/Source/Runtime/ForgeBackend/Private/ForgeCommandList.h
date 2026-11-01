@@ -7,6 +7,7 @@ struct Cmd;
 struct RenderTarget;
 
 namespace JetEngine::ForgeBackend::Private {
+class ForgeBindingRegistry;
 
 class ForgeCommandList final : public GraphicsRHI::ICommandList {
 public:
@@ -23,6 +24,8 @@ public:
                RenderTarget* depthTarget, GraphicsRHI::RenderTargetHandle depthHandle,
                std::uint32_t width, std::uint32_t height, std::uint32_t frameIndex) noexcept;
     void End() noexcept;
+    const Core::RuntimeResult& ValidationResult() const noexcept{return validation_;}
+    void SetBindingRegistry(ForgeBindingRegistry* bindings) noexcept{bindings_=bindings;}
 
     void SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget) override;
     void ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
@@ -34,6 +37,9 @@ public:
     void BindConstantBuffer(GraphicsRHI::BufferHandle buffer) override;
     void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex,
               std::uint32_t instanceCount) override;
+    Core::RuntimeResult BindIndexBuffer(GraphicsRHI::BufferHandle,GraphicsRHI::IndexFormat,std::uint64_t)override;
+    Core::RuntimeResult BindBindingSet(GraphicsRHI::BindingSetHandle)override;
+    Core::RuntimeResult DrawIndexed(std::uint32_t,std::uint32_t,std::int32_t,std::uint32_t)override;
 
 private:
     ForgeResourceRegistry* resources_;
@@ -45,6 +51,12 @@ private:
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     std::uint32_t frameIndex_ = 0;
+    Core::RuntimeResult validation_=Core::RuntimeResult::Success();
+    ForgeBindingRegistry* bindings_=nullptr;
+    GpuUseId pipelineLayout_{};
+    std::uint64_t vertexCount_=0,indexCount_=0;
+    std::uint32_t pipelineStride_=0,vertexStride_=0;
+    bool pipelineBound_=false,setBound_=false,indexBound_=false;
 };
 
 } // namespace JetEngine::ForgeBackend::Private

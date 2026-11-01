@@ -1,0 +1,46 @@
+@{
+    SchemaVersion = 1
+    Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
+    FixtureChecks = @(
+        @{ Id='P2LiveEvidence'; Script='Tests/Validation/test-p2-live-evidence.ps1'; Arguments=@() }
+        @{ Id='ModuleDocumentation'; Script='Tests/Validation/export-module-views.ps1'; Arguments=@('-RunFixtureTests') }
+        @{ Id='Foundation'; Script='Tests/Architecture/verify-foundation-boundary.ps1'; Arguments=@('-RequireProductionEntry','-RunFixtureTests') }
+        @{ Id='Vocabulary'; Script='Tests/Architecture/verify-world-vocabulary.ps1'; Arguments=@('-RunFixtureTests') }
+        @{ Id='Governance'; Script='Tests/Architecture/verify-forge-math-governance.ps1'; Arguments=@() }
+        @{ Id='GeneratedOutput'; Script='Tests/Architecture/verify-generated-output.ps1'; Arguments=@() }
+        @{ Id='ModuleDependencies'; Script='Tests/Architecture/verify-module-dependencies.ps1'; Arguments=@('-RunFixtureTests') }
+        @{ Id='EvidenceProtocol'; Script='Tests/Validation/test-evidence.ps1'; Arguments=@() }
+        @{ Id='CookedFixtures'; Script='Tests/Content/test-cooked-fixtures.ps1'; Arguments=@() }
+        @{ Id='AndroidGpuPreset'; Script='Tests/Integration/android-graphics-preset.ps1'; Arguments=@(); Platforms=@('Android') }
+        @{ Id='AndroidPrerequisites'; Script='Tests/Integration/android-prerequisite-validation.ps1'; Arguments=@(); Platforms=@('Android') }
+        @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
+    )
+    Suites = @(
+        @{ Id='ObjectRuntimeTests'; Owner='ObjectRuntime'; Windows='ObjectRuntimeTests'; Android='ObjectRuntimeTests'; Kind='Tests' }
+        @{ Id='WorldTests'; Owner='World'; Windows='WorldTests'; Android='JetEngineWorldTests'; Kind='Tests' }
+        @{ Id='RenderCoreTests'; Owner='RenderCore'; Windows='RenderCoreTests'; Android='RenderCoreTests'; Kind='Tests' }
+        @{ Id='RendererTests'; Owner='Renderer'; Windows='RendererTests'; Android='RendererTests'; Kind='Tests' }
+        @{ Id='RuntimeTests'; Owner='EngineRuntime'; Windows='JetEngineRuntimeTests'; Android='JetEngineRuntimeTests'; Kind='Tests' }
+        @{ Id='CombinedTests'; Owner='EngineRuntime'; Windows='JetEngineTests'; Android='JetEngineTests'; Kind='Tests' }
+        @{ Id='HeadlessHostTests'; Owner='EngineRuntime'; Windows='HeadlessHostTests'; Android='HeadlessHostTests'; Kind='Tests' }
+        @{ Id='FoundationHostTests'; Owner='Launcher'; Windows='FoundationHostTests'; Android='FoundationHostTests'; Kind='Tests' }
+        @{ Id='ForgeBackendTests'; Owner='ForgeBackend'; Windows='ForgeBackendTests'; Kind='Tests'; AndroidNotApplicable='Native backend test target uses Windows foundation linkage; actual Android backend is covered by APK lifecycle checks.' }
+        @{ Id='CoreMathTests'; Owner='Core'; Android='JetEngineCoreMathTests'; Kind='Tests'; WindowsNotApplicable='The same math sources execute inside CombinedTests on Windows.' }
+        @{ Id='PublicContract'; Owner='Sandbox'; Windows='SandboxPublicContractCompile'; Android='SandboxPublicContractCompile'; Kind='Compile' }
+        @{ Id='AssetFormatTests'; Owner='Asset'; Windows='AssetFormatTests'; Android='AssetFormatTests'; Kind='Tests' }
+        @{ Id='ForgeRetirementTests'; Owner='ForgeBackend'; Windows='ForgeRetirementTests'; Android='ForgeRetirementTests'; Kind='Tests' }
+    )
+    P1RequiredLegs = @(
+        @{ Id='US1.NativeInventory'; State='Implemented' }
+        @{ Id='US1.CompilerIncludes'; State='Implemented' }
+        @{ Id='US2.NumericAndGpu'; State='ExternalEvidence' }
+        @{ Id='US3.ObjectAuthorityAndDomain'; State='ExternalEvidence' }
+        @{ Id='US4.ProductionEvents'; State='ExternalEvidence' }
+        @{ Id='US5.TwoProjectContent'; State='ExternalEvidence' }
+    )
+    P2RequiredLegs = @(
+        'World.Curves','Scheduling.RaceOracles','Publication.Leases',
+        'Diagnostics.Retention','Native.Parity','Live.Windows','Live.Android',
+        'Lifecycle.Windows','Lifecycle.Android','Maintenance.Views'
+    )
+}

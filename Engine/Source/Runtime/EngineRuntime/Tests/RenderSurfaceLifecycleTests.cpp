@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -53,7 +54,7 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&) noexcept override {}
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
 
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         gGameObservation->tickIndices.push_back(context.time.tickIndex);
@@ -87,6 +88,12 @@ public:
     Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
     Core::RuntimeResult WaitIdle() override {
         ++waitIdleCalls;
+        teardownLog.push_back("WaitIdle");
+        if (failWait) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GraphicsFailure,
+                                                "WaitIdle", "Injected wait failure");
+        }
+        inFlight = false;
         return Core::RuntimeResult::Success();
     }
     void Shutdown() noexcept override { teardownLog.push_back("DeviceShutdown"); }
@@ -112,6 +119,7 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {
+        if (inFlight) { releasedInFlight = true; }
         teardownLog.push_back("DestroyBuffer");
     }
     Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
@@ -126,6 +134,7 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {
+        if (inFlight) { releasedInFlight = true; }
         teardownLog.push_back("DestroyPipeline");
     }
 
@@ -147,6 +156,7 @@ public:
 
     Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
         ++submitCalls;
+        inFlight = true;
         frame.Invalidate();
         return Core::RuntimeResult::Success();
     }
@@ -156,6 +166,9 @@ public:
     }
 
     NoopCommandList commandList;
+    bool failWait = false;
+    bool inFlight = false;
+    bool releasedInFlight = false;
     std::uint64_t activeSurfaceGeneration = 0;
     // Non-zero: the next acquired frame lease reports this generation instead
     // of the loaded one, modelling a surface replaced between Extract and
@@ -178,6 +191,90 @@ public:
 GraphicsRHI::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
                                        std::uint64_t generation) {
     return {width, height, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+}
+
+JET_TEST("Submitted pipelines remain alive until resize wait confirms completion") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 101);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(640, 480, 1)));
+    JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+    JET_CHECK(!graphics.releasedInFlight);
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Failed resize and shutdown waits retain resources for a successful retry") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 102);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(640, 480, 1)));
+    JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    graphics.failWait = true;
+    JET_CHECK(!runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+    JET_CHECK(runtime.Surface() == EngineRuntime::SurfaceState::Loaded);
+    JET_CHECK(graphics.surfaceUnloadCalls == 0);
+    JET_CHECK(!graphics.releasedInFlight);
+    JET_CHECK(!runtime.FinalizeShutdown());
+    JET_CHECK(runtime.Session() != EngineRuntime::SessionState::Terminated);
+    JET_CHECK(graphics.teardownLog.back() == "WaitIdle");
+    graphics.failWait = false;
+    JET_CHECK(runtime.FinalizeShutdown());
+    JET_CHECK(!graphics.releasedInFlight);
+    JET_CHECK(graphics.teardownLog.back() == "DeviceShutdown");
+}
+
+JET_TEST("Non-finite dilation and scaled overflow preserve committed frame state") {
+    GameObservation game;
+    gGameObservation = &game;
+    ObservedGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 103);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    Application::InputSnapshot input{};
+    input.sampleSequence = 7;
+    JET_CHECK(runtime.Tick(0.25, input));
+    for (const double invalid : {std::numeric_limits<double>::quiet_NaN(),
+                                 std::numeric_limits<double>::infinity(),
+                                 -std::numeric_limits<double>::infinity()}) {
+        const auto result = runtime.SetTimeDilation(invalid);
+        JET_CHECK(!result);
+        JET_CHECK(result.Code() == Core::RuntimeResultCode::InvalidArgument);
+        JET_CHECK(runtime.Tick(0.25, input));
+        JET_CHECK(game.tickDeltaSeconds.back() == 0.25);
+    }
+    JET_CHECK(runtime.SetTimeDilation(2.0));
+    const double before = runtime.CurrentWorld()->TimeSeconds();
+    const auto calls = game.tickIndices.size();
+    const auto worldId = runtime.GameWorldId();
+    World::WorldDesc replacement;
+    replacement.name = "PendingNumericTransition";
+    JET_CHECK(runtime.RequestOpenWorld(replacement));
+    input.sampleSequence = 8;
+    JET_CHECK(!runtime.Tick(std::numeric_limits<double>::max(), input));
+    JET_CHECK(runtime.CurrentInput().sampleSequence == 7);
+    JET_CHECK(game.tickIndices.size() == calls);
+    JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == before);
+    JET_CHECK(runtime.GameWorldId() == worldId);
+    JET_CHECK(!runtime.Tick(std::numeric_limits<double>::infinity(), input));
+    JET_CHECK(!runtime.Tick(-1.0, input));
+    JET_CHECK(runtime.CurrentInput().sampleSequence == 7);
+    JET_CHECK(runtime.GameWorldId() == worldId);
+    runtime.SetPaused(true);
+    JET_CHECK(!runtime.Tick(std::numeric_limits<double>::quiet_NaN(), input));
+    JET_CHECK(runtime.CurrentInput().sampleSequence == 7);
+    JET_CHECK(runtime.Tick(std::numeric_limits<double>::max(), input));
+    JET_CHECK(game.tickDeltaSeconds.back() == 0.0);
+    runtime.SetPaused(false);
+    JET_CHECK(runtime.SetTimeDilation(-2.0));
+    JET_CHECK(runtime.Tick(1.0, input));
+    JET_CHECK(game.tickDeltaSeconds.back() == 0.0);
+    JET_CHECK(runtime.FinalizeShutdown());
 }
 
 JET_TEST("Resize reload preserves the runtime session and game instance") {
@@ -406,7 +503,7 @@ JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delt
     const double worldTimeWhilePaused = runtime.CurrentWorld()->TimeSeconds();
 
     runtime.SetPaused(false);
-    runtime.SetTimeDilation(2.0);
+    JET_CHECK(runtime.SetTimeDilation(2.0));
     JET_CHECK(runtime.Tick(0.1, Application::InputSnapshot{}));
     JET_CHECK(game.tickDeltaSeconds.back() == 0.2);
     // realDeltaSeconds is never affected by dilation either.
@@ -584,7 +681,7 @@ JET_TEST("A destruction requested during a surface gap still applies at the rele
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
-JET_TEST("SceneRenderer resources are released strictly before the graphics device shuts down") {
+JET_TEST("Unbound headless scenes do not allocate built-in geometry before device shutdown") {
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
@@ -615,13 +712,13 @@ JET_TEST("SceneRenderer resources are released strictly before the graphics devi
         }
     }
     JET_CHECK(sawDeviceShutdown);
-    JET_CHECK(destroyedBuffers == 2);
-    JET_CHECK(destroyedPipelines >= 1);
+    JET_CHECK(destroyedBuffers == 0);
+    JET_CHECK(destroyedPipelines == 0);
 }
 
 // US4: the depth-opted pipeline is a per-generation resource like every other,
 // and depth changes nothing about the lifecycle it already followed.
-JET_TEST("The depth-opted pipeline is recreated per surface generation and released before the device") {
+JET_TEST("Depth surfaces recreate without synthesizing a pipeline for missing material content") {
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
@@ -641,7 +738,7 @@ JET_TEST("The depth-opted pipeline is recreated per surface generation and relea
 
     // One pipeline per generation, no more and no fewer: depth did not turn a
     // per-surface resource into an accumulating one.
-    JET_CHECK(graphics.createdPipelines == 3);
+    JET_CHECK(graphics.createdPipelines == 0);
     JET_CHECK(graphics.everyPipelineOptedIntoDepth);
     // And every frame those generations rendered actually carried a depth
     // target, so this is the depth-present path, not the colour-only one.

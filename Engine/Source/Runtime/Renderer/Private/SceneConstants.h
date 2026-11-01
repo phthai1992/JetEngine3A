@@ -7,7 +7,7 @@
 namespace JetEngine::Renderer::Private {
 
 // The CPU mirror of the shader's PerFrame constant block
-// (Projects/Sandbox/Content/Shaders/Triangle/Triangle.srt.h). Private to
+// (Engine/Content/Shaders/Unlit/Unlit.srt.h). Private to
 // Renderer; it is not a contract and no other module may see it.
 //
 // One view-projection matrix composed once per frame, plus one world matrix
@@ -23,11 +23,11 @@ struct SceneConstants {
     }
 
     Math::Mat4 viewProjection;
-    Math::Mat4 world[RenderCore::kMaxItems];
+    Math::Mat4 world[RenderCore::kUploadBatchItems];
 };
 
 // The two modules cannot drift apart silently: the array length is bound to
-// the builder's cap, and the block's size to the exact layout the shader
+// the upload batch size, and the block's size to the exact layout the shader
 // declares (129 tightly packed float4x4).
 static_assert(sizeof(SceneConstants) / sizeof(Math::Mat4) - 1 == RenderCore::kMaxItems,
               "SceneConstants must carry exactly one world matrix per RenderCore item slot.");

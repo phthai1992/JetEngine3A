@@ -1,0 +1,17 @@
+#include "../../../Foundation/TheForge/Common_3/Graphics/FSL/defaults.h"
+#rootsig default.rootsig
+#end
+#rootsig compute.rootsig
+#end
+#vert UnlitColor.vert
+#include "UnlitColor.vert.fsl"
+#end
+#frag UnlitColor.frag
+#include "UnlitColor.frag.fsl"
+#end
+#vert UnlitTextured.vert
+#include "UnlitTextured.vert.fsl"
+#end
+#frag UnlitTextured.frag
+#include "UnlitTextured.frag.fsl"
+#end

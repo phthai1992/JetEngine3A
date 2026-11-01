@@ -1,0 +1,23 @@
+#include "Unlit.srt.h"
+STRUCT(MeshVertexInput)
+{
+    DATA(float3, Position, POSITION);
+    DATA(float3, Normal, NORMAL);
+    DATA(float2, TexCoord, TEXCOORD0);
+};
+STRUCT(MeshVertexOutput)
+{
+    DATA(float4, Position, SV_Position);
+    DATA(float3, Color, COLOR0);
+    DATA(float2, TexCoord, TEXCOORD0);
+};
+ROOT_SIGNATURE(DefaultRootSignature)
+MeshVertexOutput VS_MAIN(MeshVertexInput In, SV_InstanceID(uint) InstanceID)
+{
+    INIT_MAIN;
+    MeshVertexOutput Out;
+    Out.Position=mul(mul(gDrawBatch.viewProjection,gDrawBatch.world[InstanceID]),float4(In.Position,1.0f));
+    Out.Color=abs(In.Normal);
+    Out.TexCoord=In.TexCoord;
+    RETURN(Out);
+}

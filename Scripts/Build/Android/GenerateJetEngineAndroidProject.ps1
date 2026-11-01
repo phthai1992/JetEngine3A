@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipPrerequisites,
-    [string]$RepositoryRoot
+    [string]$RepositoryRoot,
+    [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +11,7 @@ if (-not $RepositoryRoot) {
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
 
 $manifestPath = Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
-$manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject
 $buildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
 $fragmentRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.CMakeFragmentRoot))
 $intermediateRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.IntermediateRoot))
@@ -46,11 +47,13 @@ function Reset-GeneratedDirectory([string]$Path, [string]$Parent, [string]$Label
 function Write-Utf8([string]$Path, [string]$Text) {
     $parent = Split-Path -Parent $Path
     if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    [IO.File]::WriteAllText($Path, $Text.Replace("`r`n","`n"), [Text.UTF8Encoding]::new($false))
+    $normalized=$Text.Replace("`r`n","`n")
+    if((Test-Path -LiteralPath $Path) -and [IO.File]::ReadAllText($Path) -ceq $normalized){return}
+    [IO.File]::WriteAllText($Path, $normalized, [Text.UTF8Encoding]::new($false))
 }
 
-function Get-VcxCompileSources([string]$ProjectRelative, [string[]]$ExcludePatterns = @()) {
-    $projectPath = Resolve-RepoPath $ProjectRelative
+function Get-VcxCompileSources([string]$SelectedProjectRelative, [string[]]$ExcludePatterns = @()) {
+    $projectPath = Resolve-RepoPath $SelectedProjectRelative
     [xml]$xml = Get-Content -Raw -LiteralPath $projectPath
     $namespace = [Xml.XmlNamespaceManager]::new($xml.NameTable)
     $namespace.AddNamespace('m','http://schemas.microsoft.com/developer/msbuild/2003')
@@ -60,7 +63,7 @@ function Get-VcxCompileSources([string]$ProjectRelative, [string[]]$ExcludePatte
         if (-not $include -or $include -match '^\$\(') { continue }
         $resolved = [IO.Path]::GetFullPath((Join-Path $projectDirectory $include))
         if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) {
-            throw "[Generate.CMake] pinned project source is missing: project=$ProjectRelative source=$resolved"
+            throw "[Generate.CMake] pinned project source is missing: project=$SelectedProjectRelative source=$resolved"
         }
         $normalized = $resolved.Replace('\','/')
         $excluded = $false
@@ -80,18 +83,18 @@ function Format-CMakeValues([string[]]$Values) {
     return (@($Values) | ForEach-Object { '  "{0}"' -f $_ }) -join "`n"
 }
 
-function Get-ProjectIncludes($Project) {
-    $includes = @($Project.Includes | ForEach-Object {
+function Get-ProjectIncludes($SelectedProject) {
+    $includes = @($SelectedProject.Includes | ForEach-Object {
         ConvertTo-CMakePath (Resolve-RepoPath $_)
     } | Where-Object { $_ -ne (ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime/Core/Public')) })
-    if ($Project.UsesFoundationMath) {
+    if ($SelectedProject.UsesFoundationMath) {
         $mathIncludeRoot = [string]$manifest.Foundation.MathIncludeRoot
         if (-not $mathIncludeRoot) {
-            throw "[Generate.CMake] project '$($Project.Name)' requests foundation math, but Foundation.MathIncludeRoot is missing."
+            throw "[Generate.CMake] project '$($SelectedProject.Name)' requests foundation math, but Foundation.MathIncludeRoot is missing."
         }
         $mathGatewayIncludeRoot = [string]$manifest.Foundation.MathGatewayIncludeRoot
         if (-not $mathGatewayIncludeRoot) {
-            throw "[Generate.CMake] project '$($Project.Name)' requests foundation math, but Foundation.MathGatewayIncludeRoot is missing."
+            throw "[Generate.CMake] project '$($SelectedProject.Name)' requests foundation math, but Foundation.MathGatewayIncludeRoot is missing."
         }
         $includes += @(
             ConvertTo-CMakePath (Resolve-RepoPath $mathGatewayIncludeRoot)
@@ -104,12 +107,15 @@ function Get-ProjectIncludes($Project) {
         # already listed them.
         $includes += @('${ANDROID_NDK}/sources/android/native_app_glue')
     }
+    if ($SelectedProject.UsesNativeAppGlue) {
+        $includes += @('${ANDROID_NDK}/sources/android/native_app_glue')
+    }
     return @($includes | Select-Object -Unique)
 }
 
-function Get-ProjectQuoteIncludes($Project) {
+function Get-ProjectQuoteIncludes($SelectedProject) {
     $corePublic = ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime/Core/Public')
-    return @($Project.Includes | ForEach-Object {
+    return @($SelectedProject.Includes | ForEach-Object {
         ConvertTo-CMakePath (Resolve-RepoPath $_)
     } | Where-Object { $_ -eq $corePublic } | Select-Object -Unique)
 }
@@ -119,7 +125,7 @@ function Format-CMakeQuoteIncludeOptions([object[]]$Paths) {
 }
 
 if (-not $SkipPrerequisites) {
-    & (Join-Path $PSScriptRoot 'VerifyAndroidPrerequisites.ps1') -RepositoryRoot $RepositoryRoot
+    & (Join-Path $PSScriptRoot 'VerifyAndroidPrerequisites.ps1') -RepositoryRoot $RepositoryRoot -SelectedProject $SelectedProject
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
@@ -131,7 +137,8 @@ Reset-GeneratedDirectory $packagingRoot $intermediateRoot 'packaging root'
 Reset-GeneratedDirectory $shaderRoot $intermediateRoot 'shader root'
 Reset-GeneratedDirectory $stagingRoot $intermediateRoot 'staging root'
 Reset-GeneratedDirectory $gradleBuildRoot $intermediateRoot 'Gradle output root'
-Reset-GeneratedDirectory $generatedInputRoot $intermediateRoot 'generated input root'
+Assert-Descendant $generatedInputRoot $intermediateRoot 'generated input root'
+New-Item -ItemType Directory -Force -Path $generatedInputRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $fragmentRoot | Out-Null
 
 $foundationOverrideText = @'
@@ -155,6 +162,8 @@ if (Test-Path -LiteralPath $agdeRoot) { Remove-Item -LiteralPath $agdeRoot -Recu
 $overlayRoot = Join-Path $RepositoryRoot 'Scripts\Build\Android\Packaging\app'
 Copy-Item -LiteralPath (Join-Path $overlayRoot 'build.gradle') `
     -Destination (Join-Path $packagingRoot 'app\build.gradle') -Force
+$selectedGradle=Join-Path $packagingRoot 'app/build.gradle'
+Write-Utf8 $selectedGradle ([IO.File]::ReadAllText($selectedGradle).Replace('com.jetengine.sandbox',$manifest.Identity.ApplicationId).Replace('JetEngineSandbox.apk',$manifest.Outputs.ApkName))
 Copy-Item -LiteralPath (Join-Path $overlayRoot 'src\main\AndroidManifest.xml') `
     -Destination (Join-Path $packagingRoot 'app\src\main\AndroidManifest.xml') -Force
 
@@ -169,6 +178,8 @@ $propertiesText = if (Test-Path -LiteralPath $gradleProperties) {
 $propertiesText += "`nJETENGINE_STAGING_ROOT=$(ConvertTo-CMakePath $stagingRoot)"
 $propertiesText += "`nJETENGINE_CMAKE_FILE=$(ConvertTo-CMakePath (Join-Path $buildRoot 'CMakeLists.txt'))"
 $propertiesText += "`nJETENGINE_REPOSITORY_ROOT=$(ConvertTo-CMakePath $RepositoryRoot)"
+$propertiesText += "`nJETENGINE_SELECTED_PROJECT=$SelectedProject"
+$propertiesText += "`nJETENGINE_NATIVE_BUILD_ROOT=$(ConvertTo-CMakePath (Join-Path $intermediateRoot 'NativeShipping'))"
 $propertiesText += "`nJETENGINE_GRADLE_BUILD_ROOT=$(ConvertTo-CMakePath $gradleBuildRoot)`n"
 Write-Utf8 $gradleProperties $propertiesText
 
@@ -233,7 +244,7 @@ add_library(FoundationOS STATIC
 $(Format-CMakePaths $foundationSources.FoundationOS)
 )
 target_include_directories(FoundationOS PUBLIC `${JETENGINE_FOUNDATION_INCLUDES})
-target_compile_definitions(FoundationOS PRIVATE `${JETENGINE_FOUNDATION_DEFINITIONS})
+target_compile_definitions(FoundationOS PRIVATE `${JETENGINE_FOUNDATION_DEFINITIONS} `${JETENGINE_CONFIGURATION_DEFINITIONS})
 target_compile_features(FoundationOS PUBLIC cxx_std_14)
 target_compile_options(FoundationOS PRIVATE -fno-exceptions -fno-rtti -include "$(ConvertTo-CMakePath $foundationOverrideHeader)")
 target_link_libraries(FoundationOS PUBLIC FoundationOzzAnimation FoundationOzzBase android log atomic)
@@ -242,7 +253,7 @@ add_library(FoundationRenderer STATIC
 $(Format-CMakePaths $foundationSources.FoundationRenderer)
 )
 target_include_directories(FoundationRenderer PUBLIC `${JETENGINE_FOUNDATION_INCLUDES})
-target_compile_definitions(FoundationRenderer PRIVATE `${JETENGINE_FOUNDATION_DEFINITIONS})
+target_compile_definitions(FoundationRenderer PRIVATE `${JETENGINE_FOUNDATION_DEFINITIONS} `${JETENGINE_CONFIGURATION_DEFINITIONS})
 target_compile_features(FoundationRenderer PUBLIC cxx_std_14)
 target_compile_options(FoundationRenderer PRIVATE -fno-exceptions -fno-rtti -include "$(ConvertTo-CMakePath $foundationOverrideHeader)")
 target_link_libraries(FoundationRenderer PUBLIC FoundationOS vulkan android log atomic EGL GLESv2)
@@ -256,7 +267,7 @@ $commonDefinitions = @('ANDROID_ARM_NEON','_HAS_EXCEPTIONS=0')
 # ObjectRuntime (L2) sits directly above Core and below everything else, so it
 # is emitted right after JetEngineCore; the order is documentation, not a CMake
 # requirement -- target names resolve at generate time regardless.
-foreach ($name in @('JetEngineCore','ObjectRuntime','World','RenderCore','Renderer','JetEngineRuntime','ForgeBackend','Sandbox')) {
+foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' | ForEach-Object Name)) {
     $project = $projectMap[$name]
     if (-not $project) { throw "[Generate.CMake] manifest project is missing: $name" }
     $sources = @($project.Sources | Where-Object { $_ } | ForEach-Object { Resolve-RepoPath $_ })
@@ -292,7 +303,10 @@ foreach ($name in @('JetEngineCore','ObjectRuntime','World','RenderCore','Render
     [void]$engineLines.Add('')
 }
 
-$application = $projectMap.JetEngineSandbox
+$application = $projectMap[$manifest.Target.Name]
+$composition=Join-Path $RepositoryRoot "Intermediate/Android/ProjectSelection/$SelectedProject"
+$generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot
+$application.Includes+=@($composition.Substring($RepositoryRoot.Length+1))
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @($nativeGlue)
 $applicationIncludes = @(Get-ProjectIncludes $application)
 $applicationQuoteIncludes = @(Get-ProjectQuoteIncludes $application)
@@ -354,7 +368,7 @@ $(Format-CMakeValues $commonDefinitions)
 target_compile_options($executableName PRIVATE
 $(Format-CMakeQuoteIncludeOptions $executableQuoteIncludes)
 )
-target_link_libraries($executableName PRIVATE $($executableReferences -join ' '))
+target_link_libraries($executableName PRIVATE $($executableReferences -join ' ') $(@($executable.SystemLibraries) -join ' '))
 set_target_properties($executableName PROPERTIES OUTPUT_NAME "$outputName")
 "@)
 }
@@ -385,6 +399,7 @@ $(Format-CMakeQuoteIncludeOptions $applicationQuoteIncludes)
   -include "$(ConvertTo-CMakePath $foundationOverrideHeader)"
 )
 target_compile_features(ForgeGame PRIVATE cxx_std_17)
+target_compile_definitions(ForgeGame PRIVATE JETENGINE_PROJECT_COMPOSITION=1)
 target_compile_definitions(ForgeGame PRIVATE
   `${JETENGINE_CONFIGURATION_DEFINITIONS}
 $(Format-CMakeValues $commonDefinitions)
@@ -404,7 +419,7 @@ $(Format-CMakePaths @($projectMap.ForgeBackend.DebugOnlySources | ForEach-Object
 endif()
 # Debug-only Android Vulkan present diagnostics end
 target_link_libraries(ForgeGame PRIVATE
-  Sandbox
+  $($manifest.SelectedProject.Module)
   ForgeBackend
   JetEngineRuntime
   World

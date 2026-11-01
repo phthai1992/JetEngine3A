@@ -1,4 +1,6 @@
 #pragma once
+#include "ProjectContent.h"
+#include "InputEvents.h"
 
 #include "ClassInfo.h"
 #include "EntityId.h"
@@ -45,7 +47,8 @@ public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override;
     [[nodiscard]] World::WorldDesc StartupWorld() const override;
     Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc& desc) override;
-    void OnWorldClosing(World::World& world) noexcept override;
+    void OnWorldAssetScope(Asset::AssetAccess access)override{assets_=access;}
+    void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override;
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override;
     void OnShutdown() noexcept override;
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
@@ -114,6 +117,9 @@ private:
     // ambient table to reach instead.
     EngineRuntime::EngineRuntime* engine_ = nullptr;
     ObjectRuntime::ObjectId configuredObject_{};
+    const Asset::ProjectContentDesc* startupContent_=nullptr;
+    Asset::AssetAccess assets_{};
+    std::array<Asset::AssetDemand,3> contentDemands_{};
     World::WorldId currentWorldId_{0};
     World::EntityId markerEntity_{};
     // The two drawable sample entities and the entity the world is seen
@@ -136,6 +142,7 @@ private:
     // binding, mapping, or sensitivity mechanism anywhere below this class,
     // and there is no platform branch in it either (FR-025, contract C14).
     float viewYawRadians_ = 0.0F;
+    Application::InputContactId lookContact_{};
     float viewPitchRadians_ = 0.0F;
     float viewPositionX_ = 0.0F;
     float viewPositionY_ = 0.0F;

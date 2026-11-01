@@ -1,8 +1,9 @@
 #include "BuildConfig.h"
+#include "FrameTimingProbe.h"
+#include "CookedContentByteSource.h"
 #if JETENGINE_ENABLE_AUTOMATION
 #include "AutomationOptions.h"
 #endif
-#include "ForgeInputSource.h"
 #include "FoundationHostLifecyclePolicy.h"
 #include "InputFocusTracker.h"
 #include "InputSampleAssembler.h"
@@ -15,9 +16,18 @@
 #include "Common_3/OS/Interfaces/IOperatingSystem.h"
 #include "Common_3/Utilities/Interfaces/IFileSystem.h"
 #include "Common_3/Utilities/Interfaces/ILog.h"
+#include "NativeInputAdapter.h"
 
 #include <cstdint>
+#include <algorithm>
+#include <chrono>
+#include <thread>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#if defined(ANDROID)
+#include <sys/system_properties.h>
+#endif
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 #include <chrono>
 #include <filesystem>
@@ -31,17 +41,50 @@
 #endif
 
 namespace JetEngine::Launcher::Private {
+#if defined(ANDROID)
+// Borrowed only while RUN_APPLICATION_MAIN owns the native-app glue loop.
+static android_app* nativeApp = nullptr;
+#endif
 namespace {
+
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+class InputEffectSink final : public EngineRuntime::IGameDiagnosticSink {
+public:
+    bool enabled=false;
+    void* context=nullptr;
+    void(*forward)(void*,const char*,const char*) noexcept=nullptr;
+    void Record(const char* stage,const char* message) noexcept override {
+        if(enabled)RAW_LOGF(eINFO,"JetEngineInputConsumer %s;stage=%s\n",message ? message : "",stage ? stage : "");
+        if(forward)forward(context,stage,message);
+    }
+};
+void TraceNativeInput(std::uint64_t epoch,const DeviceInputEvent& event){
+    RAW_LOGF(eINFO,"JetEngineInputSource nativeEpoch=%llu;nativeSequence=%llu;kind=%u;code=%u;activation=%llu;x=%.3f;y=%.3f\n",
+        static_cast<unsigned long long>(epoch),static_cast<unsigned long long>(event.sequence),
+        static_cast<unsigned>(event.kind),static_cast<unsigned>(event.button),
+        static_cast<unsigned long long>(event.contactKey),event.x,event.y);
+}
+bool InputDiagnosticFlag(const char* desktopName,const char* androidName){
+#if JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+    (void)desktopName;char value[PROP_VALUE_MAX]={};
+    return __system_property_get(androidName,value)>0 && std::strcmp(value,"1")==0;
+#else
+    (void)androidName;const char* value=std::getenv(desktopName);
+    return value && std::strcmp(value,"1")==0;
+#endif
+}
+#endif
 
 struct HostLifecycleEvent final {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-    std::string stage;
-    std::string reason;
-    std::string outcome{"Success"};
+    Core::DiagnosticText<32> stage;
+    Core::DiagnosticText<32> reason;
+    Core::DiagnosticText<16> outcome{"Success"};
     std::uint64_t sessionGeneration = 0;
     std::uint64_t surfaceGeneration = 0;
     std::uint64_t worldId = 0;
     std::uint64_t worldGeneration = 0;
+    bool critical=true;
 #endif
 };
 
@@ -52,12 +95,12 @@ struct HostLifecycleEvent final {
 // to the trace for the integration scripts to assert on.
 struct GameDiagnosticEvent final {
     std::uint64_t sequence = 0;
-    std::string stage;
-    std::string phase;
+    Core::DiagnosticText<48> stage;
+    Core::DiagnosticText<24> phase;
     std::uint64_t sessionGeneration = 0;
     std::uint64_t surfaceGeneration = 0;
     std::uint64_t worldGeneration = 0;
-    std::string message;
+    Core::DiagnosticText<512> message;
 };
 #endif
 
@@ -83,11 +126,44 @@ constexpr FoundationHostPlatform CurrentHostPlatform() noexcept {
 
 } // namespace
 
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+static_assert(5120*sizeof(Core::RuntimeDiagnostic)+1280*sizeof(HostLifecycleEvent)+448*sizeof(GameDiagnosticEvent)+
+    1024*sizeof(Core::RuntimeDiagnostic)+2*(256*1024+sizeof(std::size_t))+4096+2048<2*1024*1024,"Combined diagnostic retention/export budget exceeded");
+#endif
+
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+// Export runs outside collection. Core never owns a filesystem stream.
+class DiagnosticReportBuffer final : public std::streambuf {
+public:
+    explicit DiagnosticReportBuffer(std::ostream& destination):destination_(destination){setp(staging_.data(),staging_.data()+staging_.size());}
+    ~DiagnosticReportBuffer(){sync();}
+    bool Inconclusive()const noexcept{return queue_.Inconclusive();}
+protected:
+    int sync()override {
+        const auto bytes=static_cast<std::size_t>(pptr()-pbase());
+        if(!bytes)return queue_.Inconclusive()?-1:0;
+        const bool queued=queue_.Enqueue(pbase(),bytes);
+        setp(staging_.data(),staging_.data()+staging_.size());
+        const bool written=queue_.DrainOne([](const char* data,std::size_t size,void* context){
+            auto& stream=*static_cast<std::ostream*>(context);stream.write(data,static_cast<std::streamsize>(size));stream.flush();return static_cast<bool>(stream);
+        },&destination_);
+        return queued&&written?0:-1;
+    }
+    int_type overflow(int_type value)override {
+        if(sync()!=0)return traits_type::eof();
+        if(!traits_type::eq_int_type(value,traits_type::eof())){*pptr()=traits_type::to_char_type(value);pbump(1);}
+        return traits_type::not_eof(value);
+    }
+private:std::ostream& destination_;Core::DiagnosticExportQueue queue_;std::array<char,4096> staging_{};
+};
+#endif
+
 class JetEngineApp final : public IApp {
 public:
     JetEngineApp() noexcept : lifecyclePolicy_(CurrentHostPlatform()) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         applicationConstructedAt_ = std::chrono::steady_clock::now();
+        events_.reserve(1280);gameDiagnostics_.reserve(448);coreCriticalEvents_.reserve(1024);
 #endif
         mSettings.mWidth = 1280;
         mSettings.mHeight = 720;
@@ -108,6 +184,7 @@ public:
         sessionFrames_ = 0;
 #endif
         presentationPending_ = false;
+        gpuProbeComplete_=false;
         shutdownLifecycleRecorded_ = false;
         worldCloseLifecycleRecorded_ = false;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
@@ -115,8 +192,36 @@ public:
         std::filesystem::create_directories("Lifecycle");
 #endif
         fsSetPathForResourceDir(pSystemFileIO, RD_SCREENSHOTS, "Captures/");
+        if(!cookedBytes_){
+            CookedByteSourceLimits limits;
+#if defined(ANDROID)
+            limits.maxRequests=64;limits.maxReservedChunkBytes=4ULL*1024*1024;limits.maxCpuAllocationBytes=96ULL*1024*1024;
+#endif
+            cookedBytes_=CreateCookedContentByteSource(limits);
+        }
+        if(!cookedBytes_->Restart()){return false;}
+        // Byte-adapter readiness only: no asset identity/format interpretation
+        // occurs in the host. Typed content policy belongs to Asset/projects.
+        Asset::ByteReadTicket readiness;
+        const auto started=std::chrono::steady_clock::now();
+        auto byteResult=cookedBytes_->BeginRead({"Cooked/manifest.json",0,64,nextSessionGeneration},readiness);
+        Asset::ByteReadCompletion completion;
+        while(byteResult){
+            byteResult=cookedBytes_->Poll(readiness,completion);
+            if(!byteResult || completion.state!=Asset::ByteReadState::Pending){break;}
+            if(std::chrono::steady_clock::now()-started>std::chrono::seconds(5)){(void)cookedBytes_->Cancel(readiness);cookedBytes_->StopAndJoin();break;}
+            std::this_thread::yield();
+        }
+        const bool bytesReady=byteResult && completion.state==Asset::ByteReadState::Ready && completion.bytes.size==64;
+        if(readiness.IsValid()){(void)cookedBytes_->Release(readiness);}
+        Record("Content.Bytes",bytesReady ? "bytes=64" : "unavailable",bytesReady ? "Success" : "Failure");
+#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+        RAW_LOGF(eINFO,"JetEngineCookedBytes status=%s;bytes=%u;microseconds=%llu",bytesReady ? "ready" : "failed",bytesReady ? 64U : 0U,
+            static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count()));
+#endif
+        if(!bytesReady){cookedBytes_->StopAndJoin();return false;}
 
-        graphics_ = ForgeBackend::CreateForgeGraphicsDevice();
+        graphics_ = ForgeBackend::CreateForgeGraphicsDevice(nextSessionGeneration);
 #if JETENGINE_ENABLE_AUTOMATION
         const auto failureStage = automation_.FailureStage() == AutomationFailureStage::Initialize
             ? EngineRuntime::RuntimeFailureStage::Initialize
@@ -126,9 +231,15 @@ public:
 #else
         constexpr auto failureStage = EngineRuntime::RuntimeFailureStage::None;
 #endif
+        Asset::ProjectContentLimits contentLimits;
+#if defined(ANDROID)
+        contentLimits.validation.maxPayloadBytes=16ULL*1024*1024;contentLimits.maxCpuBytes=96ULL*1024*1024-4ULL*1024*1024-32ULL*1024*1024-cookedBytes_->Stats().metadataBytes;
+#else
+        contentLimits.maxCpuBytes=256ULL*1024*1024-8ULL*1024*1024-88ULL*1024*1024-cookedBytes_->Stats().metadataBytes;
+#endif
         runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(*graphics_, bootstrap_.gameFactory,
                                                                   nextSessionGeneration,
-                                                                  EngineRuntime::RuntimeFailureInjection{failureStage});
+                                                                  EngineRuntime::RuntimeFailureInjection{failureStage},cookedBytes_.get(),bootstrap_.content,contentLimits,DiagnosticObserver());
         auto result = runtime_->Initialize(bootstrap_.launch);
         if (!result) {
             Record("Initialize", {}, "Failure");
@@ -151,12 +262,14 @@ public:
         }
         RecordLifecycle("session.init", {}, "success");
         Record("Initialize");
-        RegisterInputBindings();
+        if(!RegisterInputBindings()){Exit();return false;}
         RecordWorldOpen();
         return true;
     }
 
     void Exit() override {
+        inputSource_.Shutdown();
+        inputAssembler_.CloseInputEpoch();
         if (runtime_) {
             if (lifecyclePolicy_.CanDraw()) {
                 (void)lifecyclePolicy_.BeginSurfaceUnload();
@@ -186,6 +299,7 @@ public:
             AppendGameDiagnostics();
             runtime_.reset();
         }
+        if(cookedBytes_){cookedBytes_->StopAndJoin();}
         graphics_.reset();
         WriteLifecycleReport();
     }
@@ -273,34 +387,54 @@ public:
         RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
     }
 
+    static void ReportFrameTiming(const FrameTimingProbe::Summary& value){
+        RAW_LOGF(eINFO,"JetEngineP2Frame frames=%llu;seconds=%.3f;frameP95_ms=%.3f;frameP99_ms=%.3f;callbackP95_ms=%.3f;callbackP99_ms=%.3f;tail=%llu;gpuTimestamp=Unavailable;binWidth_ms=0.5\n",
+            static_cast<unsigned long long>(value.frames),value.seconds,value.frame95,value.frame99,value.work95,value.work99,static_cast<unsigned long long>(value.tail));
+    }
+    bool FrameProfilingEnabled()const {
+#if defined(ANDROID)
+        char property[PROP_VALUE_MAX]={};return __system_property_get("debug.jetengine.p2_profile",property)>0&&std::strcmp(property,"1")==0;
+#else
+        const char* value=std::getenv("JETENGINE_P2_PROFILE");return value&&std::strcmp(value,"1")==0;
+#endif
+    }
     void Update(float deltaTime) override {
-        if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
-        // Contract C7's third interruption trigger, and the only one that does
-        // not arrive at Unload. The foundation reports focus as a per-frame
-        // level on mSettings and routes it nowhere else: WM_KILLFOCUS assigns
-        // that flag and schedules no reload, and the Windows input layer has no
-        // focus handling at all, so its value array keeps the last key state
-        // while the run loop keeps calling this function. Reading the flag here
-        // is the whole of the host's focus knowledge.
-        const auto focus = inputFocus_.Observe(mSettings.mFocused);
-        // One sample per frame the host updates, and none for a frame it skips
-        // -- the early return above is exactly what contract C1 describes, and
-        // what makes a skipped frame leave the assembler's previous mask alone.
-        //
-        // While focus is gone the sample is an interruption rather than a poll,
-        // for the whole excursion and not only on the frame it began. Publishing
-        // one release and then resuming the poll would satisfy the letter of C7
-        // and none of its point: the platform layer routes the player's key-up
-        // to whatever they alt-tabbed to and never clears its own value, so the
-        // very next frame would report that key held again and the viewpoint
-        // would walk on. Repeating Interrupt() is also what keeps the resume
-        // honest -- it leaves the assembler in its baseline state, so the first
-        // sample after focus returns adopts what is genuinely held and emits no
-        // press edge (contract C8).
-        const Application::InputSnapshot input = inputFocus_.IsFocused()
-                                                     ? inputAssembler_.Assemble(SampleDevice())
-                                                     : inputAssembler_.Interrupt();
+        FrameTimingProbe::Scope timing(frameTiming_,false,&ReportFrameTiming,FrameProfilingEnabled());
+        if (!runtime_) { return; }
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        char action[128]={};
+#if JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        (void)__system_property_get("debug.jetengine.lifecycle_action",action);
+#else
+        if(const char* requested=std::getenv("JETENGINE_LIFECYCLE_ACTION"))(void)std::snprintf(action,sizeof(action),"%s",requested);
+#endif
+        if(action[0]&&std::strcmp(action,lastLifecycleAction_)!=0){
+            (void)std::snprintf(lastLifecycleAction_,sizeof(lastLifecycleAction_),"%s",action);
+            if(std::strncmp(action,"world:",6)==0){
+                World::WorldDesc desc;desc.name="LifecycleValidationWorld";
+                const auto requested=runtime_->RequestOpenWorld(std::move(desc));
+                RAW_LOGF(eINFO,"JetEngineLifecycleAction action=world;outcome=%s\n",requested?"Success":"Failure");
+            }else if(std::strncmp(action,"reset:",6)==0){
+                RAW_LOGF(eINFO,"JetEngineLifecycleAction action=reset;outcome=Requested\n");
+                ResetDesc reset{};reset.mType=RESET_TYPE_API_SWITCH;requestReset(&reset);
+            }
+        }
+#endif
+        auto reading=SampleDevice(); // Drain even when this host skips presentation/update.
+        if (!lifecyclePolicy_.CanDraw()) {inputAssembler_.QueueInterruption();return;}
+        const auto focus=inputFocus_.Observe(mSettings.mFocused);
+        if(focus==InputFocusTracker::Transition::Lost)inputAssembler_.QueueInterruption();
+        reading.focused=reading.focused && inputFocus_.IsFocused();
+        const Application::InputSnapshot input=inputAssembler_.Assemble(reading);
+        if(inputSource_.IsClosed() || inputAssembler_.IsClosed()){Record("Input.Closed",{},"Failure");mSettings.mQuit=true;return;}
+        TraceInputFrame("translated",input);
+        const auto previousWorld=runtime_->GameWorldId();const auto previousGeneration=CurrentWorldGeneration();
         const auto result = runtime_->Tick(deltaTime, input);
+        if(result&&runtime_->GameWorldId()&&runtime_->GameWorldId()!=previousWorld){
+            RecordWorldEvent("world.close",previousWorld,previousGeneration);
+            (void)lifecyclePolicy_.ObserveWorldIdentity(runtime_->GameWorldId());worldCloseLifecycleRecorded_=false;RecordWorldOpen();
+        }
+        if(result)TraceInputFrame("committed",runtime_->CurrentInput());
         // Recorded on the transition only, with the same stage name the Unload
         // path uses, so one grep finds every interruption whatever triggered it.
         if (focus == InputFocusTracker::Transition::Lost) {
@@ -322,10 +456,29 @@ public:
 
     void Draw() override {
         if (!runtime_ || !lifecyclePolicy_.CanDraw()) { return; }
+        FrameTimingProbe::Scope timing(frameTiming_,true,&ReportFrameTiming,FrameProfilingEnabled());
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        if(!gpuProbeComplete_ && InputDiagnosticFlag("JETENGINE_GPU_PROBE","debug.jetengine.gpu_probe")){
+            gpuProbeComplete_=true;ForgeBackend::ForgeLifetimeProbeResult witness;
+            const auto checked=ForgeBackend::ValidateForgeResourceLifetime(*graphics_,witness);
+            RAW_LOGF(eINFO,"JetEngineGpuLifetimeProbe outcome=%s;epoch=%llu;allocationBytes=%llu;submitted=%llu;completed=%llu;nativePending=%u;retained=%u;discardResolved=%u\n",
+                checked?"Success":"Failure",static_cast<unsigned long long>(witness.deviceEpoch),static_cast<unsigned long long>(witness.allocationBytes),
+                static_cast<unsigned long long>(witness.submittedSerial),static_cast<unsigned long long>(witness.completedSerial),
+                witness.nativeFencePending?1U:0U,witness.retainedUntilFence?1U:0U,witness.discardResolved?1U:0U);
+            if(!checked){mSettings.mQuit=true;return;}
+            ForgeBackend::ForgeUploadProbeResult transfer;
+            const auto uploaded=ForgeBackend::ValidateForgeUploads(*graphics_,transfer);
+            RAW_LOGF(eINFO,"JetEngineGpuUploadProbe outcome=%s;epoch=%llu;bufferBytes=%llu;peakFrameBytes=%llu;frameAllowance=%llu;frames=%u;partialPending=%u;finalResident=%u\n",
+                uploaded?"Success":"Failure",static_cast<unsigned long long>(transfer.deviceEpoch),static_cast<unsigned long long>(transfer.bufferBytes),
+                static_cast<unsigned long long>(transfer.peakFrameBytes),static_cast<unsigned long long>(transfer.frameAllowance),transfer.frames,transfer.partialPending?1U:0U,transfer.finalResident?1U:0U);
+            if(!uploaded){mSettings.mQuit=true;return;}
+        }
+#endif
 #if JETENGINE_ENABLE_AUTOMATION
         const bool resetRunReady = !automation_.InjectDeviceReset() || runState_.postResetFrameObserved;
         if (automation_.Enabled() && automation_.CaptureTriangle() && resetRunReady &&
-            sessionFrames_ >= 1 && !runState_.screenshotRequested) {
+            sessionFrames_ >= 1 && runtime_->LastRenderedItemCount()>0 &&
+            runtime_->LastRenderedItemCount()==runtime_->LastExtractedItemCount() && !runState_.screenshotRequested) {
             runState_.screenshotRequested = ForgeBackend::RequestForgeScreenshot(*graphics_, "triangle");
         }
 #endif
@@ -342,8 +495,25 @@ public:
             RecordLifecycle("presentation.first", ReasonName(presentationReason_), "success");
             presentationPending_ = false;
         }
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        if(resourceSample_++%120==0){
+            GraphicsRHI::GraphicsResourceStats gpu;
+            if(graphics_->QueryResourceStats(gpu)){
+                const auto cpu=runtime_->AssetStats();const auto io=cookedBytes_->Stats();
+                const auto totalCpu=cpu.allocatedBytes+gpu.cpuUploadCopyBytes+gpu.cpuMappedStagingBytes+gpu.metadataBytes+io.metadataBytes+io.reservedBytes+runtime_->RenderContentMetadataBytes();
+                RAW_LOGF(eINFO,"JetEngineResources profile=%s;cpuAllocated=%llu;cpuAsset=%llu;cpuIo=%llu;cpuUpload=%llu;gpuAllocated=%llu;gpuResident=%llu;gpuUploading=%llu;gpuRetiring=%llu;gpuPeak=%llu;uploadFrame=%llu;pendingUploads=%u;demands=%u;cacheHits=%llu;cpuAssetPeak=%llu;cpuIoPeak=%llu;cpuUploadPeak=%llu;gpuRetiringPeak=%llu;submitted=%llu;completed=%llu;ioPending=%u;ioPeak=%u;assetPending=%u\n",
+                    bootstrap_.resourceProfileHash,static_cast<unsigned long long>(totalCpu),static_cast<unsigned long long>(cpu.allocatedBytes),static_cast<unsigned long long>(io.reservedBytes),
+                    static_cast<unsigned long long>(gpu.cpuUploadCopyBytes),static_cast<unsigned long long>(gpu.allocatedBytes),static_cast<unsigned long long>(gpu.residentBytes),
+                    static_cast<unsigned long long>(gpu.uploadingBytes),static_cast<unsigned long long>(gpu.retiringBytes),static_cast<unsigned long long>(gpu.peakAllocatedBytes),
+                    static_cast<unsigned long long>(gpu.uploadBytesThisFrame),gpu.pendingUploads,cpu.demands,static_cast<unsigned long long>(cpu.cacheHits),
+                    static_cast<unsigned long long>(cpu.peakBytes),static_cast<unsigned long long>(io.peakReservedBytes),static_cast<unsigned long long>(gpu.peakCpuUploadCopyBytes),static_cast<unsigned long long>(gpu.peakRetiringBytes),
+                    static_cast<unsigned long long>(gpu.submittedSerial),static_cast<unsigned long long>(gpu.completedSerial),io.outstanding,io.peakOutstanding,cpu.pending);
+            }
+        }
+#endif
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        if (firstTrianglePresentationMs_ < 0) {
+        if (firstTrianglePresentationMs_ < 0 && runtime_->LastRenderedItemCount()>0 &&
+            runtime_->LastRenderedItemCount()==runtime_->LastExtractedItemCount()) {
             firstTrianglePresentationMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - applicationConstructedAt_).count();
         }
@@ -371,9 +541,10 @@ public:
 #endif
     }
 
-    const char* GetName() override { return "JetEngineSandbox"; }
+    const char* GetName() override { return "JetEngine"; }
 
 private:
+    Core::Owned<CookedByteReadWorker> cookedBytes_;
     static FoundationReloadKind ToReloadKind(const ReloadDesc* reload) noexcept {
         if (reload && reload->mType != RELOAD_TYPE_ALL && (reload->mType & RELOAD_TYPE_RESIZE)) {
             return FoundationReloadKind::Resize;
@@ -384,89 +555,101 @@ private:
         return FoundationReloadKind::All;
     }
 
-    // Registers the authored binding table and records how many of its names
-    // the foundation actually resolved.
-    //
-    // The count is recorded rather than merely asserted because an
-    // unresolvable name trips an upstream assertion only in a debug build and
-    // is otherwise a silent constant zero -- it presents as "that key does
-    // nothing" on one platform (research R7). The device legs run release
-    // builds and the automation gates parse this report, so a diagnostic
-    // reaches further than an assertion ever could. A count below the expected
-    // total is recorded as a failure outcome so it is greppable rather than
-    // merely present.
-    void RegisterInputBindings() {
-        const std::size_t resolved = inputSource_.Register();
+    // Subscribe on the native owner thread after the foundation initializes its
+    // window/callbacks. Shutdown detaches before session storage is destroyed.
+    bool RegisterInputBindings() {
+#if defined(ANDROID)
+        const bool attached=inputSource_.Attach(nativeApp);
+#else
+        const bool attached=pWindow && inputSource_.Attach(pWindow->handle.window);
+#endif
+        const std::size_t resolved=attached?kNativeInputBindingCount:0;
         char detail[64] = {};
         // NOLINTNEXTLINE(cert-err33-c) -- truncation is impossible for two
         // small integers, and a diagnostic must never fail startup.
         (void)std::snprintf(detail, sizeof(detail), "resolved=%llu;expected=%llu",
                             static_cast<unsigned long long>(resolved),
-                            static_cast<unsigned long long>(kForgeInputBindingCount));
-        const bool complete = resolved == kForgeInputBindingCount;
+                            static_cast<unsigned long long>(kNativeInputBindingCount));
+        const bool complete = resolved == kNativeInputBindingCount;
         Record("Input.Bindings", detail, complete ? "Success" : "Failure");
         RecordLifecycle("input.bindings", detail, complete ? "success" : "failure");
-    }
-
-    // Publishes the interruption sample and re-baselines the assembler.
-    //
-    // Called from Unload, which is the one place the host learns that the
-    // drawable surface is going away -- a resize, a device reset, an Android
-    // backgrounding, or a shutdown all arrive here, and all four mean the same
-    // thing to input: JetEngine stops observing the player.
-    //
-    // Contract C7 names three triggers and this callback carries two of them.
-    // The third, focus loss, arrives only as a per-frame flag on mSettings and
-    // is handled in Update against inputFocus_; it does not come through here,
-    // because the foundation schedules no reload for it.
-    //
-    // The sample is delivered as an ordinary Tick, because a release edge no
-    // reader ever sees is not a release. Tick is legal here: it requires only
-    // a running session, and this runs before BeginShutdown and before the
-    // surface unload. A zero delta time is finite and non-negative, and the
-    // frame does no simulation work worth speaking of -- with nothing held,
-    // the sample is empty and the sample game performs no world write at all
-    // (research R11), which is what keeps the reload gate's payloads
-    // byte-identical.
-    //
-    // Interrupt() is called whether or not the sample can be delivered,
-    // because re-baselining is the safety property: an assembler that kept its
-    // old mask across a surface loss would fabricate exactly the press
-    // FR-014 forbids. In the case where the session cannot tick, no reader
-    // exists to observe the gap in the sequence.
-    //
-    // Exit() deliberately does not do this. It is the end of the session, so
-    // there is no later frame in which a release could matter.
-    void PublishInputInterruption(const char* reasonName) {
-        const Application::InputSnapshot released = inputAssembler_.Interrupt();
-        if (!runtime_->CanTick()) {
-            Record("Input.Interrupt", reasonName, "Skipped");
-            return;
-        }
-        const auto result = runtime_->Tick(0.0, released);
-        Record("Input.Interrupt", reasonName, result ? "Success" : "Failure");
-        AppendGameDiagnostics();
-    }
-
-    // The device reading this frame publishes.
-    //
-    // While the automation **capture** option is enabled at runtime, the
-    // device is not polled at all and a zeroed reading is published instead.
-    // The visual reference gate compares a captured frame, and the sample game
-    // now moves its viewpoint when input arrives, so a stray mouse movement
-    // across the window during a capture run would change the image and fail
-    // the gate with no defect behind it (research R10).
-    //
-    // Gated on the runtime option, never on the build configuration: an
-    // Automation-configuration build that is not capturing keeps exercising
-    // the real device path. The sample is still assembled and the sequence
-    // still advances, so the commitment and sequence rules stay under test in
-    // that configuration too.
-    [[nodiscard]] DeviceReading SampleDevice() const noexcept {
-#if JETENGINE_ENABLE_AUTOMATION
-        if (automation_.Enabled() && automation_.CaptureTriangle()) { return DeviceReading{}; }
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        inputDrop_=InputDiagnosticFlag("JETENGINE_INPUT_DROP","debug.jetengine.input_drop");
+        inputTrace_=inputDrop_ || InputDiagnosticFlag("JETENGINE_INPUT_TRACE","debug.jetengine.input_trace");
+        inputEffectSink_.enabled=inputTrace_;
+        if(inputTrace_)inputSource_.SetTrace(&TraceNativeInput);
+        if(inputTrace_)RAW_LOGF(eINFO,"JetEngineInputReady resolved=%llu;drop=%u\n",static_cast<unsigned long long>(resolved),inputDrop_?1U:0U);
 #endif
-        return inputSource_.Poll();
+        return complete;
+    }
+
+    EngineRuntime::IGameDiagnosticSink* DiagnosticObserver() noexcept {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        inputEffectSink_.context=this;
+        inputEffectSink_.forward=[](void* owner,const char* stage,const char* message) noexcept {
+            static_cast<JetEngineApp*>(owner)->ForwardGameDiagnostic(stage,message);
+        };
+        return &inputEffectSink_;
+#else
+        return nullptr;
+#endif
+    }
+    void ForwardGameDiagnostic(const char* stage,const char* message) noexcept {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        // Preserve the complete bounded acceptance marker before Core's compact
+        // ordinary text projection. Phase is explicitly unavailable on this seat.
+        Core::DiagnosticText<48> boundedStage;Core::DiagnosticText<512> boundedMessage;
+        const bool stageLost=boundedStage.Assign(stage);const bool messageLost=boundedMessage.Assign(message);
+        if(stageLost||messageLost)diagnosticEvidenceLost_=true;
+        if(gameDiagnostics_.size()==448){gameDiagnostics_.erase(gameDiagnostics_.begin());if(hostOrdinaryDropped_!=UINT64_MAX)++hostOrdinaryDropped_;}
+        if(gameObserverSequence_!=UINT64_MAX)++gameObserverSequence_;
+        gameDiagnostics_.push_back({gameObserverSequence_,boundedStage,"",
+            runtime_?runtime_->SessionGeneration():0,lifecyclePolicy_.SurfaceGeneration(),
+            CurrentWorldGeneration(),boundedMessage});
+#endif
+#if JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        // Opaque game records: no project-stage recognition and no recorder
+        // allocation/retention on Android. Phase is unavailable on this narrow
+        // observer, so it is explicitly empty instead of inventing a phase.
+        const std::string line="JetEngineGameDiagnostic {\"schema\":1,\"stage\":\""+JsonEscape(stage?stage:"")+
+            "\",\"phase\":\"\",\"sessionGeneration\":"+std::to_string(runtime_?runtime_->SessionGeneration():0)+
+            ",\"surfaceGeneration\":"+std::to_string(runtime_?runtime_->SurfaceGeneration():0)+
+            ",\"worldGeneration\":"+std::to_string(CurrentWorldGeneration())+",\"message\":\""+JsonEscape(message?message:"")+"\"}";
+        RAW_LOGF(eINFO,"%s\n",line.c_str());
+#else
+        (void)stage;(void)message;
+#endif
+    }
+    void TraceInputFrame(const char* phase,const Application::InputSnapshot& input) const {
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        if(inputTrace_ && (lastDrainedEvents_ || input.discontinuity))
+            RAW_LOGF(eINFO,"JetEngineInputFrame phase=%s;sample=%llu;epoch=%llu;events=%u;sourceLast=%llu;drained=%llu;drop=%u;down=%llu;pressed=%llu;released=%llu\n",
+                phase,static_cast<unsigned long long>(input.sampleSequence),static_cast<unsigned long long>(input.inputEpoch),input.events.count,
+                static_cast<unsigned long long>(inputSource_.LastNativeSequence()),static_cast<unsigned long long>(lastDrainedEvents_),inputDrop_?1U:0U,
+                static_cast<unsigned long long>(input.down),static_cast<unsigned long long>(input.pressed),static_cast<unsigned long long>(input.released));
+#else
+        (void)phase;(void)input;
+#endif
+    }
+
+    // Queue cancellation for the next real Input phase; unload never ticks gameplay.
+    void PublishInputInterruption(const char* reasonName) {
+        inputAssembler_.QueueInterruption();
+        inputSource_.QueueRebaseline();
+        Record("Input.Interrupt", reasonName, "Success");
+    }
+
+    // Drain even during capture suppression; discarded input cannot backlog.
+    [[nodiscard]] DeviceEventBatch SampleDevice() noexcept {
+        auto reading=inputSource_.Poll();
+        lastDrainedEvents_=reading.count;
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        if(inputDrop_){reading.count=0;reading.baselineHeld=0;reading.baselineContactCount=0;reading.baselinePointerPresent=false;}
+#endif
+#if JETENGINE_ENABLE_AUTOMATION
+        if (automation_.Enabled() && automation_.CaptureTriangle()) {reading.count=0;reading.focused=false;reading.baselineTrustworthy=false;}
+#endif
+        return reading;
     }
 
     static const char* ReasonName(Application::ReloadReason reason) noexcept {
@@ -519,11 +702,18 @@ private:
 
     void Record(const char* stage, const char* reason = "", const char* outcome = "Success") {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+        const bool critical=!stage || (std::strcmp(stage,"Tick")!=0 && std::strcmp(stage,"RenderFrame")!=0) || !outcome || std::strcmp(outcome,"Success")!=0;
+        if(critical && hostCriticalCount_==1024){if(hostCriticalDropped_!=UINT64_MAX)++hostCriticalDropped_;return;}
+        if(!critical && hostOrdinaryCount_==256){
+            const auto oldest=std::find_if(events_.begin(),events_.end(),[](const auto& value){return !value.critical;});
+            events_.erase(oldest);--hostOrdinaryCount_;if(hostOrdinaryDropped_!=UINT64_MAX)++hostOrdinaryDropped_;
+        }
         events_.push_back({stage ? stage : "Unknown", reason ? reason : "",
                            outcome ? outcome : "Unknown",
                            lifecyclePolicy_.SessionGeneration(),
                            lifecyclePolicy_.SurfaceGeneration(), lifecyclePolicy_.WorldId(),
-                           CurrentWorldGeneration()});
+                           CurrentWorldGeneration(),critical});
+        if(critical)++hostCriticalCount_;else ++hostOrdinaryCount_;
 #else
         (void)stage;
         (void)reason;
@@ -538,8 +728,9 @@ private:
     // generation before calling FinalizeShutdown and passes them here.
     void RecordWorldEvent(const char* stage, std::uint64_t worldId, std::uint64_t worldGeneration) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        events_.push_back({stage, "", "Success", lifecyclePolicy_.SessionGeneration(),
-                           lifecyclePolicy_.SurfaceGeneration(), worldId, worldGeneration});
+        if(hostCriticalCount_<1024){events_.push_back({stage, "", "Success", lifecyclePolicy_.SessionGeneration(),
+                           lifecyclePolicy_.SurfaceGeneration(), worldId, worldGeneration});++hostCriticalCount_;}
+        else if(hostCriticalDropped_!=UINT64_MAX)++hostCriticalDropped_;
 #endif
 #if defined(ANDROID) && defined(JETENGINE_DEBUG)
         const std::string safeStage = JsonEscape(stage);
@@ -585,16 +776,30 @@ private:
     void AppendGameDiagnostics() {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         if (!runtime_) { return; }
-        const auto& recorded = runtime_->Diagnostics().Events();
-        for (std::size_t index = gameDiagnosticCursor_; index < recorded.size(); ++index) {
-            const auto& event = recorded[index];
-            if (!event.gameAuthored) { continue; }
-            gameDiagnostics_.push_back({event.sequence, event.stage, event.phaseName,
-                                        event.sessionGeneration, event.surfaceGeneration,
-                                        event.worldGeneration, event.message});
-            RecordGameMarkerLog(gameDiagnostics_.back());
+        const auto& recorder=runtime_->Diagnostics();
+        const auto& recorded = recorder.Events();
+        const auto session=runtime_->SessionGeneration();
+        if(diagnosticCursorSession_!=session){gameDiagnosticCursor_=0;diagnosticCursorSession_=session;}
+        const auto& retention=recorder.Retention();
+        if(retention.Inconclusive())diagnosticEvidenceLost_=true;
+        if(retentionSession_!=runtime_->SessionGeneration()){lastCoreRetention_={};retentionSession_=runtime_->SessionGeneration();}
+        const auto add=[](std::uint64_t& total,std::uint64_t current,std::uint64_t previous){const auto delta=current>=previous?current-previous:current;total=delta>UINT64_MAX-total?UINT64_MAX:total+delta;};
+        add(coreRetention_.ordinaryAccepted,retention.ordinaryAccepted,lastCoreRetention_.ordinaryAccepted);
+        add(coreRetention_.criticalAccepted,retention.criticalAccepted,lastCoreRetention_.criticalAccepted);
+        add(coreRetention_.ordinaryDropped,retention.ordinaryDropped,lastCoreRetention_.ordinaryDropped);
+        add(coreRetention_.criticalDropped,retention.criticalDropped,lastCoreRetention_.criticalDropped);
+        add(coreRetention_.truncated,retention.truncated,lastCoreRetention_.truncated);
+        add(coreRetention_.criticalTruncated,retention.criticalTruncated,lastCoreRetention_.criticalTruncated);
+        lastCoreRetention_=retention;
+        // Full game markers arrive through the bounded observer above. Copying
+        // compact Core projections here would duplicate or truncate witnesses.
+        for(const auto& event:recorded){
+            if(!event.critical || event.sequence<=gameDiagnosticCursor_)continue;
+            gameDiagnosticCursor_=event.sequence;
+            if(coreCriticalEvents_.size()==1024){diagnosticEvidenceLost_=true;if(hostCriticalDropped_!=UINT64_MAX)++hostCriticalDropped_;continue;}
+            coreCriticalEvents_.push_back(event);
         }
-        gameDiagnosticCursor_ = recorded.size();
+
 #endif
     }
 
@@ -623,13 +828,25 @@ private:
     void WriteLifecycleReport() const {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         std::filesystem::create_directories("Lifecycle");
-        std::ofstream output("Lifecycle/entry-lifecycle.json", std::ios::trunc);
-        output << "{\n  \"events\": [\n";
+        std::ofstream file("Lifecycle/entry-lifecycle.json.pending", std::ios::trunc);
+        DiagnosticReportBuffer exportBuffer(file);
+        std::ostream output(&exportBuffer);
+        const bool lost=diagnosticEvidenceLost_||hostCriticalDropped_!=0;
+        output << "{\n  \"diagnosticsInconclusive\": " << (lost?"true":"false")
+               << ",\n  \"ordinaryDropped\": " << hostOrdinaryDropped_
+               << ",\n  \"criticalDropped\": " << hostCriticalDropped_ << ",\n";
+        output << "  \"coreRetention\": {\"ordinaryAccepted\":" << coreRetention_.ordinaryAccepted
+               << ",\"criticalAccepted\":" << coreRetention_.criticalAccepted
+               << ",\"ordinaryDropped\":" << coreRetention_.ordinaryDropped
+               << ",\"criticalDropped\":" << coreRetention_.criticalDropped
+               << ",\"truncated\":" << coreRetention_.truncated
+               << ",\"criticalTruncated\":" << coreRetention_.criticalTruncated << "},\n";
+        output << "  \"events\": [\n";
         for (std::size_t index = 0; index < events_.size(); ++index) {
             const auto& event = events_[index];
             output << "    {\"stage\":\"" << JsonEscape(event.stage) << "\"";
             if (!event.reason.empty()) { output << ",\"reason\":\"" << JsonEscape(event.reason) << "\""; }
-            output << ",\"outcome\":\"" << event.outcome << "\",\"sessionGeneration\":"
+            output << ",\"outcome\":\"" << event.outcome.c_str() << "\",\"sessionGeneration\":"
                    << event.sessionGeneration << ",\"surfaceGeneration\":" << event.surfaceGeneration
                    << ",\"worldId\":" << event.worldId
                    << ",\"worldGeneration\":" << event.worldGeneration << '}';
@@ -638,6 +855,14 @@ private:
         // Additive, separate array: the host's own `events` schema is what the
         // 004 reload assertions consume, so game-authored markers get their
         // own section instead of changing the shape of an existing one.
+        output << "  ],\n  \"coreCritical\": [\n";
+        for(std::size_t index=0;index<coreCriticalEvents_.size();++index){const auto& event=coreCriticalEvents_[index];
+            output << "    {\"sequence\":" << event.sequence << ",\"stage\":\"" << JsonEscape(event.stage)
+                << "\",\"phase\":\"" << JsonEscape(event.phaseName) << "\",\"outcome\":" << static_cast<int>(event.outcome)
+                << ",\"sessionGeneration\":" << event.sessionGeneration << ",\"surfaceGeneration\":" << event.surfaceGeneration
+                << ",\"worldGeneration\":" << event.worldGeneration << ",\"message\":\"" << JsonEscape(event.message) << "\"}";
+            output << (index+1==coreCriticalEvents_.size()?"\n":",\n");
+        }
         output << "  ],\n  \"gameDiagnostics\": [\n";
         for (std::size_t index = 0; index < gameDiagnostics_.size(); ++index) {
             const auto& event = gameDiagnostics_[index];
@@ -653,6 +878,12 @@ private:
             std::chrono::steady_clock::now() - applicationConstructedAt_).count();
         output << "  ],\n  \"firstTrianglePresentationMs\": " << firstTrianglePresentationMs_
                << ",\n  \"applicationElapsedMs\": " << elapsed << "\n}\n";
+        output.flush();
+        file.close();
+        if(!output || !file || exportBuffer.Inconclusive()){RAW_LOGF(eERROR,"JetEngine diagnostics export Inconclusive: sink failure/backpressure.");return;}
+        std::error_code commitError;
+        std::filesystem::rename("Lifecycle/entry-lifecycle.json.pending","Lifecycle/entry-lifecycle.json",commitError);
+        if(commitError)RAW_LOGF(eERROR,"JetEngine diagnostics export Inconclusive: commit failure.");
 #endif
     }
 
@@ -662,14 +893,22 @@ private:
     AutomationRunState runState_{};
 #endif
     std::unique_ptr<GraphicsRHI::IGraphicsDevice> graphics_;
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+    InputEffectSink inputEffectSink_;
+#endif
     std::unique_ptr<EngineRuntime::EngineRuntime> runtime_;
+    std::size_t lastDrainedEvents_=0;
+    bool inputTrace_=false,inputDrop_=false;
+    bool gpuProbeComplete_=false;
+    std::uint64_t resourceSample_=0;
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+    char lastLifecycleAction_[128]={};
+#endif
+    FrameTimingProbe frameTiming_;
     FoundationHostLifecyclePolicy lifecyclePolicy_;
-    // The input producer, owned by the long-lived host object and therefore
-    // surviving the device-reset Exit -> Init cycle, exactly like
-    // lifecyclePolicy_ and runState_. That is what makes "the previous mask"
-    // mean the previous mask JetEngine published rather than whatever the
-    // platform loop last saw. Frame thread only; no synchronization.
-    ForgeInputSource inputSource_;
+    // Storage survives reset, but each session detaches then reattaches native
+    // callbacks. Issued sequences/activation keys never restart or wrap.
+    NativeInputAdapter inputSource_;
     InputSampleAssembler inputAssembler_;
     // The focus level the previous updated frame saw, retained for the same
     // reason and with the same lifetime as the two above: an excursion has to
@@ -679,7 +918,12 @@ private:
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
     std::vector<HostLifecycleEvent> events_;
     std::vector<GameDiagnosticEvent> gameDiagnostics_;
-    std::size_t gameDiagnosticCursor_ = 0;
+    std::vector<Core::RuntimeDiagnostic> coreCriticalEvents_;
+    std::uint64_t gameDiagnosticCursor_ = 0, diagnosticCursorSession_=0,gameObserverSequence_=0;
+    std::uint64_t hostOrdinaryDropped_=0,hostCriticalDropped_=0;
+    std::size_t hostOrdinaryCount_=0,hostCriticalCount_=0;
+    Core::DiagnosticRetentionStats coreRetention_{},lastCoreRetention_{};std::uint64_t retentionSession_=0;
+    bool diagnosticEvidenceLost_=false;
     std::chrono::steady_clock::time_point applicationConstructedAt_;
 #endif
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
@@ -697,4 +941,14 @@ private:
 
 } // namespace JetEngine::Launcher::Private
 
+#if defined(ANDROID)
+void android_main(struct android_app* app) {
+    IApp::argc=0;IApp::argv=nullptr;
+    static JetEngine::Launcher::Private::JetEngineApp application;
+    JetEngine::Launcher::Private::nativeApp=app;
+    (void)RUN_APPLICATION_MAIN(0,nullptr,application,app);
+    JetEngine::Launcher::Private::nativeApp=nullptr;
+}
+#else
 DEFINE_APPLICATION_MAIN(JetEngine::Launcher::Private::JetEngineApp)
+#endif

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Core/Public/Math.h"
+#include "RenderContent.h"
+#include "AssetSessionService.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +26,7 @@ struct RenderView final {
 struct RenderItem final {
     std::uint64_t objectId = 0;
     Math::Mat4 world = Math::Mat4::identity();
+    RenderContent content{};
 };
 
 // Immutable per-frame snapshot. Owned by EngineRuntime for the whole session
@@ -35,12 +38,12 @@ struct RenderItem final {
 struct RenderScene final {
     RenderView view{};
     std::vector<RenderItem> items{};
+    Asset::AssetScope scope{};
 };
 
-// Chosen so the per-frame constant buffer -- one view-projection matrix plus
-// one world matrix per item -- fits inside Vulkan's guaranteed 16 KiB
-// maxUniformBufferRange on every conforming device (research R2). The builder
-// enforces it: overflow is a counted, defined outcome, never an overrun.
-inline constexpr std::size_t kMaxItems = 128;
+// Upload batch size, never a scene population cap. The renderer splits a full
+// snapshot into independent constants/bindings within common uniform limits.
+inline constexpr std::size_t kUploadBatchItems=128;
+inline constexpr std::size_t kMaxItems=kUploadBatchItems; // predecessor source spelling
 
 } // namespace JetEngine::RenderCore

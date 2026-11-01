@@ -441,36 +441,24 @@ mitigation is untouched and still required: treat any **non-zero** polled value
 as held rather than comparing against `1.0f`, so no single mistake can produce
 a wrong reading.
 
-### A.5 What the phone actually reports -- a limit for US5 to close
+### A.5 Corrected Android source evidence (2026-10-31, feature 010 T004)
 
-Measured in the pinned source, recorded here because it decides what T049 can
-honestly claim.
+The earlier mouse-only reading was incorrect. At pin
+`7443530ef7e888771f307de74b7872becfd64450`,
+`Common_3/OS/Android/AndroidInput.cpp:475` tests
+`(source & AINPUT_SOURCE_TOUCHSCREEN) == AINPUT_SOURCE_TOUCHSCREEN ||
+(source & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE`. Its DOWN/UP path at
+lines 480-503 writes `MOUSE_1` for both sources. Touch feeds primary-button
+held state as well as `MOUSE_X`/`MOUSE_Y`; a drag is not categorically disabled.
+`TouchInput.h` not mentioning `MOUSE_1` never proved the caller excluded touch.
 
-- **Pointer position: works.** `Common_3/Application/Config.h:360-362` defines
-  `ENABLE_FORGE_TOUCH_INPUT` automatically for `ANDROID && !QUEST_VR`, so it is
-  on for this build without any manifest change. `ProcessTouchEvents`
-  (`TouchInput.h:328` and `:361`) writes the primary touch position into
-  `gCursorPos`, and `AndroidInput.cpp:412-413` copies it into
-  `MOUSE_X`/`MOUSE_Y`. The pointer half of FR-017 is fed.
-- **Primary button: not fed by touch.** `MOUSE_1` is written in exactly one
-  place on Android -- `AndroidInput.cpp:492` -- inside the `AINPUT_SOURCE_MOUSE`
-  branch. `MOUSE_1` appears nowhere in `TouchInput.h`. A finger down therefore
-  moves the pointer and leaves `MouseLeft` clear. The foundation's own
-  `pt_down` binding has the same gap, so this is upstream behaviour rather
-  than a JetEngine mapping error.
-- **Pointer delta: confirmed unusable.** `AndroidInput.cpp:389-390` writes
-  `MOUSE_DX`/`MOUSE_DY` to `0` in `platformUpdateLastInputState` and nowhere
-  else. This is the measurement [R4](#r4) rests on, now verified against the
-  pinned file rather than recalled.
-
-**Consequence for US5, recorded not hidden**: a game whose look control
-requires the primary button to be held while dragging turns on the desktop and
-does not turn on the phone under this pinned foundation. The sample game's
-steering must therefore not gate pointer look behind `MouseLeft` if T052 is
-ever to pass, or T049 must record the gap. This is a mapping question inside
-`ForgeInputSource.h` and the game's own rules -- it widens no public contract
-and opens no new include boundary, so it is not an FR-022 stop.
-
+The actual remaining limits are polled/collapsed edges, no public ordered event
+batch or contact identity/Cancel, and `ForgeInputSource::Poll` unconditionally
+setting `hasPointer=true`. Lift/recontact can compare positions across contacts.
+Android platform deltas remain zeroed, so derived deltas are still needed by
+this snapshot implementation. These are source findings, not observed device
+acceptance; original T051/T052 remain deferred. ADR0014 and feature010 own the
+new event/producer migration. No foundation pin/source change is made here.
 ### A.6 The names, confirmed at runtime (T019's diagnostic in action)
 
 Appendix A.1 and A.2 were read from the source. This is the same table checked
@@ -501,111 +489,18 @@ register-once-per-process design would have shown a silent stale-enum failure
 here with no diagnostic to catch it, because the count would still have read 18
 from the first registration.
 
-### A.7 T049 — the touch-fed signals, confirmed against the pinned foundation
+### A.7 Current producer limits and corrected T049 interpretation
 
-Re-read on 2026-08-22 against the same pinned submodule, this time asking the
-narrower question T049 poses: do the pointer and primary-button entries in
-`ForgeInputSource.h` name the signals the **Android** platform layer feeds from
-touch? The three measurements below are the answer, and they are the same three
-A.5 recorded — repeated here as a confirmation, not as a fresh claim.
+A.5 above supersedes the former mouse-only premise. The source at the exact
+pin accepts touchscreen **or** mouse before writing the primary button.
+The public `IInput.h` poll API still cannot represent ordered short transitions,
+multiple contact lifetimes, cancellation, or a trustworthy resumed baseline.
+`hasPointer=true` means the assembler's zero-delta-on-new-contact branch lacks
+an actual producer signal. The sample's MouseLeft gate can therefore consume a
+cross-contact delta; there is no missing-button behavior that reliably masks it.
+Tests of a synthetic DeviceReading do not close this production gap.
 
-| `ForgeInputSource.h` entry | Upstream name | Fed from touch on Android? | Where |
-|---|---|---|---|
-| `je_pointer_x` | `MOUSE_X` | **Yes** | `TouchInput.h:328,361` writes the primary touch position into `gCursorPos`; `AndroidInput.cpp:412` copies `gCursorPos[0]` into `gInputValues[MOUSE_X]` |
-| `je_pointer_y` | `MOUSE_Y` | **Yes** | Same pair, `AndroidInput.cpp:413` |
-| `je_btn_mouse1` | `MOUSE_1` | **No** | `AndroidInput.cpp:492` is the only write, and it sits inside the `AINPUT_SOURCE_MOUSE` branch. `MOUSE_1` does not appear in `TouchInput.h` at all |
-| *(not bound)* | `MOUSE_DX`/`MOUSE_DY` | **No — and zeroed** | `AndroidInput.cpp:389-390` writes both to `0` in `platformUpdateLastInputState` and nothing else ever writes them |
-
-`ENABLE_FORGE_TOUCH_INPUT` is defined automatically for `ANDROID && !QUEST_VR`
-(`Common_3/Application/Config.h:360-362`), so the touch path above is compiled
-in for this build with no manifest change.
-
-**Why the derived delta is what makes the phone work.** The last row is the
-load-bearing one. `MOUSE_DX`/`MOUSE_DY` are the foundation's own pointer delta,
-and on Android they are a constant zero — set to `0` every frame and never set
-to anything else. Had the assembler taken the platform delta, `pointerDeltaX`
-and `pointerDeltaY` would be zero on every phone frame no matter how far the
-finger travelled, and the defect would have been invisible on the desktop and
-invisible to every headless test, surfacing only on hardware. Deriving the delta
-from the difference between consecutive `MOUSE_X`/`MOUSE_Y` positions
-(`InputSampleAssembler::Assemble`) uses the one signal touch *does* feed, so a
-single rule produces a working delta on both platforms and no platform branch
-exists anywhere in the path — which is what FR-017 asks for and what
-[R4](#r4) decided in advance. This paragraph is T049's recorded finding.
-
-**The gap T049 records rather than closes.** `MOUSE_1` is not fed by touch, so a
-finger down moves the pointer and leaves `InputButton::MouseLeft` clear. The
-sample game's steering gates pointer look behind `MouseLeft`
-(`SandboxGameInstance.cpp:348`), so under this pinned foundation a drag turns
-the view on the desktop and does **not** turn it on the phone. A.5 offered two
-ways out — ungate the sample game's pointer look, or record the gap — and this
-is the recorded-gap branch, taken deliberately:
-
-- Ungating would change desktop behaviour (the view would swing on any mouse
-  move, held button or not), which is a regression against the interactive
-  expectation T025 and the quickstart describe, in exchange for a phone leg no
-  attached hardware can confirm either way this session.
-- Making the gate platform-conditional inside the game is forbidden outright:
-  FR-017, SC-009 and contract [C14](contracts/input-contract.md) require one
-  game source for both platforms, and T058 mechanically checks for exactly that
-  conditional.
-- Feeding `MOUSE_1` from touch inside `ForgeInputSource.h` is not possible
-  through the binding interface: the interface exposes no touch-down signal
-  (A.5), and reaching `TouchInput.h` would open a new foundation include
-  boundary, which FR-022 makes an architecture change rather than an
-  implementation detail.
-
-So the honest state is: the pointer half of FR-017 is fed and derived correctly;
-the primary-button half is an **upstream** gap — the foundation's own `pt_down`
-binding has the identical hole — and closing it needs either a foundation change
-or a touch-down signal added to the interface, both outside this feature's
-scope. Recorded here, in `closure.md`, and inherited by T052.
-
-**A second gap, coupled to the first: `hasPointer` is unconditional, so contract
-C6's new-touch case cannot fire.** Recorded on 2026-08-22 during the review of
-this feature, alongside the `MOUSE_1` gap rather than separately, because the two
-are the same missing signal seen from two sides and because **closing `MOUSE_1`
-alone would turn a hidden defect into a visible one**.
-
-`DeviceReading::hasPointer` exists so that a sample with no comparable pointer
-predecessor reports a zero delta — contract
-[C6](contracts/input-contract.md)'s third case, "the first sample of a new
-touch". `InputSampleAssembler` implements it (a reading with `hasPointer` false
-carries the previous position forward and drops the predecessor) and
-`InputSampleAssemblerTests` drives it. But `ForgeInputSource::Poll` assigns
-`reading.hasPointer = true` unconditionally, so in production the false branch is
-reached only where the **host** supplies a reading it did not poll — the
-automation capture suppression. Nothing on the phone ever produces it.
-
-The measurement, in the same pinned files A.5 and the table above were read from:
-
-| Fact | Where |
-|---|---|
-| `gCursorPos` is written on `TOUCH_BEGAN` and `TOUCH_ENDED` | `TouchInput.h:328-329` |
-| and on `TOUCH_MOVED` | `TouchInput.h:361-362` |
-| It is **never** reset on lift — no write clears it, and `ClearFingers` does not touch it | `TouchInput.h`, whole file |
-| It is copied into `MOUSE_X`/`MOUSE_Y` every frame regardless of whether anything is touching | `AndroidInput.cpp:412-413` |
-| The binding interface exposes no touch-down, finger-count, or pointer-present signal: `inputGetValue`, `inputGetLastValue`, `inputGetCharInput`, and the gamepad calls are all of it, and `DECL_INPUTS` declares no touch input at all | `Common_3/OS/Interfaces/IInput.h`, `InputCommon.h:37-188` |
-
-The consequence on hardware: a finger lifted at one corner leaves `gCursorPos`
-there, a new touch at the other corner moves it across, and the frame that
-observes the new touch reports a pointer delta equal to the distance between the
-two — a whole-screen delta for a gesture that travelled nothing. A look control
-reading that delta would swing the view across the world on the first frame of
-every new touch.
-
-Why it is invisible today, and why that is fragile: the sample game gates pointer
-look behind `MouseLeft` (`SandboxGameInstance.cpp`), and `MOUSE_1` is the gap
-above — touch does not feed it — so on the phone nothing consumes
-`pointerDeltaX`/`pointerDeltaY` at all. **The masking is the `MOUSE_1` gap
-itself.** Whoever closes `MOUSE_1` — by a foundation change, or by a touch-down
-signal added to the interface — makes this delta live in the same commit, and
-must close both together or ship a visible defect.
-
-Neither can be closed from inside the containment boundary. There is no
-pointer-present signal to derive `hasPointer` from, and reaching `TouchInput.h`
-to read the finger table directly would open a new foundation include boundary,
-which spec FR-022 makes an architecture change rather than an implementation
-detail. So this is recorded, not fixed, exactly as `MOUSE_1` was — and it is
-recorded *here*, in the same appendix, so the coupling cannot be missed by
-someone reading only one of them.
+The historical Automation binding-resolution observations in A.6 remain valid.
+No PC/Android production event or visual/device leg is newly marked passed.
+Feature010 T044 must prove the maintained public source before T046 changes pin;
+T047-T056 must migrate and validate producer, commitment and consumer together.

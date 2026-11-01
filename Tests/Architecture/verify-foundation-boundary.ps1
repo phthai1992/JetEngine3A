@@ -35,7 +35,7 @@ $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
-    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges')) {
+    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges', 'valid-cooked-byte-source')) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
@@ -49,7 +49,9 @@ if ($RunFixtureTests) {
         'invalid-object-runtime-reference',
         'invalid-object-runtime-include',
         'invalid-object-runtime-foundation-math',
-        'invalid-object-runtime-shared-ownership'
+        'invalid-object-runtime-shared-ownership',
+        'invalid-cooked-write', 'invalid-cooked-role', 'invalid-asset-filesystem',
+        'invalid-framework-filesystem', 'invalid-project-filesystem', 'invalid-public-stream'
     )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -63,7 +65,7 @@ if ($RunFixtureTests) {
 }
 
 $includeDirective = '(?im)^\s*#\s*include\s*[<"](?<Target>[^>"]+)[>"]'
-$publicForbiddenSymbol = '\b(?:IApp|ReloadDesc|WindowDesc|SwapChain|ANativeWindow|ANativeActivity|android_app)\b|\b(?:Renderer|RenderTarget|Cmd)\s*[*&]|\b(?:ID3D12[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|Vk[A-Z][A-Za-z0-9_]*)\b'
+$publicForbiddenSymbol = '\b(?:IApp|ReloadDesc|WindowDesc|SwapChain|ANativeWindow|ANativeActivity|android_app|FileStream|FileMode|ResourceDirectory)\b|\b(?:Renderer|RenderTarget|Cmd)\s*[*&]|\b(?:ID3D12[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|Vk[A-Z][A-Za-z0-9_]*)\b'
 $publicUpstreamMathSymbol = '(?<![A-Za-z0-9_:])(?:::)?(?:vec2|vec3|vec4|Quat|mat2|mat3|mat4|Transform3|AffineTransform|Point3|Vector2|Vector3|Vector4|Matrix2|Matrix3|Matrix4|IVec[234]|UVec[234]|DVec[234]|Soa[A-Za-z0-9_]*)\b'
 
 foreach ($file in $files) {
@@ -78,6 +80,25 @@ foreach ($file in $files) {
         }
     }
     $isMathGateway = $path.Equals($mathGateway, [StringComparison]::OrdinalIgnoreCase)
+    $isHost = $path.StartsWith($allowedFoundation[1] + [IO.Path]::DirectorySeparatorChar,
+                              [StringComparison]::OrdinalIgnoreCase)
+    $isByteRole = $isHost -and $file.Name -cin @('CookedContentByteSource.cpp','CookedContentByteSource.h')
+    $byteOperations = [regex]::Matches($codeOnly,
+        '\bfs(?:OpenStreamFromPath|ReadFromStream|SeekStream|GetStreamFileSize|CloseStream)\s*\(')
+    if ($isHost -and $byteOperations.Count -gt 0 -and -not $isByteRole) {
+        $violations.Add("Cooked-byte IO outside the exact private byte-source role: $path")
+    }
+    if ($isByteRole) {
+        if ($codeOnly -match '\b(?:FM_WRITE|FM_APPEND|fsWriteToStream|fsRemoveFile|fsRenameFile|fopen|AAssetManager)\b|std::(?:ifstream|filesystem)') {
+            $violations.Add("Cooked-byte source must use approved read-only foundation IO: $path")
+        }
+        $opens = [regex]::Matches($codeOnly, '\bfsOpenStreamFromPath\s*\(').Count
+        $readOpens = [regex]::Matches($codeOnly,
+            '\bfsOpenStreamFromPath\s*\(\s*RD_OTHER_FILES\s*,\s*[^,]+,\s*FM_READ\s*,').Count
+        if ($opens -ne $readOpens) {
+            $violations.Add("Cooked-byte source may open only RD_OTHER_FILES in literal FM_READ mode: $path")
+        }
+    }
     $foundationIncludes = @()
     foreach ($match in [Text.RegularExpressions.Regex]::Matches($content, $includeDirective)) {
         $target = $match.Groups['Target'].Value.Replace('\', '/')
@@ -150,7 +171,7 @@ foreach ($manifestRelative in @(
 )) {
     $objectRuntimeManifestPath = Join-Path $scanRoot $manifestRelative
     if (-not (Test-Path -LiteralPath $objectRuntimeManifestPath -PathType Leaf)) { continue }
-    $objectRuntimeManifest = Import-PowerShellDataFile -LiteralPath $objectRuntimeManifestPath
+    $objectRuntimeManifest = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $scanRoot -ManifestPath $objectRuntimeManifestPath -Platform $(if ($manifestRelative -match 'Android') { 'Android' } else { 'Windows' })
     foreach ($project in @($objectRuntimeManifest.Projects |
                            Where-Object { $_.Name -in @('ObjectRuntime', 'ObjectRuntimeTests') })) {
         foreach ($include in @($project.Includes | Where-Object { $_ })) {
@@ -192,7 +213,7 @@ if (-not $FixtureRoot) {
     )) {
         $manifestPath = Join-Path $repoRoot $manifestRelative
         if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
-        $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
+        $manifest = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -ManifestPath $manifestPath -Platform $(if ($manifestRelative -match 'Android') { 'Android' } else { 'Windows' })
         $shippingProject = $manifest.Projects | Where-Object { $_.Name -eq 'JetEngineSandbox' }
         foreach ($project in $shippingProject) {
             $shippingSources = @($project.Sources) + @($project.DebugOnlySources)
@@ -248,10 +269,30 @@ if (-not $FixtureRoot) {
     }
 
     $productionFiles = @($files | Where-Object { $_.FullName -match '[\\/]Engine[\\/]Source[\\/](Programs|Runtime)[\\/]' })
+    $hostToolEntries=@()
+    $hostGraph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows
+    foreach($tool in @($hostGraph.Projects|Where-Object ValidationRole -eq HostTool)){
+        foreach($source in @($tool.Sources)){$hostToolEntries+=[IO.Path]::GetFullPath((Join-Path $repoRoot $source))}
+    }
+    # Catalogued standalone benchmarks have their own main, but cannot leak
+    # a source or target reference into any production target.
+    foreach($tool in @($hostGraph.Projects|Where-Object ValidationRole -eq Benchmark)) {
+        foreach($source in @($tool.Sources)) {
+            $path=[IO.Path]::GetFullPath((Join-Path $repoRoot $source))
+            $shared=@($hostGraph.Projects|Where-Object {
+                $_.ValidationRole -ne 'Benchmark' -and
+                ($source -in @($_.Sources)+@($_.DebugOnlySources) -or $tool.Name -in @($_.References))
+            })
+            if($source -notmatch '[\\/]Tests[\\/]' -or $shared.Count) {
+                $violations.Add("Benchmark entry escapes its standalone test target: $source")
+            } else { $hostToolEntries+=$path }
+        }
+    }
     $entryLocations = foreach ($file in $productionFiles) {
+        if($file.FullName -in $hostToolEntries){continue}
         $content = Get-Content -Raw -LiteralPath $file.FullName
         if ($content -match '\bDEFINE_APPLICATION_MAIN\s*\(') { $file.FullName }
-        if ($content -match '(?m)^\s*(?:int|void)\s+(?:w?main|WinMain)\s*\(') { $file.FullName }
+        if ($content -match '(?m)^\s*(?:int|void)\s+(?:w?main|WinMain|android_main)\s*\(') { $file.FullName }
     }
     $entryLocations = @($entryLocations | Sort-Object -Unique)
     if ($entryLocations.Count -gt 1) {

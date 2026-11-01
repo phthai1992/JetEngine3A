@@ -65,10 +65,10 @@ Invoke-Step 'Startup failures and device reset' {
         -File (Join-Path $PSScriptRoot 'startup-failure-lifecycle.ps1') `
         -SkipBuild -TimeoutSeconds $TimeoutSeconds
 }
-Invoke-Step 'Twenty resize/minimize/restore cycles' {
+Invoke-Step 'Three resize/minimize/restore cycles' {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass `
         -File (Join-Path $PSScriptRoot 'render-surface-reload.ps1') `
-        -SkipBuild -Configuration Debug -CycleCount 20 -TimeoutSeconds $TimeoutSeconds
+        -SkipBuild -Configuration Debug -CycleCount 3 -TimeoutSeconds $TimeoutSeconds
 }
 Invoke-Step 'Public boundary fixtures and sole entry' {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass `

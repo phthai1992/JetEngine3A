@@ -1,0 +1,1 @@
+struct ByteSource { FileStream* stream; };

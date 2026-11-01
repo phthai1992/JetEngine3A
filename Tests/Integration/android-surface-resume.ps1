@@ -2,6 +2,8 @@
 param(
     [string]$DeviceSerial,
     [string]$AdbPath,
+    [ValidateSet('NativeArm64','MuMu')][string]$DeviceKind='NativeArm64',
+    [string]$CapturePath,
     [ValidateRange(1, 30)][int]$ShortBackgroundSeconds = 2,
     [ValidateRange(1, 60)][int]$LongBackgroundSeconds = 10,
     [ValidateRange(1, 30)][int]$SettingsSeconds = 2,
@@ -18,7 +20,7 @@ $lifecyclePrefix = 'JetEngineLifecycle '
 $markerPrefix = 'JetEngineMarker '
 $allowedStages = @(
     'session.init', 'world.open', 'world.close', 'surface.bind', 'surface.load',
-    'presentation.first', 'surface.unload', 'surface.clear', 'session.shutdown'
+    'presentation.first', 'surface.unload', 'surface.clear', 'session.shutdown', 'input.bindings'
 )
 # Stages not tied to a surface ReloadReason -- session- and World-scoped
 # events use an empty reason, matching session.init.
@@ -140,7 +142,13 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
         Stop-ResumeValidation 'Device.Resume' `
             "unknown lifecycle stage at log line $($LogEvent.Index): $($record.stage)"
     }
-    if ($allowedReasons -notcontains [string]$record.reason) {
+    if ($record.stage -eq 'input.bindings') {
+        if ($record.reason -notmatch '^resolved=(\d+);expected=(\d+)$' -or
+            [int]$Matches[2] -le 0 -or
+            ($record.outcome -eq 'success' -and $Matches[1] -ne $Matches[2])) {
+            Stop-ResumeValidation 'Device.Resume' 'invalid input.bindings count evidence.'
+        }
+    } elseif ($allowedReasons -notcontains [string]$record.reason) {
         Stop-ResumeValidation 'Device.Resume' `
             "unknown lifecycle reason at log line $($LogEvent.Index): $($record.reason)"
     }
@@ -188,10 +196,11 @@ function ConvertFrom-LifecycleEvent($LogEvent) {
 # outcome vocabulary that rejects unknown values -- a game stage is not part of
 # it. See specs/005-world-entity-transform/trace-marker-path.md.
 function ConvertFrom-MarkerEvent($LogEvent) {
-    if (-not $LogEvent.Message.StartsWith($markerPrefix, [StringComparison]::Ordinal)) {
+    $prefix=if($LogEvent.Message.StartsWith('JetEngineGameDiagnostic ',[StringComparison]::Ordinal)){'JetEngineGameDiagnostic '}else{$markerPrefix}
+    if (-not $LogEvent.Message.StartsWith($prefix, [StringComparison]::Ordinal)) {
         return $null
     }
-    $json = $LogEvent.Message.Substring($markerPrefix.Length)
+    $json = $LogEvent.Message.Substring($prefix.Length)
     if (-not $json -or $json -match "[`r`n]") {
         Stop-ResumeValidation 'Device.Resume' `
             "marker record at log line $($LogEvent.Index) is not one compact line."
@@ -211,6 +220,7 @@ function ConvertFrom-MarkerEvent($LogEvent) {
         Stop-ResumeValidation 'Device.Resume' `
             "unsupported marker schema at log line $($LogEvent.Index): $($record.schema)"
     }
+    if($prefix -eq 'JetEngineGameDiagnostic ' -and $record.stage -ne 'Sandbox.MarkerEntity'){return $null}
 
     $fields = @{}
     foreach ($pair in ([string]$record.message -split ';')) {
@@ -456,8 +466,8 @@ function Get-LatestPresentation([string]$Serial, [uint64]$ExpectedPid) {
 
 function Invoke-BackgroundStep([string]$Serial, [int]$Attempt) {
     if ($Attempt -eq 1 -or $Attempt -eq 2) {
-        $home = Invoke-DeviceAdb $Serial @('shell','input','keyevent','KEYCODE_HOME')
-        Assert-AdbSuccess $home 'Device.Resume' 'backgrounding Sandbox'
+        $homeKeyResult = Invoke-DeviceAdb $Serial @('shell','input','keyevent','KEYCODE_HOME')
+        Assert-AdbSuccess $homeKeyResult 'Device.Resume' 'backgrounding Sandbox'
         Start-Sleep -Seconds $(if ($Attempt -eq 1) { $ShortBackgroundSeconds } else { $LongBackgroundSeconds })
     } else {
         $settings = Invoke-DeviceAdb $Serial @('shell','am','start','-W','-a','android.settings.SETTINGS')
@@ -476,9 +486,31 @@ function Invoke-SurfaceResume([string]$Serial) {
     $beforeRecord = Get-LatestPresentation $Serial ([uint64]$beforePid)
     $preservedLogs = @()
 
+    # MuMu gives each app a virtual display; Home on display0 would otherwise
+    # leave the game active elsewhere. Move only this test app's root task to
+    # display0. Native input/window callbacks still come from the actual OS.
+    $originalDisplay=$null;$rootTask=$null
+    if($DeviceKind -eq 'MuMu'){
+        $stacks=Invoke-DeviceAdb $Serial @('shell','am','stack','list')
+        Assert-AdbSuccess $stacks 'Device.Resume' 'listing MuMu app display'
+        $block=[regex]::Match($stacks.Output,'(?s)RootTask id=(\d+)[^\r\n]*displayId=(\d+)[^\r\n]*\r?\n(?:(?!RootTask id=).)*'+[regex]::Escape($component))
+        if(!$block.Success){Stop-ResumeValidation 'Device.Selection' 'MuMu app root task/display not found.'}
+        $rootTask=$block.Groups[1].Value;$originalDisplay=$block.Groups[2].Value
+        $moved=Invoke-DeviceAdb $Serial @('shell','am','display','move-stack',$rootTask,'0')
+        Assert-AdbSuccess $moved 'Device.Resume' 'moving test game to the Home display'
+    }
+
+    try {
     for ($attempt = 1; $attempt -le 3; ++$attempt) {
         $clear = Invoke-DeviceAdb $Serial @('logcat','-c')
         Assert-AdbSuccess $clear 'Device.Connection' 'clearing logcat before resume attempt'
+        # Retain a real pre-unload game-owned marker in the same log interval.
+        $markerTimer=[Diagnostics.Stopwatch]::StartNew()
+        do{
+            $sample=Invoke-DeviceAdb $Serial @('logcat','-d','--pid',$beforePid)
+            if($sample.Output -match '"stage":"Sandbox.MarkerEntity"'){break}
+            Start-Sleep -Milliseconds 100
+        }while($markerTimer.Elapsed.TotalSeconds -lt 3)
         Invoke-BackgroundStep $Serial $attempt
         $resumeTimer = [Diagnostics.Stopwatch]::StartNew()
         $resume = Invoke-DeviceAdb $Serial @('shell','am','start','-W','-n',$component)
@@ -503,7 +535,12 @@ function Invoke-SurfaceResume([string]$Serial) {
             $logEvents = @(ConvertFrom-Logcat $logText)
             $evaluation = Assert-SurfaceRecreation $logEvents `
                 ([uint64]$beforePid) $beforeRecord ([int]$resumeTimer.ElapsedMilliseconds)
-            if ($evaluation.Status -eq 'Passed') { break }
+            if ($evaluation.Status -eq 'Passed') {
+                # The first present can precede the next tick-cadenced game
+                # marker. Wait within the same deadline for both witnesses.
+                $survival=Assert-MarkerSurvival $logEvents ([uint64]$beforePid) $evaluation.SurfaceGeneration
+                if($survival.Status -eq 'Passed'){break}
+            }
             if ($resumeTimer.Elapsed.TotalSeconds -lt $ResumeTimeoutSeconds) {
                 Start-Sleep -Milliseconds 250
             }
@@ -526,6 +563,21 @@ function Invoke-SurfaceResume([string]$Serial) {
                     ManualTriangleConfirmationRequired = $true
                 }
             }
+            if($CapturePath){
+                $capture=[IO.Path]::GetFullPath($CapturePath)
+                New-Item -ItemType Directory -Force (Split-Path -Parent $capture)|Out-Null
+                $remote='/data/local/tmp/jetengine-surface-'+[guid]::NewGuid().ToString('N')+'.png'
+                try{
+                    $shot=Invoke-DeviceAdb $Serial @('shell','screencap','-p',$remote)
+                    Assert-AdbSuccess $shot 'Device.Capture' 'capturing the recreated surface'
+                    $pull=Invoke-DeviceAdb $Serial @('pull',$remote,$capture)
+                    Assert-AdbSuccess $pull 'Device.Capture' 'saving the recreated-surface capture'
+                }finally{
+                    if($remote -notmatch '^/data/local/tmp/jetengine-surface-[a-f0-9]{32}\.png$'){throw 'Invalid capture cleanup path.'}
+                    $cleanup=Invoke-DeviceAdb $Serial @('shell','rm',$remote)
+                    Assert-AdbSuccess $cleanup 'Device.Capture' 'removing the owned capture'
+                }
+            }
             return [pscustomobject]@{
                 Status = 'Passed'
                 Serial = $Serial
@@ -541,6 +593,7 @@ function Invoke-SurfaceResume([string]$Serial) {
                 MarkerSamplesBeforeReload = $markerEvaluation.SamplesBefore
                 MarkerSamplesAfterReload = $markerEvaluation.SamplesAfter
                 EvidenceLog = $preservedLogs[-1]
+                CapturePath = $CapturePath
                 ManualTriangleConfirmationRequired = $true
             }
         }
@@ -560,6 +613,20 @@ function Invoke-SurfaceResume([string]$Serial) {
                     'session/world changed or surface generation regressed during bounded escalation.'
             }
             $beforeRecord = $latestPresentation[0]
+        }
+    }
+    } finally {
+        if($null -ne $originalDisplay -and $originalDisplay -ne '0'){
+            $restore=Invoke-DeviceAdb $Serial @('shell','am','display','move-stack',$rootTask,$originalDisplay)
+            if($restore.ExitCode -ne 0 -and $restore.Output -match 'Unknown displayId='){
+                # MuMu can destroy its now-empty virtual display while Home is
+                # active. Close only our test task; the next normal app launch
+                # lets MuMu allocate its own display again. Do not create a
+                # replacement platform display or leave the moved app behind.
+                $stopped=Invoke-DeviceAdb $Serial @('shell','am','force-stop',$applicationId)
+                Assert-AdbSuccess $stopped 'Device.Resume' 'closing test task after MuMu removed its display'
+                Write-Warning "MuMu removed original display $originalDisplay; test app stopped after evidence capture."
+            }else{Assert-AdbSuccess $restore 'Device.Resume' 'restoring MuMu app display'}
         }
     }
     return [pscustomobject]@{
@@ -598,6 +665,12 @@ function Assert-ExpectedFailure([scriptblock]$Action) {
 
 function Invoke-SelfTests {
     $processId = 321
+    $binding = New-LogLine 1 $processId 'JetEngine' (New-LifecycleJson 'input.bindings' 'resolved=18;expected=18' 'success' 1 0 99)
+    if (@(Get-LifecycleEvents @(ConvertFrom-Logcat $binding)).Count -ne 1) {
+        throw 'Current production input.bindings lifecycle record must be accepted.'
+    }
+    $badBinding = New-LogLine 1 $processId 'JetEngine' (New-LifecycleJson 'input.bindings' 'resolved=0;expected=18' 'success' 1 0 99)
+    Assert-ExpectedFailure { Get-LifecycleEvents @(ConvertFrom-Logcat $badBinding) }
     $beforeEvent = [pscustomobject]@{
         Index=1; Pid=[int64]$processId; Stage='presentation.first'; Reason='InitialLoad'; Outcome='success';
         SessionGeneration=[uint64]1; SurfaceGeneration=[uint64]7; WorldId=[uint64]99; WorldGeneration=[uint64]5
@@ -767,7 +840,7 @@ $surfaceResult | Format-List
 $json = $surfaceResult | ConvertTo-Json -Compress -Depth 5
 Write-Output "SurfaceResumeResult $json"
 if ($surfaceResult.Status -eq 'Inconclusive') {
-    Write-Error $surfaceResult.Reason
+    Write-Error $surfaceResult.Reason -ErrorAction Continue
     exit 2
 }
 Write-Host 'Android same-process surface recreation passed; manual triangle confirmation remains required.' -ForegroundColor Green

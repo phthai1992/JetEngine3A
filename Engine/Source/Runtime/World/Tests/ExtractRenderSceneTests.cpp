@@ -146,7 +146,7 @@ JET_TEST("Extraction leaves the world observably unchanged") {
     CheckMatricesMatch(readBack, childWorldBefore);
 }
 
-JET_TEST("Extraction stops cleanly at the builder's cap and the excess is counted") {
+JET_TEST("Extraction preserves every drawable beyond one renderer upload batch") {
     World world(WorldId{24}, 1);
     JET_CHECK(WorldTestAccess::BeginPlay(world));
 
@@ -163,10 +163,11 @@ JET_TEST("Extraction stops cleanly at the builder's cap and the excess is counte
     builder.Begin();
     world.ExtractRenderScene(builder);
 
-    JET_CHECK(builder.ItemCount() == kMaxItems);
-    JET_CHECK(builder.DroppedCount() == 2);
-    JET_CHECK(scene.items.size() == kMaxItems);
-    // The world is untouched by the overflow.
+    JET_CHECK(builder.ItemCount() == total);
+    JET_CHECK(builder.DroppedCount() == 0);
+    JET_CHECK(scene.items.size() == total);
+    for(std::size_t index=1;index<total;++index)JET_CHECK(scene.items[index-1].objectId!=scene.items[index].objectId);
+    // Extraction leaves the World unchanged, including the final two items.
     JET_CHECK(world.AliveEntityCount() == total);
 }
 
@@ -185,4 +186,29 @@ JET_TEST("An empty or all-hidden world yields no items") {
     hidden.ExtractRenderScene(builder);
     JET_CHECK(builder.ItemCount() == 0);
     JET_CHECK(builder.DroppedCount() == 0);
+}
+
+JET_TEST("Drawable iteration preserves slot order after toggles batch release and slot reuse") {
+    World world(WorldId{81},1);
+    const auto first=world.CreateEntity(), middle=world.CreateEntity(), last=world.CreateEntity();
+    JET_CHECK(world.SetDrawable(last,true));
+    JET_CHECK(world.SetDrawable(first,true));
+    JET_CHECK(world.SetDrawable(middle,true));
+    JET_CHECK(world.SetDrawable(first,false));
+    JET_CHECK(world.SetDrawable(first,true));
+    JET_CHECK(world.DestroyEntity(middle));
+    WorldTestAccess::FlushPendingRelease(world);
+    const auto reused=world.CreateEntity();
+    JET_CHECK(reused.index==middle.index && reused.generation!=middle.generation);
+    JET_CHECK(!world.IsDrawable(reused));
+    JET_CHECK(world.SetDrawable(reused,true));
+    world.UpdateTransforms();
+    RenderScene scene;RenderSceneBuilder builder(scene);builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(builder.ItemCount()==3);
+    const EntityId expected[]={first,reused,last};
+    for(unsigned i=0;i<3;++i) {
+        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId)==expected[i].index);
+        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId>>32U)==expected[i].generation);
+    }
 }

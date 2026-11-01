@@ -35,7 +35,7 @@ JET_TEST("SandboxGameInstance's World identity survives population and closing")
     JET_CHECK(worldId.Value() != 0);
     JET_CHECK(sandbox.IsWorldPlaying());
 
-    sandbox.OnWorldClosing(world);
+    sandbox.OnWorldClosing(world, {});
     JET_CHECK(!sandbox.IsWorldPlaying());
     JET_CHECK(sandbox.CurrentWorldId().Value() == 0);
 

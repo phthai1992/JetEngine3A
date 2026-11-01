@@ -36,8 +36,7 @@ if (-not $RepositoryRoot) {
 } else {
     $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot)
 }
-$manifest = Import-PowerShellDataFile -LiteralPath `
-    (Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1')
+$manifest = & (Join-Path $RepositoryRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android
 
 if (-not $AndroidSdkRoot) {
     $AndroidSdkRoot = if ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $env:ANDROID_HOME }

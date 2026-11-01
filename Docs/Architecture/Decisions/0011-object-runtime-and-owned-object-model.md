@@ -6,7 +6,7 @@
 - Scope: one new Engine runtime module at layer L2; the `World` public contract, which gains an object base and loses `WorldId`; the `EntityId` layout, which widens from 12 to 16 bytes; `EngineRuntime::GameWorldId()` and the launcher's world diagnostics; the `DeferredRelease` frame phase, which gains a second producer and a pinned internal order; `WorldTransition`, which is declared a second safe point; the L2 row, the L5 dependency rules, and the "Deliberate gaps" section of `09-runtime-layers.md`; the Engine module table in `02-module-map.md`; both authored build manifests
 - Layer placement: governed by [09-runtime-layers.md](../09-runtime-layers.md)
 - Supersedes: one bullet of [ADR-0008](0008-handle-based-entity-core.md), and its `EntityId` correction note — see *What this changes in ADR-0008 and confirms in ADR-0007*
-- Superseded by: none
+- Superseded by: 0012 for apply/client authority, close capabilities and release admission; 0013 for ObjectId domain/layout
 
 ## Approval gate
 
@@ -28,6 +28,8 @@
 | Windows build | Thai Pham (repository owner) | 2026-08-20 | Explicit response `duyệt` after this ADR was presented for review |
 | Android build | Thai Pham (repository owner) | 2026-08-20 | Explicit response `duyệt` after this ADR was presented for review |
 | Architecture/test infrastructure | Thai Pham (repository owner) | 2026-08-20 | Explicit response `duyệt` after this ADR was presented for review |
+
+> Lineage update 2026-10-31: ADR0012/0013 supersede only the named authority/lifetime and object identity clauses. No GC is introduced. World:Object stage 3 remains deferred; its historical layout is not authorization to widen EntityId now.
 
 ## Context
 

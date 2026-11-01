@@ -290,7 +290,7 @@ public:
 
     // Time control
     void SetPaused(bool) noexcept;
-    void SetTimeDilation(double) noexcept;
+    [[nodiscard]] Core::RuntimeResult SetTimeDilation(double);
 
     // Observation
     [[nodiscard]] SessionState  Session() const noexcept;
@@ -490,7 +490,7 @@ source.
 
 The object table sits at L2 and frame phases live at L4, so the table cannot
 identify a safe point itself. The engine session declares one by opening an
-`ObjectTable::SafePointScope` — in the two phases above, on the out-of-frame
+`ObjectControl::OpenApplyScope` / `OpenCloseScope` — in the two phases above, on the out-of-frame
 world-closing path, and nowhere else. The table knows only *that* a safe point
 is open, never where it is.
 
@@ -646,3 +646,17 @@ are the substance and depend on ADR-0007. Step 12 depends on ADR-0008.
 | 2026-08-06 | Initial proposal | — |
 | 2026-08-15 | The two phases this document left reserved are now decided. [ADR-0009](Decisions/0009-render-scene-boundary.md) gives `Extract` its content — `World::ExtractRenderScene` appends one item per drawable entity into an `EngineRuntime`-owned `RenderScene` buffer, after the runtime resolves the game's reported viewpoint into matrices — and `Render` its consumer, the new `Renderer` module, which retires `BuiltinTriangle`. Layer placement follows [09-runtime-layers.md](09-runtime-layers.md): the simulation calls down into the render service. It also places `World::UpdateTransforms()` at the end of `DeferredRelease`, so the World is fully settled before anything reads it. The "future render thread" this document justified rule 3 with is now backed by a data rule: the snapshot may hold no pointer, no `EntityId`, and nothing requiring `World` to interpret. Implemented by 006-render-scene-boundary on the same date. | Thai Pham |
 | 2026-08-07 | Accepted. Implemented in full by 004-core-lifecycle-architecture (US1-US6): ADR-0007 accepted and the `World` container moved to `Engine/Source/Runtime/World`; `SessionState`/`SurfaceState` split with a data-driven transition table; the nine frame phases shipped as `BeginFrame, Input, WorldTransition, Tick, DeferredRelease, Extract, Render, Present, EndFrame` (`PreTick`/`PostTick` above renamed `WorldTransition`/`DeferredRelease`); `IGameInstance` replaced `IGameRuntimeClient` and is free of every graphics/frame/surface type, with the sample triangle carried temporarily by `EngineRuntime::Private::BuiltinTriangle` pending the `Renderer` module; a `HeadlessHost` proves the full lifecycle runs with no GPU. ADR-0008 (the object model) remains unwritten and out of scope for this feature. | Thai Pham |
+
+## Accepted remediation authority of 2026-10-31
+
+ADR0012–0018 are Accepted with repository-owner approval, and Constitution4.0.0 incorporates the exact read-only cooked-byte role. [Feature010](../../specs/010-architecture-remediation/plan.md) distinguishes the accepted target from current source; no production migration is claimed by this documentation sync. Current API examples above describe legacy implementation where the accepted target has not landed.
+
+The accepted target restricts session object clients to request/resolve access, reserves apply authority to the sequencer and expires close access before World release. A documented ObjectRuntime-only atomic dispenser issues nonreused domains; it owns no object graph. World:Object stage3 and EntityId widening remain deferred.
+
+Compile direction is `ForgeBackend -> GraphicsRHI`, with Launcher choosing the device; RHI never depends on its implementation. `Asset -> Core`, `AssetCooker -> Asset/Core`, `RenderCore -> Asset/GraphicsRHI`, and `EngineRuntime -> Asset` are the accepted content edges. Host injects the Asset-owned public byte source; Runtime never depends on Programs. The private source may use only public `Common_3/Utilities/Interfaces/IFileSystem.h` for read-only cooked bytes, with native types and source-content writes prohibited from public/runtime consumers.
+
+[Session/World demand lifecycle](../../specs/010-architecture-remediation/contracts/asset-session-lifecycle.md) requires service initialization before OnInit, scope closure before World release, owner-thread completion after transition/before Tick, and cancellation/drain before service/host teardown. New worker behavior, input event integration, generic bindings and checked view results remain source tasks with native PC/Android and physical-device gates. Current same-frame snapshot and reverse-Z rules survive; jobs/publication/retention changes still need their separate later decisions.
+
+## Feature010 lifetime authority
+
+Games receive `ObjectAccess` values; session ownership/control is private. `OnWorldClosing(World&, ObjectCloseAccess)` receives a store/thread/epoch-bound borrow. Its copies expire on callback return, before object flush and World release, in normal transition, failed opening and shutdown. Close/apply/shutdown refuse creation before constructor/factory side effects. Existing-object destructor chains drain in the same flush. Full session reconstruction receives a new ObjectId domain; World and EntityId storage are unchanged. Surface unload waits for confirmed GPU completion before destroying renderer pipelines; failed waits retain resources for explicit retry. The implemented NV1 time/view checks reject invalid input before frame state mutation and skip invalid viewpoints.

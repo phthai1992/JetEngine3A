@@ -126,7 +126,7 @@ using ObjectRuntime::ObjectTable;
 // The identity is a small, copyable value that carries no lifetime: two 32-bit
 // fields and nothing else. One that grew a pointer, a destructor, or an
 // ordering would stop being observation-only.
-static_assert(sizeof(ObjectId) == 8);
+static_assert(sizeof(ObjectId) == 16);
 static_assert(std::is_trivially_copyable_v<ObjectId>);
 static_assert(std::is_trivially_destructible_v<ObjectId>);
 static_assert(std::is_standard_layout_v<ObjectId>);
@@ -174,7 +174,7 @@ static_assert(!std::is_move_constructible_v<ObjectTable>);
 using CreateResult = decltype(std::declval<ObjectTable&>().Create<Object>());
 using ResolveResult = decltype(std::declval<ObjectTable&>().Resolve(ObjectId{}));
 using ConstResolveResult = decltype(std::declval<const ObjectTable&>().Resolve(ObjectId{}));
-using RegisterResult = decltype(std::declval<ObjectTable&>().Register(std::declval<Object&>()));
+using RegisterResult = decltype(std::declval<ObjectRuntime::ObjectControl>().Register(std::declval<Object&>()));
 using DestroyResult = decltype(std::declval<ObjectTable&>().Destroy(ObjectId{}));
 using AliveCountResult = decltype(std::declval<const ObjectTable&>().AliveCount());
 static_assert(std::is_same_v<CreateResult, ObjectId>);
@@ -202,11 +202,12 @@ using Application::InputSnapshot;
 // rather than compile quietly and leave the assembler silently not filling a
 // new field. This is the same guard 008 applied to ClassInfo.
 //
-// The size is pinned rather than derived: a derived expression would move with
-// the struct and prove nothing. 56 = one 8-byte sequence + three 8-byte masks
-// + five 4-byte floats (52), rounded up to the 8-byte alignment the sequence
-// requires.
-static_assert(sizeof(InputSnapshot) == 56);
+// ADR0014 supersedes the56-byte poll-only shape. Pin event layout/capacities
+// and a bounded snapshot footprint, independently of its implementation.
+static_assert(sizeof(InputSnapshot) <= 24 * 1024);
+static_assert(sizeof(JetEngine::Application::InputEvent) == 64);
+static_assert(JetEngine::Application::kInputEventCapacity == 256);
+static_assert(JetEngine::Application::kInputContactCapacity == 10);
 static_assert(alignof(InputSnapshot) == 8);
 static_assert(std::is_standard_layout_v<InputSnapshot>);
 static_assert(std::is_trivially_copyable_v<InputSnapshot>);

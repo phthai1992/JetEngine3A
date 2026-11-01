@@ -26,17 +26,13 @@ function Find-VsWhere {
 $gitMarker = Join-Path $foundationRoot '.git'
 $iapp = Join-Path $foundationRoot 'Common_3\Application\Interfaces\IApp.h'
 $initialized = (Test-Path -LiteralPath $gitMarker) -and (Test-Path -LiteralPath $iapp)
-$expectedCommit = $null
+$overlay = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'JetEngineBuild.psd1')
+$expectedCommit = $overlay.Foundation.Commit
 $actualCommit = $null
-if ($initialized) {
-    $expectedLine = git -C $repoRoot ls-tree HEAD Engine/Foundation/TheForge 2>$null
-    if ($expectedLine -match '^160000 commit ([0-9a-f]{40})') { $expectedCommit = $Matches[1] }
-    $actualCommit = (git -C $foundationRoot rev-parse HEAD 2>$null)
-}
+if ($initialized) { $actualCommit = (git -C $foundationRoot rev-parse HEAD 2>$null) }
 $submoduleMatches = $initialized -and $expectedCommit -and ($actualCommit -eq $expectedCommit)
 Add-Check 'Foundation submodule' $submoduleMatches $(
     if (-not $initialized) { 'Run: git submodule update --init --recursive' }
-    elseif (-not $expectedCommit) { 'Unable to read the pinned gitlink from HEAD.' }
     else { "expected=$expectedCommit actual=$actualCommit" }
 )
 

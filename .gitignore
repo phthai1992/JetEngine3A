@@ -52,3 +52,10 @@ __pycache__/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local editor, scratch, logs and environment configuration
+.idea/
+*.tmp
+*.swp
+*.log
+.env*

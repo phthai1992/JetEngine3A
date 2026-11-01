@@ -6,6 +6,8 @@
 #include "RenderScene.h"
 #include "RenderSurfaceDesc.h"
 #include "RuntimeResult.h"
+#include "GpuContentStore.h"
+#include <vector>
 
 #include <cstdint>
 #include <memory>
@@ -39,19 +41,36 @@ public:
     // column-vector order the pinned math library uses; SceneRendererTests
     // asserts the composed result against a CPU-computed expectation.
     [[nodiscard]] Core::RuntimeResult Render(const RenderCore::RenderScene& scene,
-                                             GraphicsRHI::FrameContext& frame);
+                                             GraphicsRHI::FrameContext& frame,
+                                             std::shared_ptr<RenderCore::GpuContentStore> pins={});
 
+    Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,std::shared_ptr<RenderCore::GpuContentStore>&);
     void Shutdown() noexcept;
+    void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
+    struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
+    ContentStats LastContentStats()const noexcept{return contentStats_;}
+    std::size_t ContentMetadataBytes()const noexcept{
+        std::size_t bytes=contentStore_?contentStore_->MetadataBytes():0;bytes+=contentGroups_.capacity()*sizeof(ContentGroup);
+        for(const auto& group:contentGroups_)bytes+=group.batches.capacity()*sizeof(ContentBatch);return bytes;
+    }
 
 private:
     struct Constants; // the CPU mirror of the shader constant block (private)
+    struct ContentBatch final{GraphicsRHI::BufferHandle constants{};GraphicsRHI::BindingSetHandle bindings{};};
+    struct ContentGroup final{RenderCore::RenderContent content{};GraphicsRHI::PipelineHandle pipeline{};std::vector<ContentBatch> batches;};
+    Core::RuntimeResult RenderContentScene(const RenderCore::RenderScene&,GraphicsRHI::FrameContext&);
+    void CloseContent()noexcept;
+    Core::RuntimeResult SelectContentScope(Asset::AssetScope,std::shared_ptr<RenderCore::GpuContentStore> pins={});
 
     GraphicsRHI::IGraphicsDevice* device_ = nullptr;
-    GraphicsRHI::BufferHandle vertexBuffer_{};
-    GraphicsRHI::BufferHandle sceneConstants_{};
-    GraphicsRHI::PipelineHandle pipeline_{};
     std::unique_ptr<Constants> constants_;
     std::uint64_t surfaceGeneration_ = 0;
+    Asset::AssetSessionService* assets_=nullptr;
+    std::shared_ptr<RenderCore::GpuContentStore> contentStore_;
+    Asset::AssetScope contentScope_{};
+    std::vector<ContentGroup> contentGroups_;
+    GraphicsRHI::RenderSurfaceDesc contentSurface_{};
+    ContentStats contentStats_{};
 };
 
 } // namespace JetEngine::Renderer

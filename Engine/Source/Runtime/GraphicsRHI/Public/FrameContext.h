@@ -24,10 +24,13 @@ struct FrameContext final {
     // frame has no depth resource: every depth behaviour is skipped and the
     // frame is still valid -- the headless double's deliberate state.
     RenderTargetHandle depthTarget{};
+    // Real devices supply their composition-root epoch and a nonreused lease
+    // serial. Defaults describe the single-epoch headless fixture convention.
+    std::uint64_t deviceEpoch=1,leaseSerial=1;
 
     // Unchanged: a depth-less frame is a valid frame.
     [[nodiscard]] bool IsValid() const noexcept {
-        return surfaceGeneration > 0 && commandList != nullptr && renderTarget.IsValid();
+        return surfaceGeneration > 0 && commandList != nullptr && renderTarget.IsValid() && deviceEpoch && leaseSerial;
     }
 
     void Invalidate() noexcept {
@@ -36,6 +39,7 @@ struct FrameContext final {
         commandList = nullptr;
         renderTarget = {};
         depthTarget = {};
+        deviceEpoch=leaseSerial=0;
     }
 };
 

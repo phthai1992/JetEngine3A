@@ -1,396 +1,103 @@
 #include "TestFramework.h"
-
-#include "FrameContext.h"
-#include "ICommandList.h"
-#include "IGraphicsDevice.h"
-#include "RenderSceneBuilder.h"
 #include "SceneRenderer.h"
-
+#include "../Private/SceneConstants.h"
+#include "CookedFixtureSource.h"
+#include "ICommandList.h"
+#include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
 #include <cstring>
-#include <memory>
+#include <map>
 #include <vector>
-
-// US1: the renderer track. A snapshot of N items becomes exactly one
-// constant-buffer update, one constant bind, one pipeline bind, one
-// vertex-buffer bind, and one draw with N instances -- and the composed
-// view-projection matrix matches a CPU-computed expectation, because nothing
-// else pins the shader-side multiplication order.
-
-namespace {
-
 using namespace JetEngine;
-
-constexpr float kEpsilon = 1e-5f;
-
-enum class RecordedCommand {
-    SetRenderTarget,
-    ClearRenderTarget,
-    BindGraphicsPipeline,
-    BindVertexBuffer,
-    BindConstantBuffer,
-    Draw,
+namespace {
+struct Commands final:GraphicsRHI::ICommandList {
+    std::vector<std::uint32_t> instances;unsigned clears=0;
+    void SetRenderTarget(GraphicsRHI::RenderTargetHandle)override{}
+    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle,const GraphicsRHI::Color&,GraphicsRHI::RenderTargetHandle)override{++clears;}
+    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle)override{}
+    void BindVertexBuffer(GraphicsRHI::BufferHandle,std::uint32_t,std::uint64_t)override{}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle)override{JET_CHECK(false);}
+    void Draw(std::uint32_t,std::uint32_t,std::uint32_t)override{JET_CHECK(false);}
+    Core::RuntimeResult BindIndexBuffer(GraphicsRHI::BufferHandle,GraphicsRHI::IndexFormat,std::uint64_t)override{return Core::RuntimeResult::Success();}
+    Core::RuntimeResult BindBindingSet(GraphicsRHI::BindingSetHandle)override{return Core::RuntimeResult::Success();}
+    Core::RuntimeResult DrawIndexed(std::uint32_t count,std::uint32_t,std::int32_t,std::uint32_t copies)override{JET_CHECK(count==3);instances.push_back(copies);return Core::RuntimeResult::Success();}
 };
-
-struct CommandRecord final {
-    RecordedCommand command;
-    GraphicsRHI::RenderTargetHandle renderTarget{};
-    GraphicsRHI::PipelineHandle pipeline{};
-    GraphicsRHI::BufferHandle buffer{};
-    std::uint32_t stride{0};
-    std::uint32_t vertexCount{0};
-    std::uint32_t firstVertex{0};
-    std::uint32_t instanceCount{0};
-    // The depth handle the clear carried. Invalid unless the frame lent one.
-    GraphicsRHI::RenderTargetHandle depthTarget{};
-};
-
-class RecordingCommandList final : public GraphicsRHI::ICommandList {
+class Device final:public GraphicsRHI::IGraphicsDevice{
 public:
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget) override {
-        records.push_back({RecordedCommand::SetRenderTarget, renderTarget});
-    }
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle renderTarget,
-                           const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle depthTarget) override {
-        CommandRecord record{RecordedCommand::ClearRenderTarget, renderTarget};
-        record.depthTarget = depthTarget;
-        records.push_back(record);
-    }
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle pipeline) override {
-        CommandRecord record{RecordedCommand::BindGraphicsPipeline};
-        record.pipeline = pipeline;
-        records.push_back(record);
-    }
-    void BindVertexBuffer(GraphicsRHI::BufferHandle buffer, std::uint32_t stride,
-                          std::uint64_t) override {
-        CommandRecord record{RecordedCommand::BindVertexBuffer};
-        record.buffer = buffer;
-        record.stride = stride;
-        records.push_back(record);
-    }
-    void BindConstantBuffer(GraphicsRHI::BufferHandle buffer) override {
-        CommandRecord record{RecordedCommand::BindConstantBuffer};
-        record.buffer = buffer;
-        records.push_back(record);
-    }
-    void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex,
-              std::uint32_t instanceCount) override {
-        CommandRecord record{RecordedCommand::Draw};
-        record.vertexCount = vertexCount;
-        record.firstVertex = firstVertex;
-        record.instanceCount = instanceCount;
-        records.push_back(record);
-    }
-
-    [[nodiscard]] std::size_t Count(RecordedCommand command) const {
-        std::size_t count = 0;
-        for (const CommandRecord& record : records) {
-            if (record.command == command) { ++count; }
-        }
-        return count;
-    }
-
-    std::vector<CommandRecord> records;
+    std::uint32_t next=1;std::uint64_t ticket=1;GraphicsRHI::GraphicsPipelineDesc pipeline;
+    std::vector<std::vector<std::uint8_t>> updates;std::map<std::uint32_t,unsigned> buffers,deleted;unsigned released=0,pipelines=0,destroyedPipelines=0;
+    Core::RuntimeResult Initialize()override{return Core::RuntimeResult::Success();}Core::RuntimeResult WaitIdle()override{return Core::RuntimeResult::Success();}void Shutdown()noexcept override{}
+    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc&)override{return Core::RuntimeResult::Success();}void UnloadRenderSurface(std::uint64_t)noexcept override{}
+    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&,const void*,std::size_t,GraphicsRHI::BufferHandle& out)override{out={next++,1};buffers[out.Index()]=1;return Core::RuntimeResult::Success();}
+    void DestroyBuffer(GraphicsRHI::BufferHandle handle)noexcept override{if(handle.IsValid())++deleted[handle.Index()];}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle,const void* data,std::size_t bytes)override{updates.emplace_back(static_cast<const std::uint8_t*>(data),static_cast<const std::uint8_t*>(data)+bytes);return Core::RuntimeResult::Success();}
+    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,GraphicsRHI::PipelineHandle& out)override{pipeline=desc;out={next++,1};++pipelines;return Core::RuntimeResult::Success();}
+    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle handle)noexcept override{if(handle.IsValid())++destroyedPipelines;}
+    GraphicsRHI::GraphicsCapabilities Capabilities()const noexcept override{GraphicsRHI::GraphicsCapabilities result;result.indexedDraws=result.texturesRGBA8=result.samplers=result.bindingSets=result.trackedUploads=true;return result;}
+    std::uint64_t DeviceEpoch()const noexcept override{return 1;}
+    Core::RuntimeResult CreateBindingLayout(const GraphicsRHI::BindingLayoutDesc& desc,GraphicsRHI::BindingLayoutHandle& out)override{auto valid=GraphicsRHI::ValidateBindingLayout(desc);if(valid)out={next++,1};return valid;}
+    Core::RuntimeResult CreateBindingSet(const GraphicsRHI::BindingSetDesc&,GraphicsRHI::BindingSetHandle& out)override{out={next++,1};return Core::RuntimeResult::Success();}
+    Core::RuntimeResult CreateSampler(const GraphicsRHI::SamplerDesc&,GraphicsRHI::SamplerHandle& out)override{out={next++,1};return Core::RuntimeResult::Success();}
+    Core::RuntimeResult UploadBuffer(const GraphicsRHI::BufferDesc& desc,const void* data,std::size_t bytes,GraphicsRHI::BufferHandle& out,GraphicsRHI::UploadTicket& upload)override{auto result=CreateBuffer(desc,data,bytes,out);upload={1,ticket++};return result;}
+    Core::RuntimeResult CreateTexture2D(const GraphicsRHI::Texture2DDesc&,const GraphicsRHI::TextureMipData*,std::size_t,GraphicsRHI::TextureHandle& out,GraphicsRHI::UploadTicket& upload)override{out={next++,1};upload={1,ticket++};return Core::RuntimeResult::Success();}
+    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket,GraphicsRHI::UploadStatus& out)override{out.state=GraphicsRHI::UploadState::Completed;return Core::RuntimeResult::Success();}
+    Core::RuntimeResult CancelUpload(GraphicsRHI::UploadTicket)override{return Core::RuntimeResult::Success();}
+    Core::RuntimeResult ReleaseUpload(GraphicsRHI::UploadTicket)override{++released;return Core::RuntimeResult::Success();}
+    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,GraphicsRHI::FrameContext&)override{return {GraphicsRHI::FrameAcquireStatus::Skipped,Core::RuntimeResult::Success()};}
+    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext&)override{return Core::RuntimeResult::Success();}void DiscardFrame(GraphicsRHI::FrameContext&)noexcept override{}
 };
-
-class RecordingGraphicsDevice final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void UnloadRenderSurface(std::uint64_t) noexcept override {}
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc& desc, const void* initialData,
-                                     std::size_t initialDataSize,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        if (desc.usage == GraphicsRHI::BufferUsage::Uniform) {
-            uniformDesc = desc;
-            outBuffer = uniformHandle;
-        } else {
-            vertexDesc = desc;
-            receivedVertexData = initialData != nullptr && initialDataSize == desc.byteSize;
-            outBuffer = vertexHandle;
-        }
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle buffer) noexcept override {
-        destroyedBuffers.push_back(buffer);
-    }
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle buffer, const void* data,
-                                     std::size_t byteSize) override {
-        updatedBuffer = buffer;
-        lastUpdate.assign(static_cast<const std::uint8_t*>(data),
-                          static_cast<const std::uint8_t*>(data) + byteSize);
-        ++updateCalls;
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        pipelineDesc = desc;
-        outPipeline = pipelineHandle;
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,
-                                                 GraphicsRHI::FrameContext&) override {
-        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override { frame.Invalidate(); }
-
-    const GraphicsRHI::BufferHandle vertexHandle{7, 1};
-    const GraphicsRHI::BufferHandle uniformHandle{9, 1};
-    const GraphicsRHI::PipelineHandle pipelineHandle{11, 1};
-    GraphicsRHI::BufferDesc vertexDesc{};
-    GraphicsRHI::BufferDesc uniformDesc{};
-    GraphicsRHI::GraphicsPipelineDesc pipelineDesc{};
-    GraphicsRHI::BufferHandle updatedBuffer{};
-    std::vector<std::uint8_t> lastUpdate;
-    std::vector<GraphicsRHI::BufferHandle> destroyedBuffers;
-    std::size_t updateCalls = 0;
-    bool receivedVertexData = false;
+GraphicsRHI::RenderSurfaceDesc Surface(){GraphicsRHI::RenderSurfaceDesc out;out.width=640;out.height=480;out.generation=1;out.imageCount=2;out.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;return out;}
+struct Fixture final {
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project{"Sandbox"};Asset::AssetSessionService assets{&bytes,1,&project.descriptor};Asset::AssetScope scope;
+    Device device;Commands commands;Renderer::SceneRenderer renderer;RenderCore::RenderScene scene;GraphicsRHI::FrameContext frame{1,0,&commands,{0,1},{}};
+    Fixture(){JET_CHECK(assets.Initialize()&&assets.OpenScope(scope));renderer.SetAssetService(&assets);JET_CHECK(renderer.Initialize(device,Surface()));scene.scope=scope;}
+    void Items(std::size_t count){scene.items.clear();for(std::size_t i=0;i<count;++i){RenderCore::RenderItem item;item.objectId=i;item.content={project.descriptor.files[0].payload.id,project.descriptor.files[2].payload.id};item.world=Math::Mat4::translation(Math::Vec3(float(i),2,3));scene.items.push_back(item);}}
+    void Render(){for(int i=0;i<30;++i){JET_CHECK(assets.Pump());commands.instances.clear();device.updates.clear();JET_CHECK(renderer.Render(scene,frame));if(renderer.LastContentStats().rendered==scene.items.size())return;}JET_CHECK(false);}
 };
-
-// Reads one column-major matrix out of the uploaded constant blob.
-// The blob layout mirrors the shader block: viewProjection first, then one
-// world matrix per item slot, 64 bytes each.
-float BlobElem(const std::vector<std::uint8_t>& blob, std::size_t matrixIndex, int column,
-               int row) {
-    float value = 0.0f;
-    const std::size_t offset =
-        matrixIndex * 16 * sizeof(float) + (static_cast<std::size_t>(column) * 4 + row) * sizeof(float);
-    std::memcpy(&value, blob.data() + offset, sizeof(float));
-    return value;
+}
+JET_TEST("Typed resident mesh rendering binds declared indexed content and copies composed matrices"){
+    Fixture f;f.Items(2);f.scene.view.view=Math::Mat4::translation(Math::Vec3(1,2,3));f.scene.view.projection=Math::Mat4::scale(Math::Vec3(2,3,4));f.Render();
+    JET_CHECK(f.commands.instances.size()==1&&f.commands.instances[0]==2&&f.device.updates.size()==1);
+    JET_CHECK(f.device.pipeline.depthTest&&f.device.pipeline.depthWrite&&f.device.pipeline.bindingLayout.IsValid()&&f.device.pipeline.vertexStride==32);
+    Renderer::Private::SceneConstants constants;JET_CHECK(f.device.updates[0].size()==sizeof(constants));std::memcpy(&constants,f.device.updates[0].data(),sizeof(constants));
+    const auto expected=f.scene.view.projection*f.scene.view.view;
+    for(int col=0;col<4;++col)for(int row=0;row<4;++row)JET_CHECK(std::fabs(constants.viewProjection.getElem(col,row)-expected.getElem(col,row))<0.00001f);
+    JET_CHECK(constants.world[1].getElem(3,0)==1&&f.device.released==3);
+}
+JET_TEST("Complete 129 item scenes use distinct uniform batches without truncating the last item"){
+    Fixture f;f.Items(129);f.Render();JET_CHECK(f.commands.instances.size()==2&&f.commands.instances[0]==128&&f.commands.instances[1]==1&&f.device.updates.size()==2);
+    Renderer::Private::SceneConstants tail;std::memcpy(&tail,f.device.updates[1].data(),sizeof(tail));JET_CHECK(tail.world[0].getElem(3,0)==128);
+    JET_CHECK(f.renderer.LastContentStats().rendered==129&&f.renderer.LastContentStats().loading==0);
+}
+JET_TEST("Empty and unresolved content clears without substituting built-in geometry"){
+    Fixture f;JET_CHECK(f.renderer.Render(f.scene,f.frame));JET_CHECK(f.commands.clears==1&&f.commands.instances.empty());
+    f.scene.items.resize(1);JET_CHECK(f.renderer.Render(f.scene,f.frame));JET_CHECK(f.commands.instances.empty()&&f.renderer.LastContentStats().loading==1);
+}
+JET_TEST("Material shader keys must resolve to a matching declared recipe"){
+    Fixture f;f.Items(1);f.project.descriptor.shaders[0].layoutKey=99;
+    bool rejected=false;for(int i=0;i<30&&!rejected;++i){JET_CHECK(f.assets.Pump());const auto result=f.renderer.Render(f.scene,f.frame);if(!result){JET_CHECK(result.Code()==Core::RuntimeResultCode::DataInvalid);rejected=true;}}
+    JET_CHECK(rejected&&f.commands.instances.empty()&&f.device.pipelines==0);
+}
+JET_TEST("An empty scene after World close releases scoped native ownership"){
+    Fixture f;f.Items(129);f.Render();JET_CHECK(f.assets.CloseScope(f.scope));f.scene.scope={};f.scene.items.clear();
+    JET_CHECK(f.renderer.Render(f.scene,f.frame));JET_CHECK(f.device.destroyedPipelines==f.device.pipelines);
+    for(const auto& pair:f.device.buffers)JET_CHECK(f.device.deleted[pair.first]==1);
+}
+JET_TEST("Stale surface leases fail and all owned mesh constant buffers retire once on shutdown"){
+    Fixture f;f.Items(129);f.Render();f.frame.surfaceGeneration=2;JET_CHECK(!f.renderer.Render(f.scene,f.frame));
+    f.renderer.Shutdown();for(const auto& pair:f.device.buffers)JET_CHECK(f.device.deleted[pair.first]==1);JET_CHECK(f.device.pipelines==f.device.destroyedPipelines);
 }
 
-void CheckScalar(float actual, float expected) {
-    JET_CHECK(std::fabs(actual - expected) <= kEpsilon);
-}
-
-GraphicsRHI::RenderSurfaceDesc UsableSurface() {
-    return {1280, 720, GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm, 2, 1};
-}
-
-Math::Mat4 MakeTranslation(float x, float y, float z) {
-    return Math::Mat4::translation(Math::Vec3(x, y, z));
-}
-
-// Two records are the same recorded command when every field the backend would
-// act on matches -- the command itself, the handles it names, and the counts it
-// carries.
-bool SameCommand(const CommandRecord& left, const CommandRecord& right) {
-    return left.command == right.command && left.renderTarget == right.renderTarget &&
-           left.depthTarget == right.depthTarget && left.pipeline == right.pipeline &&
-           left.buffer == right.buffer && left.stride == right.stride &&
-           left.vertexCount == right.vertexCount && left.firstVertex == right.firstVertex &&
-           left.instanceCount == right.instanceCount;
-}
-
-bool SameStream(const std::vector<CommandRecord>& left, const std::vector<CommandRecord>& right) {
-    if (left.size() != right.size()) { return false; }
-    for (std::size_t index = 0; index < left.size(); ++index) {
-        if (!SameCommand(left[index], right[index])) { return false; }
-    }
-    return true;
-}
-
-} // namespace
-
-JET_TEST("Two items produce one update, one constant bind, one pipeline bind, one vertex bind, "
-         "and one draw with instance count 2") {
-    RecordingGraphicsDevice graphics;
-    Renderer::SceneRenderer renderer;
-    JET_CHECK(renderer.Initialize(graphics, UsableSurface()));
-    JET_CHECK(graphics.vertexDesc.IsValid());
-    JET_CHECK(graphics.receivedVertexData);
-    // The scene constants travel in a CPU-writable uniform buffer sized to
-    // the full block: one view-projection plus kMaxItems world matrices.
-    JET_CHECK(graphics.uniformDesc.usage == GraphicsRHI::BufferUsage::Uniform);
-    JET_CHECK(graphics.uniformDesc.memoryUsage == GraphicsRHI::MemoryUsage::CpuToGpu);
-    JET_CHECK(graphics.uniformDesc.byteSize ==
-              (RenderCore::kMaxItems + 1) * 16 * sizeof(float));
-
-    RenderCore::RenderScene scene;
-    RenderCore::RenderSceneBuilder builder(scene);
-    builder.Begin();
-    RenderCore::RenderView view{};
-    view.view = MakeTranslation(1.0f, 2.0f, 3.0f);
-    view.projection = Math::Mat4::scale(Math::Vec3(2.0f, 3.0f, 4.0f));
-    builder.SetView(view);
-    JET_CHECK(builder.AddItem(1, MakeTranslation(10.0f, 0.0f, 0.0f)));
-    JET_CHECK(builder.AddItem(2, MakeTranslation(0.0f, -20.0f, 0.0f)));
-
-    RecordingCommandList commandList;
-    const GraphicsRHI::RenderTargetHandle renderTarget{3, 1};
-    GraphicsRHI::FrameContext frame{1, 1, &commandList, renderTarget};
-    JET_CHECK(renderer.Render(scene, frame));
-
-    // One of each -- zero per-item updates or binds (research R2).
-    JET_CHECK(graphics.updateCalls == 1);
-    JET_CHECK(graphics.updatedBuffer == graphics.uniformHandle);
-    JET_CHECK(commandList.Count(RecordedCommand::ClearRenderTarget) == 1);
-    JET_CHECK(commandList.Count(RecordedCommand::BindGraphicsPipeline) == 1);
-    JET_CHECK(commandList.Count(RecordedCommand::BindConstantBuffer) == 1);
-    JET_CHECK(commandList.Count(RecordedCommand::BindVertexBuffer) == 1);
-    JET_CHECK(commandList.Count(RecordedCommand::Draw) == 1);
-    const CommandRecord& draw = commandList.records.back();
-    JET_CHECK(draw.command == RecordedCommand::Draw);
-    JET_CHECK(draw.vertexCount == 3);
-    JET_CHECK(draw.firstVertex == 0);
-    JET_CHECK(draw.instanceCount == 2);
-
-    // The composed matrix, asserted against a CPU-computed expectation.
-    // view = translation T(1,2,3); projection = diagonal scale S(2,3,4).
-    // projection * view must therefore scale the axes and carry translation
-    // (2, 6, 12) -- the other order would carry (1, 2, 3). This is the pin on
-    // the multiplication order the shader depends on.
-    JET_CHECK(graphics.lastUpdate.size() == graphics.uniformDesc.byteSize);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 0, 0), 2.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 1, 1), 3.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 2, 2), 4.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 3, 3), 1.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 3, 0), 2.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 3, 1), 6.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 3, 2), 12.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 0, 0, 1), 0.0f);
-
-    // Each item's world matrix landed in its own row, in snapshot order.
-    CheckScalar(BlobElem(graphics.lastUpdate, 1, 3, 0), 10.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 1, 3, 1), 0.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 2, 3, 0), 0.0f);
-    CheckScalar(BlobElem(graphics.lastUpdate, 2, 3, 1), -20.0f);
-
-    renderer.UnloadSurface(1);
-    renderer.Shutdown();
-}
-
-JET_TEST("An empty snapshot clears the target and records no draw, update, or bind") {
-    RecordingGraphicsDevice graphics;
-    Renderer::SceneRenderer renderer;
-    JET_CHECK(renderer.Initialize(graphics, UsableSurface()));
-
-    RenderCore::RenderScene scene;
-    RenderCore::RenderSceneBuilder builder(scene);
-    builder.Begin();
-
-    RecordingCommandList commandList;
-    GraphicsRHI::FrameContext frame{1, 1, &commandList, GraphicsRHI::RenderTargetHandle{3, 1}};
-    JET_CHECK(renderer.Render(scene, frame));
-
-    JET_CHECK(commandList.Count(RecordedCommand::ClearRenderTarget) == 1);
-    JET_CHECK(commandList.Count(RecordedCommand::Draw) == 0);
-    JET_CHECK(commandList.Count(RecordedCommand::BindConstantBuffer) == 0);
-    JET_CHECK(graphics.updateCalls == 0);
-
-    renderer.Shutdown();
-}
-
-// The pair half of the convention pin, headless (research R5). Two items at
-// different view depths, described in both orders: what is recorded must not
-// depend on the order they were described in, because distance decides the
-// overlap on the device and nothing in this layer sorts. The clear must carry
-// the frame's depth target, or nothing resets the buffer between frames and
-// the second frame resolves against the first one's depths.
-JET_TEST("The same two items at different depths record the same stream in either order") {
-    // Overlapping in X and Y, four units apart in depth: the near item is the
-    // one at z = 3. Which of the two is described first is the only difference
-    // between the runs below.
-    const Math::Mat4 nearItem = MakeTranslation(0.25f, -0.10f, 3.0f);
-    const Math::Mat4 farItem = MakeTranslation(0.20f, -0.05f, 7.0f);
-    const GraphicsRHI::RenderTargetHandle colourTarget{3, 1};
-    const GraphicsRHI::RenderTargetHandle depthTarget{0x8000'0000, 1};
-
-    auto record = [&](bool nearFirst, std::vector<std::uint8_t>& outConstants) {
-        auto graphics = std::make_unique<RecordingGraphicsDevice>();
-        Renderer::SceneRenderer renderer;
-        JET_CHECK(renderer.Initialize(*graphics, UsableSurface()));
-        // The renderer opted into both halves of the depth behaviour; the
-        // compare function is not its to choose and appears nowhere here.
-        JET_CHECK(graphics->pipelineDesc.depthTest);
-        JET_CHECK(graphics->pipelineDesc.depthWrite);
-
-        RenderCore::RenderScene scene;
-        RenderCore::RenderSceneBuilder builder(scene);
-        builder.Begin();
-        RenderCore::RenderView view{};
-        builder.SetView(view);
-        JET_CHECK(builder.AddItem(1, nearFirst ? nearItem : farItem));
-        JET_CHECK(builder.AddItem(2, nearFirst ? farItem : nearItem));
-
-        RecordingCommandList commandList;
-        GraphicsRHI::FrameContext frame{1, 1, &commandList, colourTarget, depthTarget};
-        JET_CHECK(renderer.Render(scene, frame));
-        outConstants = graphics->lastUpdate;
-        renderer.Shutdown();
-        return commandList.records;
-    };
-
-    std::vector<std::uint8_t> nearFirstConstants;
-    std::vector<std::uint8_t> farFirstConstants;
-    const std::vector<CommandRecord> nearFirstStream = record(true, nearFirstConstants);
-    const std::vector<CommandRecord> farFirstStream = record(false, farFirstConstants);
-
-    JET_CHECK(!nearFirstStream.empty());
-    JET_CHECK(SameStream(nearFirstStream, farFirstStream));
-
-    // The clear carries this frame's depth target, so colour and depth are
-    // reset together -- and a frame that lends no depth handle still clears.
-    const CommandRecord& clear = nearFirstStream.front();
-    JET_CHECK(clear.command == RecordedCommand::ClearRenderTarget);
-    JET_CHECK(clear.renderTarget == colourTarget);
-    JET_CHECK(clear.depthTarget == depthTarget);
-
-    // Both items reached the GPU in both runs; only which slot each landed in
-    // changed. That is the whole of the difference the description order makes.
-    CheckScalar(BlobElem(nearFirstConstants, 1, 3, 2), 3.0f);
-    CheckScalar(BlobElem(nearFirstConstants, 2, 3, 2), 7.0f);
-    CheckScalar(BlobElem(farFirstConstants, 1, 3, 2), 7.0f);
-    CheckScalar(BlobElem(farFirstConstants, 2, 3, 2), 3.0f);
-}
-
-JET_TEST("A depth-less frame clears colour only, and the clear says so") {
-    RecordingGraphicsDevice graphics;
-    Renderer::SceneRenderer renderer;
-    JET_CHECK(renderer.Initialize(graphics, UsableSurface()));
-
-    RenderCore::RenderScene scene;
-    RenderCore::RenderSceneBuilder builder(scene);
-    builder.Begin();
-
-    RecordingCommandList commandList;
-    // A frame with no depth resource -- the headless device's deliberate
-    // state -- is a valid frame that renders, and its clear carries no depth.
-    GraphicsRHI::FrameContext frame{1, 1, &commandList, GraphicsRHI::RenderTargetHandle{3, 1}};
-    JET_CHECK(frame.IsValid());
-    JET_CHECK(!frame.depthTarget.IsValid());
-    JET_CHECK(renderer.Render(scene, frame));
-
-    JET_CHECK(commandList.Count(RecordedCommand::ClearRenderTarget) == 1);
-    JET_CHECK(!commandList.records.front().depthTarget.IsValid());
-
-    renderer.Shutdown();
-}
-
-JET_TEST("A stale frame generation is rejected and renderer resources are released on shutdown") {
-    RecordingGraphicsDevice graphics;
-    Renderer::SceneRenderer renderer;
-    JET_CHECK(renderer.Initialize(graphics, UsableSurface()));
-
-    RenderCore::RenderScene scene;
-    RecordingCommandList commandList;
-    GraphicsRHI::FrameContext staleFrame{99, 1, &commandList, GraphicsRHI::RenderTargetHandle{3, 1}};
-    JET_CHECK(!renderer.Render(scene, staleFrame));
-    JET_CHECK(commandList.records.empty());
-
-    renderer.Shutdown();
-    // Both engine-owned buffers went back to the device before it shut down.
-    JET_CHECK(graphics.destroyedBuffers.size() == 2);
+JET_TEST("Packet residency pins survive World scope close and release only after their last owner") {
+    Fixture f;f.Items(1);f.Render();
+    std::shared_ptr<RenderCore::GpuContentStore> pins;JET_CHECK(f.renderer.PinFrame(f.scene,pins));
+    RenderCore::GpuContentView view;JET_CHECK(pins->Ensure(f.scene.items[0].content,f.assets.Access(f.scope),view));
+    JET_CHECK(view.state==RenderCore::GpuResidency::Resident);
+    JET_CHECK(f.assets.CloseScope(f.scope));
+    RenderCore::RenderScene empty;JET_CHECK(f.renderer.Render(empty,f.frame));
+    JET_CHECK(f.device.deleted[view.vertices.Index()]==0&&f.device.deleted[view.indices.Index()]==0);
+    JET_CHECK(f.renderer.Render(f.scene,f.frame,pins));JET_CHECK(f.renderer.LastContentStats().rendered==1);
+    f.renderer.Shutdown();JET_CHECK(f.device.deleted[view.vertices.Index()]==0);
+    pins.reset();JET_CHECK(f.device.deleted[view.vertices.Index()]==1&&f.device.deleted[view.indices.Index()]==1);
+    JET_CHECK(f.assets.Stats().scopes==0);
 }

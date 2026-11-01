@@ -38,11 +38,12 @@ public:
     // on the current World, notify closing, destroy it, create the
     // replacement, populate it, begin play. `gameInstance` is borrowed for the
     // call only. A no-op, successful call when no request is pending.
-    [[nodiscard]] Core::RuntimeResult ApplyPendingTransition(IGameInstance& gameInstance);
+    [[nodiscard]] Core::RuntimeResult ApplyPendingTransition(IGameInstance& gameInstance,
+                                                            ObjectRuntime::ObjectControl objects);
 
     // Ends play on and destroys the current World without opening a
     // replacement. Safe to call with no current World.
-    void CloseCurrentWorld(IGameInstance& gameInstance) noexcept;
+    void CloseCurrentWorld(IGameInstance& gameInstance, ObjectRuntime::ObjectControl objects) noexcept;
 
     // Pass-through to the engine-only World operations, safe to call with no
     // current World. EngineRuntime is not a friend of World; only WorldContext
@@ -58,11 +59,16 @@ public:
     [[nodiscard]] World::World* CurrentWorld() noexcept { return world_.get(); }
     [[nodiscard]] const World::World* CurrentWorld() const noexcept { return world_.get(); }
     [[nodiscard]] World::WorldGeneration Generation() const noexcept { return generation_; }
+    void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
+    Asset::AssetAccess Assets()const noexcept{return assets_?assets_->Access(assetScope_):Asset::AssetAccess{};}
+    Asset::AssetScope AssetScope()const noexcept{return assetScope_;}
 
 private:
     std::unique_ptr<World::World> world_;
     std::optional<World::WorldDesc> pendingRequest_;
     World::WorldGeneration generation_ = 0;
+    Asset::AssetSessionService* assets_=nullptr;
+    Asset::AssetScope assetScope_{};
 };
 
 } // namespace JetEngine::EngineRuntime

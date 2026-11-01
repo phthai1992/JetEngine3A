@@ -1,87 +1,91 @@
 #pragma once
-
 #include "GraphicsTypes.h"
+#include "GpuUseTracker.h"
 #include "RuntimeResult.h"
-
-#include <cstddef>
-#include <cstdint>
-#include <vector>
+#include <memory>
 
 struct Buffer;
 struct DescriptorSet;
 struct Pipeline;
 struct Shader;
+struct Texture;
+struct Sampler;
 
 namespace JetEngine::ForgeBackend::Private {
-
-// Frames the CPU may record ahead of the GPU. Matches the command ring's pool
-// count in ForgeGraphicsDevice: AcquireFrame waits on ring slot N's fence, so
-// writing uniform-buffer instance N at that point can never race commands the
-// GPU is still executing (research R2).
-inline constexpr std::uint32_t kFramesInFlight = 2;
-
+struct NativeBindingLayout;
+struct NativeBindingSet;
+enum class NativeOpaqueKind:std::uint8_t{Texture,Sampler,Layout,BindingSet};
+inline constexpr std::uint32_t kFramesInFlight=2;
+// Owner-thread native ownership ledger. Natives remain opaque here; the device
+// reserves real allocator bytes before creation and destroys returned retirees.
+// CPU invalidation never removes recording/submission pins. Fixed metadata is
+// allocated once; no growth or generation reuse on resource release.
 class ForgeResourceRegistry final {
 public:
-    // Single-instance buffer (vertex data). The registry stores natives
-    // opaquely and never dereferences them; ownership stays with the device.
-    GraphicsRHI::BufferHandle AddBuffer(Buffer* buffer);
+    explicit ForgeResourceRegistry(std::uint64_t deviceEpoch=1,GpuUseLimits limits={});
+    ~ForgeResourceRegistry();
+    ForgeResourceRegistry(const ForgeResourceRegistry&)=delete;
+    ForgeResourceRegistry& operator=(const ForgeResourceRegistry&)=delete;
+    Core::RuntimeResult Reserve(std::uint64_t bytes,GpuUseId& output) noexcept;
+    GpuUseTracker& Usage() noexcept;
+    const GpuUseTracker& Usage() const noexcept;
+    std::uint64_t Epoch() const noexcept;
+    std::size_t MetadataBytes() const noexcept;
 
-    // CPU-writable uniform buffer: one native per frame in flight plus the
-    // descriptor set created once at buffer creation and never updated per
-    // draw. byteSize is the declared size every UpdateBuffer must match.
-    GraphicsRHI::BufferHandle AddUniformBuffer(Buffer* const (&frames)[kFramesInFlight],
-                                               DescriptorSet* descriptorSet,
-                                               std::size_t byteSize);
+    // Omitting use is for zero-byte native bookkeeping/test fixtures. Device
+    // allocation paths must pass their pre-admitted actual allocation record.
+    GraphicsRHI::BufferHandle AddBuffer(Buffer*,GpuUseId use={},bool uploading=false);
+    GraphicsRHI::BufferHandle AddUniformBuffer(Buffer* const (&)[kFramesInFlight],DescriptorSet*,std::size_t,GpuUseId use={});
+    GraphicsRHI::PipelineHandle AddPipeline(Pipeline*,Shader*,GpuUseId use={},GpuUseId layout={});
+    GraphicsRHI::TextureHandle AddTexture(Texture*,GpuUseId,bool uploading=true);
+    GraphicsRHI::SamplerHandle AddSampler(Sampler*,GpuUseId);
+    GraphicsRHI::BindingLayoutHandle AddLayout(NativeBindingLayout*,GpuUseId);
+    GraphicsRHI::BindingSetHandle AddBindingSet(NativeBindingSet*,GpuUseId);
+    Buffer* Resolve(GraphicsRHI::BufferHandle) const noexcept;
+    Pipeline* Resolve(GraphicsRHI::PipelineHandle) const noexcept;
+    Texture* Resolve(GraphicsRHI::TextureHandle) const noexcept;
+    Sampler* Resolve(GraphicsRHI::SamplerHandle) const noexcept;
+    NativeBindingLayout* Resolve(GraphicsRHI::BindingLayoutHandle) const noexcept;
+    NativeBindingSet* Resolve(GraphicsRHI::BindingSetHandle) const noexcept;
+    NativeBindingLayout* RetainedLayout(GpuUseId) const noexcept;
+    GpuUseId PipelineLayout(GraphicsRHI::PipelineHandle) const noexcept;
+    void SetPipelineStride(GraphicsRHI::PipelineHandle,std::uint32_t) noexcept;
+    std::uint32_t PipelineStride(GraphicsRHI::PipelineHandle) const noexcept;
+    void SetBufferDescription(GraphicsRHI::BufferHandle,const GraphicsRHI::BufferDesc&) noexcept;
+    bool BufferDescription(GraphicsRHI::BufferHandle,GraphicsRHI::BufferDesc&) const noexcept;
+    Buffer* ResolveUniform(GraphicsRHI::BufferHandle,std::uint32_t frame) const noexcept;
+    DescriptorSet* ResolveDescriptorSet(GraphicsRHI::BufferHandle) const noexcept;
+    Core::RuntimeResult ValidateBufferUpdate(GraphicsRHI::BufferHandle,const void*,std::size_t) const noexcept;
+    Core::RuntimeResult RecordUse(GraphicsRHI::BufferHandle) noexcept;
+    Core::RuntimeResult RecordUse(GraphicsRHI::PipelineHandle) noexcept;
+    Core::RuntimeResult RecordUse(GraphicsRHI::TextureHandle) noexcept;
+    Core::RuntimeResult RecordUse(GraphicsRHI::SamplerHandle) noexcept;
+    Core::RuntimeResult RecordUse(GraphicsRHI::BindingSetHandle) noexcept;
+    bool Invalidate(GraphicsRHI::BufferHandle) noexcept;
+    bool Invalidate(GraphicsRHI::PipelineHandle) noexcept;
+    bool Invalidate(GraphicsRHI::TextureHandle) noexcept;
+    bool Invalidate(GraphicsRHI::SamplerHandle) noexcept;
+    bool Invalidate(GraphicsRHI::BindingLayoutHandle) noexcept;
+    bool Invalidate(GraphicsRHI::BindingSetHandle) noexcept;
 
-    GraphicsRHI::PipelineHandle AddPipeline(Pipeline* pipeline, Shader* shader);
-
-    // The vertex-path native (frame-independent). Null for an unknown handle.
-    Buffer* Resolve(GraphicsRHI::BufferHandle handle) const noexcept;
-    Pipeline* Resolve(GraphicsRHI::PipelineHandle handle) const noexcept;
-
-    // The per-frame native of a CPU-writable uniform buffer, or null for an
-    // unknown handle, a non-uniform buffer, or an out-of-range frame index.
-    Buffer* ResolveUniform(GraphicsRHI::BufferHandle handle,
-                           std::uint32_t frameIndex) const noexcept;
-    DescriptorSet* ResolveDescriptorSet(GraphicsRHI::BufferHandle handle) const noexcept;
-
-    // Everything UpdateBuffer rejects, decided from registry state alone so
-    // the rules are testable without a live renderer: the handle must name a
-    // live buffer created for CPU writes, the data must be present, and the
-    // size must match the declared byte size exactly.
-    [[nodiscard]] Core::RuntimeResult ValidateBufferUpdate(GraphicsRHI::BufferHandle handle,
-                                                           const void* data,
-                                                           std::size_t byteSize) const noexcept;
-
-    struct RemovedBuffer final {
-        Buffer* frames[kFramesInFlight] = {};
-        DescriptorSet* descriptorSet = nullptr;
-        std::uint32_t frameCount = 0;
-    };
-    // Hands every native back for destruction; false for an unknown handle.
-    bool Remove(GraphicsRHI::BufferHandle handle, RemovedBuffer& out) noexcept;
-    Pipeline* Remove(GraphicsRHI::PipelineHandle handle, Shader*& shader) noexcept;
+    struct RemovedBuffer final {Buffer* frames[kFramesInFlight]={};DescriptorSet* descriptorSet=nullptr;std::uint32_t frameCount=0;};
+    struct RemovedPipeline final {Pipeline* pipeline=nullptr;Shader* shader=nullptr;GpuUseId layout{};};
+    struct RemovedOpaque final {NativeOpaqueKind kind=NativeOpaqueKind::Texture;void* value=nullptr;GpuUseId use{};};
+    bool TakeRetiredBuffer(RemovedBuffer&) noexcept;
+    bool TakeRetiredPipeline(RemovedPipeline&) noexcept;
+    bool TakeRetiredOpaque(RemovedOpaque&) noexcept;
+    // Compatibility helpers remove only immediately reclaimable storage. A
+    // pinned resource is invalidated but never handed back prematurely.
+    bool Remove(GraphicsRHI::BufferHandle,RemovedBuffer&) noexcept;
+    Pipeline* Remove(GraphicsRHI::PipelineHandle,Shader*&) noexcept;
     void Clear() noexcept;
-
 private:
-    struct BufferSlot final {
-        Buffer* frames[kFramesInFlight] = {};
-        DescriptorSet* descriptorSet = nullptr;
-        std::size_t byteSize = 0;
-        std::uint32_t frameCount = 0; // 0 => empty slot
-        bool cpuWritable = false;
-        std::uint32_t generation = 1;
-    };
-    struct PipelineSlot final {
-        Pipeline* value = nullptr;
-        Shader* shader = nullptr;
-        std::uint32_t generation = 1;
-    };
-
-    const BufferSlot* FindBufferSlot(GraphicsRHI::BufferHandle handle) const noexcept;
-
-    std::vector<BufferSlot> buffers_;
-    std::vector<PipelineSlot> pipelines_;
+    struct Storage;std::unique_ptr<Storage> storage_;
+    GpuUseId Admission(GpuUseId,bool uploading=false);
+    GpuUseId AddOpaque(void*,NativeOpaqueKind,GpuUseId,bool uploading=false);
+    void* ResolveOpaque(GpuUseId,NativeOpaqueKind,bool live=true) const noexcept;
+    bool InvalidateOpaque(GpuUseId,NativeOpaqueKind) noexcept;
+    bool TakeBuffer(std::uint32_t,RemovedBuffer&) noexcept;
+    bool TakePipeline(std::uint32_t,RemovedPipeline&) noexcept;
 };
-
 } // namespace JetEngine::ForgeBackend::Private

@@ -1,58 +1,68 @@
 <!--
-CONSTITUTION 3.0.0 AMENDMENT -- APPROVED AND AUTHORITATIVE
+CONSTITUTION 4.0.0 AMENDMENT -- APPROVED AND AUTHORITATIVE
 
 Sync Impact Report
-- Amendment status: Approved by the Codex task requester for every listed
-  affected-owner scope on 2026-08-06; explicit review evidence: `approve`.
-- Version change: 2.0.0 -> 3.0.0 (major amendment)
-- Motivation: Reuse the pinned foundation's existing math types through one
-  exact Core-owned public gateway without duplicating storage or weakening any
-  non-math Forge containment rule.
-- Modified principles:
-  - II. The Forge Is Contained by Approved Private Integration Boundaries ->
-    II. The Forge Is Contained Except for the Exact Core Math Gateway
-  - III. Core Remains Foundational (clarifies the sole approved pinned math
-    dependency and preserves all higher-level exclusions)
-- Modified quality gates:
-  - Review gate 2 now checks the exact alias-only math exception and continuing
-    non-math Forge prohibition instead of claiming an absolute prohibition.
-- Compatibility impact: MAJOR. The proposal incompatibly narrows the 2.0.0
-  guarantee that no Forge type may appear in any public JetEngine contract.
-- Migration plan: accept ADR-0006 and this amendment only after affected-owner
-  approval; synchronize the named architecture sources and automated boundary
-  policy; pass the governance/boundary checkpoint; then add the exact gateway
-  and authored platform build capabilities. Rollback removes dependent consumers
-  and the exact exception through a superseding ADR and constitution amendment.
-- Required authoritative-architecture updates:
-  - Docs/Architecture/Decisions/0002-isolate-the-forge-behind-a-backend.md
-  - Docs/Architecture/Decisions/0004-use-foundation-application-host.md
-  - Docs/Architecture/Decisions/0005-foundation-android-host.md
-  - Docs/Architecture/Decisions/README.md
-  - Docs/Architecture/01-architecture-overview.md
-  - Docs/Architecture/02-module-map.md
-  - Docs/Architecture/03-dependency-rules.md
-  - Docs/Architecture/07-core-engine-roadmap.md
-  - Engine/Foundation/README.md
-  - Engine/Source/Runtime/Core/README.md
-  - Engine/Source/Runtime/README.md
-  - Framework/README.md
-  - Tests/README.md
-- Added sections: Proposed Amendment Record.
-- Removed sections: None.
-- Follow-up TODOs:
-  - Synchronize every listed source and pass governance plus
-    boundary validation before any gateway or build-manifest implementation.
+- Motivation: read packaged cooked bytes through one explicit private adapter on PC and Android.
+- Version change: 3.0.0 -> 4.0.0 (major amendment).
+- Approval: repository owner / task requester, 2026-10-31, for all affected
+  scopes; explicit evidence is recorded in Amendment Record below and in the
+  accepted amendment at memory/proposals/0001-cooked-content-byte-source.md.
+- Modified principle: II, lifecycle-only FoundationHost capability expanded by
+  one exact read-only cooked-content adapter through public IFileSystem.h.
+- Compatibility impact: MAJOR because the previously lifecycle-only role is
+  incompatibly broadened; public non-math Forge types remain prohibited.
+- Added section: current amendment record; prior math amendment retained as history.
+- Removed principles/sections: none.
+- Required synchronization: ADR0012-0018 status/index and predecessor lineage;
+  architecture overview, module map, dependency rules, lifecycle/layer contracts;
+  Foundation/Launcher/Asset/cooker and affected module READMEs; feature010
+  spec/plan/tasks/contracts; math-governance version/approval validation.
+- Runtime implementation, module-catalog migration, boundary fixtures and native
+  PC/Android acceptance remain implementation tasks, never claimed complete by
+  this documentation synchronization. No template change is required.
 -->
 
 # JetEngine Constitution
 
-> **CONSTITUTION 3.0.0 -- AUTHORITATIVE.** The Codex task requester approved the
-> actual ADR-0006 and Constitution 3.0.0 amendment for every affected-owner scope
-> with the explicit response `approve` on 2026-08-06. ADR-0006 is accepted.
-> Architecture synchronization and the governance/boundary checkpoint still
-> precede gateway source or build-manifest implementation.
+> **CONSTITUTION 4.0.0 -- AUTHORITATIVE.** On 2026-10-31 the repository owner
+> accepted the actual Constitution II amendment and ADR0012-0018 for all affected
+> owner scopes. Acceptance is recorded; implementation and PC/Android evidence
+> are separate gates and have not been completed by this documentation change.
 
 ## Amendment Record
+
+- **Status**: Approved and authoritative as of 2026-10-31.
+- **Approver**: Repository owner / current task requester, acting for the affected scopes.
+- **Evidence**: `Tôi chấp nhận ADR 0012–0018 và đề xuất sửa Constitution II.`
+  The same requester subsequently instructed: `đồng bộ ADR 0012–0018 và Constitution II theo chấp thuận của tôi`.
+- **Motivation**: Read packaged cooked bytes on both Windows and Android without
+  exposing foundation/native IO to Runtime, Framework or Projects.
+- **Affected principle**: II only; exact private role/header authorization above.
+- **Compatibility impact**: Major role expansion. The proposed 3.1.0 label was
+  provisional; the existing governance rule requires 4.0.0 for this incompatible
+  redefinition. No additional permission is inferred beyond the accepted text.
+- **Migration**: Record approval, synchronize accepted architecture, then perform
+  task-scoped governance/fixture verification before implementing the adapter.
+  No pending approval must be requested again for this accepted scope.
+- **Required authoritative-architecture updates**: The sources named in the Sync
+  Impact Report must distinguish accepted target contracts from implemented behavior.
+- **Removal**: Migrate consumers and remove the adapter before withdrawing its
+  authorization through a superseding decision and constitution amendment.
+
+| Affected owner scope | Approver | Approval date | Evidence |
+|---|---|---|---|
+| Constitution and architecture policy | Repository owner / task requester | 2026-10-31 | Explicit acceptance of Constitution II amendment in this chat |
+| Launcher/FoundationHost and foundation containment | Repository owner / task requester | 2026-10-31 | Same explicit acceptance for the submitted amendment |
+| Asset byte source and request lifetime | Repository owner / task requester | 2026-10-31 | Same explicit acceptance for the submitted amendment |
+| Windows and Android packaged-content flow | Repository owner / task requester | 2026-10-31 | Same explicit acceptance for both primary platforms |
+| Project consumers and verification | Repository owner / task requester | 2026-10-31 | Same explicit acceptance for the submitted amendment |
+
+## Amendment history
+
+### Constitution 3.0.0 math gateway amendment of 2026-08-06
+
+The following approval record remains historical and preserves ADR0006 authority;
+4.0.0 changes only the additional private cooked-byte role.
 
 - **Status**: Approved and authoritative as of 2026-08-06
 - **Motivation**: JetEngine should reuse the pinned The Forge math implementation
@@ -101,7 +111,7 @@ upward. Projects are consumers of Engine and Framework contracts and MUST remain
 without changes to either product area. This direction keeps technical runtime policy, reusable
 game semantics, and game-specific behavior independently understandable and testable.
 
-### II. The Forge Is Contained Except for the Exact Core Math Gateway
+### II. The Forge Is Contained by Explicit Integration Boundaries and the Exact Core Math Gateway
 
 Direct The Forge includes are permitted only at three explicitly reviewed
 boundaries. `Engine/Source/Runtime/ForgeBackend/Private/**` MAY include the
@@ -109,7 +119,16 @@ graphics implementation headers required for backend translation.
 `Engine/Source/Programs/Launcher/Private/FoundationHost/**` MAY include the
 application-host headers required to adapt `IApp`, invoke the application-entry
 macro, translate host lifecycle values, and use the controls required by the
-accepted entry lifecycle. The exact file
+accepted entry lifecycle. Inside that same private FoundationHost boundary, a
+cooked-content byte-source adapter MAY use only the public
+`Common_3/Utilities/Interfaces/IFileSystem.h` interface to read read-only,
+platform-packaged cooked content. It MUST implement an engine-owned Asset public
+byte-source contract injected by the composition root. Native file objects,
+mounts, paths, errors and callbacks MUST remain private. The adapter MUST NOT own
+asset identity, decode/import/cook policy, residency, gameplay or GPU resource
+creation. This authorization MUST NOT expand to another Forge include directory,
+general public IO APIs, source-content writes or Runtime-to-Programs dependencies.
+The exact file
 `Engine/Source/Runtime/Core/Public/Math.h` MAY include only
 `Common_3/Utilities/Math/MathTypes.h` and MAY expose only the eight same-type
 aliases `JetEngine::Math::Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`,
@@ -120,7 +139,8 @@ approved math through that Core gateway and MUST NOT include The Forge,
 `Common_3/**`, or `MathTypes.h` directly. Public consumers MUST use the approved
 `JetEngine::Math` spellings and MUST NOT expose raw or non-allowlisted upstream
 math names. `ForgeBackend` remains the only graphics translation module, and
-FoundationHost remains a private application/lifecycle adapter. Renderer, render
+FoundationHost remains a private application/lifecycle adapter with only the
+additional read-only cooked-byte role accepted on 2026-10-31. Renderer, render
 target, resource, command, swapchain, descriptor, application-host,
 operating-system/window, Android-native, and every other non-math Forge type MUST
 NOT appear in a general JetEngine public header or contract. `GraphicsRHI` MUST
@@ -257,4 +277,4 @@ public-header boundaries, tests, documentation, and ignored generated directorie
 automatically; until automation exists, reviewers MUST verify them explicitly. Compliance review
 MUST use the current constitution and the authority order defined above.
 
-**Version**: 3.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-08-06
+**Version**: 4.0.0 | **Ratified**: 2026-08-02 | **Last Amended**: 2026-10-31

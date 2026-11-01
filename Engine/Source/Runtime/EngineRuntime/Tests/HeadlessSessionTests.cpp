@@ -35,7 +35,7 @@ public:
         gObservation->events.emplace_back("OnWorldOpening:" + desc.name);
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override {
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         gObservation->events.emplace_back("OnWorldClosing");
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
@@ -114,7 +114,7 @@ JET_TEST("A scripted session produces the same outcome whether driven through He
     // comparison against the production foundation host (JetEngineApp.cpp)
     // is not automatable here (it requires a real window/GPU); this compares
     // the two public entry points this repository can drive without one.
-    auto runScript = [](auto& initialize, auto& load, auto& tick, auto& render, auto& unload) {
+    auto runScript = [](auto&& initialize, auto&& load, auto&& tick, auto&& render, auto&& unload) {
         JET_CHECK(initialize(Application::ApplicationLaunchDesc{}));
         JET_CHECK(load(Application::ReloadReason::InitialLoad, Surface(320, 240, 1)));
         JET_CHECK(tick(1.0 / 30.0));

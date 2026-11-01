@@ -4,7 +4,14 @@ JetEngine is an architecture-first native game-engine project. It separates the 
 
 ## Current status
 
-This repository currently contains **project structure and architecture documentation only**. It intentionally contains no engine implementation, game implementation, build system, or generated project files.
+The runtime and two selected game projects implement World/entity transforms,
+domain-scoped object identities, rendering/depth, ordered keyboard/mouse/touch
+input and typed cooked startup content on Windows/Android. Feature010 P1 and P2
+are complete under the approved Windows/MuMu validation profile, including GPU
+retirement/bindings, scoped content preparation, measured World optimizations,
+leased frame publication and bounded diagnostics. See
+[feature010 closure](specs/010-architecture-remediation/closure.md) for exact
+evidence, configuration coverage and remaining product limits.
 
 ## Repository areas
 
@@ -28,7 +35,10 @@ The Forge is stored as a Git submodule at `Engine/Foundation/TheForge`.
 git submodule update --init --recursive
 ```
 
-JetEngine-owned source must never be added inside the submodule. The future
+The submodule tracks an unmodified upstream revision. JetEngine's private
+NativeInputAdapter captures OS events without a foundation fork; see ADR0019.
+
+JetEngine-owned source must never be added inside the submodule. The
 `ForgeBackend` graphics integration module and the private
 `Programs/Launcher/Private/FoundationHost` application adapter are the only
 approved locations with direct compile-time knowledge of The Forge. Those types

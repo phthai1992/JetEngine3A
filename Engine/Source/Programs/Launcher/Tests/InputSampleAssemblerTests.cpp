@@ -16,6 +16,162 @@
 #include <cstdint>
 
 namespace {
+using JetEngine::Launcher::Private::DeviceEventBatch;
+using JetEngine::Application::InputEventKind;
+
+DeviceEventBatch EventBaseline(std::uint64_t epoch = 1) {
+    DeviceEventBatch batch{}; batch.sourceEpoch = epoch;
+    batch.focused = true; batch.baselineTrustworthy = true;
+    return batch;
+}
+void AddDeviceEvent(DeviceEventBatch& batch, InputEventKind kind, std::uint64_t sequence,
+                    JetEngine::Application::InputButton button = JetEngine::Application::InputButton::Count,
+                    std::uint64_t contact = 0, float x = 0, float y = 0) {
+    auto& event = batch.values[batch.count++]; event.kind = kind; event.sequence = sequence;
+    event.observedMicroseconds = sequence * 100; event.button = button;
+    event.contactKey = contact; event.x = x; event.y = y;
+}
+}
+
+JET_TEST("Ordered source preserves collapsed button edges and their actual order") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    AddDeviceEvent(batch, InputEventKind::ButtonUp, 2, JetEngine::Application::InputButton::W);
+    const auto sample = assembler.Assemble(batch);
+    JET_CHECK(sample.WasPressed(JetEngine::Application::InputButton::W));
+    JET_CHECK(sample.WasReleased(JetEngine::Application::InputButton::W));
+    JET_CHECK(!sample.IsDown(JetEngine::Application::InputButton::W));
+    JET_CHECK(sample.events.count == 2);
+    JET_CHECK(sample.events.values[0].kind == InputEventKind::ButtonDown);
+    JET_CHECK(sample.events.values[1].kind == InputEventKind::ButtonUp);
+}
+
+JET_TEST("Ordered touch is independent of mouse and each activation has its own delta") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 1, JetEngine::Application::InputButton::Count, 11, 10, 20);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 2, JetEngine::Application::InputButton::Count, 22, 100, 200);
+    AddDeviceEvent(batch, InputEventKind::ContactMove, 3, JetEngine::Application::InputButton::Count, 11, 14, 17);
+    const auto sample = assembler.Assemble(batch);
+    JET_CHECK(sample.contactCount == 2);
+    JET_CHECK(sample.contacts[0].deltaX == 4 && sample.contacts[0].deltaY == -3);
+    JET_CHECK(sample.contacts[1].deltaX == 0 && sample.contacts[1].deltaY == 0);
+    JET_CHECK(!sample.IsDown(JetEngine::Application::InputButton::MouseLeft));
+    JET_CHECK(sample.pointerDeltaX == 0 && sample.pointerDeltaY == 0);
+    JET_CHECK(sample.contacts[0].id != sample.contacts[1].id);
+}
+
+JET_TEST("Ordered lift and reused source contact start a new zero-delta activation") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 1, JetEngine::Application::InputButton::Count, 7, 10, 20);
+    const auto first = assembler.Assemble(batch);
+    batch.count = 0;
+    AddDeviceEvent(batch, InputEventKind::ContactUp, 2, JetEngine::Application::InputButton::Count, 7, 11, 20);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 3, JetEngine::Application::InputButton::Count, 7, 900, 800);
+    const auto second = assembler.Assemble(batch);
+    JET_CHECK(second.contactCount == 1 && second.contacts[0].id != first.contacts[0].id);
+    JET_CHECK(second.contacts[0].deltaX == 0 && second.contacts[0].deltaY == 0);
+}
+
+JET_TEST("Ordered interruption is pending until the next real sample and cancels active state") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 2, JetEngine::Application::InputButton::Count, 7, 10, 20);
+    const auto first = assembler.Assemble(batch);
+    const auto sequence = assembler.NextSequence(); assembler.QueueInterruption();
+    JET_CHECK(assembler.NextSequence() == sequence);
+    batch.count = 0; batch.focused = false;
+    const auto cancelled = assembler.Assemble(batch);
+    JET_CHECK(cancelled.inputEpoch > first.inputEpoch && cancelled.discontinuity);
+    JET_CHECK(cancelled.WasReleased(JetEngine::Application::InputButton::W));
+    JET_CHECK(cancelled.down == 0 && cancelled.contactCount == 0);
+    JET_CHECK(cancelled.events.count == 2);
+    const auto neutral = assembler.Assemble(batch);
+    JET_CHECK(neutral.events.count == 0 && neutral.released == 0);
+}
+
+JET_TEST("Ordered overflow discards partial events and adopts only a fresh source baseline") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    const auto first = assembler.Assemble(batch);
+    batch.count = JetEngine::Application::kInputEventCapacity + 1;
+    const auto lost = assembler.Assemble(batch);
+    JET_CHECK(lost.discontinuity && lost.down == 0 && lost.inputEpoch > first.inputEpoch);
+    JET_CHECK(lost.events.count == 1 && lost.WasReleased(JetEngine::Application::InputButton::W));
+    batch = EventBaseline(2); batch.baselineHeld = JetEngine::Application::ToInputButtonMask(JetEngine::Application::InputButton::W);
+    const auto baseline = assembler.Assemble(batch);
+    JET_CHECK(baseline.IsDown(JetEngine::Application::InputButton::W) && baseline.pressed == 0);
+}
+
+JET_TEST("Ordered stale epochs are ignored and timestamp regression cancels committed state") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(2); (void)assembler.Assemble(batch);
+    auto stale = EventBaseline(1); AddDeviceEvent(stale, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    JET_CHECK(assembler.Assemble(stale).down == 0);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    (void)assembler.Assemble(batch); batch.count = 0;
+    AddDeviceEvent(batch, InputEventKind::ButtonUp, 2, JetEngine::Application::InputButton::W);
+    batch.values[0].observedMicroseconds = 99;
+    const auto rejected = assembler.Assemble(batch);
+    JET_CHECK(rejected.discontinuity && rejected.down == 0);
+    JET_CHECK(rejected.WasReleased(JetEngine::Application::InputButton::W));
+}
+
+JET_TEST("Ordered contact capacity violation cancels the entire incomplete batch") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    for (std::uint64_t i = 1; i <= 11; ++i) AddDeviceEvent(batch, InputEventKind::ContactDown, i,
+        JetEngine::Application::InputButton::Count, i, 10, 20);
+    const auto rejected = assembler.Assemble(batch);
+    JET_CHECK(rejected.discontinuity && rejected.contactCount == 0 && rejected.events.count == 0);
+}
+
+JET_TEST("Ordered Down Up Down retains both edges with final held state") {
+    JetEngine::Launcher::Private::InputSampleAssembler assembler;
+    auto batch = EventBaseline(); (void)assembler.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    AddDeviceEvent(batch, InputEventKind::ButtonUp, 2, JetEngine::Application::InputButton::W);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 3, JetEngine::Application::InputButton::W);
+    const auto sample = assembler.Assemble(batch);
+    JET_CHECK(sample.IsDown(JetEngine::Application::InputButton::W));
+    JET_CHECK(sample.WasPressed(JetEngine::Application::InputButton::W));
+    JET_CHECK(sample.WasReleased(JetEngine::Application::InputButton::W));
+    JET_CHECK(sample.events.count == 3);
+}
+
+JET_TEST("Ordered counters close before reuse rather than wrapping samples epochs or identities") {
+    using JetEngine::Launcher::Private::InputAssemblyLimits;
+    auto batch = EventBaseline();
+    InputAssemblyLimits limits{}; limits.samples = 2;
+    JetEngine::Launcher::Private::InputSampleAssembler sampleLimited(limits);
+    JET_CHECK(sampleLimited.Assemble(batch).sampleSequence == 0);
+    JET_CHECK(sampleLimited.Assemble(batch).sampleSequence == 1);
+    (void)sampleLimited.Assemble(batch); JET_CHECK(sampleLimited.IsClosed());
+    limits = {}; limits.epochs = 1;
+    JetEngine::Launcher::Private::InputSampleAssembler epochLimited(limits);
+    (void)epochLimited.Assemble(batch); epochLimited.QueueInterruption();
+    (void)epochLimited.Assemble(batch); JET_CHECK(epochLimited.IsClosed());
+    limits = {}; limits.activations = 1;
+    JetEngine::Launcher::Private::InputSampleAssembler contactLimited(limits);
+    (void)contactLimited.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 1, JetEngine::Application::InputButton::Count, 1, 0, 0);
+    (void)contactLimited.Assemble(batch); batch.count = 0;
+    AddDeviceEvent(batch, InputEventKind::ContactUp, 2, JetEngine::Application::InputButton::Count, 1, 0, 0);
+    AddDeviceEvent(batch, InputEventKind::ContactDown, 3, JetEngine::Application::InputButton::Count, 2, 0, 0);
+    (void)contactLimited.Assemble(batch); JET_CHECK(contactLimited.IsClosed());
+    limits = {}; limits.events = 1;
+    JetEngine::Launcher::Private::InputSampleAssembler eventLimited(limits);
+    batch = EventBaseline(); (void)eventLimited.Assemble(batch);
+    AddDeviceEvent(batch, InputEventKind::ButtonDown, 1, JetEngine::Application::InputButton::W);
+    AddDeviceEvent(batch, InputEventKind::ButtonUp, 2, JetEngine::Application::InputButton::W);
+    (void)eventLimited.Assemble(batch); JET_CHECK(eventLimited.IsClosed());
+}
+
+namespace {
 
 using namespace JetEngine;
 using Application::InputButton;

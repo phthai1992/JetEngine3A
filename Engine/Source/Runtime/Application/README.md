@@ -1,50 +1,61 @@
 # Application
 
-- Status: implemented lifecycle vocabulary
-- Layer: Engine
-- Owns: process lifecycle, window lifecycle, event pump, and raw input boundary
-- Allowed dependencies: `Core`, `Platform`
-- Forbidden dependencies: gameplay World, Actor, GameMode, and project code
+Owns engine-only application launch/reload values and input values. It has no
+World, game, graphics or foundation dependency. Device-to-gameplay interpretation
+belongs to each game.
 
-`ReloadReason` is an engine-owned value copied into runtime surface callbacks. It
-contains no foundation or platform-native types. `InitialLoad`, `Resize`, and
-`RenderTargetChange` describe existing presentation transitions;
-`SurfaceRecreated` destroys and recreates all window-dependent presentation state
-while preserving the initialized runtime/game/World session; `Shutdown` ends that
-session.
+Input contract version2 adds fixed storage for256 ordered events and10 active
+contact lifetimes. InputSnapshot retains the fourteen physical buttons and
+mouse fields, then carries an input epoch, discontinuity flag, independent touch
+contacts and its ordered InputEventBatch. Contact IDs are issued by the host;
+no native contact ID or foundation enum escapes the private source. Snapshot
+storage remains trivial/copyable and bounded to24KiB by compile consumers.
+The historical56-byte shape is superseded by accepted ADR0014.
 
-Application contracts do not own a native window. Platform hosts own or borrow
-their window and adapt its lifetime privately. Callers must complete unload before
-the window becomes invalid and must not tick or render between surface unload and
-the next successful load. All lifecycle calls are application-thread-affine;
-startup failure and final shutdown use idempotent reverse-order cleanup.
+A real runtime tick copies the entire snapshot and batch into session storage
+before game update. Readers borrow that immutable copy for the tick or copy it.
+Sample sequence and simulation tick differ; zero scaled simulation time still
+allows input commitment. Reusing a supplied sample preserves its sequence.
 
-## `InputSnapshot` -- the raw input contract
+Pressed/released are unions of observed edges. Down/Up leaves down clear and
+sets both edges; Down/Up/Down can also leave down set. Active contact snapshots
+contain final positions and same-activation deltas. Ended lifetimes remain in
+the ordered batch. Touch does not set mouse buttons or mouse position/delta.
+Coordinates use drawable pixels, top-left origin, x right/y down. Source and
+observation microseconds remain separate; source0 means unavailable. Synthetic
+cancellation is explicitly marked and does not claim a source timestamp.
 
-`InputSnapshot` is the whole of the input vocabulary this layer owns: one
-plain value carrying what is held, what was pressed and released since the last
-sample, where the pointer is and how far it moved, and which way the wheel
-turned. It names *devices*, never intentions. There is no action, binding,
-mapping, or configuration mechanism anywhere in the engine, and there is
-deliberately none planned here -- deciding that `W` means "move forward" is a
-game decision made in the game's own source.
+Interruption queues releases/cancels for the next actual tick. It never invents
+a gameplay tick from an unload callback. Loss, capacity violation or regressed
+timestamps discard partial input, change epoch, neutralize state and clear delta
+history. Only a trustworthy baseline can adopt held state without presses;
+otherwise new observed transitions establish state. Old source epochs are
+ignored. Sequence/epoch/activation exhaustion closes the source before reuse.
 
-**Ownership and lifetime.** The value is produced by the private host beneath
-`Programs/Launcher/Private/FoundationHost`, which owns what it produces and
-hands it to `EngineRuntime::Tick`. The session then copies it into storage it
-owns and lends that copy, as a const reference, to readers for the duration of
-the committing frame only. Every field is an engine-owned scalar, so a copy is
-independent and a reader needing the value for longer simply copies it. Nothing
-retains the reference past the frame.
+Capabilities explicitly distinguish keyboard, mouse, touch, source timestamps
+and a reconciled focus baseline. Missing channels are not fabricated samples.
+The private host acquires events through native SDK adapters (ADR0019) using
+an unchanged upstream host. No held-state poll is used to reconstruct edges.
+Windows advertises observation timing and a reconciled focus baseline; Android
+also advertises native source timing and explicitly lacks a complete focus
+baseline. Production evidence must match these adapters and the upstream pin;
+older fork-based results do not certify this source.
 
-**Thread affinity.** Production, commitment, and consumption all happen on the
-frame thread. The input path has no thread affinity of its own and performs no
-synchronization.
+<!-- module-contract-v1 -->
+## Module ownership
 
-**Shape.** The struct's size and field types are pinned by `static_assert` in
-`Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp`, so widening the
-public snapshot is a deliberate, failing change rather than a silent one. It
-contains no foundation type, no device identifier, and no platform enumeration;
-the header carrying the foundation's device enumerators is not reachable from
-any JetEngine module. The header itself states the units, the origin, the edge
-rules, the interruption and resume rules, and the borrow terms in full.
+Application owns value-only time and normalized input contracts; platform acquisition and game mapping are separate owners.
+
+## Module contract
+
+The owning [contract source](Public/InputSnapshot.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+These value types do not perform IO. Producers expose overflow/discontinuity; EngineRuntime rejects unusable time before changing committed state.
+
+## Module compatibility
+
+No native window, key or contact identifier enters these values. Ordered edges, epochs and contact baselines keep their accepted meaning. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0014-normalize-input-events-for-pc-and-android.md).

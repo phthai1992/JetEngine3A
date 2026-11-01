@@ -1,36 +1,115 @@
 #include "ViewMatrices.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace JetEngine::RenderCore {
-
-Math::Mat4 MakeViewFromWorld(const Math::Mat4& viewpointWorld) {
-    // The full inverse, not the foundation's affineInverse or orthoInverse:
-    // orthoInverse is transpose-based and wrong under scale, and affineInverse
-    // divides by an approximate reciprocal (sseRecipf) whose ~6e-5 error
-    // fails the pinned round-trip epsilon. The general inverse divides
-    // exactly, and a world placement's bottom row is (0,0,0,1), so it yields
-    // the affine inverse. Once per frame, so the extra cost is irrelevant.
-    return inverse(viewpointWorld);
+namespace {
+Core::RuntimeResult Invalid(const char* stage) {
+    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+        stage, "Input or resulting matrix fails numerical validation (NV1).",
+        Core::RuntimeResultSeverity::Recoverable);
 }
 
-Math::Mat4 MakePerspective(float verticalFovRadians, float aspectRatio, float nearPlane,
-                           float farPlane) {
-    if (!std::isfinite(verticalFovRadians) || verticalFovRadians <= 0.0F ||
-        !std::isfinite(aspectRatio) || aspectRatio <= 0.0F || !std::isfinite(nearPlane) ||
-        !std::isfinite(farPlane) || nearPlane >= farPlane) {
-        return Math::Mat4::identity();
+bool PublishFinite(const double (&values)[4][4], Math::Mat4& output) {
+    auto candidate = Math::Mat4::identity();
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column < 4; ++column) {
+            const float value = static_cast<float>(values[row][column]);
+            if (!std::isfinite(value)) { return false; }
+            candidate.setElem(column, row, value);
+        }
     }
-    // The pinned foundation's perspectiveLH_ReverseZ takes a horizontal field
-    // of view and the inverse (height-over-width) aspect, exactly as
-    // perspectiveLH does; USE_VERTICAL_FIELD_OF_VIEW is 0 in the pinned
-    // revision. The conversion is pinned by ViewMatrixConventionTests rather
-    // than trusted (research R1), and reverse-Z touches only the two Z-column
-    // cells, so the conversion is untouched by the switch.
-    const float horizontalFovRadians =
-        2.0F * std::atan(std::tan(verticalFovRadians * 0.5F) * aspectRatio);
-    return Math::Mat4::perspectiveLH_ReverseZ(horizontalFovRadians, 1.0F / aspectRatio, nearPlane,
-                                              farPlane);
+    output = candidate;
+    return true;
+}
+} // namespace
+
+Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& output) {
+    constexpr const char* stage = "RenderCore.TryMakeViewFromWorld";
+    double augmented[3][6] = {};
+    double translation[3] = {};
+    double norm = 0.0;
+    for (int row = 0; row < 4; ++row) {
+        double rowSum = 0.0;
+        for (int column = 0; column < 4; ++column) {
+            const double value = static_cast<float>(world.getElem(column,row));
+            if (!std::isfinite(value)) { return Invalid(stage); }
+            if (row == 3) {
+                if (std::fabs(value - (column == 3 ? 1.0 : 0.0)) > 1e-6) {
+                    return Invalid(stage);
+                }
+            } else if (column < 3) {
+                augmented[row][column] = value;
+                rowSum += std::fabs(value);
+            } else { translation[row] = value; }
+        }
+        if (row < 3) {
+            augmented[row][row + 3] = 1.0;
+            norm = std::max(norm, rowSum);
+        }
+    }
+    // Binary64 partial-pivot Gauss-Jordan over the linear part only. This
+    // implements NV1's classification oracle, independent of translation.
+    for (int column = 0; column < 3; ++column) {
+        int pivot = column;
+        for (int row = column + 1; row < 3; ++row) {
+            if (std::fabs(augmented[row][column]) > std::fabs(augmented[pivot][column])) {
+                pivot = row;
+            }
+        }
+        if (augmented[pivot][column] == 0.0) { return Invalid(stage); }
+        for (int index = 0; index < 6; ++index) {
+            std::swap(augmented[column][index], augmented[pivot][index]);
+        }
+        const double divisor = augmented[column][column];
+        for (double& value : augmented[column]) { value /= divisor; }
+        for (int row = 0; row < 3; ++row) {
+            if (row == column) { continue; }
+            const double factor = augmented[row][column];
+            for (int index = 0; index < 6; ++index) {
+                augmented[row][index] -= factor * augmented[column][index];
+            }
+        }
+    }
+    double inverseNorm = 0.0;
+    double values[4][4] = {};
+    values[3][3] = 1.0;
+    for (int row = 0; row < 3; ++row) {
+        double rowSum = 0.0;
+        for (int column = 0; column < 3; ++column) {
+            const double value = augmented[row][column + 3];
+            values[row][column] = value;
+            values[row][3] -= value * translation[column];
+            rowSum += std::fabs(value);
+        }
+        inverseNorm = std::max(inverseNorm, rowSum);
+    }
+    const double rcond = 1.0 / (norm * inverseNorm);
+    if (!std::isfinite(rcond) || rcond <= 0x1p-17 || !PublishFinite(values, output)) {
+        return Invalid(stage);
+    }
+    return Core::RuntimeResult::Success();
 }
 
+Core::RuntimeResult TryMakePerspective(float fov, float aspect, float nearPlane,
+                                       float farPlane, Math::Mat4& output) {
+    constexpr const char* stage = "RenderCore.TryMakePerspective";
+    constexpr double pi = 3.14159265358979323846264338327950288;
+    if (!std::isfinite(fov) || fov <= 0.0f || static_cast<double>(fov) >= pi ||
+        !std::isfinite(aspect) || aspect <= 0.0f || !std::isfinite(nearPlane) ||
+        !std::isfinite(farPlane) || nearPlane <= 0.0f || nearPlane >= farPlane) {
+        return Invalid(stage);
+    }
+    const double cotangent = 1.0 / std::tan(static_cast<double>(fov) * 0.5);
+    const double depthRange = static_cast<double>(farPlane) - nearPlane;
+    double values[4][4] = {};
+    values[0][0] = cotangent / aspect;
+    values[1][1] = cotangent;
+    values[2][2] = -static_cast<double>(nearPlane) / depthRange;
+    values[2][3] = static_cast<double>(nearPlane) * farPlane / depthRange;
+    values[3][2] = 1.0;
+    if (!PublishFinite(values, output)) { return Invalid(stage); }
+    return Core::RuntimeResult::Success();
+}
 } // namespace JetEngine::RenderCore

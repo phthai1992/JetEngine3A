@@ -1,0 +1,154 @@
+#include "CookedPayload.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+namespace JetEngine::Asset {
+namespace {
+std::uint32_t Read32(const std::uint8_t* bytes) noexcept {
+    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1])<<8) |
+        (std::uint32_t(bytes[2])<<16) | (std::uint32_t(bytes[3])<<24);
+}
+std::uint64_t Read64(const std::uint8_t* bytes) noexcept {
+    return std::uint64_t(Read32(bytes)) | (std::uint64_t(Read32(bytes+4))<<32);
+}
+Core::RuntimeResult Invalid(const char* stage) {
+    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,stage,
+        "Cooked payload violates profile v1.",Core::RuntimeResultSeverity::Recoverable);
+}
+bool Nonzero(const std::uint8_t* bytes,std::size_t count) noexcept {
+    for(std::size_t index=0;index<count;++index){if(bytes[index]){return true;}}return false;
+}
+bool Mesh(const CookedPayloadView& view,const CookedValidationLimits& limits) noexcept {
+    if(view.chunkCount!=2){return false;}
+    const auto& vertices=view.chunks[0];const auto& indices=view.chunks[1];
+    if(vertices.tag!=1 || vertices.stride!=32 || vertices.auxiliary!=0 || vertices.count<3 ||
+        vertices.count>limits.maxVertices || vertices.length!=std::uint64_t(vertices.count)*32 ||
+        indices.tag!=2 || (indices.stride!=2 && indices.stride!=4) || indices.auxiliary!=0 ||
+        indices.count==0 || indices.count%3!=0 || indices.count>limits.maxIndices ||
+        indices.length!=std::uint64_t(indices.count)*indices.stride){return false;}
+    static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559,"v1 requires IEEE754 float32.");
+    for(std::uint64_t offset=0;offset<vertices.length;offset+=4){
+        const auto bits=Read32(view.bytes.data+vertices.offset+offset);float scalar=0;
+        std::memcpy(&scalar,&bits,sizeof(scalar));if(!std::isfinite(scalar)){return false;}
+    }
+    for(std::uint32_t index=0;index<indices.count;++index){
+        const auto* bytes=view.bytes.data+indices.offset+std::uint64_t(index)*indices.stride;
+        const auto value=indices.stride==2 ? std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1])<<8) : Read32(bytes);
+        if(value>=vertices.count){return false;}
+    }
+    return true;
+}
+bool Texture(const CookedPayloadView& view,const CookedValidationLimits& limits) noexcept {
+    if(view.chunkCount<2){return false;}
+    const auto& metadata=view.chunks[0];
+    if(metadata.tag!=4 || metadata.count!=1 || metadata.length!=32 || metadata.stride!=32 || metadata.auxiliary!=0){return false;}
+    const auto* bytes=view.bytes.data+metadata.offset;
+    const auto width=Read32(bytes),height=Read32(bytes+4),mips=Read32(bytes+8);
+    if(width==0 || height==0 || width>limits.maxTextureDimension || height>limits.maxTextureDimension ||
+        mips==0 || mips>32 || Read32(bytes+12)!=1 || Read32(bytes+16)>1 ||
+        Read32(bytes+20)!=0 || Read32(bytes+24)!=0 || Read32(bytes+28)!=0){return false;}
+    std::uint32_t maximumMips=1;
+    for(auto dimension=std::max(width,height);dimension>1;dimension>>=1){++maximumMips;}
+    if(mips>maximumMips || view.chunkCount!=mips+1){return false;}
+    for(std::uint32_t level=0;level<mips;++level){
+        const auto& mip=view.chunks[level+1];
+        const auto mipWidth=std::max(width>>level,1U),mipHeight=std::max(height>>level,1U);
+        if(mip.tag!=3 || mip.auxiliary!=level || mip.count!=mipHeight ||
+            mip.stride<std::uint64_t(mipWidth)*4 || mip.length!=std::uint64_t(mip.stride)*mipHeight){return false;}
+    }
+    return true;
+}
+bool Material(const CookedPayloadView& view) noexcept {
+    if(view.chunkCount!=1){return false;}
+    const auto& material=view.chunks[0];
+    if(material.tag!=5 || material.count!=1 || material.stride!=0 || material.auxiliary!=0 || material.length<48){return false;}
+    const auto* bytes=view.bytes.data+material.offset;
+    const auto layout=Read64(bytes);const auto variant=Read32(bytes+8),textures=Read32(bytes+12);
+    if(!((layout==1 && variant==1 && textures==0) || (layout==2 && variant==2 && textures==1)) ||
+        material.length!=48+std::uint64_t(textures)*16 || !Nonzero(bytes+16,32)){return false;}
+    return textures==0 || Nonzero(bytes+48,16);
+}
+std::uint32_t Rotate(std::uint32_t value,unsigned amount) noexcept {return (value>>amount)|(value<<(32-amount));}
+void ShaBlock(const std::uint8_t* block,std::uint32_t (&state)[8]) noexcept {
+    constexpr std::uint32_t constants[64]={
+        0x428a2f98U,0x71374491U,0xb5c0fbcfU,0xe9b5dba5U,0x3956c25bU,0x59f111f1U,0x923f82a4U,0xab1c5ed5U,
+        0xd807aa98U,0x12835b01U,0x243185beU,0x550c7dc3U,0x72be5d74U,0x80deb1feU,0x9bdc06a7U,0xc19bf174U,
+        0xe49b69c1U,0xefbe4786U,0x0fc19dc6U,0x240ca1ccU,0x2de92c6fU,0x4a7484aaU,0x5cb0a9dcU,0x76f988daU,
+        0x983e5152U,0xa831c66dU,0xb00327c8U,0xbf597fc7U,0xc6e00bf3U,0xd5a79147U,0x06ca6351U,0x14292967U,
+        0x27b70a85U,0x2e1b2138U,0x4d2c6dfcU,0x53380d13U,0x650a7354U,0x766a0abbU,0x81c2c92eU,0x92722c85U,
+        0xa2bfe8a1U,0xa81a664bU,0xc24b8b70U,0xc76c51a3U,0xd192e819U,0xd6990624U,0xf40e3585U,0x106aa070U,
+        0x19a4c116U,0x1e376c08U,0x2748774cU,0x34b0bcb5U,0x391c0cb3U,0x4ed8aa4aU,0x5b9cca4fU,0x682e6ff3U,
+        0x748f82eeU,0x78a5636fU,0x84c87814U,0x8cc70208U,0x90befffaU,0xa4506cebU,0xbef9a3f7U,0xc67178f2U
+    };
+    std::uint32_t words[64]{};
+    for(unsigned index=0;index<16;++index){
+        const auto* bytes=block+index*4;
+        words[index]=(std::uint32_t(bytes[0])<<24)|(std::uint32_t(bytes[1])<<16)|(std::uint32_t(bytes[2])<<8)|bytes[3];
+    }
+    for(unsigned index=16;index<64;++index){
+        const auto a=words[index-15],b=words[index-2];
+        words[index]=words[index-16]+(Rotate(a,7)^Rotate(a,18)^(a>>3))+words[index-7]+(Rotate(b,17)^Rotate(b,19)^(b>>10));
+    }
+    auto a=state[0],b=state[1],c=state[2],d=state[3],e=state[4],f=state[5],g=state[6],h=state[7];
+    for(unsigned index=0;index<64;++index){
+        const auto first=h+(Rotate(e,6)^Rotate(e,11)^Rotate(e,25))+((e&f)^((~e)&g))+constants[index]+words[index];
+        const auto second=(Rotate(a,2)^Rotate(a,13)^Rotate(a,22))+((a&b)^(a&c)^(b&c));
+        h=g;g=f;f=e;e=d+first;d=c;c=b;b=a;a=first+second;
+    }
+    state[0]+=a;state[1]+=b;state[2]+=c;state[3]+=d;state[4]+=e;state[5]+=f;state[6]+=g;state[7]+=h;
+}
+} // namespace
+
+ContentKey ComputeSha256(ByteView bytes) noexcept {
+    if((!bytes.data && bytes.size!=0) || bytes.size>UINT64_MAX/8){return {};}
+    std::uint32_t state[8]={0x6a09e667U,0xbb67ae85U,0x3c6ef372U,0xa54ff53aU,0x510e527fU,0x9b05688cU,0x1f83d9abU,0x5be0cd19U};
+    std::size_t offset=0;
+    while(bytes.size-offset>=64){ShaBlock(bytes.data+offset,state);offset+=64;}
+    std::uint8_t tail[128]{};const auto remaining=bytes.size-offset;
+    if(remaining){std::memcpy(tail,bytes.data+offset,remaining);}tail[remaining]=0x80;
+    const std::size_t tailSize=remaining<56 ? 64 : 128;
+    const auto bits=std::uint64_t(bytes.size)*8;
+    for(unsigned index=0;index<8;++index){tail[tailSize-1-index]=static_cast<std::uint8_t>(bits>>(index*8));}
+    ShaBlock(tail,state);if(tailSize==128){ShaBlock(tail+64,state);}
+    ContentKey result;
+    for(unsigned index=0;index<8;++index){for(unsigned byte=0;byte<4;++byte){result.bytes[index*4+byte]=static_cast<std::uint8_t>(state[index]>>(24-byte*8));}}
+    return result;
+}
+Core::RuntimeResult ValidateCookedPayload(ByteView bytes,const CookedPayloadDesc& expected,
+    const CookedValidationLimits& limits,CookedPayloadView& output) {
+    if(bytes.size>limits.maxPayloadBytes){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,
+        "Asset.Cooked.Header","Payload exceeds the selected admission profile.",Core::RuntimeResultSeverity::Recoverable);}
+    if(!bytes.data || bytes.size<96 || bytes.size>limits.maxPayloadBytes ||
+        bytes.size!=expected.byteSize || !expected.id.IsValid() || !expected.key.IsValid() || !expected.digest.IsValid()){
+        return Invalid("Asset.Cooked.Header");
+    }
+    const auto* header=bytes.data;
+    const auto kind=Read32(header+84);
+    if(std::memcmp(header,"JETCOOK1",8)!=0 || Read32(header+8)!=1 || Read32(header+12)!=96 ||
+        !std::equal(expected.id.bytes.begin(),expected.id.bytes.end(),header+16) ||
+        !std::equal(expected.key.bytes.begin(),expected.key.bytes.end(),header+32) ||
+        Read64(header+64)!=bytes.size || kind<1 || kind>3 || kind!=static_cast<std::uint32_t>(expected.kind) || Read64(header+88)!=0){
+        return Invalid("Asset.Cooked.Header");
+    }
+    CookedPayloadView candidate;candidate.bytes=bytes;candidate.descriptor=expected;candidate.chunkCount=Read32(header+80);
+    if(Read64(header+72)!=96 || candidate.chunkCount==0 || candidate.chunkCount>candidate.chunks.size() ||
+        candidate.chunkCount>(bytes.size-96)/32){return Invalid("Asset.Cooked.Bounds");}
+    const auto tableEnd=96+std::uint64_t(candidate.chunkCount)*32;
+    for(std::uint32_t index=0;index<candidate.chunkCount;++index){
+        const auto* encoded=bytes.data+96+index*32;
+        auto& chunk=candidate.chunks[index];chunk={Read32(encoded),Read32(encoded+4),Read64(encoded+8),Read64(encoded+16),Read32(encoded+24),Read32(encoded+28)};
+        if(chunk.offset<tableEnd || chunk.offset>bytes.size || chunk.length==0 || chunk.length>bytes.size-chunk.offset){return Invalid("Asset.Cooked.Bounds");}
+        for(std::uint32_t previous=0;previous<index;++previous){
+            const auto& other=candidate.chunks[previous];
+            if(chunk.offset<other.offset+other.length && other.offset<chunk.offset+chunk.length){return Invalid("Asset.Cooked.Bounds");}
+        }
+    }
+    if(ComputeSha256(bytes)!=expected.digest){return Invalid("Asset.Cooked.Hash");}
+    if(kind==1 && !Mesh(candidate,limits)){return Invalid("Asset.Cooked.Mesh");}
+    if(kind==2 && !Texture(candidate,limits)){return Invalid("Asset.Cooked.Texture");}
+    if(kind==3 && !Material(candidate)){return Invalid("Asset.Cooked.Material");}
+    output=candidate;return Core::RuntimeResult::Success();
+}
+} // namespace JetEngine::Asset

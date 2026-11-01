@@ -168,7 +168,7 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&) noexcept override {
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         observation_.events.emplace_back("World.Closing");
     }
 

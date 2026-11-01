@@ -106,6 +106,10 @@ public:
         return surfaceGeneration_;
     }
     [[nodiscard]] std::uint64_t WorldId() const noexcept { return worldId_; }
+    Core::RuntimeResult ObserveWorldIdentity(std::uint64_t id){
+        if(!initialized_||!id)return Invalid("FoundationHost.WorldIdentity","An initialized session and current World are required.");
+        worldId_=id;return Core::RuntimeResult::Success();
+    }
 
 private:
     static Core::RuntimeResult Invalid(const char* stage, const char* message) {

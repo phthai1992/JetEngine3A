@@ -9,22 +9,22 @@ param(
     [string]$NdkRoot,
     [string]$CMakeRoot,
     [string]$AdbPath,
-    [switch]$SkipPrerequisites
+    [switch]$SkipPrerequisites,
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$manifest = Import-PowerShellDataFile -LiteralPath `
-    (Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1')
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project
 if ($Configuration -notin @($manifest.Target.Configurations) -or
     -not $manifest.Configurations.ContainsKey($Configuration)) {
     throw "[Build.Configuration] unsupported Android configuration '$Configuration'; expected Debug or Release."
 }
 
 if (-not $SkipPrerequisites) {
-    $verifyArguments = @{ RepositoryRoot = $RepositoryRoot }
+    $verifyArguments = @{ RepositoryRoot = $RepositoryRoot;SelectedProject=$Project }
     foreach ($entry in @{
         FoundationRoot=$FoundationRoot; JavaHome=$JavaHome; AndroidSdkRoot=$AndroidSdkRoot;
         NdkRoot=$NdkRoot; CMakeRoot=$CMakeRoot; AdbPath=$AdbPath
@@ -60,7 +60,7 @@ $env:ANDROID_SDK_ROOT = [IO.Path]::GetFullPath($AndroidSdkRoot)
 $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
 
 & (Join-Path $PSScriptRoot 'GenerateJetEngineAndroidProject.ps1') `
-    -RepositoryRoot $RepositoryRoot -SkipPrerequisites
+    -RepositoryRoot $RepositoryRoot -SkipPrerequisites -Project $Project
 if (-not $?) { throw '[Generate.CMake] Android project generation failed.' }
 
 $packagingRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.PackagingRoot))
@@ -82,7 +82,7 @@ $gradleBuildRoot = Join-Path ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot 
     $manifest.Outputs.IntermediateRoot))) 'Gradle'
 $configurationDirectory = $Configuration.ToLowerInvariant()
 $gradleApk = Join-Path $gradleBuildRoot `
-    "outputs\apk\$configurationDirectory\JetEngineSandbox.apk"
+    "outputs\apk\$configurationDirectory\$($manifest.Outputs.ApkName)"
 if (-not (Test-Path -LiteralPath $gradleApk -PathType Leaf)) {
     $candidates = @(Get-ChildItem -LiteralPath $gradleBuildRoot -Filter '*.apk' -File -Recurse `
         -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '(?i)androidTest' })

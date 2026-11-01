@@ -57,6 +57,7 @@ private:
     friend class ObjectTable;
 
     ObjectId id_{};
+    const ObjectTable* owner_ = nullptr;
 };
 
 } // namespace JetEngine::ObjectRuntime

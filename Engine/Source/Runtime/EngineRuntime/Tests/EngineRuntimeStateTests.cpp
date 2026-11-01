@@ -40,7 +40,7 @@ public:
         if (gOrder) { gOrder->push_back("World.Opening"); }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&) noexcept override {
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         if (gOrder) { gOrder->push_back("World.Closing"); }
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {

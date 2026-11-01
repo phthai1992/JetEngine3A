@@ -6,6 +6,7 @@
 #include "AutomationOptions.h"
 #endif
 #include "IGameInstance.h"
+#include "ProjectContent.h"
 
 namespace JetEngine::Launcher::Private {
 
@@ -15,6 +16,8 @@ struct LauncherProjectBootstrap final {
 #if JETENGINE_ENABLE_AUTOMATION
     AutomationOptions automation;
 #endif
+    const Asset::ProjectContentDesc* content=nullptr;
+    const char* resourceProfileHash="";
 };
 
 [[nodiscard]] LauncherProjectBootstrap BuildLauncherProjectBootstrap(int argc, const char* const* argv);

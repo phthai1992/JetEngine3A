@@ -1,0 +1,1654 @@
+# Shared authored ownership and native target catalog. ADR-0017; schema 1.
+@{
+    'ExpectedNativeSuites' = @{
+        'Android' = @(
+            'ObjectRuntimeTests'
+            'JetEngineCoreMathTests'
+            'JetEngineWorldTests'
+            'RenderCoreTests'
+            'RendererTests'
+            'FoundationHostTests'
+            'JetEngineRuntimeTests'
+            'HeadlessHostTests'
+            'JetEngineTests'
+            'SandboxPublicContractCompile'
+            'AssetFormatTests'
+            'ForgeRetirementTests'
+        )
+        'Windows' = @(
+            'ObjectRuntimeTests'
+            'JetEngineTests'
+            'JetEngineRuntimeTests'
+            'RenderCoreTests'
+            'RendererTests'
+            'WorldTests'
+            'HeadlessHostTests'
+            'ForgeBackendTests'
+            'FoundationHostTests'
+            'SandboxPublicContractCompile'
+            'AssetFormatTests'
+            'ForgeRetirementTests'
+        )
+    }
+    'ExpectedTargets' = @{
+        'Android' = @(
+            'WorldScaleBenchmark'
+            'JetEngineCore'
+            'ObjectRuntime'
+            'ObjectRuntimeTests'
+            'World'
+            'JetEngineRuntime'
+            'RenderCore'
+            'Renderer'
+            'ForgeBackend'
+            'JetEngineCoreMathTests'
+            'JetEngineWorldTests'
+            'RenderCoreTests'
+            'RendererTests'
+            'Sandbox'
+            'JetEngineSandbox'
+            'FoundationHostTests'
+            'JetEngineRuntimeTests'
+            'HeadlessHostTests'
+            'JetEngineTests'
+            'SandboxPublicContractCompile'
+            'Asset'
+            'AssetFormatTests'
+            'ForgeRetirementTests'
+            'ForgeGpuBudgetProbe'
+            'ContentValidation'
+            'JetEngineContentValidation'
+        )
+        'Windows' = @(
+            'WorldScaleBenchmark'
+            'AssetCooker'
+            'JetEngineCore'
+            'ObjectRuntime'
+            'ObjectRuntimeTests'
+            'World'
+            'JetEngineRuntime'
+            'RenderCore'
+            'Renderer'
+            'ForgeBackend'
+            'Sandbox'
+            'JetEngineSandbox'
+            'JetEngineTests'
+            'JetEngineRuntimeTests'
+            'RenderCoreTests'
+            'RendererTests'
+            'WorldTests'
+            'HeadlessHostTests'
+            'ForgeBackendTests'
+            'FoundationHostTests'
+            'SandboxPublicContractCompile'
+            'Asset'
+            'AssetFormatTests'
+            'ForgeRetirementTests'
+            'ContentValidation'
+            'JetEngineContentValidation'
+        )
+    }
+    'Modules' = @(
+        @{
+            Name='AssetCooker';Root='Engine/Source/Programs/AssetCooker';Platforms=@('Windows')
+            Capabilities=@();PublicRoots=@();PrivateRoots=@('Engine/Source/Programs/AssetCooker/Private')
+            PublicDependencies=@();PrivateDependencies=@('Asset','Core')
+        }
+
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'Core'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/Core/Private'
+            )
+            'PublicDependencies' = @()
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/Core/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/Core'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'Application'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/Application/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/Application/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/Application'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'ObjectRuntime'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/ObjectRuntime/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/ObjectRuntime/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/ObjectRuntime'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'GraphicsRHI'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/GraphicsRHI/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/GraphicsRHI/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/GraphicsRHI'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'RenderCore'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/RenderCore/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Asset'
+                'GraphicsRHI'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/RenderCore/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/RenderCore'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'World'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/World/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'RenderCore'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/World/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/World'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'Renderer'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/Renderer/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'GraphicsRHI'
+                'RenderCore'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/Renderer/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/Renderer'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationBackend'
+            )
+            'Name' = 'ForgeBackend'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/ForgeBackend/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'GraphicsRHI'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/ForgeBackend/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/ForgeBackend'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'EngineRuntime'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/EngineRuntime/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'ObjectRuntime'
+                'World'
+                'GraphicsRHI'
+                'RenderCore'
+                'Renderer'
+                'Asset'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/EngineRuntime/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/EngineRuntime'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'Sandbox'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Projects/Sandbox/Source/Sandbox/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'ObjectRuntime'
+                'World'
+                'EngineRuntime'
+                'Asset'
+            )
+            'PublicRoots' = @(
+                'Projects/Sandbox/Source/Sandbox/Public'
+            )
+            'Root' = 'Projects/Sandbox'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationHost'
+                'FoundationMath'
+            )
+            'GeneratedIncludes' = @(
+                'JetEngineProjectSelection.h'
+            )
+            'GeneratedRoots' = @(
+                'Intermediate/Windows/ProjectSelection'
+                'Intermediate/Android/ProjectSelection'
+            )
+            'Name' = 'Launcher'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Programs/Launcher/Private'
+                'Engine/Source/Programs/Launcher/Private/FoundationHost'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'ObjectRuntime'
+                'World'
+                'GraphicsRHI'
+                'EngineRuntime'
+                'ForgeBackend'
+                'Sandbox'
+                'Asset'
+                'ContentValidation'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Programs/Launcher/Public'
+            )
+            'Root' = 'Engine/Source/Programs/Launcher'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'TestSupport'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @()
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'ObjectRuntime'
+                'World'
+                'GraphicsRHI'
+                'EngineRuntime'
+                'Asset'
+            )
+            'PublicRoots' = @(
+                'Engine/Tests'
+            )
+            'Root' = 'Engine/Tests'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'Asset'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/Asset/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/Asset/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/Asset'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationMath'
+            )
+            'Name' = 'ContentValidation'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Projects/ContentValidation/Source/ContentValidation/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+                'ObjectRuntime'
+                'World'
+                'EngineRuntime'
+                'Asset'
+            )
+            'PublicRoots' = @(
+                'Projects/ContentValidation/Source/ContentValidation/Public'
+            )
+            'Root' = 'Projects/ContentValidation'
+        }
+    )
+    'SchemaVersion' = 1
+    'Targets' = @(
+        @{
+            'Name' = 'WorldScaleBenchmark'
+            'Owner' = 'World'
+            'Platforms' = @('Windows','Android')
+            'Common' = @{
+                'Sources' = @('Engine/Source/Runtime/World/Tests/WorldScaleBenchmark.cpp')
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/World/Tests'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                )
+                'References' = @('JetEngineCore','World','RenderCore')
+                'UsesFoundationMath' = $true
+                'ValidationRole' = 'Benchmark'
+            }
+            'Platform' = @{
+                'Windows' = @{ 'Type' = 'Application' }
+                'Android' = @{
+                    'Type' = 'NativeExecutable'
+                    'AllowedReferences' = @('JetEngineCore','World','RenderCore')
+                    'OutputName' = 'WorldScaleBenchmark'
+                    'StableOutputKey' = 'WorldScaleBenchmark'
+                }
+            }
+        }
+
+        @{
+            Name='AssetCooker';Owner='AssetCooker';Platforms=@('Windows')
+            Common=@{Type='Application';OutputName='AssetCooker';ValidationRole='HostTool'
+                Includes=@('Engine/Source/Runtime/Asset/Public','Engine/Source/Runtime/Core/Public')
+                References=@('Asset','JetEngineCore');Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp')}
+            Platform=@{Windows=@{}}
+        }
+
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineCore'
+            'Owner' = 'Core'
+            'Platform' = @{
+                'Android' = @{
+
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/ObjectRuntime/Private/Object.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Private/ClassRegistry.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Private/ObjectTable.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Private/ObjectAccess.cpp'
+                )
+                'Type' = 'StaticLibrary'
+            }
+            'Name' = 'ObjectRuntime'
+            'Owner' = 'ObjectRuntime'
+            'Platform' = @{
+                'Android' = @{
+
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectTestTypes.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectIdTests.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectLifetimeTests.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectRegistrationTests.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ClassIdentityTests.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ClassRegistryTests.cpp'
+                )
+            }
+            'Name' = 'ObjectRuntimeTests'
+            'Owner' = 'ObjectRuntime'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                    )
+                    'OutputName' = 'ObjectRuntimeTests'
+                    'StableOutputKey' = 'ObjectRuntimeTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/World/Private/World.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'World'
+            'Owner' = 'World'
+            'Platform' = @{
+                'Android' = @{
+                    'References' = @(
+                        'RenderCore'
+                    )
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Renderer/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Private'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineRuntime'
+            'Owner' = 'EngineRuntime'
+            'Platform' = @{
+                'Android' = @{
+                    'References' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'RenderCore'
+                        'Renderer'
+                    )
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp'
+                    'Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp'
+                    'Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'RenderCore'
+            'Owner' = 'RenderCore'
+            'Platform' = @{
+                'Android' = @{
+
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Renderer/Public'
+                    'Engine/Source/Runtime/Renderer/Private'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'Renderer'
+            'Owner' = 'Renderer'
+            'Platform' = @{
+                'Android' = @{
+                    'References' = @(
+                        'RenderCore'
+                    )
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/ForgeBackend/Public'
+                    'Engine/Source/Runtime/ForgeBackend/Private'
+                    'Engine/Foundation/TheForge'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeCommandList.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeResourceRegistry.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/GpuUseTracker.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/NativeGpuQueue.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/UploadMemoryBlock.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/GpuUploadQueue.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeUploadService.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeBindingRegistry.cpp'
+                )
+                'Type' = 'StaticLibrary'
+            }
+            'Name' = 'ForgeBackend'
+            'Owner' = 'ForgeBackend'
+            'Platform' = @{
+                'Android' = @{
+                    'DebugOnlySources' = @(
+                        'Engine/Source/Runtime/ForgeBackend/Private/AndroidVulkanPresentDiagnostics.cpp'
+                    )
+                    'References' = @(
+                        'JetEngineCore'
+                        'FoundationRenderer'
+                        'FoundationOS'
+                    )
+                }
+                'Windows' = @{
+                    'ExcludedSources' = @(
+                        'Engine/Source/Runtime/ForgeBackend/Private/AndroidVulkanPresentDiagnostics.cpp'
+                    )
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Projects/Sandbox/Source/Sandbox/Public'
+                    'Projects/Sandbox/Source/Sandbox/Private'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'Sandbox'
+            'Owner' = 'Sandbox'
+            'Platform' = @{
+                'Android' = @{
+                    'References' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'JetEngineRuntime'
+                    )
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/ForgeBackend/Public'
+                    'Projects/Sandbox/Source/Sandbox/Public'
+                    'Engine/Source/Programs/Launcher/Private'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost'
+                    'Engine/Foundation/TheForge'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'Project' = 'Sandbox'
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'JetEngineRuntime'
+                    'ForgeBackend'
+                    'Sandbox'
+                    'FoundationRenderer'
+                    'FoundationOS'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/NativeInputAdapter.cpp'
+                    'Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedByteReadWorker.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedContentByteSource.cpp'
+                )
+                'Type' = 'Application'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineSandbox'
+            'Owner' = 'Launcher'
+            'Platform' = @{
+                'Android' = @{
+                    'ExcludedSources' = @(
+                        'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+                    )
+                }
+                'Windows' = @{
+                    'AddReferences' = @(
+                        'RenderCore'
+                        'Renderer'
+                    )
+                    'AddSources' = @(
+                        'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+                    )
+                    'Shaders' = @(
+                        'Engine/Content/Shaders/Unlit/UnlitColor.vert.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitColor.frag.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitTextured.vert.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitTextured.frag.fsl'
+                        'Engine/Content/Shaders/Unlit/Unlit.srt.h'
+                        'Engine/Content/Shaders/Unlit/shaders.list'
+                    )
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Renderer/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Private'
+                    'Projects/Sandbox/Source/Sandbox/Public'
+                    'Projects/Sandbox/Source/Sandbox/Private'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Projects/ContentValidation/Source/ContentValidation/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'RenderCore'
+                    'Renderer'
+                    'JetEngineRuntime'
+                    'Sandbox'
+                    'Asset'
+                    'ContentValidation'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Tests/HeadlessHost.cpp'
+                    'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
+                    'Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LifecycleObserverTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/InputCommitTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/AssetSessionIntegrationTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/WorldLifecycleTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxObjectConsumerTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxInputSteeringTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxContentTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineTests'
+            'Owner' = 'EngineRuntime'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'RenderCore'
+                        'Renderer'
+                        'JetEngineRuntime'
+                        'Sandbox'
+                        'Asset'
+                        'ContentValidation'
+                    )
+                    'OutputName' = 'JetEngineTests'
+                    'StableOutputKey' = 'JetEngineTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'OutputName' = 'JetEngineSandboxTests'
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Renderer/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Private'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'RenderCore'
+                    'Renderer'
+                    'JetEngineRuntime'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Tests/HeadlessHost.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LifecycleObserverTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/WorldTransitionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/FramePhaseOrderTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/InputCommitTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/AssetSessionIntegrationTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ObjectShutdownTests.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineRuntimeTests'
+            'Owner' = 'EngineRuntime'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'RenderCore'
+                        'Renderer'
+                        'JetEngineRuntime'
+                        'Asset'
+                    )
+                    'OutputName' = 'JetEngineRuntimeTests'
+                    'StableOutputKey' = 'JetEngineRuntimeTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'OutputName' = 'JetEngineSandboxRuntimeTests'
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'RenderCore'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
+                    'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'RenderCoreTests'
+            'Owner' = 'RenderCore'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'RenderCore'
+                    )
+                    'OutputName' = 'RenderCoreTests'
+                    'StableOutputKey' = 'RenderCoreTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderCore/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/Renderer/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'RenderCore'
+                    'Renderer'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/Renderer/Tests/SceneRendererTests.cpp'
+                    'Engine/Source/Runtime/GraphicsRHI/Tests/ContentContractTests.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'RendererTests'
+            'Owner' = 'Renderer'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'RenderCore'
+                        'Renderer'
+                    )
+                    'OutputName' = 'RendererTests'
+                    'StableOutputKey' = 'RendererTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+
+            }
+            'Name' = 'WorldTests'
+            'Owner' = 'World'
+            'Platform' = @{
+                'Windows' = @{
+                    'Includes' = @(
+                        'Engine/Tests'
+                        'Engine/Source/Runtime/Core/Public'
+                        'Engine/Source/Runtime/Application/Public'
+                        'Engine/Source/Runtime/World/Public'
+                        'Engine/Source/Runtime/RenderCore/Public'
+                        'Engine/Source/Runtime/Asset/Public'
+                        'Engine/Source/Runtime/GraphicsRHI/Public'
+                    )
+                    'References' = @(
+                        'JetEngineCore'
+                        'World'
+                        'RenderCore'
+                    )
+                    'Sources' = @(
+                        'Engine/Tests/TestMain.cpp'
+                        'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
+                    )
+                    'Type' = 'Application'
+                    'UsesFoundationMath' = $true
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'RenderCore'
+                    'Renderer'
+                    'JetEngineRuntime'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Tests/HeadlessHost.cpp'
+                    'Engine/Tests/HeadlessHostSmokeTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'HeadlessHostTests'
+            'Owner' = 'EngineRuntime'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'RenderCore'
+                        'Renderer'
+                        'JetEngineRuntime'
+                        'Asset'
+                    )
+                    'OutputName' = 'HeadlessHostTests'
+                    'StableOutputKey' = 'HeadlessHostTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+
+            }
+            'Name' = 'ForgeBackendTests'
+            'Owner' = 'ForgeBackend'
+            'Platform' = @{
+                'Windows' = @{
+                    'Includes' = @(
+                        'Engine/Tests'
+                        'Engine/Source/Runtime/Core/Public'
+                        'Engine/Source/Runtime/GraphicsRHI/Public'
+                        'Engine/Source/Runtime/ForgeBackend/Public'
+                        'Engine/Source/Runtime/ForgeBackend/Private'
+                        'Engine/Foundation/TheForge'
+                    )
+                    'OutputName' = 'JetEngineSandboxForgeBackendTests'
+                    'References' = @(
+                        'JetEngineCore'
+                        'ForgeBackend'
+                        'FoundationRenderer'
+                        'FoundationOS'
+                    )
+                    'Sources' = @(
+                        'Engine/Tests/TestMain.cpp'
+                        'Engine/Source/Runtime/ForgeBackend/Tests/ForgeSurfaceBindingStateTests.cpp'
+                        'Engine/Source/Runtime/ForgeBackend/Tests/ForgeSurfaceBindingContractTests.cpp'
+                        'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+                    )
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+            )
+        }
+        @{
+            'Common' = @{
+                'UsesNativeAppGlue' = $true
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/FoundationHostLifecyclePolicyTests.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/NativeInputBufferTests.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/NativeInputAdapterTests.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/NativeInputAdapter.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedByteReadWorker.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/CookedByteReadWorkerTests.cpp'
+                )
+            }
+            'Name' = 'FoundationHostTests'
+            'Owner' = 'Launcher'
+            'Platform' = @{
+                'Android' = @{
+                    'SystemLibraries' = @('android')
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'Asset'
+                    )
+                    'OutputName' = 'FoundationHostTests'
+                    'StableOutputKey' = 'FoundationHostTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'OutputName' = 'JetEngineSandboxFoundationHostTests'
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Projects/Sandbox/Source/Sandbox/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'RenderCore'
+                    'Renderer'
+                    'JetEngineRuntime'
+                    'Sandbox'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp'
+                    'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
+                )
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'SandboxPublicContractCompile'
+            'Owner' = 'Sandbox'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'RenderCore'
+                        'Renderer'
+                        'JetEngineRuntime'
+                        'Sandbox'
+                        'Asset'
+                    )
+                    'OutputName' = 'SandboxPublicContractCompile'
+                    'StableOutputKey' = 'SandboxPublicContractCompile'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+
+            }
+            'Name' = 'JetEngineCoreMathTests'
+            'Owner' = 'Core'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                    )
+                    'Includes' = @(
+                        'Engine/Tests'
+                        'Engine/Source/Runtime/Core/Public'
+                    )
+                    'OutputName' = 'JetEngineCoreMathTests'
+                    'References' = @(
+                        'JetEngineCore'
+                    )
+                    'Sources' = @(
+                        'Engine/Tests/TestMain.cpp'
+                        'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
+                        'Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp'
+                    )
+                    'StableOutputKey' = 'CoreMathTests'
+                    'Type' = 'NativeExecutable'
+                    'UsesFoundationMath' = $true
+                }
+            }
+            'Platforms' = @(
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+
+            }
+            'Name' = 'JetEngineWorldTests'
+            'Owner' = 'World'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'World'
+                        'RenderCore'
+                    )
+                    'Includes' = @(
+                        'Engine/Tests'
+                        'Engine/Source/Runtime/Core/Public'
+                        'Engine/Source/Runtime/Application/Public'
+                        'Engine/Source/Runtime/World/Public'
+                        'Engine/Source/Runtime/RenderCore/Public'
+                        'Engine/Source/Runtime/Asset/Public'
+                        'Engine/Source/Runtime/GraphicsRHI/Public'
+                    )
+                    'OutputName' = 'JetEngineWorldTests'
+                    'References' = @(
+                        'JetEngineCore'
+                        'World'
+                        'RenderCore'
+                    )
+                    'Sources' = @(
+                        'Engine/Tests/TestMain.cpp'
+                        'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
+                    )
+                    'StableOutputKey' = 'WorldTests'
+                    'Type' = 'NativeExecutable'
+                    'UsesFoundationMath' = $true
+                }
+            }
+            'Platforms' = @(
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/Asset/Private/AssetId.cpp'
+                    'Engine/Source/Runtime/Asset/Private/CookedPayload.cpp'
+                    'Engine/Source/Runtime/Asset/Private/ProjectContent.cpp'
+                    'Engine/Source/Runtime/Asset/Private/PayloadPages.cpp'
+                    'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp'
+                )
+                'Type' = 'StaticLibrary'
+            }
+            'Name' = 'Asset'
+            'Owner' = 'Asset'
+            'Platform' = @{
+                'Android' = @{
+
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/CookedPayloadTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp'
+                )
+            }
+            'Name' = 'AssetFormatTests'
+            'Owner' = 'Asset'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'Asset'
+                    )
+                    'OutputName' = 'AssetFormatTests'
+                    'StableOutputKey' = 'AssetFormatTests'
+                    'Type' = 'NativeExecutable'
+                }
+                'Windows' = @{
+                    'OutputName' = 'JetEngineSandboxAssetFormatTests'
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Foundation/TheForge'
+                    'Engine/Source/Runtime/ForgeBackend/Private'
+                    'Engine/Tests'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Private/ForgeGpuBudgetProbe.cpp'
+                    'Engine/Source/Runtime/ForgeBackend/Tests/ForgeGpuBudgetProbeTests.cpp'
+                )
+                'SystemLibraries' = @(
+                    'vulkan'
+                )
+                'ValidationRole' = 'DeviceProbe'
+            }
+            'Name' = 'ForgeGpuBudgetProbe'
+            'Owner' = 'ForgeBackend'
+            'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                    )
+                    'OutputName' = 'ForgeGpuBudgetProbe'
+                    'StableOutputKey' = 'ForgeGpuBudgetProbe'
+                    'Type' = 'NativeExecutable'
+                }
+            }
+            'Platforms' = @(
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Projects/ContentValidation/Source/ContentValidation/Public'
+                    'Projects/ContentValidation/Source/ContentValidation/Private'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'References' = @(
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationGameInstance.cpp'
+                )
+                'Type' = 'StaticLibrary'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'ContentValidation'
+            'Owner' = 'ContentValidation'
+            'Platform' = @{
+                'Android' = @{
+                    'References' = @(
+                        'JetEngineCore'
+                        'ObjectRuntime'
+                        'World'
+                        'JetEngineRuntime'
+                    )
+                }
+                'Windows' = @{
+
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/ObjectRuntime/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/World/Public'
+                    'Engine/Source/Runtime/EngineRuntime/Public'
+                    'Engine/Source/Runtime/ForgeBackend/Public'
+                    'Projects/ContentValidation/Source/ContentValidation/Public'
+                    'Engine/Source/Programs/Launcher/Private'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost'
+                    'Engine/Foundation/TheForge'
+                    'Engine/Source/Runtime/Asset/Public'
+                )
+                'Project' = 'ContentValidation'
+                'References' = @(
+                    'JetEngineCore'
+                    'ObjectRuntime'
+                    'World'
+                    'JetEngineRuntime'
+                    'ForgeBackend'
+                    'ContentValidation'
+                    'FoundationRenderer'
+                    'FoundationOS'
+                    'Asset'
+                )
+                'Sources' = @(
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/NativeInputAdapter.cpp'
+                    'Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedByteReadWorker.cpp'
+                    'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedContentByteSource.cpp'
+                )
+                'Type' = 'Application'
+                'UsesFoundationMath' = $true
+            }
+            'Name' = 'JetEngineContentValidation'
+            'Owner' = 'Launcher'
+            'Platform' = @{
+                'Android' = @{
+                    'ExcludedSources' = @(
+                        'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+                    )
+                }
+                'Windows' = @{
+                    'AddReferences' = @(
+                        'RenderCore'
+                        'Renderer'
+                    )
+                    'AddSources' = @(
+                        'Engine/Source/Programs/Launcher/Private/FoundationHost/FoundationGuidCompatibility.cpp'
+                    )
+                    'Shaders' = @(
+                        'Engine/Content/Shaders/Unlit/UnlitColor.vert.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitColor.frag.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitTextured.vert.fsl'
+                        'Engine/Content/Shaders/Unlit/UnlitTextured.frag.fsl'
+                        'Engine/Content/Shaders/Unlit/Unlit.srt.h'
+                        'Engine/Content/Shaders/Unlit/shaders.list'
+                    )
+                }
+            }
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+        }
+        @{
+            Name='ForgeRetirementTests'
+            Owner='ForgeBackend'
+            Platforms=@('Windows','Android')
+            Common=@{
+                Includes=@('Engine/Tests','Engine/Source/Runtime/Core/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/ForgeBackend/Private')
+                References=@('JetEngineCore')
+                Sources=@('Engine/Tests/TestMain.cpp','Engine/Source/Runtime/ForgeBackend/Private/GpuUseTracker.cpp','Engine/Source/Runtime/ForgeBackend/Tests/GpuUseTrackerTests.cpp','Engine/Source/Runtime/ForgeBackend/Private/ForgeResourceRegistry.cpp','Engine/Source/Runtime/ForgeBackend/Tests/ForgeRetirementRegistryTests.cpp','Engine/Source/Runtime/ForgeBackend/Private/UploadMemoryBlock.cpp','Engine/Source/Runtime/ForgeBackend/Private/GpuUploadQueue.cpp','Engine/Source/Runtime/ForgeBackend/Tests/GpuUploadQueueTests.cpp')
+                OutputName='ForgeRetirementTests'
+            }
+            Platform=@{
+                Windows=@{Type='Application'}
+                Android=@{Type='NativeExecutable';StableOutputKey='ForgeRetirementTests';AllowedReferences=@('JetEngineCore')}
+            }
+        }
+    )
+}

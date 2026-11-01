@@ -8,6 +8,7 @@
 #include "IGraphicsDevice.h"
 #include "InputSnapshot.h"
 #include "ObjectTable.h"
+#include "ProjectContent.h"
 #include "ReloadReason.h"
 #include "RuntimeDiagnostic.h"
 #include "RuntimeFailure.h"
@@ -31,7 +32,10 @@ class EngineRuntime final {
 public:
     EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, GameInstanceFactory gameFactory,
                   RuntimeSessionGeneration sessionGeneration,
-                  RuntimeFailureInjection failureInjection = RuntimeFailureInjection{});
+                  RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
+                  Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
+                  Asset::ProjectContentLimits contentLimits={},IGameDiagnosticSink* diagnosticObserver=nullptr,
+                  std::uint32_t preparationWorkers=0);
     ~EngineRuntime();
 
     EngineRuntime(const EngineRuntime&) = delete;
@@ -54,16 +58,10 @@ public:
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
 
-    // Objects -- the session's one object table and one class registry
-    // (ADR-0011). Both are owned by this session and live for all of it; a
-    // caller borrows them for the call and must not retain either past the
-    // session. There is no ambient table: a game reaches these through the
-    // EngineRuntime reference GameInstanceContext already carries, and a test
-    // that wants an unrelated object graph constructs its own table instead.
-    //
-    // The table's pending destructions are flushed by this session as step 1
-    // of the DeferredRelease phase; a caller must not flush it itself.
-    [[nodiscard]] ObjectRuntime::ObjectTable& Objects() noexcept;
+    // Restricted session-bound object access (ADR0012). The sequencer alone
+    // retains ownership/control. Creation, resolution, requests and counts are
+    // available; apply/unregister and capability factories are unavailable.
+    [[nodiscard]] ObjectRuntime::ObjectAccess Objects() noexcept;
     [[nodiscard]] ObjectRuntime::ClassRegistry& Classes() noexcept;
 
     // The input sample committed for the frame currently executing.
@@ -92,7 +90,9 @@ public:
     // Time control. Affects only the scaled delta (FrameTime::deltaSeconds);
     // FrameTime::realDeltaSeconds is never affected by either control.
     void SetPaused(bool paused) noexcept;
-    void SetTimeDilation(double dilation) noexcept;
+    // Reject non-finite values with unchanged state; finite negatives clamp to
+    // zero. Tick validates the effective product before committing a frame.
+    [[nodiscard]] Core::RuntimeResult SetTimeDilation(double dilation);
 
     [[nodiscard]] SessionState Session() const noexcept;
     [[nodiscard]] SurfaceState Surface() const noexcept;
@@ -103,9 +103,13 @@ public:
     [[nodiscard]] std::uint64_t SurfaceGeneration() const noexcept;
     // The identity of the current World, or 0 when no World is open.
     [[nodiscard]] std::uint64_t GameWorldId() const noexcept;
-#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
+    // Last same-frame extraction count, retained as a scalar diagnostic only.
+    // Loading assets remain counted even when they cannot yet be rendered.
+    [[nodiscard]] std::size_t LastExtractedItemCount()const noexcept;
+    [[nodiscard]] std::size_t LastRenderedItemCount()const noexcept;
+    [[nodiscard]] Asset::AssetServiceStats AssetStats()const noexcept;
+    [[nodiscard]] std::size_t RenderContentMetadataBytes()const noexcept;
     [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept;
-#endif
 
 private:
     class Impl;

@@ -1,4 +1,5 @@
 #include "RenderSceneBuilder.h"
+#include <new>
 
 namespace JetEngine::RenderCore {
 
@@ -7,20 +8,18 @@ void RenderSceneBuilder::Begin() noexcept {
     // storage that already exists and allocates nothing (research R6).
     target_.items.clear();
     target_.view = RenderView{};
+    target_.scope={};
     droppedCount_ = 0;
 }
 
 void RenderSceneBuilder::SetView(const RenderView& view) noexcept { target_.view = view; }
 
-bool RenderSceneBuilder::AddItem(std::uint64_t objectId, const Math::Mat4& world) {
-    if (target_.items.size() >= kMaxItems) {
-        ++droppedCount_;
-        return false;
-    }
+bool RenderSceneBuilder::AddItem(std::uint64_t objectId, const Math::Mat4& world,RenderContent content) {
     RenderItem item{};
     item.objectId = objectId;
     item.world = world;
-    target_.items.push_back(item);
+    item.content=content;
+    try{target_.items.push_back(item);}catch(const std::bad_alloc&){++droppedCount_;return false;}
     return true;
 }
 

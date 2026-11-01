@@ -10,6 +10,7 @@ $foundation = Join-Path $repoRoot 'Engine\Foundation\TheForge'
 if (-not $Destination) { $Destination = Join-Path $repoRoot "Binaries\Win64\$Configuration" }
 $Destination = [System.IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Destination $Destination -RepositoryRoot $repoRoot
 
 $files = @(
     @{ Source='Common_3\Graphics\ThirdParty\OpenSource\DirectXShaderCompiler\bin\x64\dxcompiler.dll'; Name='dxcompiler.dll'; Required=$true },
@@ -71,6 +72,9 @@ foreach ($directory in @(
 )) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Destination $directory) | Out-Null
 }
+# Retire only the obsolete generated demo stages left by older builds.
+$shaderDestination=Join-Path $Destination 'CompiledShaders'
+if(Test-Path -LiteralPath $shaderDestination){Get-ChildItem -LiteralPath $shaderDestination -Recurse -File | Where-Object {$_.Name -cmatch '^Triangle\.(vert|frag)(?:[._].*)?$'} | ForEach-Object {Remove-Item -LiteralPath $_.FullName -Force}}
 if ($missing.Count) {
     throw "Foundation runtime staging is incomplete. Missing foundation files: $($missing -join ', '). Verify the pinned The Forge submodule."
 }

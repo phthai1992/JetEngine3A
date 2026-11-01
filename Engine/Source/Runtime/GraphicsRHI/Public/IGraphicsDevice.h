@@ -2,6 +2,7 @@
 
 #include "FrameContext.h"
 #include "GraphicsTypes.h"
+#include "GraphicsContent.h"
 #include "RenderSurfaceDesc.h"
 #include "RuntimeResult.h"
 
@@ -40,12 +41,60 @@ public:
     // before it returns; neither the pointer nor the bytes are retained.
     // Rejects a size that does not match the buffer's declared byte size, and
     // a buffer that was not created for CPU writes.
+    // Per-frame replacements require the active recording lease, after its
+    // slot fence has completed. Creation-time bytes use CreateBuffer instead.
     virtual Core::RuntimeResult UpdateBuffer(BufferHandle buffer, const void* data,
                                              std::size_t byteSize) = 0;
 
     virtual Core::RuntimeResult CreateGraphicsPipeline(const GraphicsPipelineDesc& desc,
                                                        PipelineHandle& outPipeline) = 0;
     virtual void DestroyGraphicsPipeline(PipelineHandle pipeline) noexcept = 0;
+
+    // Declared content capabilities fail explicitly until implemented. Default
+    // stubs allocate nothing and preserve all caller outputs (ADR0015 / EO1).
+    virtual GraphicsCapabilities Capabilities() const noexcept { return {}; }
+    virtual std::uint64_t DeviceEpoch() const noexcept { return 0; }
+    // Lost is native-confirmed failure, never a completed upload. A successful
+    // teardown wait may certify safe native release on a lost device while
+    // Health remains Lost and completion tickets remain failed.
+    virtual DeviceHealth Health() const noexcept { return DeviceHealth::Unknown; }
+    virtual Core::RuntimeResult QueryResourceStats(GraphicsResourceStats&)const {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.ResourceStats");
+    }
+    virtual Core::RuntimeResult CreateBindingLayout(const BindingLayoutDesc& desc,BindingLayoutHandle&) {
+        if(auto valid=ValidateBindingLayout(desc);!valid){return valid;}
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.CreateBindingLayout");
+    }
+    virtual Core::RuntimeResult CreateBindingSet(const BindingSetDesc&,BindingSetHandle&) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.CreateBindingSet");
+    }
+    virtual Core::RuntimeResult CreateSampler(const SamplerDesc&,SamplerHandle&) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.CreateSampler");
+    }
+    virtual Core::RuntimeResult CreateTexture2D(const Texture2DDesc&,const TextureMipData*,std::size_t,
+                                               TextureHandle&,UploadTicket&) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.CreateTexture2D");
+    }
+    virtual Core::RuntimeResult UploadBuffer(const BufferDesc&,const void*,std::size_t,BufferHandle&,UploadTicket&) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.UploadBuffer");
+    }
+    // Upload inputs are copied before the creation call returns. Resource and
+    // ticket ownership are separate: retain each ticket until terminal, then
+    // ReleaseUpload. Cancel stops unsubmitted copies; resource destruction is
+    // explicit and submission-pinned storage still waits for native completion.
+    virtual Core::RuntimeResult PollUpload(UploadTicket,UploadStatus&) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.PollUpload");
+    }
+    virtual Core::RuntimeResult CancelUpload(UploadTicket) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.CancelUpload");
+    }
+    virtual Core::RuntimeResult ReleaseUpload(UploadTicket) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.ReleaseUpload");
+    }
+    virtual void DestroyTexture(TextureHandle) noexcept {}
+    virtual void DestroySampler(SamplerHandle) noexcept {}
+    virtual void DestroyBindingLayout(BindingLayoutHandle) noexcept {}
+    virtual void DestroyBindingSet(BindingSetHandle) noexcept {}
 
     // Ready grants a lease in outFrame until SubmitFrame or DiscardFrame. Skipped is
     // normal for an unusable surface and leaves outFrame invalid. On Failed, the

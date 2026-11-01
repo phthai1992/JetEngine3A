@@ -194,7 +194,7 @@ function Assert-GeneratedAndroidBuildGraph {
         'Engine[/\\]Foundation[/\\]TheForge',
         'ANDROID_ARM_NEON',
         'cxx_std_17',
-        'target_link_libraries\(JetEngineCoreMathTests\s+PRIVATE\s+JetEngineCore\)'
+        'target_link_libraries\(JetEngineCoreMathTests\s+PRIVATE\s+JetEngineCore\s*\)'
     )) {
         if ($mathTargetBody -notmatch $required) {
             throw "Generated JetEngineCoreMathTests target is missing required contract text: $required"
@@ -267,6 +267,7 @@ function Assert-GeneratedAndroidBuildGraph {
     $gradleText = Get-Content -Raw -LiteralPath $generatedGradle
     foreach ($required in @(
         'externalNativeBuild\s*\{', 'cmake\s*\{', 'version\s+[''"]3\.22\.1[''"]',
+        'buildStagingDirectory\s+file\(jetEngineNativeBuild\)',
         'ndkVersion\s+[''"]21\.4\.7075529[''"]', 'targets\s+[''"]ForgeGame[''"]',
         'abiFilters\s+[''"]arm64-v8a[''"]', 'applicationId\s+[''"]com\.jetengine\.sandbox[''"]',
         'debug\s*\{', 'applicationIdSuffix\s+[''"]\.debug[''"]', 'release\s*\{',
@@ -372,16 +373,16 @@ function Get-AndroidMaterialFingerprint {
 
 function Add-AndroidFingerprintFixture {
     $inputRoot = Join-Path $repoRoot 'Build\Android\FingerprintInputs'
-    $shaderRoot = Join-Path $repoRoot 'Intermediate\Android\CompiledShaders'
+    $shaderRoot = Join-Path $inputRoot 'CompiledShaders'
     New-Item -ItemType Directory -Force -Path $inputRoot,(
         Join-Path $shaderRoot 'VULKAN'),(Join-Path $shaderRoot 'Sources') | Out-Null
     $nativeLibrary = Join-Path $inputRoot 'libForgeGame.so'
     [IO.File]::WriteAllBytes($nativeLibrary, [byte[]](0x7f,0x45,0x4c,0x46))
-    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\Triangle.vert.spv'),
+    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\UnlitColor.vert.spv'),
                              [byte[]](0x03,0x02,0x23,0x07))
-    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\Triangle.frag.spv'),
+    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\UnlitColor.frag.spv'),
                              [byte[]](0x03,0x02,0x23,0x07,0x01))
-    [IO.File]::WriteAllText((Join-Path $shaderRoot 'Sources\Triangle.vert'),
+    [IO.File]::WriteAllText((Join-Path $shaderRoot 'Sources\UnlitColor.vert'),
                             'generated shader source excluded from staging',
                             [Text.UTF8Encoding]::new($false))
     & (Join-Path $repoRoot 'Scripts\Build\Android\StageAndroidRuntime.ps1') `
@@ -398,8 +399,8 @@ function Add-AndroidFingerprintFixture {
     }
     foreach ($required in @(
         'assets\gpu.data',
-        'assets\CompiledShaders\VULKAN\Triangle.vert.spv',
-        'assets\CompiledShaders\VULKAN\Triangle.frag.spv',
+        'assets\CompiledShaders\VULKAN\UnlitColor.vert.spv',
+        'assets\CompiledShaders\VULKAN\UnlitColor.frag.spv',
         'jniLibs\arm64-v8a\libForgeGame.so'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $stagingRoot $required) -PathType Leaf)) {

@@ -83,7 +83,7 @@ function Get-IdentifierTokens([string]$Line) {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\world-vocabulary'
-    foreach ($valid in @('valid', 'valid-ban-statement')) {
+    foreach ($valid in @('valid', 'valid-ban-statement', 'valid-genuine-ban')) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
@@ -99,6 +99,8 @@ if ($RunFixtureTests) {
         'invalid-camera-member',
         'invalid-controller-parameter',
         'invalid-game-mode-comment',
+        'invalid-negated-trailing-comment',
+        'invalid-negated-code',
         'roots-invalid-objectruntime',
         'roots-invalid-world',
         'roots-invalid-rendercore',
@@ -152,9 +154,49 @@ function Test-IsBanStatement([string]$Line) {
 foreach ($file in $files) {
     $path = [System.IO.Path]::GetFullPath($file.FullName)
     $lines = [System.IO.File]::ReadAllLines($path)
+    $inBlockComment = $false
     for ($index = 0; $index -lt $lines.Length; ++$index) {
         $line = $lines[$index]
         if (-not $line) { continue }
+        # Code cannot inherit a comment's ban exemption. Respect quoted strings
+        # while separating comments, including a block continued across lines.
+        $parts = @()
+        if ($file.Extension -eq '.md') {
+            $parts = @(@{ Text=$line; Documentation=$true })
+        } else {
+            $code = [Text.StringBuilder]::new()
+            $comment = [Text.StringBuilder]::new()
+            $quote = [char]0
+            for ($pos = 0; $pos -lt $line.Length; ++$pos) {
+                $ch = $line[$pos]
+                $next = if ($pos + 1 -lt $line.Length) { $line[$pos + 1] } else { [char]0 }
+                if ($inBlockComment) {
+                    if ($ch -eq '*' -and $next -eq '/') {
+                        $inBlockComment = $false; ++$pos
+                        $parts += @{ Text=$comment.ToString(); Documentation=$true }
+                        [void]$comment.Clear()
+                    } else { [void]$comment.Append($ch) }
+                } elseif ($quote -ne [char]0) {
+                    [void]$code.Append($ch)
+                    if ($ch -eq '\' -and $next -ne [char]0) {
+                        [void]$code.Append($next); ++$pos
+                    } elseif ($ch -eq $quote) { $quote = [char]0 }
+                } elseif ($ch -eq '/' -and $next -eq '/') {
+                    $parts += @{ Text=$line.Substring($pos + 2); Documentation=$true }
+                    break
+                } elseif ($ch -eq '/' -and $next -eq '*') {
+                    $inBlockComment = $true; ++$pos
+                    [void]$code.Append(' ')
+                } else {
+                    [void]$code.Append($ch)
+                    if ($ch -eq '"' -or $ch -eq "'") { $quote = $ch }
+                }
+            }
+            $parts += @{ Text=$code.ToString(); Documentation=$false }
+            if ($comment.Length) { $parts += @{ Text=$comment.ToString(); Documentation=$true } }
+        }
+        foreach ($part in $parts) {
+        $line = $part.Text
         $tokens = @(Get-IdentifierTokens $line)
         if ($tokens.Count -eq 0) { continue }
 
@@ -176,11 +218,12 @@ foreach ($file in $files) {
             }
         }
         if ($found.Count -eq 0) { continue }
-        if (Test-IsBanStatement $line) { continue }
+        if ($part.Documentation -and (Test-IsBanStatement $line)) { continue }
         foreach ($reserved in $found) {
             $violations.Add(
                 ("Reserved gameplay vocabulary '{0}' in an Engine render/world module: {1}:{2}: {3}" -f `
                     $reserved, $path, ($index + 1), $line.Trim()))
+        }
         }
     }
 }

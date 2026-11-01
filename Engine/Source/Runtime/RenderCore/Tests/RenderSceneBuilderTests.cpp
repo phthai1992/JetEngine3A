@@ -62,7 +62,7 @@ JET_TEST("Item storage capacity is unchanged from the second Begin onward across
     }
 }
 
-JET_TEST("The 129th item is dropped and counted, never an overrun and never a failed frame") {
+JET_TEST("The 129th item remains in snapshot order without an upload population cap") {
     RenderScene scene;
     RenderSceneBuilder builder(scene);
     builder.Begin();
@@ -71,14 +71,14 @@ JET_TEST("The 129th item is dropped and counted, never an overrun and never a fa
     JET_CHECK(builder.ItemCount() == kMaxItems);
     JET_CHECK(builder.DroppedCount() == 0);
 
-    JET_CHECK(!builder.AddItem(999, MakeTranslation(9.0f, 9.0f, 9.0f)));
-    JET_CHECK(builder.ItemCount() == kMaxItems);
-    JET_CHECK(builder.DroppedCount() == 1);
+    JET_CHECK(builder.AddItem(999, MakeTranslation(9.0f, 9.0f, 9.0f)));
+    JET_CHECK(builder.ItemCount() == kMaxItems+1);
+    JET_CHECK(builder.DroppedCount() == 0);
 
     // The accepted items are intact and in insertion order.
-    JET_CHECK(scene.items.size() == kMaxItems);
+    JET_CHECK(scene.items.size() == kMaxItems+1);
     JET_CHECK(scene.items.front().objectId == 0);
-    JET_CHECK(scene.items.back().objectId == kMaxItems - 1);
+    JET_CHECK(scene.items.back().objectId == 999);
 
     // The next frame starts clean: the drop count is per-frame diagnostics.
     builder.Begin();

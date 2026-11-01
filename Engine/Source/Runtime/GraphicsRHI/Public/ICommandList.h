@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GraphicsTypes.h"
+#include "GraphicsContent.h"
 
 #include <cstdint>
 
@@ -41,6 +42,15 @@ public:
     // implementations must not redeclare them with different values.
     virtual void Draw(std::uint32_t vertexCount, std::uint32_t firstVertex = 0,
                       std::uint32_t instanceCount = 1) = 0;
+    virtual Core::RuntimeResult BindIndexBuffer(BufferHandle,IndexFormat,std::uint64_t=0) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.BindIndexBuffer");
+    }
+    virtual Core::RuntimeResult BindBindingSet(BindingSetHandle) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.BindBindingSet");
+    }
+    virtual Core::RuntimeResult DrawIndexed(std::uint32_t,std::uint32_t=0,std::int32_t=0,std::uint32_t=1) {
+        return ContentFailure(Core::RuntimeResultCode::Unsupported,"Graphics.DrawIndexed");
+    }
 
 protected:
     ICommandList() = default;

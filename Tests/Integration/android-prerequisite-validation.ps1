@@ -4,7 +4,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $verifier = Join-Path $repoRoot 'Scripts\Build\Android\VerifyAndroidPrerequisites.ps1'
-$expectedCommit = '7443530ef7e888771f307de74b7872becfd64450'
+$expectedCommit = (Import-PowerShellDataFile (Join-Path $repoRoot 'Scripts/Build/Android/JetEngineAndroidBuild.psd1')).Foundation.Commit
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('JetEngine Android kiểm thử ' + [Guid]::NewGuid())
 
 function Write-File([string]$Path, [string]$Content = '') {
@@ -23,10 +23,13 @@ function New-Fixture([string]$Name) {
 
     Write-File (Join-Path $root 'Scripts\Build\Android\JetEngineAndroidBuild.psd1') `
         (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1'))
+    Write-File (Join-Path $root 'Scripts/Build/JetEngineModules.psd1') `
+        ([IO.File]::ReadAllText((Join-Path $repoRoot 'Scripts/Build/JetEngineModules.psd1')))
+    foreach($project in @('Sandbox','ContentValidation')){Write-File (Join-Path $root "Projects/$project/Project.psd1") ([IO.File]::ReadAllText((Join-Path $repoRoot "Projects/$project/Project.psd1")))}
     Write-File (Join-Path $root 'Engine\Source\Programs\Launcher\Private\FoundationHost\JetEngineApp.cpp') `
         'DEFINE_APPLICATION_MAIN(JetEngineApp)'
-    foreach ($shader in @('Triangle.vert.fsl','Triangle.frag.fsl','Triangle.srt.h','shaders.list')) {
-        Write-File (Join-Path $root "Projects\Sandbox\Content\Shaders\Triangle\$shader") 'fixture'
+    foreach ($shader in @('UnlitColor.vert.fsl','UnlitColor.frag.fsl','UnlitTextured.vert.fsl','UnlitTextured.frag.fsl','Unlit.srt.h','shaders.list')) {
+        Write-File (Join-Path $root "Engine\Content\Shaders\Unlit\$shader") 'fixture'
     }
 
     foreach ($relative in @(
@@ -165,15 +168,15 @@ try {
             'distributionUrl=https\://services.gradle.org/distributions/gradle-8.0-all.zip'
     }
     Invoke-NegativeCase 'missing triangle shader' 'Prerequisite.FSL' {
-        param($fixture) Remove-Item -LiteralPath (Join-Path $fixture.RepositoryRoot 'Projects\Sandbox\Content\Shaders\Triangle\Triangle.frag.fsl') -Force
+        param($fixture) Remove-Item -LiteralPath (Join-Path $fixture.RepositoryRoot 'Engine\Content\Shaders\Unlit\UnlitColor.frag.fsl') -Force
     }
     Invoke-NegativeCase 'missing Release target configuration' 'Prerequisite.Repository' {
         param($fixture)
         $manifestPath = Join-Path $fixture.RepositoryRoot `
             'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
         $manifestText = Get-Content -Raw -LiteralPath $manifestPath
-        $manifestText = $manifestText.Replace(
-            "Configurations = @('Debug', 'Release')", "Configurations = @('Debug')")
+        $manifestText = [regex]::Replace($manifestText,
+            "(?s)('Configurations' = @\(\s*'Debug'\s*)'Release'", '$1')
         Write-File $manifestPath $manifestText
     }
 

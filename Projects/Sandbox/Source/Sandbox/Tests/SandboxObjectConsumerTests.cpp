@@ -25,65 +25,18 @@ EngineRuntime::GameInstancePtr CreateSandbox() { return Sandbox::CreateSandboxGa
 // Without it this feature would ship a tier with nothing above it, which the
 // ADR names as the thing not to do.
 
-JET_TEST("The project builds its object from a type name and the table's live count returns to "
-         "zero after the release flush (FR-028, SC-002)") {
-    // The engine test stand-in fills the graphics seat EngineRuntime requires
-    // to construct; the game contract no longer sees one, and this project's
-    // own sources stay free of graphics contracts. Never Initialize()'d --
-    // the callbacks are driven directly so the release flush can be observed
-    // on its own, without a frame around it.
+JET_TEST("The project-owned object is released by the runtime close sequencer") {
     Tests::NullGraphicsDevice graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &NoopGameFactory, 0);
-    Sandbox::SandboxGameInstance sandbox;
-    World::World world(World::WorldId{1}, 1);
-
-    auto& objects = engine.Objects();
-    JET_CHECK(objects.AliveCount() == 0);
-    JET_CHECK(engine.Classes().Count() == 0);
-
-    JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engine}));
-    // Registration is explicit and happens exactly once, in one visible place.
-    JET_CHECK(engine.Classes().Count() == 1);
-    JET_CHECK(engine.Classes().Find(Sandbox::SandboxGameInstance::kConfiguredObjectTypeName) ==
-              &Sandbox::SandboxConfiguredObject::StaticClass());
-    JET_CHECK(!sandbox.ConfiguredObject().IsValid());
-
-    JET_CHECK(sandbox.OnWorldOpening(world, sandbox.StartupWorld()));
-
-    const ObjectRuntime::ObjectId id = sandbox.ConfiguredObject();
-    JET_CHECK(id.IsValid());
-    JET_CHECK(objects.AliveCount() == 1);
-    const auto* configured =
-        ObjectRuntime::Cast<Sandbox::SandboxConfiguredObject>(objects.Resolve(id));
-    JET_CHECK(configured != nullptr);
-    // The name produced an instance of that exact class, not a base instance.
-    JET_CHECK(&configured->GetClass() == &Sandbox::SandboxConfiguredObject::StaticClass());
-    JET_CHECK(configured->Id() == id);
-
-    sandbox.OnWorldClosing(world);
-    // The project dropped its identity, but destruction is a request: the
-    // object is still there until the flush, so nothing that was mid-traversal
-    // when the World closed sees it vanish underneath.
-    JET_CHECK(!sandbox.ConfiguredObject().IsValid());
-    JET_CHECK(objects.AliveCount() == 1);
-    JET_CHECK(objects.PendingDestroyCount() == 1);
-    JET_CHECK(objects.Resolve(id) != nullptr);
-
-    {
-        // The flush the session performs as step 1 of its release phase, driven
-        // directly here so the count can be read on either side of it.
-        const ObjectRuntime::ObjectTable::SafePointScope safePoint(objects);
-        objects.FlushPendingDestroy();
-    }
-
-    // SC-002: nothing the project made is still alive.
-    JET_CHECK(objects.AliveCount() == 0);
-    JET_CHECK(objects.PendingDestroyCount() == 0);
-    JET_CHECK(objects.Resolve(id) == nullptr);
-
-    sandbox.OnShutdown();
+    EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 9);
+    JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
+    auto objects=engine.Objects();
+    JET_CHECK(objects.AliveCount()==1);
+    JET_CHECK(engine.Classes().Count()==1);
+    JET_CHECK(engine.BeginShutdown());
+    JET_CHECK(objects.AliveCount()==0);
+    JET_CHECK(objects.PendingDestroyCount()==0);
+    JET_CHECK(engine.FinalizeShutdown());
 }
-
 JET_TEST("An unregistered type name is a reported rejection, not a crash or a half-built "
          "object (SC-004)") {
     Tests::NullGraphicsDevice graphics;

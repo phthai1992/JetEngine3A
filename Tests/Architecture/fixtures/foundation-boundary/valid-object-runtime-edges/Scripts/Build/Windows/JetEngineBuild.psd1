@@ -1,4 +1,5 @@
 @{
+    LegacyGraphSchemaVersion = 1
     # Fixture manifest for verify-foundation-boundary.ps1. Only the fields the
     # ObjectRuntime edge check reads are present.
     Projects = @(

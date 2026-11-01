@@ -234,3 +234,49 @@ Named so their absence is not mistaken for an oversight.
 - [ADR-0008](Decisions/0008-handle-based-entity-core.md) — the handle-based entity core; why entity storage is slot-based, and the garbage-collector rejection ADR-0011 reaffirms
 - [ADR-0011](Decisions/0011-object-runtime-and-owned-object-model.md) — what fills L2, and the L5-to-L2 edge it opens
 - [ADR-0009](Decisions/0009-render-scene-boundary.md) — the render boundary; D2 corrected by this document
+
+## Accepted remediation authority of 2026-10-31
+
+ADR0012–0018 are Accepted with repository-owner approval, and Constitution4.0.0 incorporates the exact read-only cooked-byte role. [Feature010](../../specs/010-architecture-remediation/plan.md) distinguishes the accepted target from current source; no production migration is claimed by this documentation sync. Current API examples above describe legacy implementation where the accepted target has not landed.
+
+The accepted target restricts session object clients to request/resolve access, reserves apply authority to the sequencer and expires close access before World release. A documented ObjectRuntime-only atomic dispenser issues nonreused domains; it owns no object graph. World:Object stage3 and EntityId widening remain deferred.
+
+Compile direction is `ForgeBackend -> GraphicsRHI`, with Launcher choosing the device; RHI never depends on its implementation. `Asset -> Core`, `AssetCooker -> Asset/Core`, `RenderCore -> Asset/GraphicsRHI`, and `EngineRuntime -> Asset` are the accepted content edges. Host injects the Asset-owned public byte source; Runtime never depends on Programs. The private source may use only public `Common_3/Utilities/Interfaces/IFileSystem.h` for read-only cooked bytes, with native types and source-content writes prohibited from public/runtime consumers.
+
+[Session/World demand lifecycle](../../specs/010-architecture-remediation/contracts/asset-session-lifecycle.md) requires service initialization before OnInit, scope closure before World release, owner-thread completion after transition/before Tick, and cancellation/drain before service/host teardown. New worker behavior, input event integration, generic bindings and checked view results remain source tasks with native PC/Android and physical-device gates. Current same-frame snapshot and reverse-Z rules survive; jobs/publication/retention changes still need their separate later decisions.
+
+## Feature010 implementation checkpoint
+
+Shared ownership/source/target metadata now lives in `Scripts/Build/JetEngineModules.psd1`; both platform generators and graph consumers use `ResolveJetEngineBuildGraph.ps1`. Windows resolution does not read/probe Android tools. ObjectRuntime remains L2/Core-only, with restricted client access, owner-controlled apply, expiring close access and 16-byte domain-scoped ObjectId (ADR0012/0013). EngineRuntime sequences object flush before entity release/transform settlement; closing requests drain before World memory release. World:Object stage3 and World/EntityId layout remain deferred. Numeric safety follows NV1; GPU surface unload waits before renderer release. This checkpoint does not close input/content/device P1 obligations.
+
+## Native input acquisition (ADR0019)
+
+Launcher/Private/FoundationHost owns NativeInputAdapter on the native owner
+thread. Windows subclasses the borrowed host window; Android composes public
+native-app-glue callbacks and delegates a thin native entry through public
+RUN_APPLICATION_MAIN. The Forge still owns the window, loop, queue consumption
+and host lifecycle. Detach callbacks before session teardown; no native types or
+IDs enter Application/Runtime/game contracts. The upstream pin is unmodified.
+This is platform adaptation at L4, not a new Core or Runtime dependency.
+
+## Implemented P1 source checkpoint (2026-11-01)
+
+RenderCore and Renderer are implemented L3 services. RenderCore owns typed
+mesh/material GPU residency over Asset/GraphicsRHI; Renderer owns declared
+pipeline/batch submission. EngineRuntime owns AssetSessionService and scope/
+completion sequencing. Launcher owns the bounded byte worker and native input
+adapter at the accepted private boundary. AssetCooker is a standalone host tool.
+These source changes preserve World slot storage/parenting and the same-frame
+snapshot; no P2 jobs, publication, retention or gameplay machinery is introduced.
+
+## Accepted P2 ownership (ADR0021-0023)
+
+EngineRuntime/L4 owns bounded work admission/fences and leased publication, with
+owner-thread apply and current-thread render consumption by default. Asset/L3
+owns captured cooked preparation; World/L5 owns compact placement/visibility
+captures and revision-checked apply. Neither calls upward or receives an executor
+pointer. RenderCore/L3 owns technical demand/GPU residency pins; Renderer consumes
+them without World pointers. Core/L1 owns generic bounded diagnostic values/sinks,
+not lifecycle vocabulary or scheduling policy. Launcher owns export/IO and full
+bounded evidence witnesses. No render thread, fixed-step loop, ECS, editor or
+World:Object stage3 is enabled by this checkpoint.

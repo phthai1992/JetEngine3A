@@ -37,8 +37,9 @@ public:
         if (generation == loadedGeneration_) { loadedGeneration_ = 0; }
     }
 
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
+    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc& desc, const void*, std::size_t,
                                      GraphicsRHI::BufferHandle& outBuffer) override {
+        if(desc.usage==GraphicsRHI::BufferUsage::Index){return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::Unsupported,"NullGraphicsDevice.CreateBuffer");}
         outBuffer = GraphicsRHI::BufferHandle{1, 1};
         return Core::RuntimeResult::Success();
     }

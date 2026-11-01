@@ -1,6 +1,6 @@
 # Launcher
 
-The Windows and Android launcher paths select the fixed Sandbox project and keep all The Forge
+The Windows and Android launcher paths select a project through generated composition and keep all The Forge
 application adaptation private beneath `Private/FoundationHost`. `JetEngineApp`
 is the sole production entry, owns the long-lived automation/reset state and the
 current `EngineRuntime`, and translates initial load, resize, shutdown, and device
@@ -14,7 +14,7 @@ runtime injection seams and idempotent partial cleanup. All host/runtime callbac
 execute on the application main thread.
 
 `LauncherProjectBootstrap` is the executable composition root: it supplies the
-window descriptor and the Sandbox game factory without putting project selection
+window descriptor and the selected game factory without putting project selection
 inside reusable `EngineRuntime`. Automation command parsing and persistent reset
 state are compiled only in `Automation|x64`. Lifecycle report storage exists in
 Debug and Automation; Release contains neither recorder nor JSON-writing path.
@@ -42,68 +42,157 @@ contract.
 
 ## The host as the input producer
 
-The private host is the only producer of `Application::InputSnapshot` in the
-repository, and it is a production role rather than a test seam:
-`ForgeInputSource` registers an authored binding table with the foundation and
-polls it into a plain `DeviceReading`, `InputSampleAssembler` turns consecutive
-readings into published samples, and `InputFocusTracker` turns the foundation's
-per-frame focus level into the transition the host acts on. All three live in
-`Private/FoundationHost` and none is visible above it.
+NativeInputAdapter owns private Windows/Android SDK subscriptions under ADR0019.
+Windows SetWindowSubclass receives keyboard scan codes and mouse messages and
+always calls DefSubclassProc. Android chains the public native-app-glue
+onInputEvent/onAppCmd handlers, copying events before calling the prior handler
+once. It does not own userData or read/finish AInputQueue events. A thin Android
+entry borrows android_app and delegates to the public RUN_APPLICATION_MAIN
+macro; The Forge still owns host/window/loop initialization and shutdown.
+Detach before game/session destruction; reattach on Init after device reset.
+Fixed collection supports 256 events and ten contacts with explicit loss.
+Windows can reconcile a current baseline without synthetic presses; Android
+reports no complete baseline and waits for new Down transitions. Source clocks
+and host observation clocks remain separate. No fork/private Forge input API
+or additional native event loop is required.
 
-**Containment.** Every foundation input call is inside that directory.
-`ForgeInputSource.h` includes only the foundation's *interface* header
-(`Common_3/OS/Interfaces/IInput.h`); `Common_3/OS/Input/InputCommon.h`, which
-carries the concrete device enumerators, is deliberately not included and must
-never be. Device inputs are named by **string** and resolved through the
-foundation's own name table, so no foundation type, device identifier, or
-platform enumeration reaches any public JetEngine contract. The only type that
-leaves `ForgeInputSource` is `DeviceReading`, which carries no foundation type
-at all -- which is what lets every rule the feature is judged on live in the
-pure assembler beside it and be tested headless.
-`Tests/Architecture/verify-foundation-boundary.ps1` enforces the containment.
+InputSampleAssembler's ordered path uses fixed arrays and issues engine epochs,
+contact identities and ordered batches. It preserves collapsed edges, separates
+touch from mouse, cancels on transport/timestamp/capacity loss, and adopts only
+trustworthy baselines. Unknown baselines stay neutral until new transitions.
+Interruption is queued for the next real Input phase; Unload never ticks the
+game. Capture mode still drains the source while suppressing gameplay input.
+Historical poll-transform helpers remain only for predecessor unit comparisons.
 
-An unresolvable binding name is silent outside a debug build -- it reads a
-constant zero -- so `Register()` returns the number of names that resolved and
-the host records it in the lifecycle report as `Input.Bindings`. The table is
-registered from `Init` on every session, because the foundation clears its
-custom-binding table on every `platformInitInput`, including the device-reset
-cycle this host survives.
+Developer input tracing is opt-in: JETENGINE_INPUT_TRACE=1 on desktop or
+`debug.jetengine.input_trace=1` on Android Debug. Source, translated, committed
+and game-authored consumer records correlate by sequence/epoch. The explicit
+negative control JETENGINE_INPUT_DROP=1 / `debug.jetengine.input_drop=1` discards
+translated input after recording the actual source. Release contains neither
+Android diagnostic property nor these trace markers. Test scripts restore
+properties/environment and bind evidence to actual artifacts/devices.
+## Accepted target and implementation status
 
-**Rules the host owns, and the engine does not.** Polling once per updated frame
-and never running an event queue of its own; deriving `pressed`/`released`
-against the host's *own* previous published sample rather than the foundation's
-previous-value store; advancing `sampleSequence` by exactly one per published
-sample; deriving the pointer delta from consecutive positions rather than from
-any platform-supplied delta, which the phone zeroes every frame; publishing a
-release-everything sample on an interruption and a no-press baseline on the
-first sample after it. All of it is frame-thread only.
+Implemented byte path: one private CookedByteReadWorker, owner-bound/generation
+checked tickets, bounded request count and alignment-rounded chunk reservations,
+fixed metadata charged to its CPU allowance, terminal acknowledgement before
+Release, and cancel/join/restart on host/session teardown. Ready buffers remain
+source-owned. Queue completion allocates no second payload pool. Stream reads
+use request-local FileStream values through the exact read-only IFileSystem role;
+the worker never holds World/game pointers or executes gameplay callbacks.
+The host reads a small staged manifest range as IO readiness evidence before GPU
+initialization and stops/joins IO after session users quiesce. Typed Asset policy
+and the general session service are separate later tasks.
 
-**The three interruption triggers, and where each arrives.** Losing the drawable
-surface and being backgrounded both arrive at `IApp::Unload`, which the host
-classifies and answers with `PublishInputInterruption`. Losing focus arrives
-nowhere: the pinned foundation handles `WM_KILLFOCUS` by assigning
-`mSettings.mFocused` and scheduling no reload, and its Windows input layer has no
-focus handling at all, so its value array keeps the last key state while the run
-loop keeps calling `IApp::Update`. `JetEngineApp::Update` therefore reads that
-flag through `InputFocusTracker` and, for **every** frame focus is gone, makes
-that frame's sample an interruption instead of a poll. Publishing one release and
-then resuming the poll would not be enough: the player's key-up goes to whatever
-they alt-tabbed to, so the next poll would report the key held again. Repeating
-the interruption also leaves the assembler in its baseline state, so the first
-sample after focus returns adopts what is genuinely held and emits no press edge.
-The transition is recorded once per excursion as `Input.Interrupt` with reason
-`FocusLost`.
+Thread-safety evidence: NDK r21e public android/asset_manager.h explicitly permits
+sharing AAssetManager across threads and forbids sharing AAsset streams. The
+adapter's streams are local to one worker operation; fixed resource mounts are
+established before starting that worker. The pinned Windows file IO likewise
+uses request-local stream state. Owning tests cover delayed cancellation,
+acknowledgement, independent caps, foreign/stale tickets and wrong-thread calls.
 
-One consequence the foundation puts out of reach: if the player releases a key
-while the application is unfocused, the platform layer never learns of it, so the
-first sample after focus returns reports that key as still held. It is adopted as
-a baseline rather than as a press, and it clears on the next key-up the
-application does receive. Closing it needs a focus reset in the platform input
-layer, which is a foundation change.
+The executable boundary gate now reserves byte reads to the exact private
+`FoundationHost/CookedContentByteSource.cpp/.h` role, through public IFileSystem
+with `RD_OTHER_FILES` and literal `FM_READ`. Fixtures reject write/append modes,
+byte IO in another host role and native stream types in public headers. The
+adapter and worker now implement that role; fixture acceptance and native IO
+acceptance remain separate evidence.
 
-While the automation **capture** option is enabled at runtime the device is not
-polled at all and a zeroed reading is published instead, so a stray mouse
-movement cannot change a captured frame. The gate is on the runtime option, not
-on the build configuration: an Automation build that is not capturing keeps
-exercising the real device path, and the sample is still assembled and the
-sequence still advances either way.
+Project.psd1 selects the game factory, title, application identity and typed
+startup content. GenerateProjectComposition.ps1 emits target-local composition
+under Intermediate; both project executables use the same Launcher sources.
+Android BuildJetEngineAndroid.ps1 accepts -Project Sandbox or ContentValidation.
+Stored .jec files and the manifest are staged to Cooked on both platforms.
+EngineRuntime receives bytes and selected content before the game initializes;
+game-owned payloads release at World close. The isolated legacy bootstrap
+fallback remains until final content cleanup; production input uses events.
+
+Authority: Constitution4.0.0 and accepted ADR0012–0018; [migration and PC/Android gates](../../../../specs/010-architecture-remediation/plan.md). Source/tests/owning docs must co-land in each contribution; later audits cannot defer the first contract update.
+
+Windows physical-key refinement (ADR0020): register only the previously unowned
+keyboard collection for the borrowed HWND, inspect ownership before acquisition,
+copy RAWKEYBOARD on WM_INPUT and suppress legacy-key duplicates. The Forge's
+mouse registration is unchanged. Teardown never removes a newer keyboard owner.
+Actual native traces showed the desktop text utility rewriting injected W into
+VK_PACKET before raw delivery; the OS production harness uses Space for keyboard
+focus/release and a mouse drag for game-effect correlation. It does not disable
+or mutate the user's input utility. This does not claim IME text support.
+
+Android Debug forwards opaque game diagnostics synchronously as
+JetEngineGameDiagnostic JSON through the existing borrowed observer. No project
+stage is interpreted by Launcher, no event history is retained, and phase is
+empty because this narrow observer does not supply that metadata. Release
+excludes the observer log strings. The surface validator selects the game-owned
+marker record and compares it before/after actual OS surface recreation.
+
+The MuMu surface harness moves only the selected app's root task temporarily to
+display0 so Home actually backgrounds it, then restores its prior display in
+finally. It requires the exact native term-window marker and same-process,
+session/World-preserving recreation; timing alone cannot pass.
+
+Native interruption hardening: Android discards source timestamps older than
+session attachment or the last observed interruption before changing button or
+contact state. Focus regain preserves that interruption boundary rather than
+dropping valid newly queued Down events. Windows owns pointer capture only when
+it acquired it for a mouse drag, releases it on the last Up/teardown, and treats
+unexpected capture loss as a pointer interruption. Its intentional release does
+not clear the completed short-click batch.
+
+Production composition is generated from Project.psd1 and native cooker output.
+There is no fallback project include/factory in Launcher. Runtime owns the Asset
+service; Launcher lends the bounded read-only byte worker and selected immutable
+content/shader descriptors for the whole session. Teardown drains before worker
+destruction. Generic resource diagnostics carry the unchanged profile hash and
+actual CPU/IO/GPU counters; opaque game diagnostics are forwarded without stage
+interpretation. Development-only lifecycle actions exercise actual World
+replacement and same-process session reset; Release contains no such controls.
+
+Automation capture waits for a fully resident submitted frame: the previous
+frame's rendered item count must equal its nonempty extracted count. A clear-only
+loading frame cannot satisfy first-content timing or trigger a screenshot.
+EngineRuntime exposes the counts as read-only diagnostics. This preserves cold
+asynchronous loading while making finite capture runs observe actual content.
+
+<!-- module-contract-v1 -->
+## Module ownership
+
+Launcher owns composition and private host/input/read-only-byte adapters; The Forge owns the window and outer loop.
+
+## Module contract
+
+The owning [contract source](Private/FoundationHost/NativeInputAdapter.h) defines the callable surface and lifetime.
+Ownership and allowed dependencies come from the authored module catalog; these
+sections describe implemented behavior, not blanket feature acceptance.
+
+## Module errors
+
+Input acquisition failure, IO admission pressure and sink failure remain explicit. Lost required diagnostics make lifecycle evidence Inconclusive.
+
+## Module compatibility
+
+The upstream pin is untouched. Full acceptance markers have bounded host storage; the legacy events array remains and critical/counter export fields are additive. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0019-use-private-native-input-adapters.md).
+
+## Bounded evidence export (ADR0023)
+
+The host keeps at most1024 critical plus256 ordinary lifecycle events,448 complete
+512-byte-bounded game witness messages and1024 copied Core critical records.
+Tick/RenderFrame success records are ordinary; failures and lifecycle remain
+critical. Full witness messages arrive on the existing observer seat with phase
+explicitly unavailable, preserving fields needed by resize/input/content oracles.
+Core's compact ordinary projection is never substituted for a full witness.
+
+The combined Core/host record storage, two256 KiB export blocks, staging and
+metadata have a compile-time2 MiB bound. Loss counters and Core critical records
+are additive JSON fields. Host interval loss is Inconclusive and validators reject
+it. Export runs outside collection and commits a pending report only after sink
+flush/close succeeds; a failed partial file is not a successful final report.
+
+## T098 opt-in frame measurement
+
+JETENGINE_P2_PROFILE=1 (Windows) or debug.jetengine.p2_profile=1 (Android) enables
+fixed-size ten-second histograms. Frame p95/p99 describe Draw callback cadence;
+callback wall sums Update/Draw and includes waits, so it is only a conservative
+upper bound on CPU work. Buckets have0.5 ms width; overflow reports -1 with a tail
+counter instead of a fabricated finite percentile. This does not measure scanout.
+Tests/Validation/run-p2-live.ps1 binds the actual executable/APK hash, PID,
+resident129+ oracle, process RSS and both native frame/GPU streams to one run.

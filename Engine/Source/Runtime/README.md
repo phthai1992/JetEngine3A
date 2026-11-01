@@ -1,6 +1,6 @@
 # Engine Runtime Modules
 
-Status: planned; no source implementation.
+Status: foundational runtime implemented; approved remediation target not yet implemented.
 
 Runtime is divided by responsibility rather than by platform or feature screen. Current planned boundaries are:
 
@@ -27,3 +27,9 @@ application-host, lifecycle, and all other non-math types remain forbidden from
 general public contracts.
 
 See [Module Map](../../../Docs/Architecture/02-module-map.md) for ownership and [Dependency Rules](../../../Docs/Architecture/03-dependency-rules.md) for allowed references.
+
+## Accepted target and implementation status
+
+Core, Application values, ObjectRuntime, World, EngineRuntime, GraphicsRHI, ForgeBackend, RenderCore and Renderer have source today. Asset/cooker implementation and the accepted remediation API migrations are still pending; Platform/PhysicsCore/AudioCore and Framework boundaries are not thereby implemented.
+
+Authority: Constitution4.0.0 and accepted ADR0012–0018; [migration and PC/Android gates](../../../specs/010-architecture-remediation/plan.md). Source/tests/owning docs must co-land in each contribution; later audits cannot defer the first contract update.

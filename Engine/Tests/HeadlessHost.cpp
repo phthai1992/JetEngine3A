@@ -34,7 +34,9 @@ Core::RuntimeResult HeadlessHost::RequestOpenWorld(World::WorldDesc desc) {
 }
 
 void HeadlessHost::SetPaused(bool paused) noexcept { runtime_.SetPaused(paused); }
-void HeadlessHost::SetTimeDilation(double dilation) noexcept { runtime_.SetTimeDilation(dilation); }
+Core::RuntimeResult HeadlessHost::SetTimeDilation(double dilation) {
+    return runtime_.SetTimeDilation(dilation);
+}
 
 Core::RuntimeResult HeadlessHost::Shutdown() { return runtime_.FinalizeShutdown(); }
 

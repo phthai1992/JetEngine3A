@@ -26,11 +26,9 @@ public:
     // which is the correct outcome when a viewpoint cannot be resolved.
     void SetView(const RenderView& view) noexcept;
 
-    // Appends a copy. Returns false once kMaxItems is reached; the excess is
-    // dropped and counted rather than truncated silently. Never throws and
-    // never fails the frame -- the target's capacity is reserved to the cap
-    // by its session-lived owner.
-    bool AddItem(std::uint64_t objectId, const Math::Mat4& world);
+    // Appends without a population cap. Allocation failure is counted and
+    // rejects the whole frame at the runtime boundary, never partial drawing.
+    bool AddItem(std::uint64_t objectId, const Math::Mat4& world,RenderContent content={});
 
     [[nodiscard]] std::size_t ItemCount() const noexcept;
     [[nodiscard]] std::size_t DroppedCount() const noexcept;

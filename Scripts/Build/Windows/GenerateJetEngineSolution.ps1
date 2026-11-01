@@ -3,8 +3,13 @@ param([switch]$SkipPrerequisites)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$manifest = Import-PowerShellDataFile (Join-Path $PSScriptRoot 'JetEngineBuild.psd1')
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -Platform Windows
 $buildRoot = Join-Path $repoRoot 'Build\Windows'
+foreach($project in $manifest.Projects|Where-Object {$_.Project}){
+    $directory=Join-Path $repoRoot "Intermediate/Windows/ProjectSelection/$($project.Project)"
+    $generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot
+    $project.Includes+=@($directory.Substring($repoRoot.Length+1));$project.Defines=@('JETENGINE_PROJECT_COMPOSITION=1')
+}
 
 if (-not $SkipPrerequisites) {
     & (Join-Path $PSScriptRoot 'VerifyFoundationPrerequisites.ps1')
@@ -87,13 +92,7 @@ function New-EngineProject {
     # The local Device Guard policy permits the engine-owned Sandbox binary
     # family; keep the test project identity while using that approved output
     # family for the executable that runs the suite.
-    $targetName = switch ($name) {
-        'JetEngineTests' { 'JetEngineSandboxTests' }
-        'JetEngineRuntimeTests' { 'JetEngineSandboxRuntimeTests' }
-        'ForgeBackendTests' { 'JetEngineSandboxForgeBackendTests' }
-        'FoundationHostTests' { 'JetEngineSandboxFoundationHostTests' }
-        default { $name }
-    }
+    $targetName = if ($Project.OutputName) { $Project.OutputName } else { $name }
     $guid = Get-ProjectGuid $name
     $configurationType = $Project.Type
     $sourceItems = foreach ($source in @($Project.Sources | Where-Object { $_ })) {
@@ -144,7 +143,7 @@ function New-EngineProject {
     <PlatformToolset>$($manifest.Foundation.Toolset)</PlatformToolset><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
-    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
+    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + @($Project.Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
     <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile<AdditionalDependencies>dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
     <FSLShader><OutDir>`$(OutDir)Shaders</OutDir><BinaryOutDir>`$(OutDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
   </ItemDefinitionGroup>

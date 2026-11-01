@@ -8,11 +8,13 @@ param(
     [string]$CMakeRoot,
     [string]$AdbPath,
     [string]$AaptPath,
-    [string]$FoundationObservedCommit
+    [string]$FoundationObservedCommit,
+    [ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
-$expectedCommit = '7443530ef7e888771f307de74b7872becfd64450'
+$toolRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+$expectedCommit=(Import-PowerShellDataFile (Join-Path $toolRoot 'Scripts/Build/Android/JetEngineAndroidBuild.psd1')).Foundation.Commit
 $expectedNdk = '21.4.7075529'
 $expectedCMake = '3.22.1'
 
@@ -54,7 +56,7 @@ $manifestPath = Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroi
 Require-File $manifestPath 'Prerequisite.Repository' 'AndroidManifest' `
     'Scripts/Build/Android/JetEngineAndroidBuild.psd1' `
     'Restore the authored Android build manifest from source control.'
-try { $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath }
+try { $manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject }
 catch {
     Stop-Prerequisite 'Prerequisite.Repository' 'AndroidManifest' 'valid PowerShell data' `
         $_.Exception.Message 'Fix the authored manifest syntax before generation.'
@@ -86,7 +88,7 @@ if ([int]$manifest.SchemaVersion -ne 3 -or
     [int]$manifest.Foundation.JavaMajorVersion -ne 17 -or
     $manifest.Foundation.GradleWrapperVersion -ne '7.4' -or
     $manifest.Foundation.AndroidGradlePluginVersion -ne '7.3.0' -or
-    $manifest.Identity.ApplicationId -ne 'com.jetengine.sandbox' -or
+    $manifest.Identity.ApplicationId -ne $manifest.SelectedProject.ApplicationId -or
     $manifest.Identity.DebugApplicationIdSuffix -ne '.debug' -or
     'JETENGINE_DEBUG' -notin $debugDefinitions -or
     'JETENGINE_ENABLE_THREAD_VALIDATION=1' -notin $debugDefinitions -or
@@ -121,7 +123,7 @@ if (-not $FoundationObservedCommit) {
 if ($FoundationObservedCommit -ne $expectedCommit -or $manifest.Foundation.Commit -ne $expectedCommit) {
     Stop-Prerequisite 'Prerequisite.FoundationCommit' 'TheForgeCommit' $expectedCommit `
         "manifest=$($manifest.Foundation.Commit), checkout=$FoundationObservedCommit" `
-        'Restore/update the submodule to the pinned commit; do not patch it in place.'
+        'Restore/update the submodule to the pinned upstream commit; do not patch it in place.'
 }
 
 if (-not $JavaHome) { $JavaHome = $env:JAVA_HOME }

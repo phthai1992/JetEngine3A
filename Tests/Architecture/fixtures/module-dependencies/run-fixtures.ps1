@@ -1,0 +1,54 @@
+$ErrorActionPreference='Stop'
+$repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../..'))
+$checker=Join-Path $repoRoot 'Tests/Architecture/verify-module-dependencies.ps1'
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('JetEngine graph '+[guid]::NewGuid().ToString('N'))
+$cases=Import-PowerShellDataFile (Join-Path $PSScriptRoot 'Cases.psd1')
+function Write-FixtureFile([string]$Path,[string]$Text) {
+    $full=Join-Path $temp $Path
+    New-Item -ItemType Directory -Force (Split-Path -Parent $full) | Out-Null
+    [IO.File]::WriteAllText($full,$Text)
+}
+try {
+    foreach ($case in @($cases.Valid)+@($cases.Invalid)) {
+        # A minimal complete catalog with independent names: the checker must
+        # not depend on the production module-name blacklist.
+        $edge=if($case -eq 'undeclared new module edge'){'@()'}else{"@('B')"}
+        $back=if($case -eq 'cycle'){"@('A')"}else{'@()'}
+        $targets=if($case -eq 'empty graph'){'@()'}else{"@(@{Name='Suite';Owner='A';Platforms=@('Windows');Common=@{Type='Application';Sources=@('A/Private/Main.cpp');Includes=@('B/Public')};Platform=@{Windows=@{}}})"}
+        if($case -eq 'missing native target') { $targets=$targets.Replace("Name='Suite'","Name='Other'") }
+        $modules="@(@{Name='A';Root='A';PublicRoots=@('A/Public');PrivateRoots=@('A/Private');PublicDependencies=$edge;PrivateDependencies=@();Capabilities=@();Platforms=@('Windows')},@{Name='B';Root='B';PublicRoots=@('B/Public');PrivateRoots=@('B/Private');PublicDependencies=$back;PrivateDependencies=@();Capabilities=@();Platforms=@('Windows')})"
+        if($case -eq 'missing module') { $modules=$modules.Replace("Name='B'","Name='Missing'") }
+        if($case -eq 'unknown capability') { $modules=$modules.Replace('Capabilities=@()','Capabilities=@(''Unreviewed'')') }
+        Write-FixtureFile 'Scripts/Build/Windows/JetEngineBuild.psd1' "@{CatalogSchemaVersion=1;Catalog='Scripts/Build/JetEngineModules.psd1'}"
+        Write-FixtureFile 'Scripts/Build/JetEngineModules.psd1' "@{SchemaVersion=1;Modules=$modules;Targets=$targets;ExpectedTargets=@{Windows=@('Suite')};ExpectedNativeSuites=@{Windows=@('Suite')}}"
+        Write-FixtureFile 'A/Public/Value.h' '#pragma once'
+        Write-FixtureFile 'B/Public/ValueB.h' '#pragma once'
+        Write-FixtureFile 'B/Private/Secret.h' '#pragma once'
+        $source=switch($case) {
+            'private relative include' {'#include "../../B/Private/Secret.h"'}
+            'unsupported include form' {'#include DYNAMIC_HEADER'}
+            default {'#include "ValueB.h"'}
+        }
+        Write-FixtureFile 'A/Private/Main.cpp' $source
+        if($case -eq 'unbuilt source') { Write-FixtureFile 'A/Private/Unbuilt.cpp' 'int omitted;' }
+        if($case -eq 'unlisted new module') { Write-FixtureFile 'Engine/Source/Runtime/Unlisted/Public/Value.h' '#pragma once' }
+        $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$checker,'-RepositoryRoot',$temp)
+        if($case -eq 'missing compiler extraction') { $arguments+='-RequireCompilerEvidence' }
+        $previous=$ErrorActionPreference; $ErrorActionPreference='Continue'
+        $output=(& powershell.exe @arguments 2>&1 | Out-String); $code=$LASTEXITCODE
+        $ErrorActionPreference=$previous
+        if($case -in $cases.Valid -and $code -ne 0) { throw "Valid fixture failed: $output" }
+        if($case -in $cases.Invalid -and ($code -eq 0 -or $output -notmatch '\[(Dependencies|Graph)\.')) {
+            throw "Negative fixture did not fail for an intended rule: $case $output"
+        }
+        Write-Host "[PASS] graph fixture: $case"
+        $unbuilt=Join-Path $temp 'A/Private/Unbuilt.cpp'
+        if(Test-Path -LiteralPath $unbuilt) { Remove-Item -LiteralPath $unbuilt -Force }
+        $unknown=Join-Path $temp 'Engine/Source/Runtime/Unlisted/Public/Value.h'
+        if(Test-Path -LiteralPath $unknown) { Remove-Item -LiteralPath $unknown -Force }
+    }
+} finally {
+    $resolved=[IO.Path]::GetFullPath($temp)
+    if(-not $resolved.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()),[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected fixture cleanup path.' }
+    if(Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+}
