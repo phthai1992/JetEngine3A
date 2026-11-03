@@ -1,12 +1,14 @@
 [CmdletBinding()]
-param([ValidateSet('Windows','Android')][string]$Platform,[string]$Configuration,[Parameter(Mandatory=$true)][string]$OutputPath)
+param([ValidateSet('Windows','Android')][string]$Platform,[string]$Configuration,[Parameter(Mandatory=$true)][string]$OutputPath,
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox')
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$graph=& (Join-Path $root 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $Platform
+$graph=& (Join-Path $root 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $Platform -CompositionProfile $CompositionProfile -Project $Project
 $chunks=[Collections.Generic.List[string]]::new()
 if($Platform -eq 'Windows'){
     foreach($target in $graph.Projects){
-        $directory=Join-Path $root "Intermediate/Win64/$Configuration/$($target.Name)"
+        $directory=Join-Path $root "$($graph.Paths.WindowsIntermediateRoot)/$Configuration/$($target.Name)"
         $logs=@(Get-ChildItem -LiteralPath $directory -Recurse -File -Filter 'CL.read.1.tlog' -ErrorAction SilentlyContinue)
         if(-not $logs.Count){throw "[Extraction.Capability] MSVC include tracking unavailable for $($target.Name)."}
         foreach($log in $logs){$chunks.Add([IO.File]::ReadAllText($log.FullName))}
@@ -15,11 +17,11 @@ if($Platform -eq 'Windows'){
     $sdk=if($env:ANDROID_SDK_ROOT){$env:ANDROID_SDK_ROOT}else{$env:ANDROID_HOME}
     $ninja=Join-Path $sdk "cmake/$($graph.Target.CMakeVersion)/bin/ninja.exe"
     if(-not(Test-Path -LiteralPath $ninja)){throw '[Extraction.Capability] Ninja/Clang dependency extraction unavailable.'}
-    $directories=@((Join-Path $root "Intermediate/Android/NativeTests/$Configuration"))
+    $directories=@((Join-Path $root "$($graph.Paths.AndroidIntermediateRoot)/NativeTests/$Configuration"))
     # Gradle release uses RelWithDebInfo, while standalone native suites use
     # Release. Read actual CMake cache capability rather than guessing folder
     # names or silently accepting evidence from a Debug package build.
-    $packageRoot=Join-Path $root 'Intermediate/Android/NativeShipping'
+    $packageRoot=Join-Path $root "$($graph.Paths.AndroidIntermediateRoot)/NativeShipping"
     $caches=@(Get-ChildItem -LiteralPath $packageRoot -Recurse -File -Filter CMakeCache.txt -ErrorAction SilentlyContinue | Where-Object {
         $cache=[IO.File]::ReadAllText($_.FullName)
         if($Configuration -eq 'Debug'){$cache -match '(?m)^CMAKE_BUILD_TYPE:STRING=Debug\s*$'}
@@ -35,4 +37,4 @@ if($Platform -eq 'Windows'){
     }
 }
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($OutputPath),($chunks -join "`n"))
-& (Join-Path $root 'Tests/Architecture/verify-module-dependencies.ps1') -Platform $Platform -Configuration $Configuration -RequireCompilerEvidence -CompilerDependencyFile $OutputPath
+& (Join-Path $root 'Tests/Architecture/verify-module-dependencies.ps1') -Platform $Platform -Configuration $Configuration -RequireCompilerEvidence -CompilerDependencyFile $OutputPath -CompositionProfile $CompositionProfile -Project $Project

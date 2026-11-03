@@ -1,0 +1,151 @@
+#include "ContentValidationPlayGame.h"
+#include "PlayInput.h"
+#include <cmath>
+#include <cstdio>
+namespace JetEngine::ContentValidation {
+using namespace GameFramework;
+namespace {
+class ContentValidationStill final : public PlayObject { JET_OBJECT_BODY(ContentValidationStill,PlayObject) };
+JET_OBJECT_IMPL(ContentValidationStill,PlayObject)
+class ContentValidationInputMover final : public PlayObject {
+    JET_OBJECT_BODY(ContentValidationInputMover,PlayObject)
+public:
+    std::uint64_t sample=0,epoch=0,effects=0,updates=0;
+    std::uint32_t events=0; bool moved=false;
+protected:
+    Core::RuntimeResult OnUpdate(float delta) override {
+        Application::InputSnapshot input;auto result=Input().ReadSnapshot(input);if(!result)return result;
+        sample=input.sampleSequence;epoch=input.inputEpoch;events=input.events.count;++updates;
+        auto local=Math::Transform::identity();result=GetTransform(local);if(!result)return result;
+        float x=0,z=0;
+        if(input.focused) {
+            if(input.IsDown(Application::InputButton::Space))z-=0.09f*delta;
+            if(input.IsDown(Application::InputButton::MouseLeft)){x+=input.pointerDeltaX*0.0007f;z+=input.pointerDeltaY*0.0005f;}
+            if(input.IsDown(Application::InputButton::D))x+=0.22f*delta;
+            if(input.IsDown(Application::InputButton::A))x-=0.22f*delta;
+            if(input.IsDown(Application::InputButton::W))z-=0.18f*delta;
+            if(input.IsDown(Application::InputButton::S))z+=0.18f*delta;
+            for(std::uint32_t i=0;i<input.contactCount;++i) {
+                x+=input.contacts[i].deltaX*0.0007f;
+                z+=input.contacts[i].deltaY*0.0005f;
+            }
+        }
+        moved=x!=0||z!=0;if(moved)++effects;
+        local.translation+=Math::Vec3(x,0,z);
+        return SetTransform(local);
+    }
+};
+JET_OBJECT_IMPL(ContentValidationInputMover,PlayObject)
+class ContentValidationTimeTarget final : public PlayObject {
+    JET_OBJECT_BODY(ContentValidationTimeTarget,PlayObject)
+public:std::uint64_t updates=0;
+protected:
+    Core::RuntimeResult OnPrepare() override { return GetTransform(base_); }
+    Core::RuntimeResult OnUpdate(float delta) override {
+        elapsed_+=delta;++updates;auto local=base_;
+        local.translation+=Math::Vec3(0,0.035f*std::sin(elapsed_*0.7f),0);
+        return SetTransform(local);
+    }
+private:Math::Transform base_=Math::Transform::identity();float elapsed_=0;
+};
+JET_OBJECT_IMPL(ContentValidationTimeTarget,PlayObject)
+void Identity(char* text,std::size_t capacity,const char* role,PlayObjectRef ref,const char* extra) {
+    const auto id=ref.Object();
+    (void)std::snprintf(text,capacity,"project=ContentValidation;role=%s;obj=%llu:%u:%u;world=%llu:%llu;%s",role,
+        static_cast<unsigned long long>(id.domain),id.index,id.generation,
+        static_cast<unsigned long long>(ref.WorldId()),static_cast<unsigned long long>(ref.WorldGeneration()),extra);
+}
+}
+Core::RuntimeResult ContentValidationPlayManager::Reset(PlayWorld world,PlayGame& game,PlayObjectRef prior) {
+    const auto retained=probe_.IsValid()?probe_:prior;
+    if(retained.IsValid()) {
+        auto old=world_.Inspect(retained);auto borrow=world_.Find<ContentValidationStill>(retained);
+        if(old||borrow||old.result.Code()!=Core::RuntimeResultCode::Cancelled||borrow.result.Code()!=Core::RuntimeResultCode::Cancelled)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"ContentValidation.Manager","Closed World access did not expire.");
+        std::array<char,384> message{};Identity(message.data(),message.size(),"manager",retained,"result=ScopeExpired");
+        auto logged=game.RecordDiagnostic("Play.Manager",message.data());if(!logged)return logged;
+    }
+    world_=world;probe_={};phase_=0;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ContentValidationPlayManager::Step(PlayGame& game) {
+    std::array<char,384> message{};
+    if(phase_==0) {
+        auto created=world_.Create<ContentValidationStill>({});if(!created)return created.result;
+        probe_=created.object;Identity(message.data(),message.size(),"manager",probe_,"result=Pending");
+        ++phase_;return game.RecordDiagnostic("Play.Manager",message.data());
+    }
+    if(phase_==1) {
+        auto found=world_.Find<ContentValidationStill>(probe_);if(!found)return found.result;
+        if(found.state!=PlayReferenceState::Ready||!found.borrow)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"ContentValidation.Manager","Probe was not prepared at the next boundary.");
+        auto visited=found.borrow.Use([](ContentValidationStill& object){return object.SetVisible(false);});if(!visited)return visited;
+        auto removed=world_.RequestDestroy(probe_);if(!removed)return removed.result;
+        Identity(message.data(),message.size(),"manager",probe_,"result=Removed");++phase_;
+        return game.RecordDiagnostic("Play.Manager",message.data());
+    }
+    if(phase_==2) {
+        auto observed=world_.Inspect(probe_);if(!observed)return observed.result;
+        if(observed.state!=PlayReferenceState::Expired)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"ContentValidation.Manager","Removed reference did not expire.");
+        Identity(message.data(),message.size(),"manager",probe_,"result=Expired");++phase_;
+        return game.RecordDiagnostic("Play.Manager",message.data());
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ContentValidationPlayGame::OnConfigure(PlayTypeRegistry& types) {
+    auto result=types.Register<ContentValidationStill>();if(!result)return result;
+    result=types.Register<ContentValidationInputMover>();if(!result)return result;
+    return types.Register<ContentValidationTimeTarget>();
+}
+PlayLevelDesc ContentValidationPlayGame::StartupLevel() const { return {"ContentValidationPlayScene"}; }
+Core::RuntimeResult ContentValidationPlayGame::OnLevelSetup(PlayWorld world) {
+    frames_=0;reportedEffects_=0;auto result=manager_.Reset(world,*this,mover_);if(!result)return result;
+    PlayVisual visual;result=world.StartupVisual(visual);if(!result)return result;
+    PlaySpawnDesc camera;camera.transform.translation=Math::Vec3(0,0,-3);
+    auto viewpoint=world.Create<ContentValidationStill>(camera);if(!viewpoint)return viewpoint.result;
+    result=world.SetViewpoint({viewpoint.object});if(!result)return result;
+    for(std::uint32_t i=0;i<132;++i) {
+        PlaySpawnDesc desc;desc.visual=visual;
+        desc.transform.translation=Math::Vec3((static_cast<float>(i%16)-7.5f)*0.16f,(static_cast<float>(i/16)-3.5f)*0.16f,3);
+        desc.transform.scale=Math::Vec3(0.1f,0.1f,0.1f);
+        desc.updateEnabled=i<2;PlayCreateResult made;
+        if(i==0){made=world.Create<ContentValidationInputMover>(desc);mover_=made.object;}
+        else if(i==1){made=world.Create<ContentValidationTimeTarget>(desc);target_=made.object;}
+        else made=world.Create<ContentValidationStill>(desc);
+        if(!made)return made.result;
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ContentValidationPlayGame::OnFrame(float) {
+    auto result=manager_.Step(*this);if(!result)return result;++frames_;
+    auto world=GetWorld();auto mover=world.Find<ContentValidationInputMover>(mover_);if(!mover)return mover.result;
+    if(mover.borrow) {
+        result=mover.borrow.Use([&](ContentValidationInputMover& object) {
+            PlayVisualStatus status;auto read=object.GetVisualStatus(status);if(!read)return read;
+            if(frames_>4&&object.effects==reportedEffects_)return Core::RuntimeResult::Success();
+            reportedEffects_=object.effects;auto local=Math::Transform::identity();read=object.GetTransform(local);if(!read)return read;
+            std::array<char,256> extra{};std::array<char,512> message{};
+            (void)std::snprintf(extra.data(),extra.size(),"input=%llu;epoch=%llu;events=%u;effects=%llu;moved=%u;updates=%llu;x=%.5f;y=%.5f;z=%.5f",
+                static_cast<unsigned long long>(object.sample),static_cast<unsigned long long>(object.epoch),object.events,
+                static_cast<unsigned long long>(object.effects),object.moved?1u:0u,static_cast<unsigned long long>(object.updates),
+                static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()));
+            Identity(message.data(),message.size(),"input",mover_,extra.data());return RecordDiagnostic("Play.Motion",message.data());
+        });if(!result)return result;
+    }
+    if(frames_<=4) {
+        auto target=world.Find<ContentValidationTimeTarget>(target_);if(!target)return target.result;
+        if(target.borrow)return target.borrow.Use([&](ContentValidationTimeTarget& object) {
+            auto local=Math::Transform::identity();auto read=object.GetTransform(local);if(!read)return read;
+            std::array<char,160> extra{};std::array<char,384> message{};
+            (void)std::snprintf(extra.data(),extra.size(),"updates=%llu;x=%.5f;y=%.5f;z=%.5f",static_cast<unsigned long long>(object.updates),
+                static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()));
+            Identity(message.data(),message.size(),"time",target_,extra.data());return RecordDiagnostic("Play.Motion",message.data());
+        });
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ContentValidationPlayGame::OnLevelClosing(PlayEndReason) {
+    // Gameplay borrows retained by this ordinary manager expire at close; no
+    // object pointer or engine service is retained across a replacement.
+    return RecordDiagnostic("Play.Manager","project=ContentValidation;result=Closing");
+}
+Core::Owned<PlayGame> CreateContentValidationPlayGame(){return std::make_unique<ContentValidationPlayGame>();}
+}

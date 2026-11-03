@@ -3,6 +3,8 @@ param(
     [string]$RepositoryRoot,
     [ValidateSet('Windows','Android')][string]$Platform='Windows',
     [ValidateSet('Debug','Release','Automation')][string]$Configuration='Debug',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
     [string]$CompilerDependencyFile,
     [switch]$RequireCompilerEvidence,
     [switch]$RunFixtureTests
@@ -15,7 +17,7 @@ if ($RunFixtureTests) {
     & (Join-Path $PSScriptRoot 'fixtures/module-dependencies/run-fixtures.ps1')
     if (-not $?) { throw '[Dependencies.Fixtures] failed.' }
 }
-$graph=& (Join-Path $toolRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform
+$graph=& (Join-Path $toolRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform -CompositionProfile $CompositionProfile -Project $Project
 if ($graph.GraphProvenance.Kind -ne 'Catalog') { throw '[Dependencies.Schema] catalog required.' }
 $modules=@($graph.Modules)
 function Full([string]$Path) { [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $Path)) }
@@ -58,6 +60,19 @@ foreach ($module in $modules) {
 }
 $violations=[Collections.Generic.List[string]]::new()
 $includeCount=0
+function Is-VerificationTarget($Target) {
+    $Target.Name -in $graph.NativeSuites -or
+        ($Target.ValidationRole -eq 'DeviceProbe' -and $Target.Name -in $graph.NativeTools)
+}
+$testHeaders=@{}
+foreach($target in $graph.Projects){
+    foreach($header in @($target.TestHeaders|Where-Object {$_})){
+        $path=Full $header
+        if(-not (Is-VerificationTarget $target) -or $path -notmatch '[\\/]Tests[\\/].*\.h(pp)?$' -or
+            (Owner $path).Name -ne $target.Owner){throw '[Dependencies.TestHeader] owning verification target required.'}
+        $testHeaders[$path]=$true
+    }
+}
 foreach ($file in $scanFiles) {
     $owner=Owner $file.FullName
     $roots=@((Split-Path -Parent $file.FullName)) + $publicRoots + @(
@@ -67,7 +82,7 @@ foreach ($file in $scanFiles) {
     foreach($generatedRoot in $owner.GeneratedRoots){if(Test-Path -LiteralPath (Full $generatedRoot)){$roots+=@(Get-ChildItem -LiteralPath (Full $generatedRoot) -Directory|ForEach-Object FullName)}}
     # Private test support is accessible to its declared compiling test target,
     # never inferred from an arbitrary directory named Tests.
-    $consumers=@($graph.Projects | Where-Object { @($_.Sources | ForEach-Object { Full $_ }) -contains $file.FullName })
+    $consumers=@($graph.Projects | Where-Object { @((@($_.Sources)+@($_.TestHeaders)) | Where-Object {$_} | ForEach-Object { Full $_ }) -contains $file.FullName })
     foreach ($consumer in $consumers) { $roots+=@($consumer.Includes | ForEach-Object { Full $_ }) }
     $text=[IO.File]::ReadAllText($file.FullName)
     # Strip comments but keep newlines/quoted strings, so commented includes
@@ -101,12 +116,14 @@ foreach ($file in $scanFiles) {
             $violations.Add("[Dependencies.Include] include escapes repository: $resolved"); continue
         }
         $destination=Owner $resolved
+        if($testHeaders.ContainsKey($resolved) -and
+            (-not $consumers.Count -or @($consumers|Where-Object {-not (Is-VerificationTarget $_)}).Count)){
+            $violations.Add("[Dependencies.TestHeader] non-verification consumer includes test-only header: $resolved")
+        }
         if ($destination.Name -eq $owner.Name) { continue }
         $owningTest=$file.FullName -match '[\\/]Tests[\\/]' -and
-            $destination.Name -eq 'TestSupport' -and @($consumers | Where-Object {
-                $_.Name -in $graph.NativeSuites -or
-                ($_.ValidationRole -eq 'DeviceProbe' -and $_.Name -in $graph.NativeTools)
-            }).Count
+            $destination.Name -eq 'TestSupport' -and $consumers.Count -gt 0 -and
+            @($consumers | Where-Object {-not (Is-VerificationTarget $_)}).Count -eq 0
         if ($owningTest) { continue }
         $public=@($destination.PublicRoots | Where-Object { Under $resolved (Full $_) }).Count -gt 0
         $allowed=@($owner.PublicDependencies)+@($owner.PrivateDependencies)

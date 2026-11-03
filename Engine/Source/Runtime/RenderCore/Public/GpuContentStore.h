@@ -2,6 +2,7 @@
 #include "RenderContent.h"
 #include "AssetSessionService.h"
 #include "IGraphicsDevice.h"
+#include "RenderContentObservation.h"
 #include <memory>
 namespace JetEngine::RenderCore {
 enum class GpuResidency:std::uint8_t{Loading,Resident};
@@ -24,8 +25,12 @@ public:
     Core::RuntimeResult InitializeLifetime(Asset::AssetSessionService&);
     std::uint64_t DeviceEpoch()const noexcept;
     Core::RuntimeResult Ensure(RenderContent,Asset::AssetAccess,GpuContentView&);
+    // Owner-thread read of normal Ensure progress only; admits no IO/uploads.
+    Core::RuntimeResult Observe(RenderContent,RenderResidencyObservation&)const;
     void Close()noexcept;
     std::size_t MetadataBytes()const noexcept;
-private:struct Impl;std::unique_ptr<Impl> impl_;
+private:
+    Core::RuntimeResult EnsureInternal(RenderContent,Asset::AssetAccess,GpuContentView&);
+    struct Impl;std::unique_ptr<Impl> impl_;
 };
 }

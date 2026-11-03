@@ -4,6 +4,7 @@ def jetEngineStaging = project.findProperty('JETENGINE_STAGING_ROOT')
 def jetEngineCMakeFile = project.findProperty('JETENGINE_CMAKE_FILE')
 def jetEngineRepository = project.findProperty('JETENGINE_REPOSITORY_ROOT')
 def jetEngineProject = project.findProperty('JETENGINE_SELECTED_PROJECT') ?: 'Sandbox'
+def jetEngineProfile = project.findProperty('JETENGINE_COMPOSITION_PROFILE') ?: 'Legacy'
 def jetEngineNativeBuild = project.findProperty('JETENGINE_NATIVE_BUILD_ROOT')
 if (jetEngineStaging == null || jetEngineStaging.trim().isEmpty()) {
     throw new GradleException('JETENGINE_STAGING_ROOT must identify generated Android staging.')
@@ -107,7 +108,7 @@ def jetEngineCompileShaders = tasks.register('jetEngineCompileShaders', Exec) {
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/CompileAndroidShaders.ps1",
-        '-RepositoryRoot', jetEngineRepository, '-Project', jetEngineProject
+        '-RepositoryRoot', jetEngineRepository, '-Project', jetEngineProject, '-CompositionProfile', jetEngineProfile
 }
 def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
     dependsOn jetEngineCompileShaders
@@ -115,6 +116,6 @@ def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/StageAndroidRuntime.ps1",
-        '-RepositoryRoot', jetEngineRepository, '-AssetsOnly'
+        '-RepositoryRoot', jetEngineRepository, '-CompositionProfile', jetEngineProfile, '-AssetsOnly'
 }
 tasks.named('preBuild').configure { dependsOn jetEngineStageRuntime }

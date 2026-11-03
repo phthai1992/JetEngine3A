@@ -27,6 +27,16 @@ class ObjectTable;
 namespace JetEngine::EngineRuntime {
 
 class EngineRuntime;
+class IGameDiagnosticSink;
+class IGameVisualStatus;
+
+enum class WorldCloseReason { Replaced, SessionEnded, StartupFailed };
+struct GameCleanupResult final {
+    Core::RuntimeResult result = Core::RuntimeResult::Success();
+    // False retains backing ownership. A failure with true still releases
+    // safely and must remain observable to the caller.
+    bool releaseReady = true;
+};
 
 // Restricted session object access and the explicit class registry. Values are
 // session-bound borrows; clients cannot recover store control or apply releases.
@@ -62,6 +72,10 @@ struct GameInstanceContext final {
     Asset::ProjectContentLoader* content=nullptr;
     const Asset::ProjectContentDesc* startupContent=nullptr;
     Asset::AssetAccess assets{};
+    // Read-only context values; sinks are session borrows and never owned.
+    std::uint64_t objectDomain = 0;
+    IGameDiagnosticSink* diagnostics = nullptr;
+    IGameVisualStatus* visualStatus = nullptr;
 };
 
 // Narrow, graphics-free seat for game-authored diagnostic events. A game owns
@@ -150,7 +164,21 @@ public:
     // Once per World, after end-play and before destruction. Must be
     // idempotent and safe after a partial open. `world` is borrowed for this
     // callback only.
-    virtual void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept = 0;
+    virtual void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept {}
+
+    // After native BeginPlay/settlement, before publication. World is a
+    // callback borrow. Failure takes checked startup rollback.
+    [[nodiscard]] virtual Core::RuntimeResult OnWorldReady(World::World&) {
+        return Core::RuntimeResult::Success();
+    }
+    // Close capability expires on return. An exception cannot certify safety.
+    // Defaults delegate legacy hooks exactly once; managed adapters latch their
+    // own author attempts and retry only unfinished internal cleanup.
+    [[nodiscard]] virtual GameCleanupResult OnWorldClosingChecked(
+        World::World& world, ObjectRuntime::ObjectCloseAccess access, WorldCloseReason) {
+        OnWorldClosing(world, access);
+        return {};
+    }
 
     // Optional game-global update, after the World tick. Runs even when no
     // World is playing. The default implementation does nothing.
@@ -167,7 +195,11 @@ public:
 
     // Once, during final teardown, after the last World is destroyed. Must be
     // idempotent.
-    virtual void OnShutdown() noexcept = 0;
+    virtual void OnShutdown() noexcept {}
+    [[nodiscard]] virtual GameCleanupResult OnShutdownChecked() {
+        OnShutdown();
+        return {};
+    }
 
 protected:
     IGameInstance() = default;

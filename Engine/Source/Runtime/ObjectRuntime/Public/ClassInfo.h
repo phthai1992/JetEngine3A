@@ -62,6 +62,7 @@ static_assert(sizeof(ClassInfo) == 3 * sizeof(void*) + sizeof(std::size_t),
 #define JET_OBJECT_BODY(ThisClass, ParentClass)                                                   \
 public:                                                                                           \
     using Super = ParentClass;                                                                    \
+    using JetDeclaredClass = ThisClass;                                                           \
     static const ::JetEngine::ObjectRuntime::ClassInfo& StaticClass() noexcept;                   \
     [[nodiscard]] const ::JetEngine::ObjectRuntime::ClassInfo& GetClass() const noexcept override \
     {                                                                                             \

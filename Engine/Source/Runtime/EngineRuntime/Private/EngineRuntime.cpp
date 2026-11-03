@@ -9,6 +9,8 @@
 #include "SceneRenderer.h"
 #include "ViewMatrices.h"
 #include "WorldContext.h"
+#include "GameContentStatus.h"
+#include <thread>
 #include "FramePacketPool.h"
 #include "BoundedWorkExecutor.h"
 
@@ -88,25 +90,45 @@ public:
         // allocates to build the snapshot (research R6).
         renderScene_.items.reserve(RenderCore::kMaxItems);
 
-        if (!factory_) {
+        if ((!factory_ && !source_) || (factory_ && source_)) {
             return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
-                "No game instance factory was supplied."));
+                "Exactly one game factory or application source is required."));
         }
-        gameInstance_ = factory_();
-        if (!gameInstance_) {
+        GameInstancePtr provisional;
+        try {
+            result = source_ ? source_->Create(provisional) : Core::RuntimeResult::Success();
+            if (!source_) provisional = factory_();
+        } catch (...) {
+            provisional.reset();
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(
+                Core::RuntimeResultCode::GameFailure, "GameInstance.Create", "Selected source or factory threw."));
+        }
+        if (!result) {
+            provisional.reset(); // discard even a failed source's invalid provisional output
+            return RollbackFailedInitialize(result);
+        }
+        if (!provisional) {
             return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::GameFailure, "GameInstance.Create",
                 "The selected game factory returned no instance."));
         }
+        gameInstance_ = std::move(provisional);
 
         Record("Game.Init");
-        result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_)});
+        try {
+            result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
+        } catch (...) {
+            result = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Game.Init", "Game initialization threw.");
+        }
         if (!result) { return RollbackFailedInitialize(result); }
         gameInitialized_ = true;
         sessionState_ = SessionState::Initialized;
 
-        World::WorldDesc startupWorld = gameInstance_->StartupWorld();
+        World::WorldDesc startupWorld;
+        try { startupWorld = gameInstance_->StartupWorld(); }
+        catch (...) { return RollbackFailedInitialize(Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::GameFailure, "StartupWorld", "Startup descriptor callback threw.")); }
         if (!startupWorld.IsUsable()) {
             return RollbackFailedInitialize(Core::RuntimeResult::Failure(
                 Core::RuntimeResultCode::InvalidArgument, "StartupWorld",
@@ -124,6 +146,7 @@ public:
 
         if(worldContext_.CurrentWorld())Record("World.Open",Core::DiagnosticOutcome::Success,nullptr,true);
         sessionState_ = SessionState::Running;
+        publicationAllowed_ = true;
         Record("Initialize.Complete");
         return Core::RuntimeResult::Success();
     }
@@ -170,6 +193,7 @@ public:
         if (auto result = ValidateOperation(LifecycleOperation::Tick, "Tick"); !result) {
             return result;
         }
+        if (worldContext_.HasRetainedWorld()) return Invalid("Tick", "release-ready World cleanup");
         if (!std::isfinite(realDeltaSeconds) || realDeltaSeconds < 0.0) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Tick",
                                                 "Delta time must be finite and non-negative.");
@@ -223,7 +247,11 @@ public:
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
                                              : Core::DiagnosticOutcome::Failure,
                transition ? nullptr : transition.Message().c_str());
-        if (!transition) { ClearPhase(); return transition; }
+        if (!transition) {
+            publicationAllowed_ = false;
+            RememberCleanupFailure(worldContext_.LastCleanupFailure());
+            ClearPhase(); return transition;
+        }
         if(changingWorld && worldContext_.CurrentWorld())Record("World.Open",Core::DiagnosticOutcome::Success,nullptr,true);
 
         Application::FrameTime time{};
@@ -247,7 +275,10 @@ public:
             time, committedInput_, worldContext_.CurrentWorld(), &gameDiagnosticSink_,worldContext_.CurrentWorld()?worldContext_.Assets():assets_->Access(sessionAssets_)});
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
-        if (!gameResult) { ClearPhase(); return gameResult; }
+        if (!gameResult) { publicationAllowed_ = false; ClearPhase(); return gameResult; }
+        if(sessionState_!=SessionState::Running||worldContext_.HasRetainedWorld()){
+            publicationAllowed_=false;ClearPhase();return Invalid("Tick","a running session with release-ready ownership");
+        }
         ++tickIndex_;
 
         EnterPhase(FramePhase::DeferredRelease);
@@ -270,11 +301,16 @@ public:
             Record("World.TransformSettle");
         }
         ClearPhase();
+        publicationAllowed_ = true;
         return Core::RuntimeResult::Success();
     }
 
     Core::RuntimeResult RenderFrame() {
         if (auto result = ValidateThread("RenderFrame"); !result) { return result; }
+        if (!publicationAllowed_ || worldContext_.HasRetainedWorld()) {
+            Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped, "Gameplay publication is unavailable.");
+            return Core::RuntimeResult::Success();
+        }
         if (!IsTransitionAllowed(LifecycleOperation::RenderFrame, sessionState_, surfaceState_) ||
             !surface_.IsUsable()) {
             EnterPhase(FramePhase::Present);
@@ -346,7 +382,7 @@ public:
 
         framePackets_.CollectReturned();
         std::shared_ptr<RenderCore::GpuContentStore> resourcePins;
-        auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins);
+        auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins,frameIndex_);
         if(!pinResult){graphics_.DiscardFrame(frame);ClearPhase();return pinResult;}
         if (!framePackets_.Publish(renderScene_,sessionGeneration_,
                 worldContext_.CurrentWorld()?worldContext_.CurrentWorld()->Generation():0,frameIndex_,std::move(resourcePins),surfaceGeneration_)) {
@@ -391,6 +427,7 @@ public:
 
     Core::RuntimeResult BeginShutdown() {
         if (auto result = ValidateThread("BeginShutdown"); !result) { return result; }
+        shutdownBeginReady_ = false;
         if (!IsTransitionAllowed(LifecycleOperation::BeginShutdown, sessionState_, surfaceState_)) {
             // Only Terminated is disallowed; already-terminated shutdown is a
             // safe idempotent no-op, not a failure.
@@ -398,6 +435,7 @@ public:
         }
         if(!framePackets_.Drain())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);
         sessionState_ = SessionState::ShuttingDown;
+        publicationAllowed_ = false;
         objectTable_.Control().BeginShutdown();
         if(assets_)(void)assets_->BeginShutdown();
         Record("BeginShutdown");
@@ -409,10 +447,13 @@ public:
             if (!result) { return result; }
         }
         if (gameInitialized_ && gameInstance_) {
-            CloseWorldOutsideTheFrame();
+            auto closed = CloseWorldOutsideTheFrame();
+            RememberCleanupFailure(worldContext_.LastCleanupFailure());
+            if (!closed.releaseReady) return closed.result;
             Record("World.Closed");
         }
-        return result;
+        shutdownBeginReady_ = true;
+        return shutdownFailure_;
     }
 
     Core::RuntimeResult UnloadRenderSurface(Application::ReloadReason reason) {
@@ -442,19 +483,22 @@ public:
 
     Core::RuntimeResult FinalizeShutdown() {
         if (auto result = ValidateThread("FinalizeShutdown"); !result) { return result; }
-        if (sessionState_ == SessionState::Terminated) { return Core::RuntimeResult::Success(); }
+        if (sessionState_ == SessionState::Terminated) { return shutdownFailure_; }
 
         Core::RuntimeResult firstFailure = BeginShutdown();
         // A failed wait establishes no completion. Keep resources intact for
         // retry, including the renderer's persistent buffers.
-        if (!firstFailure) { return firstFailure; }
+        if (!shutdownBeginReady_) return firstFailure;
         if (surfaceState_ == SurfaceState::Loaded) {
             auto unload = UnloadRenderSurface(Application::ReloadReason::Shutdown);
             if (!unload) { return unload; }
         }
-        if (gameInitialized_ && gameInstance_) {
+        if (gameInitialized_ && gameInstance_ && !gameShutdownReady_) {
             Record("Game.Shutdown");
-            gameInstance_->OnShutdown();
+            auto cleanup = ShutdownGameChecked();
+            RememberCleanupFailure(cleanup.result);
+            if (!cleanup.releaseReady) return cleanup.result ? Invalid("Game.Shutdown", "release-ready session cleanup") : cleanup.result;
+            gameShutdownReady_ = true;
         }
         gameInstance_.reset();
         gameInitialized_ = false;
@@ -473,7 +517,7 @@ public:
         }
         sessionState_ = SessionState::Terminated;
         Record("FinalizeShutdown");
-        return firstFailure;
+        return shutdownFailure_;
     }
 
     Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc) {
@@ -512,9 +556,9 @@ public:
         return committedInput_;
     }
 
-    [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running; }
+    [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running && !worldContext_.HasRetainedWorld(); }
     [[nodiscard]] bool CanRender() const noexcept {
-        return CanTick() && surfaceState_ == SurfaceState::Loaded;
+        return CanTick() && publicationAllowed_ && surfaceState_ == SurfaceState::Loaded;
     }
 
     [[nodiscard]] RuntimeSessionGeneration SessionGeneration() const noexcept {
@@ -558,11 +602,56 @@ public:
     private:
         Impl& impl_;
     };
+    class GameVisualSink final : public IGameVisualStatus {
+    public:
+        explicit GameVisualSink(Impl& impl):impl_(impl){}
+        Core::RuntimeResult Query(const GameVisualQuery& query,GameVisualObservation& out)override{return impl_.QueryVisual(query,out);}
+    private:Impl& impl_;
+    };
 
     void SetOwner(EngineRuntime* owner) noexcept { owner_ = owner; }
+    void SetSource(IGameInstanceSource& source) noexcept { source_ = &source; }
 
 private:
     [[nodiscard]] EngineRuntime* Owner() const noexcept { return owner_; }
+    Core::RuntimeResult QueryVisual(const GameVisualQuery& query,GameVisualObservation& output){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Game.VisualQuery","Owner thread required.");
+        const auto* world=worldContext_.PopulationWorld();
+        if(worldContext_.HasRetainedWorld())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Game.VisualQuery","World is closing.");
+        const auto scope=worldContext_.AssetScope();
+        if(!world||query.sessionGeneration!=sessionGeneration_||query.world!=world->Id()||query.worldGeneration!=world->Generation()||
+           !query.sceneScope.IsValid()||query.sceneScope.domain!=scope.domain||query.sceneScope.index!=scope.index||query.sceneScope.generation!=scope.generation||
+           !query.mesh.IsValid()||!query.material.IsValid())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Game.VisualQuery","Query does not match the current population scope.");
+        GameVisualObservation observed;observed.sessionGeneration=sessionGeneration_;observed.world=query.world;
+        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=graphics_.DeviceEpoch();
+        if(surfaceState_==SurfaceState::Loaded&&sceneRendererLoaded_){
+            RenderCore::RenderContentObservation lower;
+            auto result=sceneRenderer_.QueryContent({scope,{query.mesh,query.material}},lower);if(!result)return result;
+            switch(lower.state){
+            case RenderCore::RenderContentState::NotRequested:observed.state=GameVisualState::NotRequested;break;
+            case RenderCore::RenderContentState::Loading:observed.state=GameVisualState::Loading;break;
+            case RenderCore::RenderContentState::Ready:observed.state=GameVisualState::Ready;break;
+            case RenderCore::RenderContentState::Failed:observed.state=GameVisualState::Failed;break;
+            case RenderCore::RenderContentState::Unavailable:observed.state=GameVisualState::Unavailable;break;
+            }
+            observed.code=lower.code;observed.stage=static_cast<std::uint32_t>(lower.stage);observed.frame=lower.frame;
+            observed.deviceEpoch=lower.deviceEpoch;observed.surfaceGeneration=lower.surfaceGeneration;
+        }
+        output=observed;return Core::RuntimeResult::Success();
+    }
+
+    void RememberCleanupFailure(const Core::RuntimeResult& failure) {
+        if (failure) return;
+        Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
+        if (shutdownFailure_) shutdownFailure_ = Core::RuntimeResult::Failure(failure.Code(),
+            failure.Stage().substr(0,48), failure.Message().substr(0,192), failure.Severity());
+    }
+
+    GameCleanupResult ShutdownGameChecked() {
+        try { return gameInstance_->OnShutdownChecked(); }
+        catch (...) { return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+            "Game.Shutdown", "Checked shutdown threw; release safety is unknown."), false}; }
+    }
 
     Core::RuntimeResult ValidateThread(const char* stage) const {
 #if JETENGINE_ENABLE_THREAD_VALIDATION
@@ -617,16 +706,36 @@ private:
     // surface can be loaded yet during Initialize).
     Core::RuntimeResult RollbackFailedInitialize(const Core::RuntimeResult& failure) {
         Record(failure.Stage().c_str(), Core::DiagnosticOutcome::Failure, failure.Message().c_str());
+        publicationAllowed_ = false;
         if(assets_)(void)assets_->BeginShutdown();
         if (gameInitialized_ && gameInstance_) {
             // The world close is a no-op if the startup World never opened --
             // but the flush inside is not. A transition that failed while
             // populating has already given the game OnWorldClosing, and what it
             // recorded there has no later frame to be applied in.
-            CloseWorldOutsideTheFrame();
+            if (worldContext_.HasRetainedWorld()) {
+                sessionState_ = SessionState::ShuttingDown;
+                RememberCleanupFailure(failure);
+                RememberCleanupFailure(worldContext_.LastCleanupFailure());
+                return failure;
+            }
+            auto closed = CloseWorldOutsideTheFrame(WorldCloseReason::StartupFailed);
+            if (!closed.releaseReady) {
+                sessionState_ = SessionState::ShuttingDown;
+                RememberCleanupFailure(failure);
+                RememberCleanupFailure(worldContext_.LastCleanupFailure());
+                return failure;
+            }
+            if (!closed.result) Record(closed.result.Stage().c_str(), Core::DiagnosticOutcome::Failure, closed.result.Message().c_str());
             Record("Game.Shutdown");
             auto closeScope = objectTable_.Control().OpenCloseScope();
-            gameInstance_->OnShutdown();
+            auto shutdown = ShutdownGameChecked();
+            if (!shutdown.releaseReady) {
+                sessionState_ = SessionState::ShuttingDown;
+                RememberCleanupFailure(failure); RememberCleanupFailure(shutdown.result);
+                return failure;
+            }
+            if (!shutdown.result) Record(shutdown.result.Stage().c_str(), Core::DiagnosticOutcome::Failure, shutdown.result.Message().c_str());
         }
         {
             auto cleanupScope = objectTable_.Control().OpenApplyScope();
@@ -642,6 +751,8 @@ private:
             graphicsInitialized_ = false;
         }
         sessionState_ = SessionState::Constructed;
+        gameShutdownReady_ = false;
+        shutdownFailure_ = Core::RuntimeResult::Success();
         return failure;
     }
 
@@ -679,9 +790,10 @@ private:
     // that frame, by which point the old World is already gone. An object's
     // destructor must not reach into the World it was associated with in either
     // case, and this path introduces no new obligation.
-    void CloseWorldOutsideTheFrame() {
-        worldContext_.CloseCurrentWorld(*gameInstance_, objectTable_.Control());
-        (void)objectTable_.Control().FlushPendingDestroy();
+    GameCleanupResult CloseWorldOutsideTheFrame(WorldCloseReason reason = WorldCloseReason::SessionEnded) {
+        auto closed = worldContext_.CloseCurrentWorld(*gameInstance_, objectTable_.Control(), reason);
+        if (closed.releaseReady) (void)objectTable_.Control().FlushPendingDestroy();
+        return closed;
     }
 
     // The single source of truth for "what phase is actually executing right
@@ -733,6 +845,11 @@ private:
     }
     GraphicsRHI::IGraphicsDevice& graphics_;
     GameInstanceFactory factory_ = nullptr;
+    IGameInstanceSource* source_ = nullptr; // application borrow; outlives Impl
+    Core::RuntimeResult shutdownFailure_ = Core::RuntimeResult::Success();
+    bool gameShutdownReady_ = false;
+    bool shutdownBeginReady_ = false;
+    bool publicationAllowed_ = false;
     // Declared before the play session and before the World slot, so teardown
     // destroys them in the reverse order: the World and its entities first,
     // then the play session, and the table and registry last.
@@ -787,6 +904,8 @@ private:
     SurfaceState surfaceState_ = SurfaceState::None;
     RuntimeFailureInjection failureInjection_{};
     GameDiagnosticSink gameDiagnosticSink_{*this};
+    GameVisualSink gameVisualSink_{*this};
+    const std::thread::id visualThread_=std::this_thread::get_id();
     EngineRuntime* owner_ = nullptr;
 #if JETENGINE_ENABLE_THREAD_VALIDATION
     std::thread::id ownerThread_ = std::this_thread::get_id();
@@ -810,6 +929,16 @@ EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
     : impl_(std::make_unique<Impl>(graphicsDevice, gameFactory, sessionGeneration,
                                   failureInjection,bytes,content,contentLimits,observer,preparationWorkers)) {
     impl_->SetOwner(this);
+}
+
+EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
+    IGameInstanceSource& source, RuntimeSessionGeneration generation,
+    RuntimeFailureInjection injection, Asset::IAssetByteSource* bytes,
+    const Asset::ProjectContentDesc* content, Asset::ProjectContentLimits limits,
+    IGameDiagnosticSink* observer, std::uint32_t workers)
+    : EngineRuntime(graphicsDevice, GameInstanceFactory{}, generation, injection,
+                    bytes, content, limits, observer, workers) {
+    impl_->SetSource(source);
 }
 
 EngineRuntime::~EngineRuntime() {

@@ -32,12 +32,41 @@ spans five layers; being "in Engine" does not decide placement.
 
 | Module | Owns | May depend on | Must not own |
 |---|---|---|---|
-| `GameFramework` | Game instance, Actor/entity facade, components, GameMode, Controller/Pawn contracts, built on top of the Engine-owned `World` | Public Engine contracts, including `World`'s public contract | The `World` container or its lifecycle; backend-specific graphics or project gameplay |
+| `GameFramework` | Accepted ADR-0024 target: PlayObject five-hook lifetime, checked PlayWorld facade, PlayGame, explicit type catalog, application validation arena and private IGameInstance session adapter; implemented | Ordinary public Core/Application/ObjectRuntime/Asset contracts; private integration through public World/RenderCore/EngineRuntime contracts; separate Host source header | Native World ownership/sequencing, native registry apply authority, rendering/IO policy, backend-specific graphics, concrete project rules, general components/reflection/GC |
 | `SceneFramework` | Scene composition and scene serialization policy — what a level contains and how it persists | `GameFramework`, `Asset` public contracts | GPU resource creation; the transform hierarchy and render-scene extraction, which belong to the World Runtime layer per [09-runtime-layers.md](09-runtime-layers.md) |
 | `CharacterFramework` | Pawn/Character movement concepts and gameplay-facing collision | `GameFramework`, `PhysicsCore`, input contracts | A specific game's player behavior |
 | `ScriptingFramework` | Script component lifecycle and gameplay API exposure | `GameFramework`, approved scripting runtime boundary | Engine internals and raw backend types |
 
 The Framework modules beyond `GameFramework` are optional planning boundaries. They should only become build targets when implementation pressure justifies the split.
+
+### Accepted Feature011 owner allocation
+
+[ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md), accepted
+2026-11-02, extends the rows above with the following target responsibilities.
+Production implementation and native matrices are complete;
+[tasks](../../specs/011-playobject-lifecycle/tasks.md) track application/capture
+acceptance separately.
+
+- ObjectRuntime owns generic default-accept admission/request hooks and checked
+  initialized creation, retaining Core-only dependencies, one 16-byte ObjectId
+  and four-field ClassInfo. It delivers no gameplay lifecycle.
+- EngineRuntime owns IGameInstanceSource, post-BeginPlay readiness, checked
+  World/session cleanup disposition and graphics-free visual-status validation.
+  It retains unsafe candidates/closing ownership and gates native release.
+- GameFramework owns the application arena, copied checked views, logical
+  object lifetime, bounded dispatch and two-pass Stop/Release. The private
+  session adapter belongs here; concrete behavior and PlayGame specializations
+  belong to each project.
+- Launcher bootstrap owns the selected source across Init/Exit; Runtime borrows
+  it. No reference counting or global current-World provider is introduced.
+- RenderCore owns technical observation values; Renderer owns bounded
+  device/surface-qualified display feedback. Neither depends on EngineRuntime,
+  World or Framework. Existing resource caches/leases/fences retain ownership.
+
+PlayObjects is opt-in alongside Legacy in the same project modules and the one
+Launcher. Ordinary authoring headers do not require World/ObjectTable/RHI;
+Host integration is a separate surface. TestSupport may be consumed only by
+Framework-owned test targets, with no shipping test linkage.
 
 ### Core math dependency
 

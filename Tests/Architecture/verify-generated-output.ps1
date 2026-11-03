@@ -482,3 +482,40 @@ if ($foundationStatus.Count) {
 }
 
 Write-Host "Generated-output tracking and deterministic Android generation validation passed ($firstFingerprint)."
+
+# Profiles share authored content/toolchains, while all generated compositions,
+# native caches, package roots and stable artifacts are independently selected.
+foreach($platform in @('Windows','Android')){
+    foreach($project in @('Sandbox','ContentValidation')){
+        $graphs=@{}
+        foreach($profile in @('Legacy','PlayObjects')){
+            $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $platform -Project $project -CompositionProfile $profile
+            $graphs[$profile]=$graph
+            $selectionRoot=if($platform -eq 'Windows'){$graph.Paths.WindowsCompositionRoot}else{"$($graph.Paths.AndroidIntermediateRoot)/ProjectSelection"}
+            $selection=Join-Path $repoRoot "$selectionRoot/$project"
+            $hashes=@(1..2|ForEach-Object {
+                [void](& (Join-Path $repoRoot 'Scripts/Build/GenerateProjectComposition.ps1') -Platform $platform -Project $project -CompositionProfile $profile -OutputDirectory $selection)
+                (Get-FileHash (Join-Path $selection 'JetEngineProjectSelection.h')).Hash
+            })
+            if($hashes[0] -cne $hashes[1]){throw "Non-deterministic $platform/$project/$profile composition."}
+            $selectedText=Get-Content -Raw (Join-Path $selection 'JetEngineProjectSelection.h')
+            $descriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$project/Project.psd1")
+            $expected=if($profile -eq 'PlayObjects'){'return &'+$descriptor.ApplicationFactory+';'}else{'return '+$descriptor.Factory+'();'}
+            if(!$selectedText.Contains($expected) -or !$selectedText.Contains('return "'+$profile+'";')){throw 'Wrong selected source factory/profile.'}
+        }
+        foreach($key in $graphs.Legacy.Paths.Keys){if($graphs.Legacy.Paths[$key] -eq $graphs.PlayObjects.Paths[$key]){throw "Profile path collision: $key"}}
+        if($platform -eq 'Android'){
+            if($graphs.Legacy.Identity.ApplicationId -eq $graphs.PlayObjects.Identity.ApplicationId){throw 'Profile package ID collision.'}
+            foreach($suite in $graphs.Legacy.NativeSuites){
+                $key=($graphs.Legacy.Projects|Where-Object Name -eq $suite).StableOutputKey
+                foreach($configuration in @('Debug','Release')){
+                    if($graphs.Legacy.Outputs[$key][$configuration] -eq $graphs.PlayObjects.Outputs[$key][$configuration]){throw "StableOutputKey profile collision: $key"}
+                }
+            }
+        }
+        Write-Host "[PASS] composition profiles: $platform/$project deterministic, isolated and explicit"
+    }
+}
+$unknownRejected=$false
+try{& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows -CompositionProfile Unknown|Out-Null}catch{$unknownRejected=$true}
+if(!$unknownRejected){throw 'Unknown composition profile was accepted.'}

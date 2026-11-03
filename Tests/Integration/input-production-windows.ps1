@@ -91,6 +91,16 @@ foreach($drop in @($false,$true)){
         [void][InputProductionWindow]::PostMessage($window,0x200,[IntPtr]1,[IntPtr](230+200*65536))
         [void][InputProductionWindow]::PostMessage($window,0x202,[IntPtr]0,[IntPtr](230+200*65536))
         if(!$drop){
+            # Focus loss deliberately discards uncommitted native input. Wait
+            # for this gesture's real consumer effect before the separate
+            # interruption scenario; a fixed sleep can race a blocked frame.
+            $effectTimer=[Diagnostics.Stopwatch]::StartNew()
+            do{
+                $committed=Read-LiveLog $stdout
+                if($committed -match 'JetEngineInputConsumer sample=\d+;epoch=\d+;events=\d+;writes=[1-9][0-9]*;'){break}
+                Start-Sleep -Milliseconds 50
+            }while($effectTimer.Elapsed.TotalSeconds -lt 5)
+            if($committed -notmatch 'JetEngineInputConsumer sample=\d+;epoch=\d+;events=\d+;writes=[1-9][0-9]*;'){throw 'Actual gesture was not consumed before the focus-loss scenario.'}
             [InputProductionWindow]::ScanKey($false);Start-Sleep -Milliseconds 50
             $other=New-Object System.Windows.Forms.Form;$other.Text='Scoped focus test';$other.Show()
             [InputProductionWindow]::FocusTestWindow($other.Handle);Start-Sleep -Milliseconds 100

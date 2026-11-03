@@ -1,0 +1,203 @@
+#include "PlayGame.h"
+#include "PlayInput.h"
+#include "PlayWorldState.h"
+#include "PlaySessionAdapter.h"
+#include "PlayAdmission.h"
+#include "ViewMatrices.h"
+#include "EntityTransform.h"
+
+namespace JetEngine::GameFramework {
+Detail::PlayWorldState::PlayWorldState(PlayAccessArena& arena,const PlayLimits& limits)
+    :arena_(arena),limits_(limits),
+     records_(limits.maxObjects?new Record[limits.maxObjects]:nullptr),
+     order_(limits.maxObjects?new std::uint32_t[limits.maxObjects]:nullptr),
+     commands_(limits.maxCommands?new Command[limits.maxCommands]:nullptr),
+     types_(limits.maxTypes?new const ObjectRuntime::ClassInfo*[limits.maxTypes]{}:nullptr) {
+    metadataBytes_=sizeof(*this)+ArrayBytes(limits);
+}
+std::size_t Detail::PlayWorldState::ArrayBytes(const PlayLimits& limits)noexcept{
+    return limits.maxObjects*(sizeof(Record)+sizeof(std::uint32_t))+
+        limits.maxCommands*sizeof(Command)+limits.maxTypes*sizeof(const ObjectRuntime::ClassInfo*);
+}
+namespace {
+Detail::PlayWorldState* Resolve(const Detail::AccessKey& key,Detail::Operation op,Core::RuntimeResult& result){
+    if(!key.arena){result=Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);return nullptr;}
+    Detail::ScopeSlot* slot=nullptr;auto code=key.arena->CheckCode(key,op,&slot);
+    if(code!=Core::RuntimeResultCode::Success){result=Detail::PlayAccessArena::Result(code);return nullptr;}
+    if(!slot->provider){result=Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);return nullptr;}
+    return slot->provider;
+}
+}
+JET_OBJECT_IMPL_NO_FACTORY(PlayObject,ObjectRuntime::Object)
+PlayWorld PlayObject::GetWorld() const noexcept { return owner_?owner_->ActorView(*this):PlayWorld{}; }
+PlayRequestResult PlayObject::RequestDestroy() {
+    if(owner_&&!owner_->OnOwnerThread())return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation)};
+    if(ending_!=PlayEndReason::None)return {Core::RuntimeResult::Success(),PlayRequestDisposition::AlreadyEnding};
+    return owner_?owner_->RequestSelf(*this):PlayRequestResult{Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition)};
+}
+Core::RuntimeResult PlayObject::SetUpdateEnabled(bool value) { return owner_?owner_->SetUpdate(*this,value):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+Core::RuntimeResult PlayObject::SetVisible(bool value) { return owner_?owner_->SetVisibility(*this,value):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+Core::RuntimeResult PlayObject::GetTransform(Math::Transform& out) const {
+    if(owner_)return owner_->ReadTransform(*this,out);
+    out=finalTransform_;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayObject::SetTransform(const Math::Transform& value) {
+    return owner_?owner_->WriteTransform(*this,value):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+}
+Core::RuntimeResult PlayObject::SetVisual(PlayVisual visual) { return owner_?owner_->SelectVisual(*this,visual):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+Core::RuntimeResult PlayObject::ClearVisual() { return SetVisual({}); }
+Core::RuntimeResult PlayObject::GetVisualStatus(PlayVisualStatus& out) const { if(owner_)return owner_->ReadVisualStatus(*this,out);out=finalVisual_;return Core::RuntimeResult::Success(); }
+PlayInputView PlayObject::Input() const noexcept { return owner_?owner_->InputView(*this):PlayInputView{}; }
+bool PlayWorld::IsOpen() const noexcept { return key_.arena&&key_.arena->IsOpen(key_); }
+PlayCreateResult PlayWorld::CreateErased(const ObjectRuntime::ClassInfo& info,std::size_t size,const PlaySpawnDesc& desc,Factory factory,void* state) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Create,result);
+    return world?world->Create(info,size,desc,factory,state):PlayCreateResult{result};
+}
+PlayCreateResult PlayWorld::CreateByName(std::string_view name,const PlaySpawnDesc& desc) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Create,result);
+    return world?world->CreateNamed(name,desc):PlayCreateResult{result};
+}
+PlayInspectResult PlayWorld::Inspect(PlayObjectRef ref) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Inspect,result);
+    return world?world->Inspect(ref):PlayInspectResult{result};
+}
+PlayInspectResult PlayWorld::FindErased(PlayObjectRef ref,const ObjectRuntime::ClassInfo& requested,Detail::PlayBorrowAccess& access) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Find,result);
+    return world?world->Find(ref,requested,access):PlayInspectResult{result};
+}
+PlayRequestResult PlayWorld::RequestDestroy(PlayObjectRef ref) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Destroy,result);
+    return world?world->RequestDestroy(ref):PlayRequestResult{result};
+}
+Core::RuntimeResult PlayWorld::StartupVisual(PlayVisual& out) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Inspect,result);return world?world->StartupVisual(out):result;
+}
+Core::RuntimeResult PlayWorld::SetViewpoint(PlayViewpoint value) const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Mutate,result);return world?world->SelectViewpoint(value):result;
+}
+Core::RuntimeResult PlayWorld::ClearViewpoint() const {
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Mutate,result);return world?world->ClearViewpoint():result;
+}
+Core::RuntimeResult PlayInputView::ReadSnapshot(Application::InputSnapshot& out) const {
+    if(!key_.arena)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    Detail::ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Detail::Operation::Input,&slot);
+    if(code!=Core::RuntimeResultCode::Success)return Detail::PlayAccessArena::Result(code);
+    if(!slot->input)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    out=*slot->input;return Core::RuntimeResult::Success();
+}
+Detail::PlayBorrowAccess::PlayBorrowAccess(PlayBorrowAccess&& other)noexcept{*this=std::move(other);}
+Detail::PlayBorrowAccess& Detail::PlayBorrowAccess::operator=(PlayBorrowAccess&& other)noexcept{
+    if(this!=&other){key_=other.key_;object_=other.object_;requested_=other.requested_;other.key_={};other.object_={};other.requested_=nullptr;}return *this;
+}
+Core::RuntimeResult Detail::PlayBorrowAccess::UseErased(Visitor visitor,void* state) const {
+    if(!key_.arena||!visitor||!requested_||!object_.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Borrow");
+    ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Operation::Borrow,&slot);
+    if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code,"Play.Borrow");
+    if(!slot->provider)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Borrow");
+    return slot->provider->Visit(object_,*requested_,visitor,state);
+}
+Core::RuntimeResult PlayTypeRegistry::RegisterErased(const ObjectRuntime::ClassInfo& info) {
+    if(!key_.arena)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    Detail::ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Detail::Operation::Register,&slot);
+    if(code!=Core::RuntimeResultCode::Success)return Detail::PlayAccessArena::Result(code);
+    return slot->session->RegisterType(info);
+}
+PlayWorld PlayGame::GetWorld() const noexcept { return owner_?owner_->IssuedWorld():PlayWorld{}; }
+Core::RuntimeResult PlayGame::RequestLevel(PlayLevelDesc level) { return owner_?owner_->RequestLevel(std::move(level)):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+Core::RuntimeResult PlayGame::RecordDiagnostic(const char* stage,const char* message) { return owner_?owner_->Diagnostic(stage,message):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+
+PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object)const noexcept{
+    if(!arena_.OnOwnerThread()||object.record_>=limits_.maxObjects)return {};
+    const auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return {};
+    return IssuedView();
+}
+bool Detail::PlayWorldState::SameScope(PlayObjectRef ref)const noexcept{
+    return ref.IsValid()&&ref.Object().domain==key_.domain&&ref.WorldId()==key_.world&&ref.WorldGeneration()==key_.worldGeneration;
+}
+Detail::Record* Detail::PlayWorldState::Locate(PlayObjectRef ref)const noexcept{
+    // Exact full identity before any live-type inspection. A reused native slot
+    // is never substituted for a stale reference.
+    for(std::uint32_t i=0;i<orderCount_;++i){
+        auto& record=records_[order_[i]];
+        if(record.occupied&&record.id==ref.Object())return objects_->Resolve(record.id)?&record:nullptr;
+    }
+    return nullptr;
+}
+PlayInspectResult Detail::PlayWorldState::Inspect(PlayObjectRef ref,const ObjectRuntime::ClassInfo* requested)const{
+    if(!SameScope(ref))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Inspect")};
+    auto* record=Locate(ref);
+    if(!record)return {Core::RuntimeResult::Success(),ref,PlayReferenceState::Expired};
+    if(requested&&!ObjectRuntime::ClassDescendsFrom(record->type,*requested))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Find")};
+    const auto state=record->phase==RecordPhase::Ready?PlayReferenceState::Ready:
+        (record->phase==RecordPhase::Ending||record->phase==RecordPhase::Retiring)?PlayReferenceState::Ending:PlayReferenceState::Pending;
+    return {Core::RuntimeResult::Success(),ref,state};
+}
+PlayInspectResult Detail::PlayWorldState::Find(PlayObjectRef ref,const ObjectRuntime::ClassInfo& requested,PlayBorrowAccess& access){
+    auto result=Inspect(ref,&requested);if(!result||result.state!=PlayReferenceState::Ready)return result;
+    auto* slot=arena_.OwnedSlot(key_);access.key_=key_;access.key_.epoch=slot->epoch;access.object_=ref;access.requested_=&requested;
+    return result;
+}
+Core::RuntimeResult Detail::PlayWorldState::Visit(PlayObjectRef ref,const ObjectRuntime::ClassInfo& requested,
+    Core::RuntimeResult (*visitor)(ObjectRuntime::Object&,void*),void* state){
+    auto inspected=Inspect(ref,&requested);if(!inspected)return inspected.result;
+    if(inspected.state!=PlayReferenceState::Ready)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Borrow");
+    auto* record=Locate(ref);
+    if(!record||!record->object||objects_->Resolve(record->id)!=static_cast<ObjectRuntime::Object*>(record->object))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Borrow");
+    StageOverride scope(arena_,key_,Stage::Visitor);
+    return visitor(*record->object,state); // call-only reference; outer hook owns the cleanup boundary
+}
+Core::RuntimeResult Detail::PlayWorldState::ReadTransform(const PlayObject& object,Math::Transform& out)const{
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    auto code=arena_.CheckCode(key_,Operation::OwnRead);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    const auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    out=record.transform;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult Detail::PlayWorldState::WriteTransform(PlayObject& object,const Math::Transform& local){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    auto code=arena_.CheckCode(key_,Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    if(record.phase==RecordPhase::Ending||record.phase==RecordPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    if(!PlayAdmission::ValidPlacement(local))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Transform");
+    if(viewpoint_.object==Reference(record)){
+        auto view=Math::Mat4::identity();auto inverse=RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(local),view);
+        if(!inverse)return inverse;
+    }
+    if(record.entity.IsValid()&&!native_->SetLocalTransform(record.entity,local))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Transform");
+    record.transform=local;object.finalTransform_=local;return Core::RuntimeResult::Success();
+}
+PlayInputView Detail::PlayWorldState::InputView(const PlayObject& object)const noexcept{
+    PlayInputView view;
+    if(!arena_.OnOwnerThread()||object.record_>=limits_.maxObjects)return view;
+    const auto& record=records_[object.record_];if(!record.occupied||record.object!=&object||record.id!=object.Id())return view;
+    auto* slot=arena_.OwnedSlot(key_);if(!slot)return view;
+    auto key=key_;key.epoch=slot->epoch;
+    if(arena_.CheckCode(key,Operation::Input)==Core::RuntimeResultCode::Success)view.key_=key;
+    return view;
+}
+Core::RuntimeResult Detail::PlayWorldState::MutableActor(PlayObject& object,Record*& out){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    auto code=arena_.CheckCode(key_,Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    if(record.phase==RecordPhase::Ending||record.phase==RecordPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    out=&record;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult Detail::PlayWorldState::SetUpdate(PlayObject& object,bool value){
+    Record* record=nullptr;auto result=MutableActor(object,record);if(!result)return result;
+    if(record->desiredUpdate==value)return Core::RuntimeResult::Success();
+    if(!ReserveCommand(object.record_))return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.SetUpdateEnabled");
+    record->desiredUpdate=value;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult Detail::PlayWorldState::SetVisibility(PlayObject& object,bool value){
+    Record* record=nullptr;auto result=MutableActor(object,record);if(!result)return result;
+    if(record->visible==value)return Core::RuntimeResult::Success();
+    result=ApplyVisual(*record,record->visual,value);if(!result)return result;
+    record->visible=value;return Core::RuntimeResult::Success();
+}
+} // namespace JetEngine::GameFramework

@@ -7,6 +7,16 @@ standard library. It has no foundation math capability or foundation include roo
 Gameplay vocabulary remains reserved for Framework; no actor, pawn, controller,
 game mode or camera semantics belong in this module.
 
+ADR-0024 adds generic default-accept admission and destroy-request hooks plus
+CreateInitialized(factory, binder, out). One table admission guard spans native
+construction, the noexcept binder, validation, commit and unwind. Nested
+Create/Register rejects before construction. Bookkeeping is reserved before
+callbacks; failed factory/binder/admission leaves out unchanged, burns any issued
+candidate generation and delivers no gameplay callbacks. Ordinary owned Create
+and external Register consult the same admission hook. Framework's final hooks
+reject raw publication and route normal destroy requests to logical ending;
+ObjectRuntime knows no PlayObject type and dispatches no lifecycle.
+
 `ObjectTable` is the owned store. Its owner retains the store and `ObjectControl`;
 clients receive copyable `ObjectAccess` values supporting create, resolve,
 destruction requests and counts. A client cannot flush, unregister, destroy

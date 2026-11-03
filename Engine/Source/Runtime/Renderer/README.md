@@ -30,6 +30,15 @@ comparison. SceneRenderer enables depth test/write and borrows frame attachments
 SceneRendererTests cover declared indexed content, matrix composition, 129 items
 split 128+1, loading/empty frames, stale leases and exactly-once shutdown release.
 Native production tests additionally exercise both games and real fences.
+
+ADR-0024 adds a bounded read-only technical observation cache (64 tuples plus a
+rejection witness, at most32KiB with GpuContentStore feedback). An observation
+is qualified by scene/content identity, device epoch, surface generation and
+frame. Ready requires residency, declared pipeline/bindings and submission
+preparation. Surface loss invalidates display feedback; a draw total alone is
+not Ready or a visual capture. Queries perform no Ensure/poll/IO and introduce
+no Runtime/Framework dependency. Existing GPU ownership pins and real-fence
+retirement remain in their original resource-lifetime role.
 <!-- module-contract-v1 -->
 ## Module ownership
 

@@ -1,8 +1,8 @@
 [CmdletBinding()]
-param()
+param([string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$directory=Join-Path $root ('Saved/Validation/content-production-windows-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Force $directory|Out-Null
+$directory=if($OutputDirectory){[IO.Path]::GetFullPath($OutputDirectory)}else{Join-Path $root ('Saved/Validation/content-production-windows-'+[guid]::NewGuid().ToString('N'))};New-Item -ItemType Directory -Force $directory|Out-Null
 Add-Type @'
 using System;using System.Text;using System.Runtime.InteropServices;
 public static class ContentWindow {
@@ -13,9 +13,14 @@ public static class ContentWindow {
  [DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr w,int n);
  [DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr w);
  [DllImport("user32.dll")]public static extern bool PostMessage(IntPtr w,uint m,IntPtr a,IntPtr b);
+ [StructLayout(LayoutKind.Sequential)]public struct Rect {public int left,top,right,bottom;}
+ [StructLayout(LayoutKind.Sequential)]public struct Point {public int x,y;}
+ [DllImport("user32.dll")]public static extern bool GetClientRect(IntPtr w,out Rect r);
+ [DllImport("user32.dll")]public static extern bool ClientToScreen(IntPtr w,ref Point p);
  public static IntPtr Find(int pid){IntPtr found=IntPtr.Zero;EnumWindows((w,p)=>{uint owner;GetWindowThreadProcessId(w,out owner);var name=new StringBuilder(128);GetClassName(w,name,128);if(owner==pid&&name.ToString()=="The Forge"){found=w;return false;}return true;},IntPtr.Zero);return found;}
 }
 '@
+Add-Type -AssemblyName System.Drawing
 function Log([string]$Path){if(!(Test-Path $Path)){return ''};$stream=[IO.File]::Open($Path,'Open','Read','ReadWrite');$reader=[IO.StreamReader]::new($stream);try{$reader.ReadToEnd()}finally{$reader.Dispose()}}
 $oldTrace=$env:JETENGINE_INPUT_TRACE;$cases=@()
 . (Join-Path $PSScriptRoot 'ContentBudgetEvidence.ps1')
@@ -36,10 +41,14 @@ try{
             if($witness.Count){break};Start-Sleep -Milliseconds 100
         }while($timer.Elapsed.TotalSeconds -lt 20)
         if(!$witness.Count){throw "[Content.Native] $project did not submit its complete 129+ population."}
+        $capture=Join-Path $directory ($project+'.png');$rect=New-Object ContentWindow+Rect;$point=New-Object ContentWindow+Point
+        if(![ContentWindow]::GetClientRect($window,[ref]$rect) -or ![ContentWindow]::ClientToScreen($window,[ref]$point)){throw '[Content.Capture] client bounds unavailable.'}
+        $bitmap=[Drawing.Bitmap]::new($rect.right,$rect.bottom);$copy=[Drawing.Graphics]::FromImage($bitmap)
+        try{$copy.CopyFromScreen($point.x,$point.y,0,0,$bitmap.Size);$bitmap.Save($capture,[Drawing.Imaging.ImageFormat]::Png)}finally{$copy.Dispose();$bitmap.Dispose()}
         [void][ContentWindow]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
         if(!$process.WaitForExit(5000)||$process.ExitCode -ne 0){throw '[Content.Shutdown] App failed to close normally.'}
         $budget=Get-ContentBudgetEvidence (Log $stdout) Windows $profile
-        $cases+=@{Project=$project;Status='Passed';ArtifactHash=(Get-FileHash $executable).Hash;Witness=$witness[0].Value;Budget=$budget;Log=$stdout}
+        $cases+=@{Project=$project;Status='Passed';ArtifactHash=(Get-FileHash $executable).Hash;Witness=$witness[0].Value;Budget=$budget;Log=$stdout;Capture=$capture;CaptureHash=(Get-FileHash $capture).Hash;VisualStatus='Pending inspection'}
     }finally{if($process -and !$process.HasExited){$process.Kill();$process.WaitForExit()}}
  }
 }finally{$env:JETENGINE_INPUT_TRACE=$oldTrace}

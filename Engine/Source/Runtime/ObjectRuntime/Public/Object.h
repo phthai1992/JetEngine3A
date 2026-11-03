@@ -11,6 +11,7 @@ namespace JetEngine::ObjectRuntime {
 // defers the lookup, and is correctly rejected by clang.
 struct ClassInfo;
 class ObjectTable;
+enum class ObjectAdmissionMode { Owned, External };
 
 // The common base of everything in this tier. An object exists only inside an
 // ObjectTable: either the table owns it (Create<T>) or the table names and
@@ -50,6 +51,12 @@ public:
 
 protected:
     Object() = default;
+    // Native admission only; no author lifecycle or allocation. Candidate is
+    // unpublished and Id() is invalid. Legacy objects accept both modes.
+    virtual bool AcceptAdmission(ObjectAdmissionMode, ObjectId) const noexcept { return true; }
+    // Called after request bookkeeping is reserved, before pending publication.
+    // Override must not allocate or dispatch user callbacks.
+    virtual bool AcceptDestroyRequest() noexcept { return true; }
 
 private:
     // The table is the only thing permitted to stamp an identity: it is the

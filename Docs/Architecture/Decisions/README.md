@@ -17,7 +17,7 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0009](0009-render-scene-boundary.md) | Accepted; partially superseded by 0015, 0016 and 0018 | Add the RenderCore and Renderer modules and cross the render boundary with an immutable scene snapshot |
 | [0010](0010-depth-buffer-reverse-z.md) | Accepted | Give the render surface a device-owned depth buffer and adopt reverse-Z as the engine's one depth convention |
 | [0011](0011-object-runtime-and-owned-object-model.md) | Accepted; partially superseded by 0012 and 0013 | Add an L2 Object Runtime, make World an engine object with one identity, and keep entity storage slot-based |
-| [0012](0012-restrict-object-mutation-authority.md) | Accepted | Restrict object mutation authority to the sequencer and expire world-close capabilities |
+| [0012](0012-restrict-object-mutation-authority.md) | Accepted; partially superseded by 0024 | Restrict object mutation authority to the sequencer and expire world-close capabilities |
 | [0013](0013-scope-object-identities-to-registry-domains.md) | Accepted | Scope runtime object identities to nonreused registry domains |
 | [0014](0014-normalize-input-events-for-pc-and-android.md) | Accepted; partially superseded by 0019 | Normalize ordered input events and contact lifetimes on PC and Android |
 | [0015](0015-gpu-resource-retirement-and-binding-contracts.md) | Accepted | Separate CPU handles from GPU retirement and declare shader bindings |
@@ -28,6 +28,7 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0019](0019-use-private-native-input-adapters.md) | Accepted; partially superseded by 0020 | Acquire native input privately while retaining an unchanged upstream host |
 
 | [0020](0020-acquire-native-physical-keyboard-input.md) | Accepted | Exclusively acquire physical keyboard raw input without replacing another collection owner |
+| [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted | Add the thin Framework PlayObject/PlayWorld gameplay layer and checked Engine integration |
 
 ADR0019 was explicitly accepted by the repository owner in this implementation
 chat. It replaces only 0014's IInput-only/revision gate and the Android entry
@@ -112,3 +113,9 @@ The repository owner explicitly approved ADR0021, ADR0022 and ADR0023 together:
 "Duyệt cả ADR0021–0023". Their status is now Accepted; earlier Proposed listings
 remain historical. Source implementation and matching acceptance evidence are
 still required under T092/T094/T096. Do not request these approvals again.
+
+## Feature011 acceptance record (2026-11-02)
+
+The repository owner / task requester explicitly approved [ADR-0024](0024-playobject-and-playworld-gameplay-layer.md) with `ok, duyệt ADR-0024` after the I1/U1/C1 fixes and the clean cross-artifact review. Acceptance covers every affected owner scope and the complete reviewed decision; do not request the same approval again.
+
+ADR-0024 partially supersedes ADR0012 only for its explicit initialized admission/request and checked cleanup extensions, and supersedes the project-only session-adapter placement wording in runtime lifecycle documentation. The one native World, downward compile dependencies, native apply authority, no-RC/no-GC/no-reflection policy and existing resource guarantees remain binding. Source implementation, authoritative module/lifecycle synchronization and native/device evidence remain separate tasks in [feature011](../../../specs/011-playobject-lifecycle/tasks.md).

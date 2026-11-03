@@ -18,18 +18,14 @@ World::WorldId NextProcessWorldId() {
     return World::WorldId{nextValue++};
 }
 
-void NotifyClosing(IGameInstance& game, World::World& world, ObjectRuntime::ObjectControl objects,Asset::AssetSessionService* assets,Asset::AssetScope assetScope) {
-    if(assets&&assetScope.IsValid())(void)assets->BeginCloseScope(assetScope);
-    auto scope = objects.OpenCloseScope();
-    game.OnWorldClosing(world, scope.CloseAccess());
-    scope.ExpireCloseAccess(); // callback copies expire before object/World release
-    (void)objects.FlushPendingDestroy();
-    if(assets&&assetScope.IsValid())(void)assets->CloseScope(assetScope);
+Core::RuntimeResult Rejected(const char* stage, const char* message) {
+    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, stage, message);
 }
 
 } // namespace
 
 Core::RuntimeResult WorldContext::RequestOpenWorld(World::WorldDesc desc) {
+    if (closing_) return Rejected("RequestOpenWorld", "A protected World is still closing.");
     if (!desc.IsUsable()) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
                                             "RequestOpenWorld", "World descriptor is not usable.");
@@ -40,66 +36,115 @@ Core::RuntimeResult WorldContext::RequestOpenWorld(World::WorldDesc desc) {
 
 Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInstance,
                                                        ObjectRuntime::ObjectControl objects) {
+    if (closing_) return Rejected("WorldTransition", "Protected closing ownership is retained.");
     if (!pendingRequest_.has_value()) { return Core::RuntimeResult::Success(); }
     World::WorldDesc desc = std::move(*pendingRequest_);
     pendingRequest_.reset();
+    lastCloseFailure_ = Core::RuntimeResult::Success();
 
     // Steps 1-3: end play on the current world, notify closing, destroy it.
-    CloseCurrentWorld(gameInstance, objects);
+    auto closed = CloseCurrentWorld(gameInstance, objects, WorldCloseReason::Replaced);
+    if (!closed.result) return closed.result;
+    if (!closed.releaseReady) return Rejected("World.Close", "Backing ownership is not release-ready.");
 
     // Step 4: create the replacement; the world generation advances only on
     // a successful open, so this candidate generation is provisional.
-    const World::WorldId id = NextProcessWorldId();
-    auto world = std::make_unique<World::World>(id, generation_ + 1);
-    Asset::AssetScope scope;
-    if(assets_){auto opened=assets_->OpenScope(scope);if(!opened)return opened;gameInstance.OnWorldAssetScope(assets_->Access(scope));}
-
-    // Step 5: ask the play session to populate it.
-    auto populate = gameInstance.OnWorldOpening(*world, desc);
-    if (!populate) {
-        // The world never began play; it is destroyed but not ended.
-        NotifyClosing(gameInstance, *world, objects,assets_,scope);
-        return populate;
+    // Own the candidate before any callback can retain a population binding.
+    // It cannot fall out of a local unique_ptr on exception or unsafe close.
+    Core::RuntimeResult opened = Core::RuntimeResult::Success();
+    bool populationIssued = false;
+    try {
+        world_ = std::make_unique<World::World>(NextProcessWorldId(), generation_ + 1);
+        published_ = false;
+        if (assets_) {
+            opened = assets_->OpenScope(assetScope_);
+            if (!opened) { world_.reset(); return opened; }
+            populationIssued = true;
+            gameInstance.OnWorldAssetScope(assets_->Access(assetScope_));
+        }
+        populationIssued = true;
+        opened = gameInstance.OnWorldOpening(*world_, desc);
+        if (opened) opened = world_->BeginPlay();
+        if (opened) {
+            world_->UpdateTransforms();
+            opened = gameInstance.OnWorldReady(*world_);
+        }
+        if (opened) {
+            world_->UpdateTransforms();
+            generation_ = world_->Generation();
+            published_ = true;
+            return Core::RuntimeResult::Success();
+        }
+    } catch (...) {
+        opened = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+            "World.Open", "Opening, native settlement or readiness threw.");
     }
-
-    // Step 6: begin play.
-    auto beginPlay = world->BeginPlay();
-    if (!beginPlay) {
-        world->EndPlay();
-        NotifyClosing(gameInstance, *world, objects,assets_,scope);
-        return beginPlay;
+    pendingRequest_.reset(); // candidate-origin requests cannot survive rollback
+    if (populationIssued) {
+        (void)CloseCurrentWorld(gameInstance, objects, WorldCloseReason::StartupFailed);
+    } else {
+        world_.reset();
     }
-
-    // The World begins play settled: population happened above, and the first
-    // Tick's game update may read world placements before that frame's
-    // DeferredRelease settle has run. The Sandbox's one-shot settle used to
-    // provide this; the engine owns it now (ADR-0009).
-    world->UpdateTransforms();
-
-    generation_ = world->Generation();
-    world_ = std::move(world);
-    assetScope_=scope;
-    return Core::RuntimeResult::Success();
+    pendingRequest_.reset();
+    return opened; // preserve the opening error over secondary cleanup errors
 }
 
-void WorldContext::CloseCurrentWorld(IGameInstance& gameInstance, ObjectRuntime::ObjectControl objects) noexcept {
-    if (!world_) { return; }
-    world_->EndPlay();
-    NotifyClosing(gameInstance, *world_, objects,assets_,assetScope_);
-    world_.reset();
-    assetScope_={};
+GameCleanupResult WorldContext::CloseCurrentWorld(IGameInstance& gameInstance,
+    ObjectRuntime::ObjectControl objects, WorldCloseReason reason) {
+    pendingRequest_.reset();
+    if (!world_) return {};
+    if (!closing_) {
+        closing_ = true; published_ = false; closeReason_ = reason;
+        cleanupReady_ = false; assetClosing_ = false;
+        closeFailure_ = Core::RuntimeResult::Success();
+        if (world_->Phase() == World::WorldPhase::Playing) world_->EndPlay();
+    }
+    auto remember = [this](const Core::RuntimeResult& result) {
+        if (!result && closeFailure_) closeFailure_ = result;
+    };
+    if (assets_ && assetScope_.IsValid() && !assetClosing_) {
+        auto begun = assets_->BeginCloseScope(assetScope_);
+        remember(begun);
+        if (!begun) return {closeFailure_, false};
+        assetClosing_ = true;
+    }
+    auto scope = objects.OpenCloseScope();
+    if (!scope.IsActive()) return {Rejected("World.Close", "Native close scope unavailable."), false};
+    if (!cleanupReady_) {
+        GameCleanupResult cleanup;
+        try { cleanup = gameInstance.OnWorldClosingChecked(*world_, scope.CloseAccess(), closeReason_); }
+        catch (...) {
+            cleanup = {Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                "World.Close", "Checked cleanup threw; release safety is unknown."), false};
+        }
+        remember(cleanup.result);
+        cleanupReady_ = cleanup.releaseReady;
+    }
+    scope.ExpireCloseAccess(); // expire callback copies even on retained close
+    if (!cleanupReady_) return {closeFailure_ ? Rejected("World.Close", "Protected cleanup is incomplete.") : closeFailure_, false};
+    if (!objects.FlushPendingDestroy()) return {Rejected("World.Close", "Native release could not run."), false};
+    if (assets_ && assetScope_.IsValid()) {
+        auto closed = assets_->CloseScope(assetScope_); remember(closed);
+        if (!closed) return {closeFailure_, false};
+    }
+    auto result = closeFailure_;
+    lastCloseFailure_ = result;
+    world_.reset(); assetScope_ = {};
+    closing_ = false; published_ = false; cleanupReady_ = false; assetClosing_ = false;
+    closeFailure_ = Core::RuntimeResult::Success();
+    return {result, true};
 }
 
 void WorldContext::TickCurrentWorld(const Application::FrameTime& time) {
-    if (world_) { world_->Tick(time); }
+    if (CurrentWorld()) { world_->Tick(time); }
 }
 
 void WorldContext::FlushCurrentWorldRelease() {
-    if (world_) { world_->FlushPendingRelease(); }
+    if (CurrentWorld()) { world_->FlushPendingRelease(); }
 }
 
 void WorldContext::SettleCurrentWorldTransforms() {
-    if (world_) { world_->UpdateTransforms(); }
+    if (CurrentWorld()) { world_->UpdateTransforms(); }
 }
 
 } // namespace JetEngine::EngineRuntime

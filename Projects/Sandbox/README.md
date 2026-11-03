@@ -19,6 +19,34 @@ empty. Contact cancellation, new activations and discontinuities do not create
 a position jump. No-input frames perform no viewpoint write. Source-independent
 steering tests and actual source/commitment/consumer scenarios are separate.
 
+## Managed composition
+
+`-CompositionProfile PlayObjects` selects CreateSandboxPlayApplication from
+SandboxPlayApplication.h. Its application source creates a fresh SandboxPlayGame
+per session. The default profile remains Legacy. Both use the existing Launcher.
+See the [Framework walkthrough](../../Framework/Source/GameFramework/README.md).
+
+SandboxPlayGame registers its own still, input and time types. It creates194
+visuals and one invisible viewpoint. The first witness moves at0.35 units/second
+for WASD; Space nudges up at0.12 units/second. Mouse drag and touch deltas move it in the XY plane. The second uses a
+small horizontal time oscillation. The other192 visuals have updates disabled.
+The ordinary manager creates a nonvisual probe, finds it through a checked
+borrow, requests removal and observes expiry. A replacement also verifies that
+its retained old World rejects access. No shared dispatch edits are needed.
+
+```powershell
+./Scripts/Build/Windows/GenerateJetEngineSolution.ps1 -CompositionProfile PlayObjects
+# Build Build/Windows/PlayObjects/JetEngine.sln, target JetEngineSandbox.
+./Scripts/Build/Android/BuildJetEngineAndroid.ps1 -Project Sandbox -Configuration Debug -CompositionProfile PlayObjects
+```
+
+Windows binaries are under Binaries/Win64/PlayObjects/<configuration>.
+Android APK/native artifacts use Binaries/Android/arm64-v8a/PlayObjects, separate
+managed caches/staging and application ID com.jetengine.sandbox.playobjects
+(plus .debug for Debug). Use run-validation.ps1 with the same profile/project
+to create fresh receipts before managed production probes. SkipBuild requires
+matching source, factory/header, generated selection, toolchain and artifacts.
+
 <!-- module-contract-v1 -->
 ## Module ownership
 

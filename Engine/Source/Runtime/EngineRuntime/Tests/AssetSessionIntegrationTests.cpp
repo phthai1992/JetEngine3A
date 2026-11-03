@@ -6,11 +6,14 @@
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
 #include "CookedFixtureSource.h"
+#include "GameContentStatus.h"
+#include <thread>
 using namespace JetEngine;
 namespace {
 struct AssetProbe final{
     Asset::AssetId id;Asset::AssetAccess session,world,closed;Asset::AssetDemand demand{},old{};
     unsigned opened=0,closedCount=0,ready=0;bool rejectClose=false,rejectShutdown=false,failInit=false,failOpen=false;
+    EngineRuntime::IGameVisualStatus* visual=nullptr;EngineRuntime::GameVisualQuery visualQuery{};bool openingVisual=false;
 };
 AssetProbe* active=nullptr;
 class HeldBytes final:public Asset::IAssetByteSource{
@@ -24,12 +27,16 @@ class AssetGame final:public EngineRuntime::IGameInstance{
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context)override{
         active->session=context.assets;
+        active->visual=context.visualStatus;active->visualQuery.sessionGeneration=context.sessionGeneration;
+        if(context.startupContent){active->visualQuery.mesh=context.startupContent->files[0].payload.id;active->visualQuery.material=context.startupContent->files[2].payload.id;}
         if(active->failInit){Asset::AssetDemand request;auto admitted=context.assets.Request(active->id,request);if(!admitted)return admitted;return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Probe.Init","Expected failure.");}
         return Core::RuntimeResult::Success();
     }
     World::WorldDesc StartupWorld()const override{return {"AssetScopeWorld"};}
-    void OnWorldAssetScope(Asset::AssetAccess access)override{active->world=access;}
-    Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override{
+    void OnWorldAssetScope(Asset::AssetAccess access)override{active->world=access;active->visualQuery.sceneScope=access.Scope();}
+    Core::RuntimeResult OnWorldOpening(World::World& world,const World::WorldDesc&)override{
+        active->visualQuery.world=world.Id();active->visualQuery.worldGeneration=world.Generation();
+        if(active->visual){EngineRuntime::GameVisualObservation out;auto result=active->visual->Query(active->visualQuery,out);active->openingVisual=result&&(out.state==EngineRuntime::GameVisualState::Unavailable||out.state==EngineRuntime::GameVisualState::NotRequested);}
         ++active->opened;auto admitted=active->world.Request(active->id,active->demand);if(!admitted)return admitted;
         return active->failOpen?Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Probe.Open","Expected failure."):Core::RuntimeResult::Success();
     }
@@ -58,6 +65,25 @@ JET_TEST("Runtime pumps real session asset completions before game Tick and expi
     Asset::AssetRequestStatus status;JET_CHECK(!probe.closed.Poll(probe.old,status));
     JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(probe.closedCount==2&&probe.rejectShutdown);
     }
+}
+JET_TEST("Runtime visual query validates candidate identity scope and immutable owner without admitting work"){
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;
+    AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
+    EngineRuntime::EngineRuntime runtime(graphics,&Make,760,EngineRuntime::RuntimeFailureInjection{},&bytes,&project.descriptor);
+    JET_CHECK(runtime.Initialize(Launch()));JET_CHECK(probe.visual&&probe.openingVisual);
+    EngineRuntime::GameVisualObservation out;auto before=runtime.AssetStats();
+    JET_CHECK(probe.visual->Query(probe.visualQuery,out)&&out.state==EngineRuntime::GameVisualState::Unavailable);
+    auto invalid=probe.visualQuery;invalid.world=World::WorldId{invalid.world.Value()+1};out.frame=77;
+    JET_CHECK(!probe.visual->Query(invalid,out)&&out.frame==77);
+    auto code=Core::RuntimeResultCode::Success;std::thread other([&]{code=probe.visual->Query(probe.visualQuery,out).Code();});other.join();
+    JET_CHECK(code==Core::RuntimeResultCode::ThreadViolation&&out.frame==77);
+    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
+    JET_CHECK(probe.visual->Query(probe.visualQuery,out)&&out.state==EngineRuntime::GameVisualState::Unavailable);
+    const auto after=runtime.AssetStats();JET_CHECK(before.demands==after.demands&&before.requests==after.requests);
+    const auto old=probe.visualQuery;JET_CHECK(runtime.RequestOpenWorld({"VisualScopeReplacement"})&&runtime.Tick(0.01,{}));
+    out.frame=78;JET_CHECK(!probe.visual->Query(old,out)&&out.frame==78&&probe.openingVisual);
+    JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Runtime cancels demands created by failed OnInit and failed World open before teardown"){
     for(bool failedInit:{true,false}){

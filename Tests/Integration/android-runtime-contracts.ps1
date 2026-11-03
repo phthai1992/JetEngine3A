@@ -5,12 +5,14 @@ param(
     [ValidateSet('NativeArm64','MuMu')][string]$DeviceKind='NativeArm64',
     [string[]]$SuiteIds,
     [string]$OutputDirectory,
-    [string]$RepositoryRoot
+    [string]$RepositoryRoot,
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 $ErrorActionPreference='Stop'
 if(-not $RepositoryRoot) { $RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')) }
 . (Join-Path $RepositoryRoot 'Tests/Validation/ValidationEvidence.ps1')
-$graph=& (Join-Path $RepositoryRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android
+$graph=& (Join-Path $RepositoryRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -CompositionProfile $CompositionProfile -Project $Project
 $inventory=Import-PowerShellDataFile (Join-Path $RepositoryRoot 'Tests/Validation/JetEngineValidation.psd1')
 $receipt=Assert-JetBuildReceipt $RepositoryRoot Android $Configuration $graph
 $selected=@($inventory.Suites | Where-Object { $_.Android -and (-not $SuiteIds -or $_.Id -in $SuiteIds) })

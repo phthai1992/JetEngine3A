@@ -1,0 +1,75 @@
+#pragma once
+#include "PlayTypes.h"
+#include "PlayGame.h"
+#include "InputSnapshot.h"
+#include "IGameInstanceSource.h"
+#include <array>
+#include <thread>
+
+namespace JetEngine::GameFramework::Detail {
+enum class Stage : std::uint8_t {
+    Idle, Configure, LevelSetup, NativeConstruction, NativeBinding, Prepare, Start,
+    GameFrame, Update, Visitor, GameClosing, Stop, Release, SessionShutdown, NativeRelease
+};
+enum class Operation : std::uint8_t { Create, Inspect, Find, Destroy, Mutate, Input, Borrow, Register, Diagnostic, RequestLevel, OwnRead };
+enum class ScopeKind : std::uint8_t { Free, Session, World };
+enum class ScopeState : std::uint8_t { Free, Opening, Open, Closing, Retired };
+struct ScopeSlot final {
+    ScopeKind kind=ScopeKind::Free;ScopeState state=ScopeState::Free;
+    std::uint32_t generation=1;
+    std::uint64_t domain=0,world=0,worldGeneration=0,epoch=0,terminalReserve=8;
+    PlaySessionAdapter* session=nullptr;PlayWorldState* provider=nullptr;void* nativeWorld=nullptr;
+    const Application::InputSnapshot* input=nullptr;
+    Stage stage=Stage::Idle,baseStage=Stage::Idle;
+    bool active=false,retireOnRelease=false;
+    std::uint32_t visitorDepth=0;
+};
+// One application-owned allocation; values borrow it, never retain providers.
+class PlayAccessArena final {
+public:
+    explicit PlayAccessArena(const PlayLimits& limits):owner_(std::this_thread::get_id()),limits_(limits){}
+    bool OnOwnerThread()const noexcept{return owner_==std::this_thread::get_id();}
+    const PlayLimits& Limits()const noexcept{return limits_;}
+    Core::RuntimeResult Acquire(ScopeKind,std::uint64_t domain,std::uint64_t world,
+        std::uint64_t generation,AccessKey& out);
+    void Release(const AccessKey&) noexcept;
+    Core::RuntimeResultCode CheckCode(const AccessKey&,Operation,ScopeSlot** out=nullptr)const noexcept;
+    bool IsOpen(const AccessKey&)const noexcept;
+    Core::RuntimeResult Enter(const AccessKey&,Stage,const Application::InputSnapshot*,bool terminal=false);
+    void Leave(const AccessKey&)noexcept;
+    ScopeSlot* OwnedSlot(const AccessKey&)noexcept;
+    static Core::RuntimeResult Result(Core::RuntimeResultCode,const char* stage="Play.Access");
+private:
+    const std::thread::id owner_;
+    const PlayLimits limits_;
+    mutable std::array<ScopeSlot,64> slots_{};
+};
+static_assert(sizeof(PlayAccessArena)<=64*1024,"Application validation storage is bounded.");
+
+class Invocation final {
+public:
+    Invocation(PlayAccessArena& arena,const AccessKey& key,Stage stage,
+        const Application::InputSnapshot* input=nullptr,bool terminal=false)
+        :arena_(arena),key_(key),result_(arena.Enter(key,stage,input,terminal)),entered_(result_.Succeeded()){}
+    ~Invocation(){if(entered_)arena_.Leave(key_);}
+    const Core::RuntimeResult& Result()const noexcept{return result_;}
+private:PlayAccessArena& arena_;AccessKey key_;Core::RuntimeResult result_;bool entered_;
+};
+// Constructor/binder/visitor guards inherit the current epoch. They never
+// create lifecycle authority and restore the enclosing stage on every exit.
+class StageOverride final {
+public:
+    StageOverride(PlayAccessArena& arena,const AccessKey& key,Stage stage):slot_(arena.OwnedSlot(key)){
+        if(slot_){previous_=slot_->stage;slot_->stage=stage;visitor_=stage==Stage::Visitor;if(visitor_)++slot_->visitorDepth;}
+    }
+    ~StageOverride(){if(slot_){if(visitor_)--slot_->visitorDepth;slot_->stage=previous_;}}
+private:ScopeSlot* slot_;Stage previous_=Stage::Idle;bool visitor_=false;
+};
+class PlayApplication final : public EngineRuntime::IGameInstanceSource {
+public:
+    PlayApplication(PlayGameFactory factory,const PlayLimits& limits):arena_(limits),factory_(factory){}
+    Core::RuntimeResult Create(EngineRuntime::GameInstancePtr& out)override;
+private:PlayAccessArena arena_;const PlayGameFactory factory_;
+};
+static_assert(sizeof(PlayApplication)<=64*1024,"Application source and arena fit the validation reservation.");
+}

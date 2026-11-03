@@ -3,15 +3,16 @@ param(
     [ValidateSet('Debug')][string]$Configuration = 'Debug',
     [string]$RepositoryRoot,
     [string]$OutputRoot,
-    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project
-$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'Intermediate\Android'))
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project -CompositionProfile $CompositionProfile
+$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Paths.AndroidIntermediateRoot))
 if (-not $OutputRoot) { $OutputRoot = Join-Path $androidIntermediate 'CompiledShaders' }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
 $parentPrefix = $androidIntermediate.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar

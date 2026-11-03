@@ -26,6 +26,9 @@ EngineRuntime -> World                the one sanctioned upward compile edge
 EngineRuntime -> Renderer / RenderCore / Asset / Application / GraphicsRHI / Core
 Renderer      -> RenderCore / GraphicsRHI / Core
 Project and Framework -> the EngineRuntime public session contract (IGameInstance)
+GameFramework ordinary headers -> Core / Application / ObjectRuntime / Asset
+GameFramework private adapter -> public World / RenderCore / EngineRuntime
+GameFramework Host header -> EngineRuntime's graphics-free source contract
 Launcher      -> EngineRuntime; The Forge only inside Private/FoundationHost
 ```
 
@@ -47,6 +50,29 @@ never depend on `World`. `EngineRuntime` sits beside this edge: it owns *when*
 the push happens and owns the buffer it lands in, not the push itself. See
 [09-runtime-layers.md](09-runtime-layers.md) for the layer model and the
 placement procedure.
+
+### Implemented PlayObject integration (ADR-0024)
+
+[ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md) authorizes
+the Framework edges above, including a private Framework IGameInstance adapter.
+Only that adapter translates gameplay operations to native World/session
+contracts. Native ObjectRuntime hooks stay generic and Core-only; no Engine
+module includes or links Framework. Renderer/RenderCore observations use their
+own lower-layer value contract, never EngineRuntime's game-status header.
+
+Launcher bootstrap singly owns an Engine-owned IGameInstanceSource; Runtime
+borrows it across a session, and the Framework source owns a fixed application
+arena across resets. Copied views borrow that arena, never use reference
+counting, retain a provider or recover registry control. Their supported use
+ends at application-root destruction. Closed bindings clear provider/World/input
+pointers before slot generation advancement. All public gameplay operations
+check thread/scope/stage in every build. A cleanup view cannot widen a saved
+normal view's rights. Unsafe checked cleanup prohibits native apply/DestroyAll
+as well as tick/extraction/replacement.
+
+These rules are implemented in the shared source/catalog on Windows and Android.
+[Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md) separate native,
+production, capture and resource evidence.
 
 ## Hard rules
 

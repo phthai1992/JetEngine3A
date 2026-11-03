@@ -2,6 +2,8 @@
 @{
     'ExpectedNativeSuites' = @{
         'Android' = @(
+            'GameFrameworkTests'
+            'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
             'JetEngineCoreMathTests'
             'JetEngineWorldTests'
@@ -16,6 +18,8 @@
             'ForgeRetirementTests'
         )
         'Windows' = @(
+            'GameFrameworkTests'
+            'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
             'JetEngineTests'
             'JetEngineRuntimeTests'
@@ -32,6 +36,9 @@
     }
     'ExpectedTargets' = @{
         'Android' = @(
+            'GameFramework'
+            'GameFrameworkTests'
+            'GameFrameworkPublicContractCompile'
             'WorldScaleBenchmark'
             'JetEngineCore'
             'ObjectRuntime'
@@ -60,6 +67,9 @@
             'JetEngineContentValidation'
         )
         'Windows' = @(
+            'GameFramework'
+            'GameFrameworkTests'
+            'GameFrameworkPublicContractCompile'
             'WorldScaleBenchmark'
             'AssetCooker'
             'JetEngineCore'
@@ -89,6 +99,14 @@
         )
     }
     'Modules' = @(
+        @{
+            Name='GameFramework'; Root='Framework/Source/GameFramework'; Platforms=@('Windows','Android')
+            Capabilities=@('FoundationMath')
+            PublicRoots=@('Framework/Source/GameFramework/Public')
+            PrivateRoots=@('Framework/Source/GameFramework/Private')
+            PublicDependencies=@('Core','Application','ObjectRuntime','Asset')
+            PrivateDependencies=@('World','RenderCore','EngineRuntime')
+        }
         @{
             Name='AssetCooker';Root='Engine/Source/Programs/AssetCooker';Platforms=@('Windows')
             Capabilities=@();PublicRoots=@();PrivateRoots=@('Engine/Source/Programs/AssetCooker/Private')
@@ -310,6 +328,7 @@
                 'World'
                 'EngineRuntime'
                 'Asset'
+                'GameFramework'
             )
             'PublicRoots' = @(
                 'Projects/Sandbox/Source/Sandbox/Public'
@@ -417,6 +436,7 @@
                 'World'
                 'EngineRuntime'
                 'Asset'
+                'GameFramework'
             )
             'PublicRoots' = @(
                 'Projects/ContentValidation/Source/ContentValidation/Public'
@@ -426,6 +446,74 @@
     )
     'SchemaVersion' = 1
     'Targets' = @(
+        @{
+            Name='GameFramework'; Owner='GameFramework'; Platforms=@('Windows','Android')
+            Common=@{
+                Type='StaticLibrary'; UsesFoundationMath=$true
+                Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Private')
+                Sources=@(
+                    'Framework/Source/GameFramework/Private/PlayWorldState.cpp'
+                    'Framework/Source/GameFramework/Private/PlayApplication.cpp'
+                    'Framework/Source/GameFramework/Private/PlayAdmission.cpp'
+                    'Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp'
+                    'Framework/Source/GameFramework/Private/PlayDispatcher.cpp'
+                    'Framework/Source/GameFramework/Private/PlayVisuals.cpp'
+                )
+            }
+            Platform=@{Windows=@{};Android=@{}}
+        }
+        @{
+            Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
+            Common=@{
+                TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h')
+                UsesFoundationMath=$true
+                Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Tests','Engine/Tests')
+                References=@('GameFramework')
+                Sources=@(
+                    'Engine/Tests/TestMain.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
+                    'Engine/Tests/HeadlessHost.cpp'
+                    'Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayWorldAccessTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayObjectAdmissionTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLookupInputTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayCloseFailureTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp'
+                )
+            }
+            Platform=@{
+                Windows=@{Type='Application';OutputName='JetEngineSandboxGameFrameworkTests'}
+                Android=@{Type='NativeExecutable';OutputName='GameFrameworkTests';StableOutputKey='GameFrameworkTests';AllowedReferences=@('GameFramework')}
+            }
+        }
+        @{
+            Name='GameFrameworkPublicContractCompile'; Owner='GameFramework'; Platforms=@('Windows','Android')
+            Common=@{
+                PublicContractOnly=$true
+                SourceIncludes=@{
+                    'Framework/Source/GameFramework/Tests/GameFrameworkPublicContractHost.cpp'=@(
+                        'Engine/Tests','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/World/Public',
+                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public'
+                    )
+                    'Engine/Tests/HeadlessHost.cpp'=@(
+                        'Engine/Tests','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/World/Public',
+                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public'
+                    )
+                }
+                UsesFoundationMath=$true
+                Includes=@('Framework/Source/GameFramework/Public')
+                References=@('GameFramework')
+                Sources=@(
+                    'Framework/Source/GameFramework/Tests/GameFrameworkPublicContractCompile.cpp'
+                    'Framework/Source/GameFramework/Tests/GameFrameworkPublicContractHost.cpp'
+                    'Engine/Tests/HeadlessHost.cpp'
+                )
+            }
+            Platform=@{
+                Windows=@{Type='Application';OutputName='JetEngineSandboxGameFrameworkPublicContractCompile'}
+                Android=@{Type='NativeExecutable';OutputName='GameFrameworkPublicContractCompile';StableOutputKey='GameFrameworkPublicContractCompile';AllowedReferences=@('GameFramework')}
+            }
+        }
         @{
             'Name' = 'WorldScaleBenchmark'
             'Owner' = 'World'
@@ -538,6 +626,7 @@
                     'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectRegistrationTests.cpp'
                     'Engine/Source/Runtime/ObjectRuntime/Tests/ClassIdentityTests.cpp'
                     'Engine/Source/Runtime/ObjectRuntime/Tests/ClassRegistryTests.cpp'
+                    'Engine/Source/Runtime/ObjectRuntime/Tests/ObjectAdmissionTests.cpp'
                 )
             }
             'Name' = 'ObjectRuntimeTests'
@@ -771,6 +860,8 @@
                 )
                 'Sources' = @(
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayApplication.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayGame.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -915,6 +1006,9 @@
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxInputSteeringTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxContentTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                 )
                 'UsesFoundationMath' = $true
             }
@@ -987,6 +1081,7 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/InputCommitTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/AssetSessionIntegrationTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/ObjectShutdownTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                 )
                 'UsesFoundationMath' = $true
             }
@@ -1542,6 +1637,8 @@
                 )
                 'Sources' = @(
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationGameInstance.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayApplication.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true

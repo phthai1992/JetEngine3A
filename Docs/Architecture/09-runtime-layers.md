@@ -36,7 +36,7 @@ direction, with exactly one sanctioned exception, recorded in the rules below.
 │     game-specific rules, content, configuration              │
 ├──────────────────────────────────────────────────────────────┤
 │ L6  GAMEPLAY FRAMEWORK            Framework/                 │
-│     GameMode, GameState, Controller, Pawn, Character, HUD    │
+│     PlayObject / PlayWorld / PlayGame (accepted target)     │
 ├──────────────────────────────────────────────────────────────┤
 │ L5  WORLD RUNTIME                 Engine/.../World           │
 │     the simulation container: World, entity, component,      │
@@ -84,15 +84,17 @@ layer does it belong to".
 
 | Layer | Module | State |
 |---|---|---|
-| L7 | `Projects/Sandbox` | implemented |
-| L6 | `Framework/Source/GameFramework` and siblings | **no source** — planned ownership boundaries only |
+| L7 | `Projects/Sandbox`, `Projects/ContentValidation` | independent Legacy and managed PlayObjects consumers implemented |
+| L6 | `Framework/Source/GameFramework` | ADR-0024 implemented: PlayObject/PlayWorld/PlayGame, fixed application arena and private session adapter |
+| L6 | other Framework siblings | planned ownership boundaries only |
 | L5 | `Engine/Source/Runtime/World` | entity identity, transform, hierarchy, deferred release. **No component model yet.** |
-| L4 | `Engine/Source/Runtime/EngineRuntime` | session/surface state, `WorldContext`, nine frame phases, `IGameInstance`, diagnostics |
+| L4 | `Engine/Source/Runtime/EngineRuntime` | session/surface state, `WorldContext`, nine frame phases, `IGameInstance`/source, ready and checked cleanup, diagnostics |
 | L4 | `Engine/Source/Programs/Launcher` | the one production entry, private foundation host |
 | L3 | `Engine/Source/Runtime/GraphicsRHI` | engine-owned GPU contracts |
 | L3 | `Engine/Source/Runtime/ForgeBackend` | private translation to The Forge |
-| L3 | `RenderCore`, `Renderer` | **planned** by ADR-0009 |
-| L3 | `Asset`, `PhysicsCore`, `AudioCore` | planned, no source |
+| L3 | `RenderCore`, `Renderer` | implemented residency/observations, draw submission and packet/fence lifetimes |
+| L3 | `Asset` | implemented cooked payloads, scoped asynchronous requests and bounded storage |
+| L3 | `PhysicsCore`, `AudioCore` | planned, no source |
 | L2 | `Engine/Source/Runtime/ObjectRuntime` | `ObjectId`, `Object`, `ObjectTable` (owned and registered modes, deferred and immediate destruction), `ClassInfo` with `Cast`/`IsA`, `ClassRegistry`. Filled by ADR-0011 stages 1 and 2. **No garbage collector.** |
 | L1 | `Engine/Source/Runtime/Core` | result, diagnostics, build config, `Math.h` gateway |
 | L1 | `Engine/Source/Runtime/Application` | contract types only (`FrameTime`, `InputSnapshot`, …) |
@@ -132,13 +134,37 @@ owns. That happens in exactly two places, both named in rule 5.
 6. **L6 builds on L5; L5 knows nothing of L6.** Gameplay vocabulary — actor,
    pawn, controller, game mode, camera — is reserved for L6 and is mechanically
    rejected inside L5 by `Tests/Architecture/verify-world-vocabulary.ps1`.
-7. **L7 may skip L6 while L6 is empty**, consuming L5 and L4 public contracts
-   directly. Code that turns out to be game-independent moves down into L6 once
-   a second game demonstrates it, per the Constitution.
+7. **L7 may consume L5/L4 public contracts directly**, preserving Legacy
+   consumers alongside ADR-0024's opt-in PlayObjects composition. Shared
+   gameplay support moves into L6 only after two implemented project consumers
+   demonstrate its need, per the Constitution.
 8. L1 depends on nothing but the standard library and the exact pinned math
    header through its gateway (ADR-0006).
 
 ## Placement procedure
+
+### Accepted Feature011 placement extension
+
+[ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md), accepted
+2026-11-02, places PlayObject's five hooks, checked PlayWorld facade, PlayGame,
+bounded logical queues, application arena and the private IGameInstance adapter
+in L6. Concrete mover/target behavior and ordinary managers stay in L7. Neither
+the facade nor its application source owns another simulation World.
+
+L4 owns the generic source, ready/checked-close/checked-shutdown seats, retained
+candidate sequencing and the native release gate. Bootstrap singly owns the
+source across sessions; the source owns fixed validation storage. Values borrow
+that root, with no RC or global resolver. Close clears pointers before reuse;
+the explicit application-root borrow boundary ends supported view use.
+
+L2 owns generic admission/request checks only, with Core-only dependencies and
+unchanged ClassInfo/ObjectId layouts. L3 owns qualified read-only render-content
+observations and existing cache/fence lifetimes; it cannot include the L4 game
+query interface. L5 retains unchanged native entities/transforms/extraction and
+has no gameplay lifecycle/provider. [Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md)
+track executed acceptance of the implemented source.
+
+### General placement questions
 
 Ask, in order:
 

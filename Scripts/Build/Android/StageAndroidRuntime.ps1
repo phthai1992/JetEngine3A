@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Debug')][string]$Configuration = 'Debug',
+    [ValidateSet('Debug','Release')][string]$Configuration = 'Debug',
     [ValidateSet('arm64-v8a')][string]$Abi = 'arm64-v8a',
     [string]$RepositoryRoot,
     [string]$Destination,
@@ -8,14 +8,16 @@ param(
     [string[]]$RuntimeLibraryPaths = @(),
     [switch]$AssetsOnly,
     [string]$ShaderOutputRoot,
-    [string]$GpuDataPath
+    [string]$GpuDataPath,
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'Intermediate\Android'))
+$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot "Intermediate/Android$profileSuffix"))
 if (-not $Destination) { $Destination = Join-Path $androidIntermediate 'Staging' }
 $Destination = [IO.Path]::GetFullPath($Destination)
 

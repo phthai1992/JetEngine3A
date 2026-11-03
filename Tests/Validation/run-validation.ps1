@@ -4,7 +4,9 @@ param(
     [ValidateSet('Debug','Release','Automation','All')][string]$Configuration='Debug',
     [ValidateSet('Fixtures','Native','Device','P1','P2')][string]$Scope='Fixtures',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
     [string]$DeviceSerial,
+    [ValidateRange(0,65535)][int]$AdbServerPort=0,
     [string]$MilestoneEvidencePath,
     [ValidateRange(20,7200)][int]$P2DurationSeconds=1800,
     [ValidateSet('NativeArm64','MuMu')][string]$DeviceKind='NativeArm64',
@@ -60,7 +62,7 @@ function Run-Command([string]$Executable,[string[]]$Arguments,[string]$Log,[hash
     return @{Output=$output;ExitCode=$code}
 }
 foreach($selectedPlatform in $platforms) {
-    $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $selectedPlatform -Project $Project
+    $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $selectedPlatform -Project $Project -CompositionProfile $CompositionProfile
     $configs=if($Configuration -eq 'All'){@($inventory.Configurations[$selectedPlatform])}else{@($Configuration)}
     if(@($configs|Where-Object {$_ -notin $inventory.Configurations[$selectedPlatform]}).Count){throw '[Validation.Configuration] unsupported platform/configuration pair.'}
     foreach($config in $configs){
@@ -69,12 +71,14 @@ foreach($selectedPlatform in $platforms) {
         $source=Get-JetSourceIdentity $repoRoot
         $report=@{SchemaVersion=1;UtcTimestamp=[DateTime]::UtcNow.ToString('o');Platform=$selectedPlatform;Configuration=$config
             Revision=$source.Revision;DirtyFingerprint=$source.DirtyFingerprint;CatalogHash=$graph.GraphProvenance.CatalogHash
-            Scope=$Scope;Project=$Project;Suites=@();Status='Failed'}
+            BuildFingerprint=$source.BuildFingerprint
+            Scope=$Scope;Project=$Project;CompositionProfile=$CompositionProfile;Suites=@();Status='Failed'}
         try {
             if($Scope -eq 'Fixtures') {
                 foreach($check in $inventory.FixtureChecks|Where-Object {-not $_.Platforms -or $selectedPlatform -in $_.Platforms}){
                     $argsList=@('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot $check.Script))+@($check.Arguments)
                     if($check.Id -in @('ModuleDependencies','ModuleDocumentation')){$argsList+=@('-Platform',$selectedPlatform)}
+                    if($check.Id -eq 'ModuleDependencies'){$argsList+=@('-CompositionProfile',$CompositionProfile,'-Project',$Project)}
                     $timer=[Diagnostics.Stopwatch]::StartNew()
                     $result=Run-Command powershell.exe $argsList (Join-Path $runDirectory ($check.Id+'.log'))
                     $script=Join-Path $repoRoot $check.Script
@@ -90,7 +94,7 @@ foreach($selectedPlatform in $platforms) {
                     $target=@($graph.Projects|Where-Object Name -eq $targetName)[0]
                     $artifact=if($selectedPlatform -eq 'Windows'){
                         $outputName=if($target.OutputName){$target.OutputName}else{$target.Name}
-                        Join-Path $repoRoot "Binaries/Win64/$config/$outputName.exe"
+                        Join-Path $repoRoot "$($graph.Paths.WindowsBinaryRoot)/$config/$outputName.exe"
                     }else{Join-Path $repoRoot $graph.Outputs[$target.StableOutputKey][$config]}
                     $artifactRecords+=@{Target=$targetName;Path=$artifact}
                 }
@@ -99,17 +103,17 @@ foreach($selectedPlatform in $platforms) {
                     $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory) (Join-Path $runDirectory 'generate-cooked-fixtures.log')
                     if($fixtures.ExitCode -ne 0){throw '[Validation.Content] fixture generation failed.'}
                     if($selectedPlatform -eq 'Windows'){
-                        $generate=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1')) (Join-Path $runDirectory 'generate.log')
+                        $generate=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1'),'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'generate.log')
                         if($generate.ExitCode -ne 0){throw '[Validation.Build] Windows generation failed.'}
                         $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
                         $msbuild=& $vswhere -products * -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
                         if(-not $msbuild){throw '[Validation.Build] MSBuild unavailable.'}
-                        $build=Run-Command $msbuild @((Join-Path $repoRoot 'Build/Windows/JetEngine.sln'),"/p:Configuration=$config;Platform=x64",'/m','/nologo') (Join-Path $runDirectory 'build.log')
+                        $build=Run-Command $msbuild @((Join-Path $repoRoot "$($graph.Paths.WindowsBuildRoot)/JetEngine.sln"),"/p:Configuration=$config;Platform=x64",'/m','/nologo') (Join-Path $runDirectory 'build.log')
                         $compiler=& $vswhere -products * -latest -find 'VC/Tools/MSVC/14.29.*/bin/Hostx64/x64/cl.exe'|Select-Object -First 1
                         $toolchain=@{MSBuild=$msbuild;Version=(& $msbuild -version -nologo|Out-String).Trim();PlatformToolset=$graph.Foundation.Toolset
                             Compiler=$compiler;CompilerVersion=$(if($compiler){[Diagnostics.FileVersionInfo]::GetVersionInfo($compiler).FileVersion}else{'Unavailable'})}
                     }else{
-                        $build=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Android/BuildJetEngineAndroid.ps1'),'-RepositoryRoot',$repoRoot,'-Configuration',$config,'-Project',$Project) (Join-Path $runDirectory 'build.log')
+                        $build=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Android/BuildJetEngineAndroid.ps1'),'-RepositoryRoot',$repoRoot,'-Configuration',$config,'-Project',$Project,'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'build.log')
                         $sdk=if($env:ANDROID_SDK_ROOT){$env:ANDROID_SDK_ROOT}else{$env:ANDROID_HOME}
                         $clang=Join-Path $sdk "ndk/$($graph.Target.NdkRevision)/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe"
                         $toolchain=@{Clang=$clang;Version=(& $clang --version|Out-String).Trim();Ndk=$graph.Target.NdkRevision}
@@ -119,15 +123,41 @@ foreach($selectedPlatform in $platforms) {
                     $fixtureInputs=@(Get-ChildItem -LiteralPath $fixtureDirectory -Recurse -File|ForEach-Object {
                         @{Path=$_.FullName;Hash=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
                     })
+                    $toolFiles=if($selectedPlatform -eq 'Windows'){@($compiler,$msbuild)}else{@($clang)}
+                    $toolArtifacts=@($toolFiles|ForEach-Object {@{Path=$_;Hash=(Get-FileHash -LiteralPath $_).Hash}})
                     $receipt=@{Revision=$source.Revision;DirtyFingerprint=$source.DirtyFingerprint;CatalogHash=$graph.GraphProvenance.CatalogHash
-                        Platform=$selectedPlatform;Configuration=$config;Project=$Project;Artifacts=$artifactRecords;InputArtifacts=$fixtureInputs;FixtureDirectory=$fixtureDirectory;Toolchain=$toolchain}
-                    $receiptDir=Join-Path $repoRoot 'Saved/Validation/build-receipts'
+                        BuildFingerprint=$source.BuildFingerprint
+                        Platform=$selectedPlatform;Configuration=$config;Project=$Project;Composition=(Get-JetCompositionIdentity $repoRoot $selectedPlatform $graph)
+                        ProductionArtifact=(Get-JetProductionArtifact $repoRoot $selectedPlatform $config $graph);ToolchainArtifacts=$toolArtifacts
+                        Artifacts=$artifactRecords;InputArtifacts=$fixtureInputs;FixtureDirectory=$fixtureDirectory;Toolchain=$toolchain}
+                    $receiptPath=Get-JetBuildReceiptPath $repoRoot $selectedPlatform $config $graph
+                    $receiptDir=Split-Path -Parent $receiptPath
                     New-Item -ItemType Directory -Force $receiptDir|Out-Null
-                    $receipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $receiptDir "$selectedPlatform-$config.json")
+                    $receipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 $receiptPath
+                    if($selectedPlatform -eq 'Windows' -and $CompositionProfile -eq 'PlayObjects'){
+                        # The Windows solution builds every production project,
+                        # and CombinedTests executes both independent games.
+                        # Bind each built application to its own selection and
+                        # artifact rather than pretending Android builds both.
+                        foreach($builtProject in @($graph.Projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
+                            $projectGraph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows -Project $builtProject -CompositionProfile $CompositionProfile
+                            $projectReceipt=$receipt.Clone();$projectReceipt.Project=$builtProject
+                            $projectReceipt.Composition=Get-JetCompositionIdentity $repoRoot Windows $projectGraph
+                            $projectReceipt.ProductionArtifact=Get-JetProductionArtifact $repoRoot Windows $config $projectGraph
+                            $projectPath=Get-JetBuildReceiptPath $repoRoot Windows $config $projectGraph
+                            New-Item -ItemType Directory -Force (Split-Path $projectPath -Parent)|Out-Null
+                            $projectReceipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 $projectPath
+                            $projectReceipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $runDirectory "build-receipt-$builtProject.json")
+                        }
+                        $report.BuiltProjects=@($graph.Projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)
+                    }
                 }
                 $receipt=Assert-JetBuildReceipt $repoRoot $selectedPlatform $config $graph
+                $receipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $runDirectory 'build-receipt.json')
                 if($receipt.Project -ne $Project){throw '[Validation.Project] Receipt belongs to another selected project.'}
                 $report.Toolchain=$receipt.Toolchain
+                $report.Composition=$receipt.Composition
+                $report.ProductionArtifact=$receipt.ProductionArtifact
                 $report.InputArtifacts=$receipt.InputArtifacts
                 if(-not $verifiedHeaderPlatforms.ContainsKey($selectedPlatform)){
                     $contracts=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Architecture/verify-object-access-contracts.ps1'),'-Platform',$selectedPlatform,'-OutputDirectory',(Join-Path $runDirectory 'object-contracts')) (Join-Path $runDirectory 'object-contracts.log')
@@ -137,14 +167,15 @@ foreach($selectedPlatform in $platforms) {
                 $report.ObjectCompileContracts='Passed'
                 $report.ObjectCompileEvidence=$verifiedHeaderPlatforms[$selectedPlatform]
                 $includesPath=Join-Path $runDirectory 'compiler-includes.txt'
-                $extraction=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Validation/export-compiler-includes.ps1'),'-Platform',$selectedPlatform,'-Configuration',$config,'-OutputPath',$includesPath) (Join-Path $runDirectory 'compiler-includes.log')
+                $extraction=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Validation/export-compiler-includes.ps1'),'-Platform',$selectedPlatform,'-Configuration',$config,'-CompositionProfile',$CompositionProfile,'-Project',$Project,'-OutputPath',$includesPath) (Join-Path $runDirectory 'compiler-includes.log')
                 if($extraction.ExitCode -ne 0){throw '[Validation.Extraction] required compiler includes unavailable or incomplete.'}
                 $report.CompilerIncludes=@{Status='Passed';Artifact=$includesPath;Hash=(Get-FileHash -LiteralPath $includesPath -Algorithm SHA256).Hash}
                 $profile=Join-Path $repoRoot 'specs/010-architecture-remediation/p1-resource-budgets.md'
                 $report.Profile=@{Id='010-initial-20261031';Hash=(Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash}
                 if($selectedPlatform -eq 'Android'){
                     if(-not $DeviceSerial){throw '[Validation.Device] explicit authorized device serial required for Android execution.'}
-                    $deviceRun=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/android-runtime-contracts.ps1'),'-DeviceSerial',$DeviceSerial,'-DeviceKind',$DeviceKind,'-Configuration',$config,'-OutputDirectory',$runDirectory) (Join-Path $runDirectory 'device.log')
+                    $deviceEnvironment=if($AdbServerPort){@{ADB_SERVER_SOCKET="tcp:localhost:$AdbServerPort"}}else{@{}}
+                    $deviceRun=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/android-runtime-contracts.ps1'),'-DeviceSerial',$DeviceSerial,'-DeviceKind',$DeviceKind,'-Configuration',$config,'-CompositionProfile',$CompositionProfile,'-Project',$Project,'-OutputDirectory',$runDirectory) (Join-Path $runDirectory 'device.log') $deviceEnvironment
                     $deviceReport=Join-Path $runDirectory 'report.json'
                     if(-not(Test-Path -LiteralPath $deviceReport)){throw '[Validation.Device] device harness produced no report.'}
                     $native=Read-JetJson $deviceReport
@@ -170,7 +201,7 @@ foreach($selectedPlatform in $platforms) {
                     $report.Suites+=@{Id=$suite.Id;Status='NotApplicable';Reason=$reason}
                 }
                 if($selectedPlatform -eq 'Android'){
-                    $inspect=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/android-package-validation.ps1'),'-Configuration',$config,'-Project',$Project) (Join-Path $runDirectory 'package.log')
+                    $inspect=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/android-package-validation.ps1'),'-Configuration',$config,'-Project',$Project,'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'package.log')
                     if($inspect.ExitCode -ne 0){throw '[Validation.Package] APK inspection failed.'}
                     $apk=Join-Path $repoRoot $graph.Outputs.Apks[$config]
                     $report.Package=@{Path=$apk;Hash=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash;Status='Passed'}

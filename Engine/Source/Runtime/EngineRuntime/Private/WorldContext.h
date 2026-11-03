@@ -43,7 +43,8 @@ public:
 
     // Ends play on and destroys the current World without opening a
     // replacement. Safe to call with no current World.
-    void CloseCurrentWorld(IGameInstance& gameInstance, ObjectRuntime::ObjectControl objects) noexcept;
+    [[nodiscard]] GameCleanupResult CloseCurrentWorld(IGameInstance& gameInstance,
+        ObjectRuntime::ObjectControl objects, WorldCloseReason reason = WorldCloseReason::SessionEnded);
 
     // Pass-through to the engine-only World operations, safe to call with no
     // current World. EngineRuntime is not a friend of World; only WorldContext
@@ -56,8 +57,14 @@ public:
     // dirties exactly the placements Extract is about to read.
     void SettleCurrentWorldTransforms();
 
-    [[nodiscard]] World::World* CurrentWorld() noexcept { return world_.get(); }
-    [[nodiscard]] const World::World* CurrentWorld() const noexcept { return world_.get(); }
+    [[nodiscard]] World::World* CurrentWorld() noexcept { return published_ && !closing_ ? world_.get() : nullptr; }
+    [[nodiscard]] const World::World* CurrentWorld() const noexcept { return published_ && !closing_ ? world_.get() : nullptr; }
+    [[nodiscard]] bool HasRetainedWorld() const noexcept { return world_ && closing_; }
+    [[nodiscard]] const Core::RuntimeResult& LastCleanupFailure() const noexcept {
+        return closeFailure_ ? lastCloseFailure_ : closeFailure_;
+    }
+    // Engine-private transaction observation, never an authoring capability.
+    [[nodiscard]] const World::World* PopulationWorld() const noexcept { return world_.get(); }
     [[nodiscard]] World::WorldGeneration Generation() const noexcept { return generation_; }
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
     Asset::AssetAccess Assets()const noexcept{return assets_?assets_->Access(assetScope_):Asset::AssetAccess{};}
@@ -69,6 +76,10 @@ private:
     World::WorldGeneration generation_ = 0;
     Asset::AssetSessionService* assets_=nullptr;
     Asset::AssetScope assetScope_{};
+    bool published_ = false, closing_ = false, cleanupReady_ = false, assetClosing_ = false;
+    WorldCloseReason closeReason_ = WorldCloseReason::SessionEnded;
+    Core::RuntimeResult closeFailure_ = Core::RuntimeResult::Success();
+    Core::RuntimeResult lastCloseFailure_ = Core::RuntimeResult::Success();
 };
 
 } // namespace JetEngine::EngineRuntime

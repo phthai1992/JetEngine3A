@@ -18,6 +18,36 @@ with Scripts/Build/Android/BuildJetEngineAndroid.ps1 -Project ContentValidation
 -Configuration Debug (or Release). Generated composition and cooked bytes stay
 under ignored Intermediate, DerivedData and staged build outputs.
 
+## Managed composition
+
+Pass `-CompositionProfile PlayObjects` to select
+CreateContentValidationPlayApplication from ContentValidationPlayApplication.h.
+The source creates a fresh ContentValidationPlayGame for each session. Legacy
+remains the default. Both share the Engine, Framework and production Launcher.
+Follow the [Framework guide](../../Framework/Source/GameFramework/README.md).
+
+The managed game explicitly registers its still, input and time types and
+creates132 visuals plus an invisible viewpoint. Its input mover independently
+maps A/D to X at0.22 units/second and W/S to Z at0.18; Space nudges forward at0.09. Mouse and touch deltas
+steer in XZ. A separate target oscillates vertically with elapsed time. All
+other visuals have updates disabled. An ordinary manager demonstrates pending
+creation, typed borrow Use, removal and expiry, including old-World rejection
+after replacement. These rules live entirely in this project.
+
+```powershell
+./Scripts/Build/Windows/GenerateJetEngineSolution.ps1 -CompositionProfile PlayObjects
+# Build Build/Windows/PlayObjects/JetEngine.sln, target JetEngineContentValidation.
+./Scripts/Build/Android/BuildJetEngineAndroid.ps1 -Project ContentValidation -Configuration Debug -CompositionProfile PlayObjects
+```
+
+Managed Windows outputs use Binaries/Win64/PlayObjects/<configuration>.
+Android uses Binaries/Android/arm64-v8a/PlayObjects and isolated generated/cache/
+staging roots. Its ID is com.jetengine.contentvalidation.playobjects, with
+.debug added for Debug. Run the native inventory with the same project/profile
+before using a production probe; it records the selected source and artifact
+hashes. A complete draw count and a visual Ready observation are distinct from
+inspection of an actual captured frame.
+
 <!-- module-contract-v1 -->
 ## Module ownership
 

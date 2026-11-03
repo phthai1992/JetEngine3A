@@ -41,17 +41,71 @@ function Get-JetSourceIdentity([string]$Root) {
         "$_=$hash"
     })
     $sha=[Security.Cryptography.SHA256]::Create()
-    try { $fingerprint=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($records -join "`n"))))).Replace('-','') }
+    try {
+        $fingerprint=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($records -join "`n"))))).Replace('-','')
+        # Keep the complete authored snapshot for audit. Build identity also
+        # binds every dirty native/source/content/build/test input and the
+        # resource profile, while workflow/architecture prose may be reconciled
+        # after a run without pretending its binaries were rebuilt.
+        $buildRecords=@($records|Where-Object {
+            ($_ -match '^(?:Engine|Framework|Projects|Scripts|Tests)/' -and $_ -notmatch '(?i)\.md=') -or
+            $_ -match '^specs/[^/]+/[^/]*resource-budgets\.md=' -or $_ -match '^\.(?:gitmodules|gitattributes)='
+        })
+        $buildFingerprint=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(('NativeBuildInputsV1'+"`n"+($buildRecords -join "`n")))))).Replace('-','')
+    }
     finally { $sha.Dispose() }
-    @{ Revision=$revision; DirtyFingerprint=$fingerprint }
+    @{ Revision=$revision; DirtyFingerprint=$fingerprint;BuildFingerprint=$buildFingerprint }
+}
+
+function Get-JetBuildReceiptPath([string]$Root,[string]$Platform,[string]$Configuration,$Graph) {
+    $suffix=if($Graph.CompositionProfile -eq 'PlayObjects'){"/PlayObjects/$($Graph.SelectedProjectName)"}else{''}
+    Join-Path $Root "Saved/Validation/build-receipts$suffix/$Platform-$Configuration.json"
+}
+
+function Get-JetCompositionIdentity([string]$Root,[string]$Platform,$Graph) {
+    $project=$Graph.SelectedProjectName
+    $descriptorPath=Join-Path $Root "Projects/$project/Project.psd1"
+    $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
+    $managed=$Graph.CompositionProfile -eq 'PlayObjects'
+    $header=if($managed){$descriptor.ApplicationHeader}else{$descriptor.Header}
+    $factory=if($managed){$descriptor.ApplicationFactory}else{$descriptor.Factory}
+    $headerPath=Join-Path $Root "$($descriptor.PublicRoot)/$header"
+    $generatedRoot=if($Platform -eq 'Windows'){$Graph.Paths.WindowsCompositionRoot}else{"$($Graph.Paths.AndroidIntermediateRoot)/ProjectSelection"}
+    $generated=Join-Path $Root "$generatedRoot/$project/JetEngineProjectSelection.h"
+    if(!(Test-Path -LiteralPath $headerPath) -or !(Test-Path -LiteralPath $generated)){throw '[Evidence.Composition] missing selected header or generated composition.'}
+    @{Profile=$Graph.CompositionProfile;Project=$project;Descriptor=$descriptorPath;DescriptorHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
+        Header=$headerPath;HeaderHash=(Get-FileHash -LiteralPath $headerPath).Hash;Factory=$factory
+        Generated=$generated;GeneratedHash=(Get-FileHash -LiteralPath $generated).Hash}
+}
+
+function Assert-JetCompositionIdentity($Actual,$Expected) {
+    foreach($key in @('Profile','Project','Descriptor','DescriptorHash','Header','HeaderHash','Factory','Generated','GeneratedHash')){
+        if(!$Actual -or $Actual[$key] -cne $Expected[$key]){throw "[Evidence.Composition] stale or mismatched $key."}
+    }
+}
+
+function Get-JetProductionArtifact([string]$Root,[string]$Platform,[string]$Configuration,$Graph) {
+    $relative=if($Platform -eq 'Android'){$Graph.Outputs.Apks[$Configuration]}else{
+        $descriptor=Import-PowerShellDataFile (Join-Path $Root "Projects/$($Graph.SelectedProjectName)/Project.psd1")
+        "$($Graph.Paths.WindowsBinaryRoot)/$Configuration/$($descriptor.Target).exe"
+    }
+    $path=Join-Path $Root $relative
+    @{Path=$path;Hash=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
 }
 
 function Assert-JetBuildReceipt([string]$Root,[string]$Platform,[string]$Configuration,$Graph) {
-    $path=Join-Path $Root "Saved/Validation/build-receipts/$Platform-$Configuration.json"
+    $path=Get-JetBuildReceiptPath $Root $Platform $Configuration $Graph
     if(-not (Test-Path -LiteralPath $path)){throw '[Evidence.Build] missing receipt; build with run-validation first.'}
     $receipt=Read-JetJson $path
+    Assert-JetCompositionIdentity $receipt.Composition (Get-JetCompositionIdentity $Root $Platform $Graph)
+    $production=Get-JetProductionArtifact $Root $Platform $Configuration $Graph
+    if(!$receipt.ProductionArtifact -or $receipt.ProductionArtifact.Path -cne $production.Path -or $receipt.ProductionArtifact.Hash -cne $production.Hash){throw '[Evidence.Build] stale production artifact.'}
+    if(!@($receipt.ToolchainArtifacts).Count){throw '[Evidence.Build] missing toolchain artifacts.'}
+    foreach($tool in $receipt.ToolchainArtifacts){
+        if(!(Test-Path -LiteralPath $tool.Path) -or (Get-FileHash -LiteralPath $tool.Path).Hash -cne $tool.Hash){throw '[Evidence.Build] changed toolchain artifact.'}
+    }
     $source=Get-JetSourceIdentity $Root
-    foreach($key in @('Revision','DirtyFingerprint')) {
+    foreach($key in @('Revision','BuildFingerprint')) {
         if($receipt[$key] -cne $source[$key]){throw "[Evidence.Build] stale $key; rebuild through run-validation."}
     }
     if($receipt.CatalogHash -cne $Graph.GraphProvenance.CatalogHash -or $receipt.Configuration -ne $Configuration -or $receipt.Platform -ne $Platform){throw '[Evidence.Build] stale catalog/platform/configuration.'}
@@ -71,7 +125,9 @@ function Assert-JetMilestoneEvidence([string]$Path,[string]$Root,[string[]]$Requ
     if(!$Path -or !(Test-Path -LiteralPath $Path -PathType Leaf)){throw '[Evidence.Milestone] explicit reviewed milestone evidence is required.'}
     $bundle=Read-JetJson $Path;$source=Get-JetSourceIdentity $Root
     if($bundle.SchemaVersion -ne 1 -or $bundle.Status -ne 'Passed'){throw '[Evidence.Milestone] incomplete bundle.'}
-    foreach($field in @('Revision','DirtyFingerprint')){if($bundle.Source[$field] -cne $source[$field]){throw '[Evidence.Milestone] stale source binding.'}}
+    if($bundle.SourceScope -and $bundle.SourceScope -notin @('Authored','BuildInputs')){throw '[Evidence.Milestone] unknown source scope.'}
+    $sourceFields=if($bundle.SourceScope -eq 'BuildInputs'){@('Revision','BuildFingerprint')}else{@('Revision','DirtyFingerprint')}
+    foreach($field in $sourceFields){if(!$bundle.Source[$field] -or $bundle.Source[$field] -cne $source[$field]){throw '[Evidence.Milestone] stale source binding.'}}
     $profile=(Get-FileHash (Join-Path $Root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
     if($bundle.ProfileHash -cne $profile){throw '[Evidence.Milestone] wrong resource profile.'}
     # Supporting raw artifacts may themselves describe a historical failure.
@@ -89,7 +145,7 @@ function Assert-JetMilestoneEvidence([string]$Path,[string]$Root,[string[]]$Requ
                 $report=Read-JetJson $record.Path
                 if($report.Status -ne 'Passed'){throw '[Evidence.Milestone] referenced report has not passed.'}
                 $binding=if($report.Source){$report.Source}else{$report}
-                foreach($field in @('Revision','DirtyFingerprint')){if($binding[$field] -and $binding[$field] -cne $source[$field]){throw '[Evidence.Milestone] referenced report belongs to different source.'}}
+                foreach($field in $sourceFields){if(($bundle.SourceScope -eq 'BuildInputs' -and !$binding[$field]) -or ($binding[$field] -and $binding[$field] -cne $source[$field])){throw '[Evidence.Milestone] referenced report belongs to different source.'}}
                 if($report.VisualStatus -and $report.VisualStatus -ne 'Passed'){throw '[Evidence.Milestone] visual observation is incomplete.'}
             }
         }

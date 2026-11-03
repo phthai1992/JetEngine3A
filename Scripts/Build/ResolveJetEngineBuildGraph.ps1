@@ -3,7 +3,8 @@ param(
     [string]$RepositoryRoot,
     [Parameter(Mandatory=$true)][ValidateSet('Windows','Android')][string]$Platform,
     [string]$ManifestPath,
-    [Alias('Project')][ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$')][string]$SelectedProject='Sandbox'
+    [Alias('Project')][ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$')][string]$SelectedProject='Sandbox',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 # Pure metadata resolution: never discover or execute an Android/Windows tool.
@@ -90,6 +91,14 @@ foreach ($target in $catalog.Targets) {
     if (-not $project.Type -or @($project.Sources | Where-Object { $_ }).Count -eq 0) {
         throw "[Graph.Target] empty type/sources for '$($target.Name)'."
     }
+    if($project.SourceIncludes){
+        if($project.Name -notin $catalog.ExpectedNativeSuites[$Platform]){throw '[Graph.SourceIncludes] per-source public integration roots require a declared verification target.'}
+        $publicRoots=@($catalog.Modules|ForEach-Object {$_.PublicRoots})
+        foreach($source in $project.SourceIncludes.Keys){
+            if($source -notin $project.Sources){throw '[Graph.SourceIncludes] source is not compiled by this target.'}
+            foreach($root in $project.SourceIncludes[$source]){if($root -notin $publicRoots){throw '[Graph.SourceIncludes] only declared public module roots are permitted.'}}
+        }
+    }
     $projects += $project
 }
 # Public contracts carry their dependency roots and static libraries to every
@@ -104,7 +113,9 @@ function Collect-PublicDependency([string]$Name,[hashtable]$Found){
 }
 foreach($project in $projects){
     $dependencies=@{}
-    foreach($name in @($moduleNames[$project.Owner].PublicDependencies)+@($moduleNames[$project.Owner].PrivateDependencies)){if($name){Collect-PublicDependency $name $dependencies}}
+    $ownedDependencies=@($moduleNames[$project.Owner].PublicDependencies)
+    if(-not $project.PublicContractOnly){$ownedDependencies+=@($moduleNames[$project.Owner].PrivateDependencies)}
+    foreach($name in $ownedDependencies){if($name){Collect-PublicDependency $name $dependencies}}
     foreach($reference in @($project.References)){
         $referenced=@($projects|Where-Object Name -eq $reference|Select-Object -First 1)
         if($referenced.Count){Collect-PublicDependency $referenced[0].Owner $dependencies}
@@ -152,6 +163,14 @@ $manifest.Projects = @($expected | ForEach-Object { $name=$_; $projects | Where-
 $manifest.Modules = $catalog.Modules
 $manifest.NativeSuites = $expectedSuites
 $manifest.NativeTools=@($projects|Where-Object {$_.ValidationRole -eq 'DeviceProbe'}|ForEach-Object Name)
+$manifest.CompositionProfile=$CompositionProfile
+$manifest.SelectedProjectName=$SelectedProject
+$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+$manifest.Paths=@{
+    WindowsBuildRoot="Build/Windows$profileSuffix";WindowsBinaryRoot="Binaries/Win64$profileSuffix"
+    WindowsIntermediateRoot="Intermediate/Win64$profileSuffix";WindowsCompositionRoot="Intermediate/Windows/ProjectSelection$profileSuffix"
+    AndroidIntermediateRoot="Intermediate/Android$profileSuffix"
+}
 $manifest.InactiveSources = @($catalog.Targets | Where-Object { $Platform -notin $_.Platforms } | ForEach-Object {
     @($_.Common.Sources) + @($_.Platform.Values | ForEach-Object { @($_.Sources)+@($_.AddSources) })
 } | Where-Object { $_ })
@@ -160,14 +179,41 @@ $manifest.GraphProvenance = @{
     CatalogHash=(Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash
     ManifestHash=(Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
     Platform=$Platform
+    CompositionProfile=$CompositionProfile
+}
+if($CompositionProfile -eq 'PlayObjects'){
+    foreach($name in @($projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
+        $path=Join-Path $RepositoryRoot "Projects/$name/Project.psd1";$definition=Import-PowerShellDataFile $path
+        if($definition.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or
+            $definition.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
+            -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($definition.PublicRoot)/$($definition.ApplicationHeader)"))){
+            throw "[Graph.Composition] $name requires a valid managed application header/factory; Legacy fallback is forbidden."
+        }
+    }
+    # Only generated output/cache paths are rewritten. Foundation/toolchain and
+    # content semantics are shared authored inputs, not profile-owned caches.
+    function Convert-ManagedOutput($Value){
+        if($Value -is [hashtable]){$result=@{};foreach($key in $Value.Keys){$result[$key]=Convert-ManagedOutput $Value[$key]};return $result}
+        if($Value -is [array]){return ,@($Value|ForEach-Object {Convert-ManagedOutput $_})}
+        if($Value -is [string]){return $Value.Replace('Binaries/Android/arm64-v8a/','Binaries/Android/arm64-v8a/PlayObjects/').Replace('Intermediate/Android','Intermediate/Android/PlayObjects').Replace('Build/Android','Build/Android/PlayObjects')}
+        return $Value
+    }
+    if($Platform -eq 'Android'){$manifest.Outputs=Convert-ManagedOutput $manifest.Outputs}
+    foreach($module in $manifest.Modules|Where-Object {$_.GeneratedRoots}){
+        $module.GeneratedRoots=@($module.GeneratedRoots|ForEach-Object {
+            if($_ -match '^Intermediate/Android/ProjectSelection$'){$_ -replace 'Android/','Android/PlayObjects/'}
+            elseif($_ -match 'ProjectSelection$'){$_+'/PlayObjects'}else{$_}
+        })
+    }
 }
 if($Platform -eq 'Android'){
     $descriptorPath=Join-Path $RepositoryRoot "Projects/$SelectedProject/Project.psd1"
     $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
     if($descriptor.SchemaVersion -ne 1 -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
     $manifest.SelectedProject=$descriptor;$manifest.Target.Name=$descriptor.Target;$manifest.Identity.ApplicationId=$descriptor.ApplicationId
+    if($CompositionProfile -eq 'PlayObjects'){$manifest.Identity.ApplicationId+='.playobjects'}
     $manifest.Outputs.ApkName=$descriptor.Target+'.apk'
-    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a/$configuration/$($descriptor.Target).apk"}
+    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a$profileSuffix/$configuration/$($descriptor.Target).apk"}
     $manifest.GraphProvenance.Project=$SelectedProject;$manifest.GraphProvenance.ProjectHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
     if($SelectedProject -ne 'Sandbox' -and $manifest.Shaders.SourceRoot -match '^Projects/Sandbox/'){
         $manifest.Shaders.SourceRoot="Projects/$SelectedProject/Content/Shaders/Triangle"

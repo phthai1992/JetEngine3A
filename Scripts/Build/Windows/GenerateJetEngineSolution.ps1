@@ -1,13 +1,15 @@
 [CmdletBinding()]
-param([switch]$SkipPrerequisites)
+param([switch]$SkipPrerequisites,[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy')
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -Platform Windows
-$buildRoot = Join-Path $repoRoot 'Build\Windows'
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -Platform Windows -CompositionProfile $CompositionProfile
+$buildRoot = Join-Path $repoRoot $manifest.Paths.WindowsBuildRoot
+$binaryRoot=Join-Path $repoRoot $manifest.Paths.WindowsBinaryRoot
+$intermediateRoot=Join-Path $repoRoot $manifest.Paths.WindowsIntermediateRoot
 foreach($project in $manifest.Projects|Where-Object {$_.Project}){
-    $directory=Join-Path $repoRoot "Intermediate/Windows/ProjectSelection/$($project.Project)"
-    $generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot
+    $directory=Join-Path (Join-Path $repoRoot $manifest.Paths.WindowsCompositionRoot) $project.Project
+    $generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot -CompositionProfile $CompositionProfile
     $project.Includes+=@($directory.Substring($repoRoot.Length+1));$project.Defines=@('JETENGINE_PROJECT_COMPOSITION=1')
 }
 
@@ -96,7 +98,10 @@ function New-EngineProject {
     $guid = Get-ProjectGuid $name
     $configurationType = $Project.Type
     $sourceItems = foreach ($source in @($Project.Sources | Where-Object { $_ })) {
-        '    <ClCompile Include="{0}" />' -f (Escape-Xml (Resolve-RepoPath $source))
+        if($Project.SourceIncludes -and $Project.SourceIncludes.ContainsKey($source)){
+            $extra=(@($Project.SourceIncludes[$source]|ForEach-Object {Resolve-RepoPath $_}) -join ';')
+            '    <ClCompile Include="{0}"><AdditionalIncludeDirectories>{1};%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>' -f (Escape-Xml (Resolve-RepoPath $source)),(Escape-Xml $extra)
+        }else{'    <ClCompile Include="{0}" />' -f (Escape-Xml (Resolve-RepoPath $source))}
     }
     $authoredIncludes = @($Project.Includes)
     if ($Project.UsesFoundationMath) {
@@ -150,7 +155,7 @@ function New-EngineProject {
 "@
     }
     $postBuild = if ($name -eq 'JetEngineSandbox') {
-        '  <Target Name="StageFoundationRuntime" AfterTargets="Build" Condition="''$(SkipRuntimeStaging)'' != ''true''"><Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;{0}&quot; -Configuration $(Configuration)" /></Target>' -f (Escape-Xml (Join-Path $PSScriptRoot 'StageFoundationRuntime.ps1'))
+        '  <Target Name="StageFoundationRuntime" AfterTargets="Build" Condition="''$(SkipRuntimeStaging)'' != ''true''"><Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;{0}&quot; -Configuration $(Configuration) -CompositionProfile {1}" /></Target>' -f (Escape-Xml (Join-Path $PSScriptRoot 'StageFoundationRuntime.ps1')),$CompositionProfile
     } else { '' }
     $debuggerSettings = if ($configurationType -eq 'Application') {
         '<LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory><DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>'
@@ -177,7 +182,7 @@ $($referenceItems -join "`r`n")
   <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 $($configurationGroups -join "`r`n")
   <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup><OutDir>$(Escape-Xml (Join-Path $repoRoot 'Binaries\Win64'))\`$(Configuration)\</OutDir><IntDir>$(Escape-Xml (Join-Path $repoRoot 'Intermediate\Win64'))\`$(Configuration)\`$(ProjectName)\</IntDir><TargetName>$targetName</TargetName>$debuggerSettings</PropertyGroup>
+  <PropertyGroup><OutDir>$(Escape-Xml $binaryRoot)\`$(Configuration)\</OutDir><IntDir>$(Escape-Xml $intermediateRoot)\`$(Configuration)\`$(ProjectName)\</IntDir><TargetName>$targetName</TargetName>$debuggerSettings</PropertyGroup>
   <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.targets" />
 $fslImport
 $postBuild

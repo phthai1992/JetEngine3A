@@ -2,7 +2,8 @@
 param(
     [switch]$SkipPrerequisites,
     [string]$RepositoryRoot,
-    [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox'
+    [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +12,7 @@ if (-not $RepositoryRoot) {
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
 
 $manifestPath = Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject -CompositionProfile $CompositionProfile
 $buildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
 $fragmentRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.CMakeFragmentRoot))
 $intermediateRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.IntermediateRoot))
@@ -179,6 +180,7 @@ $propertiesText += "`nJETENGINE_STAGING_ROOT=$(ConvertTo-CMakePath $stagingRoot)
 $propertiesText += "`nJETENGINE_CMAKE_FILE=$(ConvertTo-CMakePath (Join-Path $buildRoot 'CMakeLists.txt'))"
 $propertiesText += "`nJETENGINE_REPOSITORY_ROOT=$(ConvertTo-CMakePath $RepositoryRoot)"
 $propertiesText += "`nJETENGINE_SELECTED_PROJECT=$SelectedProject"
+$propertiesText += "`nJETENGINE_COMPOSITION_PROFILE=$CompositionProfile"
 $propertiesText += "`nJETENGINE_NATIVE_BUILD_ROOT=$(ConvertTo-CMakePath (Join-Path $intermediateRoot 'NativeShipping'))"
 $propertiesText += "`nJETENGINE_GRADLE_BUILD_ROOT=$(ConvertTo-CMakePath $gradleBuildRoot)`n"
 Write-Utf8 $gradleProperties $propertiesText
@@ -284,7 +286,9 @@ foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' |
     [void]$engineLines.Add("add_library($name STATIC")
     [void]$engineLines.Add((Format-CMakePaths $sources))
     [void]$engineLines.Add(')')
-    [void]$engineLines.Add("target_include_directories($name PUBLIC")
+    # The shared resolver supplies each consumer's authorized roots. Exporting
+    # every library's private integration roots would defeat restricted targets.
+    [void]$engineLines.Add("target_include_directories($name PRIVATE")
     [void]$engineLines.Add((Format-CMakeValues $includes))
     [void]$engineLines.Add(')')
     [void]$engineLines.Add("target_compile_features($name PUBLIC cxx_std_17)")
@@ -298,14 +302,14 @@ foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' |
         [void]$engineLines.Add("target_compile_options($name PRIVATE -include `"$(ConvertTo-CMakePath $foundationOverrideHeader)`")")
     }
     if (@($project.References).Count) {
-        [void]$engineLines.Add("target_link_libraries($name PUBLIC $(@($project.References) -join ' '))")
+        [void]$engineLines.Add("target_link_libraries($name PRIVATE $(@($project.References) -join ' '))")
     }
     [void]$engineLines.Add('')
 }
 
 $application = $projectMap[$manifest.Target.Name]
-$composition=Join-Path $RepositoryRoot "Intermediate/Android/ProjectSelection/$SelectedProject"
-$generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot
+$composition=Join-Path $intermediateRoot "ProjectSelection/$SelectedProject"
+$generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile
 $application.Includes+=@($composition.Substring($RepositoryRoot.Length+1))
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @($nativeGlue)
 $applicationIncludes = @(Get-ProjectIncludes $application)
@@ -371,6 +375,12 @@ $(Format-CMakeQuoteIncludeOptions $executableQuoteIncludes)
 target_link_libraries($executableName PRIVATE $($executableReferences -join ' ') $(@($executable.SystemLibraries) -join ' '))
 set_target_properties($executableName PROPERTIES OUTPUT_NAME "$outputName")
 "@)
+    foreach($source in $executable.Sources){
+        if($executable.SourceIncludes -and $executable.SourceIncludes.ContainsKey($source)){
+            $roots=@($executable.SourceIncludes[$source]|ForEach-Object {Resolve-RepoPath $_})
+            [void]$nativeExecutableLines.Add("set_property(SOURCE `"$(ConvertTo-CMakePath (Resolve-RepoPath $source))`" APPEND PROPERTY INCLUDE_DIRECTORIES`n$(Format-CMakePaths $roots)`n)")
+        }
+    }
 }
 $agdkLibraries = @(
     (Join-Path $agdkRoot 'libs\arm64-v8a_cpp_static_Release\libmemory_advice_static.a'),

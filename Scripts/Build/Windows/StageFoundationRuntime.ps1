@@ -1,13 +1,16 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','Release','Automation')][string]$Configuration = 'Debug',
-    [string]$Destination
+    [string]$Destination,
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $foundation = Join-Path $repoRoot 'Engine\Foundation\TheForge'
-if (-not $Destination) { $Destination = Join-Path $repoRoot "Binaries\Win64\$Configuration" }
+$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+if (-not $Destination) { $Destination = Join-Path $repoRoot "Binaries/Win64$profileSuffix/$Configuration" }
+$buildRoot=Join-Path $repoRoot "Build/Windows$profileSuffix"
 $Destination = [System.IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 & (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Destination $Destination -RepositoryRoot $repoRoot
@@ -49,8 +52,8 @@ RD_DEBUG = Debug/
 [System.IO.File]::WriteAllText((Join-Path $Destination 'PathStatement.txt'), $pathStatement)
 
 foreach ($compiled in @(
-    (Join-Path $repoRoot "Build\Windows\x64\$Configuration\JetEngineSandbox\CompiledShaders"),
-    (Join-Path $repoRoot "Build\Windows\x64\$Configuration\OS\CompiledShaders")
+    (Join-Path $buildRoot "x64/$Configuration/JetEngineSandbox/CompiledShaders"),
+    (Join-Path $buildRoot "x64/$Configuration/OS/CompiledShaders")
 )) {
     if (Test-Path -LiteralPath $compiled) {
         $compiledDestination = Join-Path $Destination 'CompiledShaders'

@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows')
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy')
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
 if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
@@ -8,6 +8,12 @@ $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$OutputDirectory=[IO.Pat
 if(-not $OutputDirectory.StartsWith((Join-Path $RepositoryRoot 'Intermediate')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Composition output must be under Intermediate.'}
 $descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
 if($descriptor.SchemaVersion -ne 1 -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
+$selectedHeader=$descriptor.Header;$gameBody='return '+$descriptor.Factory+'();';$applicationBody='return nullptr;'
+if($CompositionProfile -eq 'PlayObjects'){
+    if($descriptor.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
+        -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($descriptor.PublicRoot)/$($descriptor.ApplicationHeader)"))){throw '[Composition.Managed] checked application metadata is required; Legacy fallback is forbidden.'}
+    $selectedHeader=$descriptor.ApplicationHeader;$gameBody='return nullptr;';$applicationBody='return &'+$descriptor.ApplicationFactory+';'
+}
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $fixtureDirectory=Join-Path $OutputDirectory 'cooked'
 & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform -OutputDirectory $fixtureDirectory|Out-Null
@@ -27,10 +33,14 @@ $shader=$shaders[0];$shaderKey=Bytes $shader.Key
 $header=@"
 // Generated from the selected authored project descriptor and native cooked content.
 #pragma once
-#include "$($descriptor.Header)"
+#include "$selectedHeader"
 #include "ProjectContent.h"
+#include "IGameInstanceSource.h"
 namespace JetEngine::Launcher::Private {
-inline EngineRuntime::GameInstancePtr CreateSelectedProjectGame(){return $($descriptor.Factory)();}
+inline EngineRuntime::GameInstancePtr CreateSelectedProjectGame(){$gameBody}
+using SelectedApplicationFactory = Core::RuntimeResult (*)(Core::Owned<EngineRuntime::IGameInstanceSource>&);
+inline SelectedApplicationFactory SelectedProjectApplicationFactory(){$applicationBody}
+inline const char* SelectedCompositionProfile(){return "$CompositionProfile";}
 inline const Asset::ProjectContentDesc& SelectedProjectContent(){
     static const Asset::ProjectContentDesc value=[] {
         Asset::ProjectContentDesc data;

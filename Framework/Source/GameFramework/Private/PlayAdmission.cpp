@@ -1,0 +1,115 @@
+#include "PlayObject.h"
+#include "PlayAdmission.h"
+#include "PlayDispatcher.h"
+#include "EntityTransform.h"
+#include <cmath>
+namespace JetEngine::GameFramework {
+bool PlayObject::AcceptAdmission(ObjectRuntime::ObjectAdmissionMode mode,ObjectRuntime::ObjectId candidate) const noexcept {
+    return mode==ObjectRuntime::ObjectAdmissionMode::Owned&&owner_&&owner_->AdmissionAllowed(*this,candidate);
+}
+bool PlayObject::AcceptDestroyRequest() noexcept { return nativeReleaseReady_||(owner_&&owner_->AcceptDestroy(*this)); }
+
+bool Detail::PlayAdmission::ValidPlacement(const Math::Transform& local)noexcept{
+    const float fields[]={static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()),
+        static_cast<float>(local.scale.getX()),static_cast<float>(local.scale.getY()),static_cast<float>(local.scale.getZ()),
+        static_cast<float>(local.rotation.getX()),static_cast<float>(local.rotation.getY()),static_cast<float>(local.rotation.getZ()),static_cast<float>(local.rotation.getW())};
+    for(float field:fields)if(!std::isfinite(field))return false;
+    double norm=0;for(int i=6;i<10;++i)norm+=static_cast<double>(fields[i])*fields[i];
+    if(std::fabs(norm-1.0)>0.0001)return false;
+    auto matrix=World::ToWorldMatrix(local);
+    for(int c=0;c<4;++c)for(int r=0;r<4;++r)if(!std::isfinite(static_cast<float>(matrix.getElem(c,r))))return false;
+    return true;
+}
+bool Detail::PlayAdmission::Bind(ObjectRuntime::Object& object,ObjectRuntime::ObjectId candidate,void* state)noexcept{
+    auto& binding=*static_cast<AdmissionBinding*>(state);
+    return binding.world->BindCandidate(object,candidate,binding.record);
+}
+bool Detail::PlayWorldState::BindCandidate(ObjectRuntime::Object& object,ObjectRuntime::ObjectId candidate,std::uint32_t index)noexcept{
+    if(!arena_.OnOwnerThread()||index>=limits_.maxObjects)return false;
+    auto* slot=arena_.OwnedSlot(key_);if(!slot||slot->stage!=Stage::NativeConstruction||candidate.domain!=key_.domain)return false;
+    auto& record=records_[index];
+    if(!record.occupied||record.object||record.type!=&object.GetClass()||record.type->size!=record.bytes||object.Id().IsValid())return false;
+    StageOverride binding(arena_,key_,Stage::NativeBinding);
+    auto& play=static_cast<PlayObject&>(object);record.id=candidate;record.object=&play;
+    play.owner_=this;play.record_=index;play.candidate_=candidate;play.nativeReleaseReady_=false;
+    play.finalTransform_=record.transform;play.ending_=PlayEndReason::None;
+    return true;
+}
+bool Detail::PlayWorldState::AdmissionAllowed(const PlayObject& object,ObjectRuntime::ObjectId candidate)const noexcept{
+    if(!arena_.OnOwnerThread())return false;
+    auto* slot=arena_.OwnedSlot(key_);
+    if(!slot||slot->provider!=this||(slot->stage!=Stage::NativeConstruction&&slot->stage!=Stage::NativeBinding)||
+        object.record_>=limits_.maxObjects||candidate.domain!=key_.domain||object.candidate_!=candidate)return false;
+    const auto& record=records_[object.record_];
+    return record.occupied&&record.object==&object&&record.id==candidate&&record.type==&object.GetClass()&&!object.Id().IsValid();
+}
+PlayObjectRef Detail::PlayWorldState::Reference(const Record& record)const noexcept{
+    PlayObjectRef ref;ref.object_=record.id;ref.world_=key_.world;ref.worldGeneration_=key_.worldGeneration;return ref;
+}
+PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& info,std::size_t bytes,
+    const PlaySpawnDesc& desc,Factory factory,void* state){
+    using Code=Core::RuntimeResultCode;
+    auto failure=[](Code code){return PlayCreateResult{PlayAccessArena::Result(code,"Play.Create")};};
+    if(!factory||bytes!=info.size||!PlayAdmission::ValidPlacement(desc.transform))return failure(Code::InvalidArgument);
+    bool registered=false;for(std::uint32_t i=0;i<typeCount_;++i)if(types_[i]==&info){registered=true;break;}
+    if(!registered)return failure(Code::NotFound);
+    auto visual=CheckVisual(desc.visual);if(!visual)return {visual};visual=ReserveTuple(desc.visual,false);if(!visual)return {visual};
+    if(orderCount_>=limits_.maxObjects||pendingCount_>=limits_.maxPendingPreparations||
+        bytes>limits_.maxObjectBytes||bytes>limits_.nativeObjectBytes||nativeBytes_>limits_.nativeObjectBytes-bytes||nextSequence_==UINT64_MAX)return failure(Code::CapacityExceeded);
+    std::uint32_t index=0;while(index<limits_.maxObjects&&records_[index].occupied)++index;
+    if(index==limits_.maxObjects)return failure(Code::CapacityExceeded);
+    auto& record=records_[index];record={};record.occupied=true;record.pendingPreparation=true;
+    record.type=&info;record.bytes=bytes;record.transform=desc.transform;record.visible=desc.visible;
+    record.update=desc.updateEnabled;record.desiredUpdate=desc.updateEnabled;record.visual=desc.visual;
+    auto* slot=arena_.OwnedSlot(key_);const auto stage=slot->stage==Stage::Visitor?slot->baseStage:slot->stage;
+    record.due=stage==Stage::LevelSetup?boundary_:boundary_+1;record.sequence=nextSequence_++;
+    ++pendingCount_;nativeBytes_+=bytes;
+    // Backing entity initialization happens before entering Prepare, so failed
+    // native admission has no partially admitted simulation entity to unwind.
+    StageOverride construction(arena_,key_,Stage::NativeConstruction);
+    AdmissionBinding binding{this,index};ObjectRuntime::ObjectId id{};
+    auto result=objects_->CreateInitialized(factory,state,&PlayAdmission::Bind,&binding,id);
+    if(!result){nativeBytes_-=bytes;--pendingCount_;record={};return {result};}
+    record.id=id;order_[orderCount_++]=index;(void)ReserveTuple(desc.visual,true);
+    record.visualStatus.state=desc.visual.mesh.IsValid()?PlayVisualState::NotRequested:PlayVisualState::None;
+    return {Core::RuntimeResult::Success(),Reference(record)};
+}
+PlayCreateResult Detail::PlayWorldState::CreateNamed(std::string_view name,const PlaySpawnDesc& desc){
+    const ObjectRuntime::ClassInfo* info=nullptr;
+    for(std::uint32_t i=0;i<typeCount_;++i)if(name==types_[i]->name){info=types_[i];break;}
+    if(!info)return {PlayAccessArena::Result(Core::RuntimeResultCode::NotFound,"Play.CreateByName")};
+    if(!info->create)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.CreateByName")};
+    return Create(*info,info->size,desc,+[](void* state)->Core::Owned<ObjectRuntime::Object>{
+        return Core::Owned<ObjectRuntime::Object>(static_cast<const ObjectRuntime::ClassInfo*>(state)->create());
+    },const_cast<ObjectRuntime::ClassInfo*>(info));
+}
+bool Detail::PlayWorldState::ReserveCommand(std::uint32_t index)noexcept{
+    auto& record=records_[index];if(record.commandQueued)return true;
+    if(commandCount_==limits_.maxCommands)return false;
+    commands_[commandCount_++]={index};record.commandQueued=true;return true;
+}
+bool Detail::PlayWorldState::AcceptDestroy(PlayObject& object)noexcept{
+    if(!arena_.OnOwnerThread())return false;
+    if(arena_.CheckCode(key_,Operation::Destroy)!=Core::RuntimeResultCode::Success||object.record_>=limits_.maxObjects)return false;
+    auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return false;
+    if(record.phase==RecordPhase::Ending)return true;
+    if(record.phase==RecordPhase::Retiring||!ReserveCommand(object.record_))return false;
+    PlayDispatcher::End(*this,record,PlayEndReason::Removed);return true;
+}
+PlayRequestResult Detail::PlayWorldState::RequestDestroy(PlayObjectRef ref){
+    if(!SameScope(ref))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.RequestDestroy")};
+    auto* record=Locate(ref);if(!record)return {PlayAccessArena::Result(Core::RuntimeResultCode::NotFound,"Play.RequestDestroy")};
+    if(record->phase==RecordPhase::Ending||record->phase==RecordPhase::Retiring)return {Core::RuntimeResult::Success(),PlayRequestDisposition::AlreadyEnding};
+    if(!record->commandQueued&&commandCount_==limits_.maxCommands)return {PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.RequestDestroy")};
+    if(!objects_->Destroy(record->id))return {PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.RequestDestroy")};
+    return {Core::RuntimeResult::Success(),PlayRequestDisposition::Accepted};
+}
+PlayRequestResult Detail::PlayWorldState::RequestSelf(PlayObject& object){
+    auto code=arena_.CheckCode(key_,Operation::Destroy);if(code!=Core::RuntimeResultCode::Success)return {PlayAccessArena::Result(code)};
+    if(object.record_>=limits_.maxObjects)return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};
+    auto& record=records_[object.record_];
+    if(!record.occupied||record.object!=&object||record.id!=object.Id())return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};
+    return RequestDestroy(Reference(record));
+}
+}

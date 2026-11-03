@@ -11,7 +11,9 @@
 
 namespace JetEngine::Launcher::Private {
 
-LauncherProjectBootstrap BuildLauncherProjectBootstrap(int argc, const char* const* argv) {
+Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* argv,
+    LauncherProjectBootstrap& out) {
+    try {
 #if JETENGINE_ENABLE_AUTOMATION
     bool automation = false;
     bool capture = false;
@@ -35,11 +37,21 @@ LauncherProjectBootstrap BuildLauncherProjectBootstrap(int argc, const char* con
     launch.clientWidth = 1280;
     launch.clientHeight = 720;
     LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
+    if (auto factory = SelectedProjectApplicationFactory()) {
+        auto created = CreateLauncherApplicationSource(factory, result.applicationSource);
+        if (!created) return created;
+        result.gameFactory = nullptr;
+    }
     result.resourceProfileHash=SelectedResourceProfileHash();
 #if JETENGINE_ENABLE_AUTOMATION
     result.automation=AutomationOptions{automation,capture,failure,reset};
 #endif
-    return result;
+    out = std::move(result);
+    return Core::RuntimeResult::Success();
+    } catch (...) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InitializationFailed,
+            "Bootstrap.Create", "Checked bootstrap construction failed.");
+    }
 }
 
 } // namespace JetEngine::Launcher::Private

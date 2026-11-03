@@ -1,1 +1,3 @@
-{"feature_directory":"specs/010-architecture-remediation"}
+{
+  "feature_directory": "specs/011-playobject-lifecycle"
+}

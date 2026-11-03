@@ -2,6 +2,8 @@
     SchemaVersion = 1
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        @{ Id='PlayWindowsProductionEvidence'; Script='Tests/Integration/playobject-production-windows.ps1'; Arguments=@('-RunSelfTests') }
+        @{ Id='PlayAndroidProductionEvidence'; Script='Tests/Integration/playobject-production-android.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='P2LiveEvidence'; Script='Tests/Validation/test-p2-live-evidence.ps1'; Arguments=@() }
         @{ Id='ModuleDocumentation'; Script='Tests/Validation/export-module-views.ps1'; Arguments=@('-RunFixtureTests') }
         @{ Id='Foundation'; Script='Tests/Architecture/verify-foundation-boundary.ps1'; Arguments=@('-RequireProductionEntry','-RunFixtureTests') }
@@ -16,6 +18,8 @@
         @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
     )
     Suites = @(
+        @{ Id='GameFrameworkTests'; Owner='GameFramework'; Windows='GameFrameworkTests'; Android='GameFrameworkTests'; Kind='Tests' }
+        @{ Id='GameFrameworkPublicContract'; Owner='GameFramework'; Windows='GameFrameworkPublicContractCompile'; Android='GameFrameworkPublicContractCompile'; Kind='Compile' }
         @{ Id='ObjectRuntimeTests'; Owner='ObjectRuntime'; Windows='ObjectRuntimeTests'; Android='ObjectRuntimeTests'; Kind='Tests' }
         @{ Id='WorldTests'; Owner='World'; Windows='WorldTests'; Android='JetEngineWorldTests'; Kind='Tests' }
         @{ Id='RenderCoreTests'; Owner='RenderCore'; Windows='RenderCoreTests'; Android='RenderCoreTests'; Kind='Tests' }

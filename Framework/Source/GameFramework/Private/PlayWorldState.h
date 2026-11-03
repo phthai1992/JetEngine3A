@@ -1,0 +1,104 @@
+#pragma once
+#include "PlayApplication.h"
+#include "PlayObject.h"
+#include "ObjectTable.h"
+#include "World.h"
+#include "IGameInstance.h"
+#include "GameContentStatus.h"
+#include <optional>
+
+namespace JetEngine::GameFramework::Detail {
+class PlayDispatcher;
+class PlayAdmission;
+enum class RecordPhase : std::uint8_t { Pending, Prepared, Ready, Ending, Retiring };
+enum class Hook : std::uint8_t { Configure, Setup, Prepare, Start, Frame, Update, Closing, Stop, Release, Shutdown };
+struct FailureSummary final {
+    bool present=false,truncated=false;
+    Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
+    Core::RuntimeResultSeverity severity=Core::RuntimeResultSeverity::Fatal;
+    Hook hook=Hook::Prepare;ObjectRuntime::ObjectId object{};
+    const ObjectRuntime::ClassInfo* type=nullptr;
+    std::uint64_t session=0,world=0,worldGeneration=0,additional=0;
+    PlayEndReason reason=PlayEndReason::None;
+    std::array<char,49> stage{};std::array<char,193> message{};
+};
+struct Record final {
+    bool occupied=false,prepareEntered=false,startAttempted=false,started=false;
+    bool stopAttempted=false,releaseAttempted=false,pendingPreparation=false;
+    bool update=false,desiredUpdate=false,visible=true,commandQueued=false;
+    ObjectRuntime::ObjectId id{};PlayObject* object=nullptr;
+    const ObjectRuntime::ClassInfo* type=nullptr;
+    World::EntityId entity{};RecordPhase phase=RecordPhase::Pending;
+    Math::Transform transform=Math::Transform::identity();PlayVisual visual{};
+    PlayVisualStatus visualStatus{};
+    PlayEndReason reason=PlayEndReason::None;
+    std::uint64_t sequence=0,due=0;std::size_t bytes=0;
+    FailureSummary failure{};
+};
+struct Command final {std::uint32_t record=UINT32_MAX;};
+class PlayWorldState final {
+    friend class PlayDispatcher;friend class PlaySessionAdapter;friend class PlayAdmission;
+public:
+    PlayWorldState(PlayAccessArena&,const PlayLimits&);
+    static std::size_t ArrayBytes(const PlayLimits&)noexcept;
+    std::size_t MetadataBytes()const noexcept{return metadataBytes_;}
+    Core::RuntimeResult Initialize(const EngineRuntime::GameInstanceContext&);
+    Core::RuntimeResult Bind(World::World&,Asset::AssetAccess);
+    void Unbind()noexcept;
+    PlayWorld IssuedView()const noexcept;
+    Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo&);
+    using Factory=Core::Owned<ObjectRuntime::Object> (*)(void*);
+    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*);
+    PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&);
+    bool AdmissionAllowed(const PlayObject&,ObjectRuntime::ObjectId)const noexcept;
+    PlayObjectRef Reference(const Record&)const noexcept;
+    PlayWorld ActorView(const PlayObject&)const noexcept;
+    PlayInspectResult Inspect(PlayObjectRef,const ObjectRuntime::ClassInfo* requested=nullptr)const;
+    Core::RuntimeResult ReadTransform(const PlayObject&,Math::Transform&)const;
+    Core::RuntimeResult WriteTransform(PlayObject&,const Math::Transform&);
+    PlayInputView InputView(const PlayObject&)const noexcept;
+    bool OnOwnerThread()const noexcept{return arena_.OnOwnerThread();}
+    PlayRequestResult RequestDestroy(PlayObjectRef);
+    PlayRequestResult RequestSelf(PlayObject&);
+    bool AcceptDestroy(PlayObject&)noexcept;
+    Core::RuntimeResult SetUpdate(PlayObject&,bool);
+    Core::RuntimeResult SetVisibility(PlayObject&,bool);
+    Core::RuntimeResult SelectVisual(PlayObject&,PlayVisual);
+    Core::RuntimeResult ReadVisualStatus(const PlayObject&,PlayVisualStatus&);
+    Core::RuntimeResult StartupVisual(PlayVisual&)const;
+    Core::RuntimeResult SelectViewpoint(PlayViewpoint);
+    Core::RuntimeResult ClearViewpoint();
+    EngineRuntime::ViewpointDesc NativeViewpoint()const noexcept;
+    PlayInspectResult Find(PlayObjectRef,const ObjectRuntime::ClassInfo&,PlayBorrowAccess&);
+    Core::RuntimeResult Visit(PlayObjectRef,const ObjectRuntime::ClassInfo&,Core::RuntimeResult (*)(ObjectRuntime::Object&,void*),void*);
+private:
+    Core::RuntimeResult CheckVisual(PlayVisual)const;
+    Core::RuntimeResult ReserveTuple(PlayVisual,bool commit);
+    Core::RuntimeResult ApplyVisual(Record&,PlayVisual,bool);
+    bool ReserveCommand(std::uint32_t)noexcept;
+    Core::RuntimeResult MutableActor(PlayObject&,Record*&);
+    Record* Locate(PlayObjectRef)const noexcept;
+    bool SameScope(PlayObjectRef)const noexcept;
+    bool BindCandidate(ObjectRuntime::Object&,ObjectRuntime::ObjectId,std::uint32_t)noexcept;
+    PlayAccessArena& arena_;const PlayLimits limits_;
+    Core::Owned<Record[]> records_;Core::Owned<std::uint32_t[]> order_;
+    Core::Owned<Command[]> commands_;Core::Owned<const ObjectRuntime::ClassInfo*[]> types_;
+    std::uint32_t orderCount_=0,commandCount_=0,typeCount_=0,pendingCount_=0;
+    std::size_t nativeBytes_=0,metadataBytes_=0;
+    std::uint64_t nextSequence_=1,boundary_=0,cohort_=0;
+    std::array<std::uint64_t,5> hookAttempts_{};
+    std::optional<ObjectRuntime::ObjectAccess> objects_;
+    EngineRuntime::EngineRuntime* engine_=nullptr;
+    PlaySessionAdapter* adapter_=nullptr;
+    EngineRuntime::IGameDiagnosticSink* diagnostics_=nullptr;
+    EngineRuntime::IGameVisualStatus* visualStatus_=nullptr;
+    const Asset::ProjectContentDesc* content_=nullptr;
+    World::World* native_=nullptr;Asset::AssetAccess assets_{};
+    AccessKey key_{};EngineRuntime::RuntimeSessionGeneration session_=0;
+    std::array<PlayVisual,64> tuples_{};std::uint32_t tupleCount_=0;
+    PlayViewpoint viewpoint_{};
+    FailureSummary failure_{};
+    FailureSummary cleanupFailure_{};
+    bool ready_=false,closing_=false,closingHookAttempted_=false;
+};
+}

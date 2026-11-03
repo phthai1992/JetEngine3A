@@ -61,6 +61,14 @@
         'NativeLibraryName' = 'ForgeGame'
     }
     'Outputs' = @{
+        'GameFrameworkTests' = @{
+            'Debug' = 'Binaries/Android/arm64-v8a/Debug/GameFrameworkTests'
+            'Release' = 'Binaries/Android/arm64-v8a/Release/GameFrameworkTests'
+        }
+        'GameFrameworkPublicContractCompile' = @{
+            'Debug' = 'Binaries/Android/arm64-v8a/Debug/GameFrameworkPublicContractCompile'
+            'Release' = 'Binaries/Android/arm64-v8a/Release/GameFrameworkPublicContractCompile'
+        }
         'WorldScaleBenchmark' = @{
             'Debug' = 'Binaries/Android/arm64-v8a/Debug/WorldScaleBenchmark'
             'Release' = 'Binaries/Android/arm64-v8a/Release/WorldScaleBenchmark'

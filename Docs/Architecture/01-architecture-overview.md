@@ -85,6 +85,8 @@ Framework owns reusable game semantics:
 - gameplay semantics built on the EngineRuntime-owned session and WorldContext-owned World lifetime;
 - scene composition and gameplay facades over engine-owned entity storage;
 - gameplay update phases;
+- the accepted PlayObject/PlayWorld/PlayGame authoring surface and its private
+  native session adapter (implemented under ADR-0024);
 - pawn, character, controller, and camera ownership rules;
 - game mode and game state concepts;
 - scene composition and scene serialization policy;
@@ -97,6 +99,30 @@ simulation pushes render data down into an engine service, as Unreal's
 [09-runtime-layers.md](09-runtime-layers.md).
 
 Framework does not own a specific game's player type, weapon system, enemies, levels, or win conditions.
+
+### Accepted gameplay target (ADR-0024)
+
+[ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md) is Accepted
+on 2026-11-02. GameFramework owns the five gameplay hooks, checked PlayWorld
+facade and private IGameInstance adapter. PlayObject derives from the existing
+Object base; native entity storage remains separate. EngineRuntime owns the
+one simulation World, native object table and release safe points.
+
+Ordinary authoring consumes Core/Application/ObjectRuntime/Asset contracts.
+Private Framework integration consumes World/RenderCore/EngineRuntime public
+contracts; the separate Host header exposes the Engine-owned application-source
+seat. No Engine module depends on Framework. Launcher bootstrap owns that source
+across session resets; Runtime borrows it. The source owns a fixed no-reference-
+count validation arena. Issued values can reject closed World/session access
+while their application root lives; the root must outlive every supported use.
+
+Generic Engine admission, ready, checked cleanup and graphics-free observation
+seats support that target. Cleanup errors and release readiness are separate:
+unsafe cleanup retains ownership and denies tick/extraction/replacement/native
+release. Renderer/RenderCore provide lower-layer content observations without
+gameplay dependencies. These contracts and both isolated composition profiles
+are implemented; [Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md)
+track executed acceptance and remaining device evidence separately.
 
 ## Project responsibilities
 

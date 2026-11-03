@@ -172,8 +172,20 @@ public:
     }
 
     bool Init() override {
+        if (runtime_) {
+            if (runtime_->Session() != EngineRuntime::SessionState::Terminated) {
+                Record("Initialize.RetainedSession", "Cleanup is incomplete.", "Failure");
+                return false;
+            }
+            runtime_.reset();
+            graphics_.reset();
+        }
         if (!bootstrapInitialized_) {
-            bootstrap_ = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv);
+            const auto built = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv, bootstrap_);
+            if (!built) {
+                Record("Bootstrap.Create", built.Message().c_str(), "Failure");
+                return false;
+            }
 #if JETENGINE_ENABLE_AUTOMATION
             automation_ = bootstrap_.automation;
 #endif
@@ -237,9 +249,15 @@ public:
 #else
         contentLimits.maxCpuBytes=256ULL*1024*1024-8ULL*1024*1024-88ULL*1024*1024-cookedBytes_->Stats().metadataBytes;
 #endif
+        if (bootstrap_.applicationSource) {
+            runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(*graphics_, *bootstrap_.applicationSource,
+                nextSessionGeneration, EngineRuntime::RuntimeFailureInjection{failureStage},
+                cookedBytes_.get(), bootstrap_.content, contentLimits, DiagnosticObserver());
+        } else {
         runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(*graphics_, bootstrap_.gameFactory,
                                                                   nextSessionGeneration,
                                                                   EngineRuntime::RuntimeFailureInjection{failureStage},cookedBytes_.get(),bootstrap_.content,contentLimits,DiagnosticObserver());
+        }
         auto result = runtime_->Initialize(bootstrap_.launch);
         if (!result) {
             Record("Initialize", {}, "Failure");
@@ -295,8 +313,13 @@ public:
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
             Record("FinalizeShutdown");
-            (void)lifecyclePolicy_.CommitFinalExit();
             AppendGameDiagnostics();
+            if (runtime_->Session() != EngineRuntime::SessionState::Terminated) {
+                Record("FinalizeShutdown.RetainedSession", "Preserving Runtime, device and worker ownership.", "Failure");
+                WriteLifecycleReport();
+                return;
+            }
+            (void)lifecyclePolicy_.CommitFinalExit();
             runtime_.reset();
         }
         if(cookedBytes_){cookedBytes_->StopAndJoin();}
@@ -335,7 +358,8 @@ public:
             RecordWorldCloseBeforeShutdown();
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
-            (void)lifecyclePolicy_.CommitFinalExit();
+            if (runtime_->Session() == EngineRuntime::SessionState::Terminated)
+                (void)lifecyclePolicy_.CommitFinalExit();
             AppendGameDiagnostics();
             WriteLifecycleReport();
             return false;
@@ -414,6 +438,11 @@ public:
                 World::WorldDesc desc;desc.name="LifecycleValidationWorld";
                 const auto requested=runtime_->RequestOpenWorld(std::move(desc));
                 RAW_LOGF(eINFO,"JetEngineLifecycleAction action=world;outcome=%s\n",requested?"Success":"Failure");
+            }else if(std::strncmp(action,"surface:",8)==0){
+                // Exercise the real platform reload and swapchain retirement
+                // while retaining the current native window/session/World.
+                RAW_LOGF(eINFO,"JetEngineLifecycleAction action=surface;outcome=Requested\n");
+                ReloadDesc reload{RELOAD_TYPE_RENDERTARGET};requestReload(&reload);
             }else if(std::strncmp(action,"reset:",6)==0){
                 RAW_LOGF(eINFO,"JetEngineLifecycleAction action=reset;outcome=Requested\n");
                 ResetDesc reset{};reset.mType=RESET_TYPE_API_SWITCH;requestReset(&reset);
@@ -585,6 +614,10 @@ private:
 
     EngineRuntime::IGameDiagnosticSink* DiagnosticObserver() noexcept {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        // Startup callbacks precede input binding. Honor the existing trace
+        // opt-in before Runtime initialization so startup evidence is visible.
+        inputEffectSink_.enabled=InputDiagnosticFlag("JETENGINE_INPUT_TRACE","debug.jetengine.input_trace") ||
+            InputDiagnosticFlag("JETENGINE_INPUT_DROP","debug.jetengine.input_drop");
         inputEffectSink_.context=this;
         inputEffectSink_.forward=[](void* owner,const char* stage,const char* message) noexcept {
             static_cast<JetEngineApp*>(owner)->ForwardGameDiagnostic(stage,message);

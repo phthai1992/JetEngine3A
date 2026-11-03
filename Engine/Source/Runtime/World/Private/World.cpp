@@ -157,9 +157,11 @@ bool World::DestroyEntity(EntityId id) {
     // Already scheduled: the destruction is and remains queued, so this is a
     // safe no-op rather than a rejection, and it must not queue the slot twice.
     if (slot->pendingDestroy) { return true; }
+    pendingDestroy_.push_back(id.index);
+    // Reserve/commit the queue entry before publishing pending state, so a
+    // rejected allocation leaves the request retryable at checked cleanup.
     Touch();
     slot->pendingDestroy = true;
-    pendingDestroy_.push_back(id.index);
     return true;
 }
 

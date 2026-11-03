@@ -19,6 +19,12 @@ class ObjectControl;
 class ObjectApplyScope;
 class ObjectCloseAccess;
 
+// Call-borrowed state. Factory transfers a fresh instance and may throw.
+// Binder runs before identity publication, must not allocate and rejects by
+// false. Escaping its noexcept contract terminates; it is not recoverable.
+using ObjectFactory = Core::Owned<Object> (*)(void* state);
+using ObjectBinder = bool (*)(Object&, ObjectId candidate, void* state) noexcept;
+
 // Independent owned store. Only its owner retains this object/control; clients
 // receive an ObjectAccess value with no route back to ownership (ADR-0012).
 class ObjectTable final {
@@ -53,7 +59,7 @@ private:
     friend struct ObjectTableTestAccess;
     static std::uint64_t IssueDomain(std::atomic<std::uint64_t>&) noexcept;
     bool OnOwnerThread() const noexcept { return std::this_thread::get_id() == ownerThread_; }
-    bool CanCreate() const noexcept { return OnOwnerThread() && IsUsable() && !shuttingDown_ && safePointDepth_ == 0 && !flushing_; }
+    bool CanCreate() const noexcept { return OnOwnerThread() && IsUsable() && !shuttingDown_ && safePointDepth_ == 0 && !flushing_ && !admitting_; }
     [[nodiscard]] ObjectId Register(Object&);
     bool Unregister(ObjectId);
     bool DestroyImmediate(ObjectId);
@@ -81,7 +87,9 @@ private:
     static constexpr std::uint32_t kNoSlot = 0xFFFFFFFFU;
 
     ObjectId Adopt(Core::Owned<Object> instance);
+    Core::RuntimeResult CreateInitialized(ObjectFactory, void*, ObjectBinder, void*, ObjectId&);
     std::uint32_t AcquireSlot();
+    void AbandonCandidate(std::uint32_t index) noexcept;
     void ReleaseSlot(std::uint32_t index);
     [[nodiscard]] Slot* FindAliveSlot(ObjectId id) noexcept;
     [[nodiscard]] const Slot* FindAliveSlot(ObjectId id) const noexcept;
@@ -105,10 +113,17 @@ private:
     bool closeAccessActive_ = false;
     bool shuttingDown_ = false;
     bool flushing_ = false;
+    bool admitting_ = false;
 };
 
 class ObjectAccess final {
 public:
+    // Output is unchanged on failure. Constructor/binder see no published Id;
+    // no callbacks run here. This seat grants no apply/control authority.
+    Core::RuntimeResult CreateInitialized(ObjectFactory factory, void* factoryState,
+        ObjectBinder binder, void* bindState, ObjectId& out) const {
+        return table_->CreateInitialized(factory, factoryState, binder, bindState, out);
+    }
     template <typename T, typename... Args> ObjectId Create(Args&&... args) const {
         return table_->Create<T>(std::forward<Args>(args)...);
     }

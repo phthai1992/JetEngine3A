@@ -42,9 +42,63 @@ The rule this document exists to state precisely:
 one -- moved there by [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md)
 so that `EngineRuntime` can sequence transitions, guarantee ordering, and own
 deferred destruction without depending on Framework. `GameFramework` builds
-gameplay semantics (game mode, controller, pawn) on top of the public `World`
-contract; it does not implement `IGameInstance` itself. Only a project module
-does that -- today, `Sandbox`.
+gameplay semantics on top of the public `World` contract. Legacy project
+modules implement `IGameInstance` directly.
+[ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md) supersedes
+the earlier project-only adapter restriction: the accepted PlayObjects target
+places a private `IGameInstance` adapter in GameFramework, with project-owned
+PlayGame specializations. Both checked project sources are implemented as
+opt-in PlayObjects composition.
+
+### Accepted managed lifetime extension (ADR-0024)
+
+Accepted on 2026-11-02 and implemented by Feature011. These managed sequences
+coexist with the default Legacy path below; [tasks](../../specs/011-playobject-lifecycle/tasks.md)
+record actual native and device acceptance.
+
+Launcher bootstrap owns the checked application source across native Init/Exit
+resets. EngineRuntime borrows it and owns each created session adapter. The
+Framework source owns a fixed 64-slot/64-KiB no-reference-count validation arena;
+PlayGame belongs to the session adapter, and each PlayObject has one native
+ObjectId and one association with the existing simulation World. The source
+outlives every supported arena-bearing value use. Views reject closed World or
+session bindings while that source lives; invoking after root destruction is
+outside the native borrow contract. Surface changes preserve gameplay bindings.
+
+Opening is an owned candidate transaction: asset scope/opening callback,
+Prepare cohort, native BeginPlay and settlement, new OnWorldReady/Start,
+settlement again, then publication. Constructor/binder work has no gameplay
+authority. An opening failure rolls back the candidate while its backing World
+still exists. Candidate-origin level requests are buffered until a later
+committed callback and discarded on rollback.
+
+Closing denies normal admission/mutations, begins asset-scope close, ends play,
+and invokes OnWorldClosingChecked with an expiring owner-issued close capability.
+Framework marks the full population Ending, runs manager closing, all required
+reverse-admission Stops, then all required reverse-admission Releases. Stop has
+cleanup-only access; Release and saved normal views cannot issue World commands.
+Hooks latch attempts before invocation and never replay on internal cleanup retry.
+Only fully cleaned native instances can be disposed before the World disappears.
+
+GameCleanupResult carries both a result and releaseReady. A completed callback
+failure is reported after safe teardown; incomplete cleanup retains candidate,
+World/provider/native ownership and denies Tick, extraction, replacement, native
+flush and DestroyAll. OnShutdownChecked similarly gates adapter/session teardown.
+Completed errors remain observable through Terminated. Host drops Runtime/device/
+worker ownership or starts another session only after safe Terminated state.
+The existing destructor still terminates if safe finalization is impossible.
+
+Successful managed OnTick certifies safe logical cleanup before Runtime's native
+release point. A failed OnTick keeps the existing early return and cannot trigger
+an unconditional flush; failed gameplay/transition ticks suppress new frame
+publication. Existing initial post-open rendering remains supported. Ending cause
+is write-once: removal followed by an update failure retains Removed and reports
+the failure separately. SessionEnded covers shutdown/reset without inventing
+host provenance. Native destructors dispatch no author lifecycle.
+
+Default ready and checked-close/shutdown seats preserve legacy callbacks exactly
+once; the captureless factory path remains supported. These source/ABI extensions
+require same-source Windows and Android rebuilds, with no mixed-binary guarantee.
 
 ### Generations
 

@@ -10,14 +10,15 @@ param(
     [string]$CMakeRoot,
     [string]$AdbPath,
     [switch]$SkipPrerequisites,
-    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
+    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project -CompositionProfile $CompositionProfile
 if ($Configuration -notin @($manifest.Target.Configurations) -or
     -not $manifest.Configurations.ContainsKey($Configuration)) {
     throw "[Build.Configuration] unsupported Android configuration '$Configuration'; expected Debug or Release."
@@ -60,7 +61,7 @@ $env:ANDROID_SDK_ROOT = [IO.Path]::GetFullPath($AndroidSdkRoot)
 $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
 
 & (Join-Path $PSScriptRoot 'GenerateJetEngineAndroidProject.ps1') `
-    -RepositoryRoot $RepositoryRoot -SkipPrerequisites -Project $Project
+    -RepositoryRoot $RepositoryRoot -SkipPrerequisites -Project $Project -CompositionProfile $CompositionProfile
 if (-not $?) { throw '[Generate.CMake] Android project generation failed.' }
 
 $packagingRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.PackagingRoot))
@@ -109,8 +110,7 @@ $nativeExecutables = @($manifest.Projects | Where-Object { $_.Type -eq 'NativeEx
 if ($nativeExecutables.Count -eq 0) {
     throw '[Build.NativeTests] the manifest declares no NativeExecutable target.'
 }
-$nativeBuildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot `
-    "Intermediate\Android\NativeTests\$Configuration"))
+$nativeBuildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot "$($manifest.Paths.AndroidIntermediateRoot)/NativeTests/$Configuration"))
 New-Item -ItemType Directory -Force -Path $nativeBuildRoot | Out-Null
 $cmakeSourceRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
 $binaryRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BinaryRoot))

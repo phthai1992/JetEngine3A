@@ -75,6 +75,27 @@ it as exactly the sample it is and never as a newer one.
 
 ## Accepted target and implementation status
 
+Feature011 implements the Engine-owned IGameInstanceSource seat (borrowed across
+a session), post-BeginPlay OnWorldReady and checked World/session cleanup.
+GameCleanupResult separates the result from releaseReady. Incomplete cleanup
+retains the candidate/current World, adapter and protected native owners; it
+denies ticking, extraction, replacement, ordinary native flush and DestroyAll.
+Retries do not invent author-hook replay. Completed failures remain reported
+through Terminated. Legacy defaults preserve their original callback counts.
+
+The Launcher owns an optional checked application source across full resets and
+selects exactly one source or Legacy game factory. The source owns no Runtime,
+World or graphics device. Source creation exceptions/null success/provisional
+failure preserve caller ownership. Runtime owns failed-open candidates before
+callbacks, settles again after ready, and publishes only completed candidates.
+
+GameContentStatus supplies read-only scope-qualified feedback through an
+Engine-owned service; lower RenderCore/Renderer values have no upward dependency.
+Queries verify owner thread, session/World and Asset scope before reading matching
+device/surface/frame observations. They trigger no IO, upload or demand. Headless
+feedback is Unavailable. The private Framework adapter consumes these seats;
+EngineRuntime includes and links no Framework module.
+
 Implemented in feature010: restricted `ObjectAccess` session values, owner-only
 apply, callback-expiring `ObjectCloseAccess`, domain-scoped object identity,
 wait-before-renderer-unload and NV1 numeric rejection. Closing callbacks receive

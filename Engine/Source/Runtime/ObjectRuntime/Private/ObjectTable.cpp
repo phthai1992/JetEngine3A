@@ -4,8 +4,18 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <new>
 
 namespace JetEngine::ObjectRuntime {
+namespace {
+// Spans construction, private binding, native validation, commit and unwind.
+// No ambient state: a different table may still admit its own objects.
+struct AdmissionGuard final {
+    bool& active;
+    explicit AdmissionGuard(bool& flag) noexcept : active(flag) { active = true; }
+    ~AdmissionGuard() { active = false; }
+};
+}
 
 std::uint64_t ObjectTable::IssueDomain(std::atomic<std::uint64_t>& counter) noexcept {
     auto next = counter.load(std::memory_order_relaxed);
@@ -67,6 +77,16 @@ auto ObjectTable::FindAliveSlot(ObjectId id) const noexcept -> const Slot* {
 }
 
 std::uint32_t ObjectTable::AcquireSlot() {
+    // Reserve every release/free-list entry before calling an admission hook.
+    // Include stale pending entries left by immediate release, plus all slots
+    // that could be queued before the next admission/flush. Geometric growth
+    // avoids reallocating these buffers for each new object.
+    const auto required = slots_.size() + (freeList_.empty() ? 1 : 0);
+    if (freeList_.capacity() < required)
+        freeList_.reserve(std::max(required, std::max<std::size_t>(16, freeList_.capacity() * 2)));
+    const auto pendingRequired = pendingDestroy_.size() + required;
+    if (pendingDestroy_.capacity() < pendingRequired)
+        pendingDestroy_.reserve(std::max(pendingRequired, std::max<std::size_t>(16, pendingDestroy_.capacity() * 2)));
     if (!freeList_.empty()) {
         const std::uint32_t index = freeList_.back();
         freeList_.pop_back();
@@ -78,11 +98,27 @@ std::uint32_t ObjectTable::AcquireSlot() {
     return index;
 }
 
+void ObjectTable::AbandonCandidate(std::uint32_t index) noexcept {
+    auto& slot = slots_[index];
+    if (slot.generation < kRetirementGeneration) {
+        ++slot.generation;
+        freeList_.push_back(index); // reserved by AcquireSlot
+    }
+}
+
 ObjectId ObjectTable::Adopt(Core::Owned<Object> instance) {
     if (!instance || !CanCreate()) { return ObjectId{}; }
+    AdmissionGuard guard(admitting_);
     // AcquireSlot may grow the slot vector, so the reference is taken after it.
     const std::uint32_t index = AcquireSlot();
     if (index == kNoSlot) { return ObjectId{}; }
+
+    const ObjectId candidate{domain_, index, slots_[index].generation};
+    if (!instance->AcceptAdmission(ObjectAdmissionMode::Owned, candidate)) {
+        AbandonCandidate(index);
+        instance.reset();
+        return {};
+    }
 
     Slot& slot = slots_[index];
     slot.owned = std::move(instance);
@@ -101,6 +137,50 @@ ObjectId ObjectTable::Adopt(Core::Owned<Object> instance) {
     slot.owned->id_ = id;
     slot.owned->owner_ = this;
     return id;
+}
+
+Core::RuntimeResult ObjectTable::CreateInitialized(ObjectFactory factory, void* factoryState,
+    ObjectBinder binder, void* bindState, ObjectId& out) {
+    constexpr auto stage = "Object.CreateInitialized";
+    if (!OnOwnerThread()) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation, stage, "Owner thread required.");
+    if (!factory || !binder) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, stage, "Factory and binder are required.");
+    if (!CanCreate()) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, stage, "Admission is closed.");
+    AdmissionGuard guard(admitting_);
+    std::uint32_t index = kNoSlot;
+    Core::Owned<Object> instance;
+    try {
+        index = AcquireSlot();
+        if (index == kNoSlot) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded, stage, "Native slots exhausted.");
+        const ObjectId candidate{domain_, index, slots_[index].generation};
+        instance = factory(factoryState);
+        if (!instance || instance->owner_ || instance->id_.IsValid() ||
+            !binder(*instance, candidate, bindState) ||
+            !instance->AcceptAdmission(ObjectAdmissionMode::Owned, candidate)) {
+            AbandonCandidate(index);
+            index = kNoSlot;
+            instance.reset(); // still guarded; no author lifecycle
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, stage, "Unpublished admission rejected.");
+        }
+        auto& slot = slots_[index];
+        slot.owned = std::move(instance);
+        slot.borrowed = nullptr;
+        slot.sequence = nextSequence_++;
+        slot.pendingDestroy = false;
+        slot.owned->id_ = candidate;
+        slot.owned->owner_ = this;
+        slot.alive = true;
+        ++aliveCount_;
+        out = candidate;
+        return Core::RuntimeResult::Success();
+    } catch (const std::bad_alloc&) {
+        if (index != kNoSlot) AbandonCandidate(index);
+        instance.reset();
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded, stage, "Admission allocation failed.");
+    } catch (...) {
+        if (index != kNoSlot) AbandonCandidate(index);
+        instance.reset();
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, stage, "Factory or constructor threw.");
+    }
 }
 
 void ObjectTable::ReleaseSlot(std::uint32_t index) {
@@ -157,6 +237,14 @@ bool ObjectTable::Destroy(ObjectId id) {
     // Already scheduled: the destruction is and remains queued, so this is a
     // safe no-op rather than a rejection, and it must not queue the slot twice.
     if (slot->pendingDestroy) { return true; }
+    // Reserve before logical admission: a false hook leaves both stores
+    // unchanged, while a true hook must be followed by a non-allocating commit.
+    // Normal admissions already reserve the whole bounded release population.
+    if (pendingDestroy_.size() == pendingDestroy_.capacity()) {
+        try { pendingDestroy_.reserve(std::max<std::size_t>(16, pendingDestroy_.size() * 2)); }
+        catch (const std::bad_alloc&) { return false; }
+    }
+    if (!slot->owned->AcceptDestroyRequest()) { return false; }
     slot->pendingDestroy = true;
     ++pendingDestroyCount_;
     pendingDestroy_.push_back(id.index);
@@ -182,9 +270,16 @@ ObjectId ObjectTable::Register(Object& object) {
     // instance whose registration has already been released carries the invalid
     // identity again and may be registered afresh.
     if (!CanCreate() || object.owner_ != nullptr || object.id_.IsValid()) { return ObjectId{}; }
+    AdmissionGuard guard(admitting_);
 
     const std::uint32_t index = AcquireSlot();
     if (index == kNoSlot) { return ObjectId{}; }
+
+    const ObjectId candidate{domain_, index, slots_[index].generation};
+    if (!object.AcceptAdmission(ObjectAdmissionMode::External, candidate)) {
+        AbandonCandidate(index);
+        return {};
+    }
 
     Slot& slot = slots_[index];
     slot.owned.reset();

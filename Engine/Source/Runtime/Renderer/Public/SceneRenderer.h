@@ -7,6 +7,9 @@
 #include "RenderSurfaceDesc.h"
 #include "RuntimeResult.h"
 #include "GpuContentStore.h"
+#include "RenderContentObservation.h"
+#include <thread>
+#include <array>
 #include <vector>
 
 #include <cstdint>
@@ -44,14 +47,17 @@ public:
                                              GraphicsRHI::FrameContext& frame,
                                              std::shared_ptr<RenderCore::GpuContentStore> pins={});
 
-    Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,std::shared_ptr<RenderCore::GpuContentStore>&);
+    Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,std::shared_ptr<RenderCore::GpuContentStore>&,std::uint64_t frameNumber=0);
+    // Owner-thread, unchanged output on invalid query; no Ensure/admission.
+    Core::RuntimeResult QueryContent(const RenderCore::RenderContentQuery&,RenderCore::RenderContentObservation&)const;
     void Shutdown() noexcept;
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
     struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
     ContentStats LastContentStats()const noexcept{return contentStats_;}
     std::size_t ContentMetadataBytes()const noexcept{
         std::size_t bytes=contentStore_?contentStore_->MetadataBytes():0;bytes+=contentGroups_.capacity()*sizeof(ContentGroup);
-        for(const auto& group:contentGroups_)bytes+=group.batches.capacity()*sizeof(ContentBatch);return bytes;
+        for(const auto& group:contentGroups_)bytes+=group.batches.capacity()*sizeof(ContentBatch);
+        return bytes+sizeof(observations_)+sizeof(rejection_);
     }
 
 private:
@@ -61,6 +67,8 @@ private:
     Core::RuntimeResult RenderContentScene(const RenderCore::RenderScene&,GraphicsRHI::FrameContext&);
     void CloseContent()noexcept;
     Core::RuntimeResult SelectContentScope(Asset::AssetScope,std::shared_ptr<RenderCore::GpuContentStore> pins={});
+    void Feedback(RenderCore::RenderContent,Asset::AssetScope,RenderCore::RenderContentState,
+        Core::RuntimeResultCode,RenderCore::RenderObservationStage,std::uint64_t);
 
     GraphicsRHI::IGraphicsDevice* device_ = nullptr;
     std::unique_ptr<Constants> constants_;
@@ -71,6 +79,12 @@ private:
     std::vector<ContentGroup> contentGroups_;
     GraphicsRHI::RenderSurfaceDesc contentSurface_{};
     ContentStats contentStats_{};
+    const std::thread::id observationThread_=std::this_thread::get_id();
+    std::array<RenderCore::RenderContentObservation,64> observations_{};
+    RenderCore::RenderContentObservation rejection_{};
+    std::uint64_t observationFrame_=0;
 };
+static_assert(65*sizeof(RenderCore::RenderContentObservation)+65*sizeof(RenderCore::RenderResidencyObservation)<=32*1024,
+    "Content observation feedback must fit its separate 32 KiB budget.");
 
 } // namespace JetEngine::Renderer

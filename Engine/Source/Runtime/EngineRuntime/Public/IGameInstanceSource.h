@@ -1,0 +1,14 @@
+#pragma once
+#include "IGameInstance.h"
+
+namespace JetEngine::EngineRuntime {
+// Application-owned source, borrowed by Runtime for its whole lifetime. It
+// outlives sessions and every supported use of any source-owned validation
+// storage. Create is owner-thread-only, transfers a fresh adapter on success,
+// and leaves out unchanged on failure. It owns no Runtime/World/device.
+class IGameInstanceSource {
+public:
+    virtual ~IGameInstanceSource() = default;
+    virtual Core::RuntimeResult Create(GameInstancePtr& out) = 0;
+};
+} // namespace JetEngine::EngineRuntime

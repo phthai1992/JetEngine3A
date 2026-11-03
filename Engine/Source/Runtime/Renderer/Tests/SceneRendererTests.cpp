@@ -25,22 +25,27 @@ struct Commands final:GraphicsRHI::ICommandList {
 class Device final:public GraphicsRHI::IGraphicsDevice{
 public:
     std::uint32_t next=1;std::uint64_t ticket=1;GraphicsRHI::GraphicsPipelineDesc pipeline;
+    std::uint64_t epoch=1;unsigned uploadPolls=0;bool holdUploads=false,failUploads=false,failPipeline=false;
     std::vector<std::vector<std::uint8_t>> updates;std::map<std::uint32_t,unsigned> buffers,deleted;unsigned released=0,pipelines=0,destroyedPipelines=0;
     Core::RuntimeResult Initialize()override{return Core::RuntimeResult::Success();}Core::RuntimeResult WaitIdle()override{return Core::RuntimeResult::Success();}void Shutdown()noexcept override{}
     Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc&)override{return Core::RuntimeResult::Success();}void UnloadRenderSurface(std::uint64_t)noexcept override{}
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&,const void*,std::size_t,GraphicsRHI::BufferHandle& out)override{out={next++,1};buffers[out.Index()]=1;return Core::RuntimeResult::Success();}
     void DestroyBuffer(GraphicsRHI::BufferHandle handle)noexcept override{if(handle.IsValid())++deleted[handle.Index()];}
     Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle,const void* data,std::size_t bytes)override{updates.emplace_back(static_cast<const std::uint8_t*>(data),static_cast<const std::uint8_t*>(data)+bytes);return Core::RuntimeResult::Success();}
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,GraphicsRHI::PipelineHandle& out)override{pipeline=desc;out={next++,1};++pipelines;return Core::RuntimeResult::Success();}
+    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,GraphicsRHI::PipelineHandle& out)override{
+        pipeline=desc;if(failPipeline)return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Fixture.Pipeline");
+        out={next++,1};++pipelines;return Core::RuntimeResult::Success();}
     void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle handle)noexcept override{if(handle.IsValid())++destroyedPipelines;}
     GraphicsRHI::GraphicsCapabilities Capabilities()const noexcept override{GraphicsRHI::GraphicsCapabilities result;result.indexedDraws=result.texturesRGBA8=result.samplers=result.bindingSets=result.trackedUploads=true;return result;}
-    std::uint64_t DeviceEpoch()const noexcept override{return 1;}
+    std::uint64_t DeviceEpoch()const noexcept override{return epoch;}
     Core::RuntimeResult CreateBindingLayout(const GraphicsRHI::BindingLayoutDesc& desc,GraphicsRHI::BindingLayoutHandle& out)override{auto valid=GraphicsRHI::ValidateBindingLayout(desc);if(valid)out={next++,1};return valid;}
     Core::RuntimeResult CreateBindingSet(const GraphicsRHI::BindingSetDesc&,GraphicsRHI::BindingSetHandle& out)override{out={next++,1};return Core::RuntimeResult::Success();}
     Core::RuntimeResult CreateSampler(const GraphicsRHI::SamplerDesc&,GraphicsRHI::SamplerHandle& out)override{out={next++,1};return Core::RuntimeResult::Success();}
     Core::RuntimeResult UploadBuffer(const GraphicsRHI::BufferDesc& desc,const void* data,std::size_t bytes,GraphicsRHI::BufferHandle& out,GraphicsRHI::UploadTicket& upload)override{auto result=CreateBuffer(desc,data,bytes,out);upload={1,ticket++};return result;}
     Core::RuntimeResult CreateTexture2D(const GraphicsRHI::Texture2DDesc&,const GraphicsRHI::TextureMipData*,std::size_t,GraphicsRHI::TextureHandle& out,GraphicsRHI::UploadTicket& upload)override{out={next++,1};upload={1,ticket++};return Core::RuntimeResult::Success();}
-    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket,GraphicsRHI::UploadStatus& out)override{out.state=GraphicsRHI::UploadState::Completed;return Core::RuntimeResult::Success();}
+    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket,GraphicsRHI::UploadStatus& out)override{
+        ++uploadPolls;out.state=failUploads?GraphicsRHI::UploadState::Failed:holdUploads?GraphicsRHI::UploadState::Pending:GraphicsRHI::UploadState::Completed;
+        if(failUploads)out.result=GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Fixture.Upload");return Core::RuntimeResult::Success();}
     Core::RuntimeResult CancelUpload(GraphicsRHI::UploadTicket)override{return Core::RuntimeResult::Success();}
     Core::RuntimeResult ReleaseUpload(GraphicsRHI::UploadTicket)override{++released;return Core::RuntimeResult::Success();}
     GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,GraphicsRHI::FrameContext&)override{return {GraphicsRHI::FrameAcquireStatus::Skipped,Core::RuntimeResult::Success()};}
@@ -100,4 +105,44 @@ JET_TEST("Packet residency pins survive World scope close and release only after
     f.renderer.Shutdown();JET_CHECK(f.device.deleted[view.vertices.Index()]==0);
     pins.reset();JET_CHECK(f.device.deleted[view.vertices.Index()]==1&&f.device.deleted[view.indices.Index()]==1);
     JET_CHECK(f.assets.Stats().scopes==0);
+}
+JET_TEST("Content observation is read-only unrequested scope qualified and unchanged on invalid input"){
+    Fixture f;f.Items(1);const auto content=f.scene.items[0].content;const auto before=f.assets.Stats();
+    RenderCore::RenderContentObservation out;JET_CHECK(f.renderer.QueryContent({f.scope,content},out));
+    JET_CHECK(out.state==RenderCore::RenderContentState::NotRequested&&f.device.ticket==1&&f.device.uploadPolls==0);
+    const auto after=f.assets.Stats();JET_CHECK(before.demands==after.demands&&before.requests==after.requests&&before.scopes==after.scopes);
+    out.frame=77;JET_CHECK(!f.renderer.QueryContent({{},content},out)&&out.frame==77);
+    f.Render();Asset::AssetScope other;JET_CHECK(f.assets.OpenScope(other));
+    JET_CHECK(f.renderer.QueryContent({other,content},out)&&out.state==RenderCore::RenderContentState::NotRequested);JET_CHECK(f.assets.CloseScope(other));
+}
+JET_TEST("Display Ready requires completed uploads and current compatible surface pipeline"){
+    Fixture f;f.Items(1);f.device.holdUploads=true;const auto content=f.scene.items[0].content;
+    for(int i=0;i<30;++i){JET_CHECK(f.assets.Pump());JET_CHECK(f.renderer.Render(f.scene,f.frame));}
+    RenderCore::RenderContentObservation out;JET_CHECK(f.renderer.QueryContent({f.scope,content},out));
+    JET_CHECK(f.device.uploadPolls>0&&f.device.pipelines==0&&out.state==RenderCore::RenderContentState::Loading);
+    const auto polls=f.device.uploadPolls;JET_CHECK(f.renderer.QueryContent({f.scope,content},out));JET_CHECK(f.device.uploadPolls==polls);
+    f.device.holdUploads=false;f.Render();JET_CHECK(f.renderer.QueryContent({f.scope,content},out));
+    JET_CHECK(out.state==RenderCore::RenderContentState::Ready&&out.deviceEpoch==1&&out.surfaceGeneration==1);
+    f.renderer.UnloadSurface(1);JET_CHECK(f.renderer.QueryContent({f.scope,content},out));JET_CHECK(out.state==RenderCore::RenderContentState::Unavailable);
+    auto surface=Surface();surface.generation=2;JET_CHECK(f.renderer.LoadSurface(surface));f.frame.surfaceGeneration=2;
+    JET_CHECK(f.renderer.QueryContent({f.scope,content},out)&&out.state!=RenderCore::RenderContentState::Ready);
+    f.Render();JET_CHECK(f.renderer.QueryContent({f.scope,content},out)&&out.state==RenderCore::RenderContentState::Ready&&out.surfaceGeneration==2);
+    ++f.device.epoch;JET_CHECK(f.renderer.QueryContent({f.scope,content},out)&&out.state==RenderCore::RenderContentState::Unavailable);
+}
+JET_TEST("Pipeline and upload failures are per-content observations before renderer early return"){
+    for(bool upload:{false,true}){
+        Fixture f;f.Items(1);f.device.failUploads=upload;f.device.failPipeline=!upload;bool failed=false;
+        for(int i=0;i<30&&!failed;++i){JET_CHECK(f.assets.Pump());failed=!f.renderer.Render(f.scene,f.frame);}
+        JET_CHECK(failed);RenderCore::RenderContentObservation out;
+        JET_CHECK(f.renderer.QueryContent({f.scope,f.scene.items[0].content},out));
+        JET_CHECK(out.state==RenderCore::RenderContentState::Failed&&out.code==Core::RuntimeResultCode::GraphicsFailure);
+        JET_CHECK(out.stage==(upload?RenderCore::RenderObservationStage::UploadCompletion:RenderCore::RenderObservationStage::Pipeline));
+    }
+}
+JET_TEST("Observation capacity retains one explicit rejected tuple without query admission"){
+    Fixture f;f.Items(65);for(std::size_t i=0;i<f.scene.items.size();++i)f.scene.items[i].content.mesh.bytes[0]=static_cast<std::uint8_t>(i+1);
+    auto rejected=f.renderer.Render(f.scene,f.frame);JET_CHECK(!rejected&&rejected.Code()==Core::RuntimeResultCode::CapacityExceeded);
+    RenderCore::RenderContentObservation out;JET_CHECK(f.renderer.QueryContent({f.scope,f.scene.items.back().content},out));
+    JET_CHECK(out.state==RenderCore::RenderContentState::Failed&&out.code==Core::RuntimeResultCode::CapacityExceeded);
+    JET_CHECK(f.device.ticket==1&&f.device.uploadPolls==0);
 }

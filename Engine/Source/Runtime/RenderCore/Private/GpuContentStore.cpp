@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <thread>
 namespace JetEngine::RenderCore {
 namespace {
 Core::RuntimeResult Fail(Core::RuntimeResultCode code){return GraphicsRHI::ContentFailure(code,"RenderCore.Residency");}
@@ -17,9 +18,13 @@ struct GpuContentStore::Impl final {
         RenderContent content{};Asset::AssetAccess access{};Asset::AssetDemand mesh{},material{},texture{};
         GraphicsRHI::UploadTicket vertexUpload{},indexUpload{},textureUpload{};
         GpuContentView view{};
+        RenderResidencyObservation observation{};
     };
     Asset::AssetSessionService* assets=nullptr;Asset::AssetScope ownedScope{};
     GraphicsRHI::IGraphicsDevice& device;std::array<Entry,64> entries{};Asset::AssetScope scope{};std::uint64_t epoch=0;
+    const std::thread::id owner=std::this_thread::get_id();
+    RenderObservationStage stage=RenderObservationStage::None;
+    bool rejected=false;RenderContent rejectedContent{};RenderResidencyObservation rejection{};
     explicit Impl(GraphicsRHI::IGraphicsDevice& graphics):device(graphics),epoch(graphics.DeviceEpoch()){}
     void ReleaseCpu(Entry& entry){for(auto* demand:{&entry.mesh,&entry.material,&entry.texture})if(demand->IsValid()){(void)entry.access.Release(*demand);*demand={};}entry.cpuReleased=true;}
     void Drop(Entry& entry){
@@ -38,7 +43,8 @@ struct GpuContentStore::Impl final {
         if(!ticket.IsValid())return Core::RuntimeResult::Success();GraphicsRHI::UploadStatus status;
         auto result=device.PollUpload(ticket,status);if(!result)return result;
         if(status.state==GraphicsRHI::UploadState::Pending){pending=true;return Core::RuntimeResult::Success();}
-        if(status.state!=GraphicsRHI::UploadState::Completed)return status.result;
+        if(status.state!=GraphicsRHI::UploadState::Completed)return status.result?
+            Fail(status.state==GraphicsRHI::UploadState::Cancelled?Core::RuntimeResultCode::Cancelled:Core::RuntimeResultCode::GraphicsFailure):status.result;
         result=device.ReleaseUpload(ticket);if(result)ticket={};return result;
     }
 };
@@ -49,6 +55,7 @@ void GpuContentStore::Close()noexcept{
     for(auto& entry:impl_->entries)if(entry.active)impl_->Drop(entry);
     if(impl_->assets&&impl_->ownedScope.IsValid())(void)impl_->assets->CloseScope(impl_->ownedScope);
     impl_->ownedScope={};impl_->assets=nullptr;impl_->scope={};
+    impl_->rejected=false;impl_->rejectedContent={};impl_->rejection={};
 }
 Core::RuntimeResult GpuContentStore::InitializeLifetime(Asset::AssetSessionService& assets){
     if(impl_->ownedScope.IsValid())return Fail(Core::RuntimeResultCode::InvalidTransition);
@@ -56,8 +63,28 @@ Core::RuntimeResult GpuContentStore::InitializeLifetime(Asset::AssetSessionServi
     impl_->assets=&assets;impl_->ownedScope=scope;impl_->scope=scope;return Core::RuntimeResult::Success();
 }
 std::uint64_t GpuContentStore::DeviceEpoch()const noexcept{return impl_->epoch;}
+Core::RuntimeResult GpuContentStore::Observe(RenderContent content,RenderResidencyObservation& output)const{
+    const auto& self=*impl_;
+    if(self.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+    if(!content.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+    RenderResidencyObservation observed;observed.deviceEpoch=self.device.DeviceEpoch();
+    if(self.epoch!=observed.deviceEpoch||!self.scope.IsValid()){observed.state=RenderResidencyState::Unavailable;output=observed;return Core::RuntimeResult::Success();}
+    for(const auto& entry:self.entries)if(entry.active&&entry.content.mesh==content.mesh&&entry.content.material==content.material){output=entry.observation;return Core::RuntimeResult::Success();}
+    if(self.rejected&&self.rejectedContent.mesh==content.mesh&&self.rejectedContent.material==content.material)observed=self.rejection;
+    output=observed;return Core::RuntimeResult::Success();
+}
 Core::RuntimeResult GpuContentStore::Ensure(RenderContent content,Asset::AssetAccess access,GpuContentView& output){
+    auto result=EnsureInternal(content,access,output);auto& self=*impl_;
+    RenderResidencyObservation observed;observed.deviceEpoch=self.epoch;observed.stage=self.stage;
+    observed.state=result?(output.state==GpuResidency::Resident?RenderResidencyState::Resident:RenderResidencyState::Loading):RenderResidencyState::Failed;
+    observed.code=result.Code();
+    for(auto& entry:self.entries)if(entry.active&&entry.content.mesh==content.mesh&&entry.content.material==content.material){entry.observation=observed;return result;}
+    if(!result&&!self.rejected){self.rejected=true;self.rejectedContent=content;self.rejection=observed;}
+    return result;
+}
+Core::RuntimeResult GpuContentStore::EnsureInternal(RenderContent content,Asset::AssetAccess access,GpuContentView& output){
     auto& self=*impl_;if(self.assets&&self.ownedScope.IsValid())access=self.assets->Access(self.ownedScope);
+    self.stage=RenderObservationStage::Admission;
     if(!content.IsValid()||!access.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
     const auto capabilities=self.device.Capabilities();
     if(!capabilities.indexedDraws||!capabilities.texturesRGBA8||!capabilities.samplers||!capabilities.bindingSets||!capabilities.trackedUploads)return Fail(Core::RuntimeResultCode::Unsupported);
@@ -68,13 +95,16 @@ Core::RuntimeResult GpuContentStore::Ensure(RenderContent content,Asset::AssetAc
     if(!entry){
         for(auto& candidate:self.entries)if(!candidate.active){entry=&candidate;break;}if(!entry)return Fail(Core::RuntimeResultCode::CapacityExceeded);
         entry->active=true;entry->content=content;entry->access=access;
+        self.stage=RenderObservationStage::CpuRequest;
         auto result=access.Request(content.mesh,entry->mesh);if(result)result=access.Request(content.material,entry->material);
         if(!result){self.Drop(*entry);return result;}
     }
     if(!entry->cpuReleased){
+        self.stage=RenderObservationStage::CpuPoll;
         Asset::AssetRequestStatus mesh,material;auto result=self.PollCpu(access,entry->mesh,mesh);if(!result)return result;
         result=self.PollCpu(access,entry->material,material);if(!result)return result;
         if(mesh.state!=Asset::AssetRequestState::Ready||material.state!=Asset::AssetRequestState::Ready){output=entry->view;return Core::RuntimeResult::Success();}
+        self.stage=RenderObservationStage::Decode;
         if(mesh.payload->descriptor.kind!=Asset::AssetKind::Mesh||material.payload->descriptor.kind!=Asset::AssetKind::Material)return Fail(Core::RuntimeResultCode::DataInvalid);
         const auto& materialChunk=material.payload->chunks[0];const auto* data=material.payload->bytes.data+materialChunk.offset;
         const auto key=U64(data);const auto variant=U32(data+8);entry->textured=variant==2;
@@ -89,6 +119,7 @@ Core::RuntimeResult GpuContentStore::Ensure(RenderContent content,Asset::AssetAc
         Asset::AssetRequestStatus texture;
         if(entry->textured){result=self.PollCpu(access,entry->texture,texture);if(!result)return result;if(texture.state!=Asset::AssetRequestState::Ready){output=entry->view;return Core::RuntimeResult::Success();}}
         const auto& vertices=mesh.payload->chunks[0];const auto& indices=mesh.payload->chunks[1];
+        self.stage=RenderObservationStage::Upload;
         // The v1 scalar wire encoding is little endian, as are both admitted
         // native platforms. No SIMD/struct bytes form a cooked representation.
         const std::uint16_t endian=1;if(*reinterpret_cast<const std::uint8_t*>(&endian)!=1)return Fail(Core::RuntimeResultCode::Unsupported);
@@ -114,6 +145,7 @@ Core::RuntimeResult GpuContentStore::Ensure(RenderContent content,Asset::AssetAc
         entry->view.fragmentShader=shader.fragment;
         self.ReleaseCpu(*entry);entry->started=true;
     }
+    self.stage=RenderObservationStage::UploadCompletion;
     bool pending=false;auto result=self.PollGpu(entry->vertexUpload,pending);if(!result)return result;
     result=self.PollGpu(entry->indexUpload,pending);if(!result)return result;result=self.PollGpu(entry->textureUpload,pending);if(!result)return result;
     if(!pending&&entry->started)entry->view.state=GpuResidency::Resident;output=entry->view;return Core::RuntimeResult::Success();

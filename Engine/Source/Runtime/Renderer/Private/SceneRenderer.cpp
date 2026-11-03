@@ -11,6 +11,8 @@ namespace JetEngine::Renderer {
 namespace {
 
 constexpr GraphicsRHI::Color ClearColor{0.025F, 0.045F, 0.09F, 1.0F};
+bool Same(Asset::AssetScope a,Asset::AssetScope b){return a.domain==b.domain&&a.index==b.index&&a.generation==b.generation;}
+bool Same(RenderCore::RenderContent a,RenderCore::RenderContent b){return a.mesh==b.mesh&&a.material==b.material;}
 
 } // namespace
 
@@ -19,6 +21,31 @@ struct SceneRenderer::Constants final : Private::SceneConstants {};
 SceneRenderer::SceneRenderer() = default;
 
 SceneRenderer::~SceneRenderer() { Shutdown(); }
+Core::RuntimeResult SceneRenderer::QueryContent(const RenderCore::RenderContentQuery& query,RenderCore::RenderContentObservation& output)const{
+    if(observationThread_!=std::this_thread::get_id())return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::ThreadViolation,"Renderer.ContentObservation");
+    if(!query.scope.IsValid()||!query.content.IsValid())return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::InvalidArgument,"Renderer.ContentObservation");
+    RenderCore::RenderContentObservation observed;observed.scope=query.scope;observed.content=query.content;
+    observed.deviceEpoch=device_?device_->DeviceEpoch():0;observed.surfaceGeneration=surfaceGeneration_;
+    if(!device_||!surfaceGeneration_||!observed.deviceEpoch){observed.state=RenderCore::RenderContentState::Unavailable;output=observed;return Core::RuntimeResult::Success();}
+    const RenderCore::RenderContentObservation* found=nullptr;
+    for(const auto& entry:observations_)if(Same(entry.scope,query.scope)&&Same(entry.content,query.content)){found=&entry;break;}
+    if(!found&&Same(rejection_.scope,query.scope)&&Same(rejection_.content,query.content))found=&rejection_;
+    if(found){
+        if(found->deviceEpoch==observed.deviceEpoch&&found->surfaceGeneration==surfaceGeneration_)observed=*found;
+        else observed.state=RenderCore::RenderContentState::Unavailable;
+    }
+    output=observed;return Core::RuntimeResult::Success();
+}
+void SceneRenderer::Feedback(RenderCore::RenderContent content,Asset::AssetScope scope,RenderCore::RenderContentState state,
+    Core::RuntimeResultCode code,RenderCore::RenderObservationStage stage,std::uint64_t frame){
+    if(!scope.IsValid()||!content.IsValid())return;
+    RenderCore::RenderContentObservation* entry=nullptr;
+    for(auto& item:observations_)if(Same(item.scope,scope)&&Same(item.content,content)){entry=&item;break;}
+    if(!entry)for(auto& item:observations_)if(!item.scope.IsValid()){entry=&item;break;}
+    if(!entry&&(!rejection_.scope.IsValid()||(Same(rejection_.scope,scope)&&Same(rejection_.content,content))))entry=&rejection_;
+    if(!entry)return;
+    *entry={scope,content,state,code,stage,device_?device_->DeviceEpoch():0,surfaceGeneration_,frame};
+}
 
 Core::RuntimeResult SceneRenderer::Initialize(GraphicsRHI::IGraphicsDevice& device,
                                               const GraphicsRHI::RenderSurfaceDesc& surface) {
@@ -44,6 +71,8 @@ Core::RuntimeResult SceneRenderer::LoadSurface(const GraphicsRHI::RenderSurfaceD
 void SceneRenderer::UnloadSurface(std::uint64_t surfaceGeneration) noexcept {
     if (!device_ || surfaceGeneration != surfaceGeneration_) { return; }
     for(auto& group:contentGroups_)if(group.pipeline.IsValid()){device_->DestroyGraphicsPipeline(group.pipeline);group.pipeline={};}
+    for(auto& entry:observations_)if(entry.scope.IsValid()){entry.state=RenderCore::RenderContentState::Unavailable;entry.stage=RenderCore::RenderObservationStage::Surface;}
+    if(rejection_.scope.IsValid()){rejection_.state=RenderCore::RenderContentState::Unavailable;rejection_.stage=RenderCore::RenderObservationStage::Surface;}
     surfaceGeneration_ = 0;
 }
 
@@ -54,6 +83,8 @@ Core::RuntimeResult SceneRenderer::Render(const RenderCore::RenderScene& scene,
                                             "Renderer.SceneRenderer.Render",
                                             "Frame and pipeline surface generations must match.");
     }
+    if(!device_||(device_->DeviceEpoch()&&frame.deviceEpoch!=device_->DeviceEpoch()))return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::Cancelled,"Renderer.PacketEpoch");
+    observationFrame_=frame.frameNumber;
     // A closed World can leave an empty scene. It must release scoped content
     // too; waiting for the next populated scene would retain old uploads.
     if(contentScope_.IsValid()&&(contentScope_.domain!=scene.scope.domain||contentScope_.index!=scene.scope.index||contentScope_.generation!=scene.scope.generation))CloseContent();
@@ -88,6 +119,7 @@ void SceneRenderer::CloseContent()noexcept{
         for(auto& batch:group.batches){device_->DestroyBindingSet(batch.bindings);device_->DestroyBuffer(batch.constants);}
     }
     contentGroups_.clear();contentStore_.reset();contentScope_={};
+    observations_={};rejection_={};
 }
 Core::RuntimeResult SceneRenderer::SelectContentScope(Asset::AssetScope scope,std::shared_ptr<RenderCore::GpuContentStore> pins){
     if(!assets_||!device_||!scope.IsValid())return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::InvalidArgument,"Renderer.ContentScope");
@@ -101,35 +133,50 @@ Core::RuntimeResult SceneRenderer::SelectContentScope(Asset::AssetScope scope,st
     }
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene,std::shared_ptr<RenderCore::GpuContentStore>& output){
+Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene,std::shared_ptr<RenderCore::GpuContentStore>& output,std::uint64_t frameNumber){
     if(scene.items.empty() || std::none_of(scene.items.begin(),scene.items.end(),[](const auto& item){return item.content.IsValid();})){output.reset();return Core::RuntimeResult::Success();}
-    auto selected=SelectContentScope(scene.scope);if(!selected)return selected;
+    auto selected=SelectContentScope(scene.scope);if(!selected){Feedback(scene.items[0].content,scene.scope,RenderCore::RenderContentState::Failed,selected.Code(),RenderCore::RenderObservationStage::Scope,frameNumber);return selected;}
     std::array<RenderCore::RenderContent,64> seen{};std::size_t count=0;
     for(const auto& item:scene.items){
         if(!item.content.IsValid())return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::DataInvalid,"Renderer.ContentReference");
         if(std::any_of(seen.begin(),seen.begin()+count,[&](const auto& value){return value.mesh==item.content.mesh&&value.material==item.content.material;}))continue;
-        if(count==seen.size())return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::CapacityExceeded,"Renderer.FramePins");
+        if(count==seen.size()){Feedback(item.content,scene.scope,RenderCore::RenderContentState::Failed,Core::RuntimeResultCode::CapacityExceeded,RenderCore::RenderObservationStage::Admission,frameNumber);return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::CapacityExceeded,"Renderer.FramePins");}
         seen[count++]=item.content;RenderCore::GpuContentView view;
-        auto result=contentStore_->Ensure(item.content,assets_->Access(scene.scope),view);if(!result)return result;
+        RenderCore::RenderContentObservation previous;const bool ready=QueryContent({scene.scope,item.content},previous)&&previous.state==RenderCore::RenderContentState::Ready;
+        auto result=contentStore_->Ensure(item.content,assets_->Access(scene.scope),view);
+        RenderCore::RenderResidencyObservation progress;(void)contentStore_->Observe(item.content,progress);
+        Feedback(item.content,scene.scope,!result?RenderCore::RenderContentState::Failed:
+            ready&&view.state==RenderCore::GpuResidency::Resident?RenderCore::RenderContentState::Ready:RenderCore::RenderContentState::Loading,
+            result.Code(),progress.stage,frameNumber);
+        if(!result)return result;
     }
     output=contentStore_;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult SceneRenderer::RenderContentScene(const RenderCore::RenderScene& scene,GraphicsRHI::FrameContext& frame){
     using Code=Core::RuntimeResultCode;
-    auto selected=SelectContentScope(scene.scope);if(!selected)return selected;
+    auto failed=[&](RenderCore::RenderContent content,const Core::RuntimeResult& result,RenderCore::RenderObservationStage stage){
+        Feedback(content,scene.scope,RenderCore::RenderContentState::Failed,result.Code(),stage,frame.frameNumber);return result;
+    };
+    auto selected=SelectContentScope(scene.scope);if(!selected)return failed(scene.items[0].content,selected,RenderCore::RenderObservationStage::Scope);
     for(const auto& item:scene.items){
         if(!item.content.IsValid())return GraphicsRHI::ContentFailure(Code::DataInvalid,"Renderer.ContentReference");
         const auto found=std::find_if(contentGroups_.begin(),contentGroups_.end(),[&](const auto& group){return group.content.mesh==item.content.mesh&&group.content.material==item.content.material;});
         if(found==contentGroups_.end()){
-            if(contentGroups_.size()==64)return GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Groups");
-            try{contentGroups_.push_back({item.content,{},{}});}catch(const std::bad_alloc&){return GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Groups");}
+            if(contentGroups_.size()==64)return failed(item.content,GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Groups"),RenderCore::RenderObservationStage::Admission);
+            try{contentGroups_.push_back({item.content,{},{}});}catch(const std::bad_alloc&){return failed(item.content,GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Groups"),RenderCore::RenderObservationStage::Admission);}
+            Feedback(item.content,scene.scope,RenderCore::RenderContentState::Loading,Code::Success,RenderCore::RenderObservationStage::Admission,frame.frameNumber);
         }
     }
     for(auto& group:contentGroups_){
         const auto matches=[&](const auto& item){return item.content.mesh==group.content.mesh&&item.content.material==group.content.material;};
         const auto count=static_cast<std::size_t>(std::count_if(scene.items.begin(),scene.items.end(),matches));if(!count)continue;
-        RenderCore::GpuContentView content;auto result=contentStore_->Ensure(group.content,assets_->Access(scene.scope),content);if(!result)return result;
-        if(content.state!=RenderCore::GpuResidency::Resident){contentStats_.loading+=count;continue;}
+        RenderCore::GpuContentView content;auto result=contentStore_->Ensure(group.content,assets_->Access(scene.scope),content);
+        RenderCore::RenderResidencyObservation progress;(void)contentStore_->Observe(group.content,progress);
+        if(!result)return failed(group.content,result,progress.stage);
+        if(content.state!=RenderCore::GpuResidency::Resident){
+            Feedback(group.content,scene.scope,RenderCore::RenderContentState::Loading,Code::Success,progress.stage,frame.frameNumber);
+            contentStats_.loading+=count;continue;
+        }
         if(!group.pipeline.IsValid()){
             GraphicsRHI::GraphicsPipelineDesc pipeline;pipeline.vertexShader=content.vertexShader;pipeline.fragmentShader=content.fragmentShader;
             pipeline.colorFormat=contentSurface_.colorFormat;pipeline.vertexStride=content.vertexStride;pipeline.vertexAttributeCount=3;
@@ -138,31 +185,32 @@ Core::RuntimeResult SceneRenderer::RenderContentScene(const RenderCore::RenderSc
             pipeline.vertexAttributes[2]={2,GraphicsRHI::GraphicsFormat::R32G32Float,24,GraphicsRHI::VertexSemantic::TexCoord0};
             pipeline.depthTest=pipeline.depthWrite=true;pipeline.bindingLayout=content.layout;pipeline.shaderLayoutKey=content.shaderInterface.key;
             pipeline.shaderLayoutVersion=content.shaderInterface.version;pipeline.shaderBindings=content.shaderInterface.bindings;pipeline.shaderBindingCount=content.shaderInterface.bindingCount;
-            result=device_->CreateGraphicsPipeline(pipeline,group.pipeline);if(!result)return result;
+            result=device_->CreateGraphicsPipeline(pipeline,group.pipeline);if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Pipeline);
         }
         const auto batches=(count+127)/128;
         while(group.batches.size()<batches){
             ContentBatch batch;GraphicsRHI::BufferDesc constants{sizeof(Private::SceneConstants),sizeof(Private::SceneConstants),GraphicsRHI::BufferUsage::Uniform,GraphicsRHI::MemoryUsage::CpuToGpu};
-            result=device_->CreateBuffer(constants,nullptr,0,batch.constants);if(!result)return result;
+            result=device_->CreateBuffer(constants,nullptr,0,batch.constants);if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Bindings);
             std::array<GraphicsRHI::BindingValue,3> values{};
             for(std::size_t i=0;i<content.shaderInterface.bindingCount;++i){const auto& binding=content.shaderInterface.bindings[i];values[i].group=binding.group;values[i].binding=binding.binding;values[i].kind=binding.kind;
                 if(binding.kind==GraphicsRHI::BindingKind::UniformBuffer)values[i].buffer=batch.constants;
                 else if(binding.kind==GraphicsRHI::BindingKind::SampledTexture2D)values[i].texture=content.texture;else values[i].sampler=content.sampler;}
             result=device_->CreateBindingSet({content.layout,values.data(),content.shaderInterface.bindingCount},batch.bindings);
-            if(!result){device_->DestroyBuffer(batch.constants);return result;}
-            try{group.batches.push_back(batch);}catch(const std::bad_alloc&){device_->DestroyBindingSet(batch.bindings);device_->DestroyBuffer(batch.constants);return GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Batches");}
+            if(!result){device_->DestroyBuffer(batch.constants);return failed(group.content,result,RenderCore::RenderObservationStage::Bindings);}
+            try{group.batches.push_back(batch);}catch(const std::bad_alloc&){device_->DestroyBindingSet(batch.bindings);device_->DestroyBuffer(batch.constants);return failed(group.content,GraphicsRHI::ContentFailure(Code::CapacityExceeded,"Renderer.Batches"),RenderCore::RenderObservationStage::Bindings);}
         }
         std::size_t cursor=0;
         for(std::size_t batch=0;batch<batches;++batch){
             constants_->viewProjection=scene.view.projection*scene.view.view;std::size_t instances=0;
             while(cursor<scene.items.size()&&instances<128){const auto& item=scene.items[cursor++];if(matches(item))constants_->world[instances++]=item.world;}
-            result=device_->UpdateBuffer(group.batches[batch].constants,constants_.get(),sizeof(Private::SceneConstants));if(!result)return result;
+            result=device_->UpdateBuffer(group.batches[batch].constants,constants_.get(),sizeof(Private::SceneConstants));if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Submission);
             frame.commandList->BindGraphicsPipeline(group.pipeline);frame.commandList->BindVertexBuffer(content.vertices,content.vertexStride,0);
-            result=frame.commandList->BindIndexBuffer(content.indices,content.indexFormat,0);if(!result)return result;
-            result=frame.commandList->BindBindingSet(group.batches[batch].bindings);if(!result)return result;
-            result=frame.commandList->DrawIndexed(content.indexCount,0,0,static_cast<std::uint32_t>(instances));if(!result)return result;
+            result=frame.commandList->BindIndexBuffer(content.indices,content.indexFormat,0);if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Submission);
+            result=frame.commandList->BindBindingSet(group.batches[batch].bindings);if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Submission);
+            result=frame.commandList->DrawIndexed(content.indexCount,0,0,static_cast<std::uint32_t>(instances));if(!result)return failed(group.content,result,RenderCore::RenderObservationStage::Submission);
             contentStats_.rendered+=instances;++contentStats_.batches;
         }
+        Feedback(group.content,scene.scope,RenderCore::RenderContentState::Ready,Code::Success,RenderCore::RenderObservationStage::Submission,frame.frameNumber);
     }
     return Core::RuntimeResult::Success();
 }

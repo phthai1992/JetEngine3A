@@ -5,6 +5,7 @@
 #include "ClassRegistry.h"
 #include "FramePhase.h"
 #include "IGameInstance.h"
+#include "IGameInstanceSource.h"
 #include "IGraphicsDevice.h"
 #include "InputSnapshot.h"
 #include "ObjectTable.h"
@@ -31,6 +32,14 @@ namespace JetEngine::EngineRuntime {
 class EngineRuntime final {
 public:
     EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, GameInstanceFactory gameFactory,
+                  RuntimeSessionGeneration sessionGeneration,
+                  RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
+                  Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
+                  Asset::ProjectContentLimits contentLimits={},IGameDiagnosticSink* diagnosticObserver=nullptr,
+                  std::uint32_t preparationWorkers=0);
+    // Borrowed application source must outlive this Runtime and supported
+    // source-owned view uses. Exactly one creation path is selected.
+    EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, IGameInstanceSource& source,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
                   Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,

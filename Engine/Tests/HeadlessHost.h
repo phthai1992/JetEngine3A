@@ -20,6 +20,9 @@ public:
                  EngineRuntime::RuntimeSessionGeneration sessionGeneration,
                  EngineRuntime::RuntimeFailureInjection failureInjection =
                      EngineRuntime::RuntimeFailureInjection());
+    HeadlessHost(EngineRuntime::IGameInstanceSource& source,
+                 EngineRuntime::RuntimeSessionGeneration sessionGeneration,
+                 Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr);
 
     [[nodiscard]] Core::RuntimeResult Initialize(const Application::ApplicationLaunchDesc& launch);
     [[nodiscard]] Core::RuntimeResult LoadRenderSurface(Application::ReloadReason reason,

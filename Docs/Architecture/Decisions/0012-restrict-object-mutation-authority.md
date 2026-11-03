@@ -5,7 +5,7 @@
 - Decision owners: ObjectRuntime, EngineRuntime, Framework consumers, Sandbox, Windows/Android build and verification owners; repository owner accepts the decision
 - Scope: ObjectRuntime ownership/control capabilities, session accessors, world-closing callback context, registration and destruction lifecycle
 - Supersedes: the unrestricted ObjectTable access and caller-created safe-point mechanism of [ADR-0011](0011-object-runtime-and-owned-object-model.md); no other object/entity or World ownership decision
-- Superseded by: none
+- Superseded by: [ADR-0024](0024-playobject-and-playworld-gameplay-layer.md), accepted 2026-11-02, only for the explicitly extended client admission/request and checked cleanup contracts.
 
 ## Acceptance record
 
@@ -13,6 +13,10 @@
 - Evidence: `Tôi chấp nhận ADR 0012–0018 và đề xuất sửa Constitution II.`
 - Confirmation: the requester subsequently authorized correction of all seven analysis findings and synchronization of the decisions/Constitution, while explicitly excluding production implementation.
 - Implementation status: not implemented by this documentation change. Historical conditional/proposal wording below describes the reviewed design; the Accepted status governs authority. Native builds, capability proofs and device acceptance remain required tasks.
+
+## Lineage update (2026-11-02)
+
+Accepted [ADR-0024](0024-playobject-and-playworld-gameplay-layer.md) adds generic initialized admission/request safeguards and checked World/session cleanup integration for the Framework gameplay layer. ObjectRuntime remains Core-only; owner apply authority, expiring close capabilities, finite release admission, native identity and World ownership remain binding. The historical decision body below is unchanged; source migration and verification remain feature011 tasks.
 
 ## Context
 

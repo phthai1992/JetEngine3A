@@ -8,6 +8,7 @@ param(
     [string]$Configuration = 'Debug',
     [switch]$RunSelfTests
     ,[ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
+    ,[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -276,7 +277,7 @@ function Assert-AndroidPackage {
     }
 
     $projectDescriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$Project/Project.psd1")
-    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
+    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($CompositionProfile -eq 'PlayObjects'){'.playobjects'}else{''})+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
     Assert-True ($Badging -match ("package:\s+name='" +
         [regex]::Escape($expectedApplicationId) + "'")) `
         "application id for $BuildConfiguration must be $expectedApplicationId."
@@ -588,8 +589,8 @@ if ($RunSelfTests) {
 
 Assert-AndroidSourceComposition
 if (-not $ApkPath) {
-    $ApkPath = Join-Path $repoRoot `
-        "Binaries\Android\arm64-v8a\$Configuration\JetEngine$Project.apk"
+    $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android -Project $Project -CompositionProfile $CompositionProfile
+    $ApkPath = Join-Path $repoRoot $graph.Outputs.Apks[$Configuration]
 }
 $result = Assert-AndroidPackage -Path $ApkPath -BuildConfiguration $Configuration `
     -Badging $BadgingText -Manifest $ManifestText -Aapt $AaptPath

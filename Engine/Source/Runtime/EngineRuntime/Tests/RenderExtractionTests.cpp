@@ -281,6 +281,11 @@ JET_TEST("Neither the pass nor the viewpoint question runs when no world is play
 
     JET_CHECK(CountStage(runtime.Diagnostics(), mark, "Game.CurrentViewpoint").count == 0);
     JET_CHECK(CountStage(runtime.Diagnostics(), mark, "World.ExtractRenderScene").count == 0);
+    // ADR0024 denies new publication after a failed transition. A subsequent
+    // successful worldless tick permits the existing empty clear-only frame.
+    JET_CHECK(graphics.recording.CommandCount("Clear") == 0);
+    JET_CHECK(runtime.Tick(0.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
     // The frame clears and draws nothing rather than redrawing stale items.
     JET_CHECK(graphics.recording.CommandCount("Clear") == 1);
     JET_CHECK(graphics.recording.updateCalls == 0);
