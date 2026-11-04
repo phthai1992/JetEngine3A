@@ -30,6 +30,32 @@ spans five layers; being "in Engine" does not decide placement.
 
 ## Framework modules
 
+### Accepted Feature012 ownership additions (source pending)
+
+[ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), accepted
+2026-11-03, extends the existing owners without changing identity layouts or
+creating a second simulation World. These are target responsibilities, not
+claims that LevelStreaming source is already implemented.
+
+| Owner | Accepted addition / boundary |
+|---|---|
+| World (L5) | Native Level groups, world-qualified generation handles, entity membership and publication/visibility extraction gates; no gameplay schema/hooks. |
+| EngineRuntime (L4) | Deferred startup, per-slot request/status reconciliation and Asset scope control at WorldTransition/DeferredRelease; no Framework dependency. |
+| GameFramework (L6) | Checked PlayLevel values, managed membership, selective hooks and lower-owned public Host factory/provider interfaces. |
+| SceneFramework (L6) | World/Level schemas, explicit codecs and charged immutable prepared plans; public GameFramework/Asset/Core contracts, no native apply authority. |
+| Asset (L3) | Counted catalogs and generic JETCOOK2 envelope/DEPS validation; no gameplay body interpretation. |
+| RenderCore / Renderer (L3) | Explicit lower-owned residency claims and packet/submission pins, qualified observations and real-fence retirement; no native Level handles. |
+| Framework WorldLevelTool (host program) | Private toml++ v3.4.0/TOML 1.0 and INI parsing, source operations and definition cooking through public SceneFramework/Asset contracts. |
+| Projects / Launcher | Project-owned content/config/prototypes and thin source factories; bootstrap owns the application source/catalog across sessions and honors its bounded reservation. |
+
+The source owns the unique 4 MiB plan/config/boot reservation from the existing
+CPU allowance. The adapter owns a fresh provider per session; copied checked
+views borrow the existing arena and do not retain it. Native/group/CPU cleanup
+must certify safety before reuse; GPU obligations may retire independently.
+Shared SceneFramework/WorldLevelTool source extraction remains gated on actual
+Sandbox and ContentValidation prototype proof (T007–T009). Prototype harnesses
+and host parser capability are setup only, with no shipping test linkage.
+
 | Module | Owns | May depend on | Must not own |
 |---|---|---|---|
 | `GameFramework` | Accepted ADR-0024 target: PlayObject five-hook lifetime, checked PlayWorld facade, PlayGame, explicit type catalog, application validation arena and private IGameInstance session adapter; implemented | Ordinary public Core/Application/ObjectRuntime/Asset contracts; private integration through public World/RenderCore/EngineRuntime contracts; separate Host source header | Native World ownership/sequencing, native registry apply authority, rendering/IO policy, backend-specific graphics, concrete project rules, general components/reflection/GC |

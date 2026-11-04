@@ -10,6 +10,7 @@ namespace JetEngine::GameFramework {
 namespace Detail {
 class PlayBorrowAccess {
     friend class ::JetEngine::GameFramework::PlayWorld;
+    friend class ::JetEngine::GameFramework::PlayLevel;
     friend class PlayWorldState;
 protected:
     using Visitor=Core::RuntimeResult (*)(ObjectRuntime::Object&,void*);
@@ -26,7 +27,7 @@ private:
 };
 }
 template<class T> class PlayObjectBorrow final : private Detail::PlayBorrowAccess {
-    friend class PlayWorld;
+    friend class PlayWorld;friend class PlayLevel;
 public:
     PlayObjectBorrow()=default;
     PlayObjectBorrow(PlayObjectBorrow&&) noexcept=default;

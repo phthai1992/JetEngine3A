@@ -5,6 +5,27 @@ Cross-layer validation lives under `Tests/Architecture` and
 modules. Run the commands below from the repository root with Windows
 PowerShell 5.1 or newer.
 
+## Feature012 host capability and prototype seats
+
+The catalog's finite `HostCapabilities.TomlPlusPlus` pin is granted per Windows
+HostTool target, never through module public roots or shipping dependencies.
+`verify-module-dependencies.ps1 -RunFixtureTests` includes 14 host pin/scope
+controls: valid and unused capability, wrong layer/role/platform, ungranted or
+public root, unknown grant, feature override, public/ordinary/shared-source
+include, host application linkage and altered bytes. Unused capabilities impose
+no file dependency on native-only graphs. The unchanged upstream pin and notices
+are documented under Framework/ThirdParty/tomlplusplus/v3.4.0.
+
+The Native inventory adds one real-game setup smoke per project on Windows and
+Android, plus separate six-case project host parser seats on Windows. Each smoke
+uses its own actual project factory/content; the non-rendering host is test-only.
+They verify setup of existing behavior, not T007/T008 saved populations or T009
+two-consumer proof. Windows output names use the existing permitted Sandbox
+binary family, while target names/Android stable output keys stay project-owned.
+Legacy/PlayObjects output isolation is preserved; no LevelStreaming selector is
+introduced in Phase 1. See the [baseline](../specs/012-world-level-streaming/baseline.md)
+and [tasks](../specs/012-world-level-streaming/tasks.md) for actual evidence.
+
 ## Android package-only validation
 
 Package self-tests inspect `Renderer/Private/SceneRenderer.cpp`, the current

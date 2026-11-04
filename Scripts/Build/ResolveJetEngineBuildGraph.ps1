@@ -37,6 +37,35 @@ if (-not $catalogPath.StartsWith($RepositoryRoot + [IO.Path]::DirectorySeparator
 $catalog = Import-PowerShellDataFile -LiteralPath $catalogPath
 if ($catalog.SchemaVersion -ne 1 -or @($catalog.Modules).Count -eq 0 -or
     @($catalog.Targets).Count -eq 0) { throw '[Graph.Schema] empty or unsupported catalog.' }
+
+# ADR-0025: this capability belongs to host targets, never module public roots.
+$hostCapabilities=if($catalog.ContainsKey('HostCapabilities')){$catalog.HostCapabilities}else{@{}}
+function Under-HostRoot([string]$Path,[string]$Root){
+    $Path.Equals($Root,[StringComparison]::OrdinalIgnoreCase) -or
+        $Path.StartsWith($Root.TrimEnd('/','\')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
+}
+foreach($name in $hostCapabilities.Keys){
+    $cap=$hostCapabilities[$name]
+    $pin='Framework/ThirdParty/tomlplusplus/v3.4.0'
+    if($name -cne 'TomlPlusPlus' -or $cap.Version -cne '3.4.0' -or
+        $cap.Revision -cne '30172438cee64926dc41fdd9c11fb3ba5b2ba9de' -or
+        $cap.Root -cne $pin -or $cap.IncludeRoot -cne "$pin/include" -or
+        $cap.Header -cne "$pin/include/toml++/toml.hpp" -or $cap.License -cne "$pin/LICENSE" -or
+        $cap.HeaderSha256 -cne '6B5172AD4DD6519AEC67B919181FA7A38A2234131E5B2AFA232DFE444819783E' -or
+        $cap.LicenseSha256 -cne '529BC3900A9571E49DB285B0DF432397E70B881CC3BF48DE6667AE74FF4B06D8' -or
+        @($cap.Defines).Count -ne 3 -or @('TOML_ENABLE_UNRELEASED_FEATURES=0','TOML_EXCEPTIONS=0','TOML_HEADER_ONLY=1'|Where-Object {$_ -notin $cap.Defines}).Count){
+        throw '[Graph.HostCapability] unsupported parser pin/configuration.'
+    }
+    $capRoot=[IO.Path]::GetFullPath((Join-Path $RepositoryRoot $cap.Root))
+    foreach($module in $catalog.Modules){
+        foreach($include in @($module.PublicRoots)+@($module.PrivateRoots)){
+            if($include -and (Under-HostRoot -Path ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $include))) -Root $capRoot)){
+                throw '[Graph.HostCapability] parser roots must not be module include roots.'
+            }
+        }
+    }
+}
+
 $moduleNames = @{}
 foreach ($module in $catalog.Modules) {
     if (-not $module.Name -or -not $module.Root -or $moduleNames.ContainsKey($module.Name) -or
@@ -99,6 +128,39 @@ foreach ($target in $catalog.Targets) {
             foreach($root in $project.SourceIncludes[$source]){if($root -notin $publicRoots){throw '[Graph.SourceIncludes] only declared public module roots are permitted.'}}
         }
     }
+
+    foreach($name in @($project.HostCapabilities|Where-Object {$_})){
+        if(!$hostCapabilities.ContainsKey($name) -or $project.ValidationRole -ne 'HostTool' -or
+            $project.Type -ne 'Application' -or $Platform -ne 'Windows' -or
+            @($target.Platforms).Count -ne 1 -or $target.Platforms[0] -ne 'Windows' -or
+            $moduleNames[$target.Owner].Root -notmatch '^(Projects/[^/]+|Framework/Source/Programs/[^/]+)$' -or
+            @($project.Sources|Where-Object {$_ -notmatch '^(Projects/[^/]+/Tools/|Framework/Source/Programs/)'}).Count){
+            throw '[Graph.HostCapability] parser grant requires an isolated Windows host-tool target.'
+        }
+        $cap=$hostCapabilities[$name]
+        # Inactive host capabilities do not impose host files on Android/native graphs.
+        foreach($file in @(@{Path=$cap.Header;Hash=$cap.HeaderSha256},@{Path=$cap.License;Hash=$cap.LicenseSha256})){
+            $full=Join-Path $RepositoryRoot $file.Path
+            if(!(Test-Path -LiteralPath $full -PathType Leaf) -or (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash -cne $file.Hash){
+                throw '[Graph.HostCapability] pinned parser input is missing or modified.'
+            }
+        }
+        if(@($project.Defines|Where-Object {$_ -match '^TOML_' -and $_ -notin $cap.Defines}).Count){
+            throw '[Graph.HostCapability] parser feature overrides are forbidden.'
+        }
+        $project.Includes=@(@($project.Includes)+$cap.IncludeRoot|Where-Object {$_}|Select-Object -Unique)
+        $project.Defines=@(@($project.Defines)+@($cap.Defines)|Where-Object {$_}|Select-Object -Unique)
+    }
+    foreach($capName in $hostCapabilities.Keys){
+        $cap=$hostCapabilities[$capName]
+        foreach($include in @($project.Includes|Where-Object {$_})){
+            if((Under-HostRoot ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $include))) ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $cap.Root)))) -and
+                $capName -notin @($project.HostCapabilities)){
+                throw '[Graph.HostCapability] parser include root requires an explicit host grant.'
+            }
+        }
+    }
+
     $projects += $project
 }
 # Public contracts carry their dependency roots and static libraries to every
@@ -113,8 +175,13 @@ function Collect-PublicDependency([string]$Name,[hashtable]$Found){
 }
 foreach($project in $projects){
     $dependencies=@{}
-    $ownedDependencies=@($moduleNames[$project.Owner].PublicDependencies)
-    if(-not $project.PublicContractOnly){$ownedDependencies+=@($moduleNames[$project.Owner].PrivateDependencies)}
+    $ownedDependencies=@()
+    # Host parser tools receive only explicitly referenced public contracts;
+    # their project ownership does not pull the shipping game into a host tool.
+    if(-not @($project.HostCapabilities|Where-Object {$_}).Count){
+        $ownedDependencies=@($moduleNames[$project.Owner].PublicDependencies)
+        if(-not $project.PublicContractOnly){$ownedDependencies+=@($moduleNames[$project.Owner].PrivateDependencies)}
+    }
     foreach($name in $ownedDependencies){if($name){Collect-PublicDependency $name $dependencies}}
     foreach($reference in @($project.References)){
         $referenced=@($projects|Where-Object Name -eq $reference|Select-Object -First 1)
@@ -150,6 +217,8 @@ foreach ($suite in $expectedSuites) {
 }
 foreach ($project in $projects) {
     foreach ($reference in $project.References) {
+        $referencedHost=@($projects|Where-Object {$_.Name -eq $reference -and @($_.HostCapabilities|Where-Object {$_}).Count})
+        if($referencedHost.Count){throw '[Graph.HostCapability] host parser applications cannot be linked by another target.'}
         if ($reference -notin $expected -and $reference -notin @('FoundationRenderer','FoundationOS')) {
             throw "[Graph.Reference] unknown reference '$reference' from '$($project.Name)'."
         }
@@ -161,6 +230,7 @@ foreach ($project in $projects) {
 # Preserve platform-specific metadata/Projects views for every existing consumer.
 $manifest.Projects = @($expected | ForEach-Object { $name=$_; $projects | Where-Object Name -eq $name })
 $manifest.Modules = $catalog.Modules
+$manifest.HostCapabilities = $hostCapabilities
 $manifest.NativeSuites = $expectedSuites
 $manifest.NativeTools=@($projects|Where-Object {$_.ValidationRole -eq 'DeviceProbe'}|ForEach-Object Name)
 $manifest.CompositionProfile=$CompositionProfile

@@ -1,7 +1,20 @@
 # Shared authored ownership and native target catalog. ADR-0017; schema 1.
 @{
+    # Host-only parser input; never a module public dependency/include root.
+    HostCapabilities=@{
+        TomlPlusPlus=@{
+            Root='Framework/ThirdParty/tomlplusplus/v3.4.0';IncludeRoot='Framework/ThirdParty/tomlplusplus/v3.4.0/include'
+            Header='Framework/ThirdParty/tomlplusplus/v3.4.0/include/toml++/toml.hpp';License='Framework/ThirdParty/tomlplusplus/v3.4.0/LICENSE'
+            Version='3.4.0';Revision='30172438cee64926dc41fdd9c11fb3ba5b2ba9de'
+            HeaderSha256='6B5172AD4DD6519AEC67B919181FA7A38A2234131E5B2AFA232DFE444819783E'
+            LicenseSha256='529BC3900A9571E49DB285B0DF432397E70B881CC3BF48DE6667AE74FF4B06D8'
+            Defines=@('TOML_ENABLE_UNRELEASED_FEATURES=0','TOML_EXCEPTIONS=0','TOML_HEADER_ONLY=1')
+        }
+    }
     'ExpectedNativeSuites' = @{
         'Android' = @(
+            'SandboxLevelPrototypeTests'
+            'ContentValidationLevelPrototypeTests'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
@@ -18,6 +31,10 @@
             'ForgeRetirementTests'
         )
         'Windows' = @(
+            'SandboxLevelPrototypeTests'
+            'ContentValidationLevelPrototypeTests'
+            'SandboxWorldLevelPrototypeHost'
+            'ContentValidationWorldLevelPrototypeHost'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
@@ -36,6 +53,8 @@
     }
     'ExpectedTargets' = @{
         'Android' = @(
+            'SandboxLevelPrototypeTests'
+            'ContentValidationLevelPrototypeTests'
             'GameFramework'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
@@ -67,6 +86,10 @@
             'JetEngineContentValidation'
         )
         'Windows' = @(
+            'SandboxLevelPrototypeTests'
+            'ContentValidationLevelPrototypeTests'
+            'SandboxWorldLevelPrototypeHost'
+            'ContentValidationWorldLevelPrototypeHost'
             'GameFramework'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
@@ -447,6 +470,42 @@
     'SchemaVersion' = 1
     'Targets' = @(
         @{
+            Name='SandboxWorldLevelPrototypeHost';Owner='Sandbox';Platforms=@('Windows')
+            Common=@{Type='Application';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
+                OutputName='JetEngineSandboxWorldLevelPrototypeHost';Includes=@();References=@()
+                Sources=@('Projects/Sandbox/Tools/WorldLevelPrototype.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='SandboxLevelPrototypeTests';Owner='Sandbox';Platforms=@('Windows','Android')
+            Common=@{UsesFoundationMath=$true
+                Includes=@('Engine/Tests','Projects/Sandbox/Source/Sandbox/Public','Engine/Source/Runtime/EngineRuntime/Public',
+                    'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
+                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
+                References=@('Sandbox','JetEngineRuntime')
+                Sources=@('Projects/Sandbox/Source/Sandbox/Private/SandboxLevelPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPrototypeHost.cpp','Engine/Tests/HeadlessHost.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='JetEngineSandboxLevelPrototypeTests'}
+                Android=@{Type='NativeExecutable';OutputName='SandboxLevelPrototypeTests';StableOutputKey='SandboxLevelPrototypeTests';AllowedReferences=@('Sandbox','JetEngineRuntime')}}
+        }
+        @{
+            Name='ContentValidationWorldLevelPrototypeHost';Owner='ContentValidation';Platforms=@('Windows')
+            Common=@{Type='Application';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
+                OutputName='JetEngineSandboxContentValidationWorldLevelPrototypeHost';Includes=@();References=@()
+                Sources=@('Projects/ContentValidation/Tools/WorldLevelPrototype.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='ContentValidationLevelPrototypeTests';Owner='ContentValidation';Platforms=@('Windows','Android')
+            Common=@{UsesFoundationMath=$true
+                Includes=@('Engine/Tests','Projects/ContentValidation/Source/ContentValidation/Public','Engine/Source/Runtime/EngineRuntime/Public',
+                    'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
+                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
+                References=@('ContentValidation','JetEngineRuntime')
+                Sources=@('Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPrototypeHost.cpp','Engine/Tests/HeadlessHost.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='JetEngineSandboxContentValidationLevelPrototypeTests'}
+                Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelPrototypeTests';StableOutputKey='ContentValidationLevelPrototypeTests';AllowedReferences=@('ContentValidation','JetEngineRuntime')}}
+        }
+        @{
             Name='GameFramework'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
                 Type='StaticLibrary'; UsesFoundationMath=$true
@@ -472,6 +531,7 @@
                 Sources=@(
                     'Engine/Tests/TestMain.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Engine/Tests/HeadlessHost.cpp'
                     'Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.cpp'
                     'Framework/Source/GameFramework/Tests/PlayWorldAccessTests.cpp'
@@ -1128,6 +1188,7 @@
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
+                    'Engine/Source/Runtime/RenderCore/Tests/ContentPinTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
                 )
                 'UsesFoundationMath' = $true
@@ -1225,6 +1286,7 @@
                         'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
                         'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
@@ -1345,6 +1407,7 @@
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Programs/Launcher/Tests/FoundationHostLifecyclePolicyTests.cpp'
+                    'Engine/Source/Programs/Launcher/Tests/SourceResourceTests.cpp'
                     'Engine/Source/Programs/Launcher/Tests/InputSampleAssemblerTests.cpp'
                     'Engine/Source/Programs/Launcher/Tests/NativeInputBufferTests.cpp'
                     'Engine/Source/Programs/Launcher/Tests/NativeInputAdapterTests.cpp'
@@ -1497,6 +1560,7 @@
                         'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
                         'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
@@ -1557,6 +1621,7 @@
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/Asset/Tests/CookedPayloadTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/WorldLevelEnvelopeTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp'
                 )

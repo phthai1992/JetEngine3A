@@ -70,6 +70,46 @@ bool Material(const CookedPayloadView& view) noexcept {
         material.length!=48+std::uint64_t(textures)*16 || !Nonzero(bytes+16,32)){return false;}
     return textures==0 || Nonzero(bytes+48,16);
 }
+
+bool Utf8(const std::uint8_t* p,std::size_t size)noexcept{
+    for(std::size_t i=0;i<size;){auto c=p[i++];if(c<128)continue;unsigned remaining=0;std::uint32_t code=0,minimum=0;
+        if(c>=0xc2&&c<=0xdf){remaining=1;code=c&31;minimum=128;}
+        else if(c>=0xe0&&c<=0xef){remaining=2;code=c&15;minimum=2048;}
+        else if(c>=0xf0&&c<=0xf4){remaining=3;code=c&7;minimum=65536;}else return false;
+        if(remaining>size-i)return false;while(remaining--){if((p[i]&0xc0)!=0x80)return false;code=(code<<6)|(p[i++]&63);}
+        if(code<minimum||code>0x10ffff||(code>=0xd800&&code<=0xdfff))return false;
+    }return true;
+}
+struct ValueCursor {
+    const std::uint8_t* p;std::size_t left;std::uint32_t nodes=0;
+    bool Take(std::size_t n){if(n>left)return false;p+=n;left-=n;return true;}
+    bool Count(std::uint32_t& n){if(left<4)return false;n=Read32(p);return Take(4);}
+    bool Text(std::size_t cap,const std::uint8_t*& text,std::uint32_t& n){if(!Count(n)||n>cap||n>left||!Utf8(p,n))return false;text=p;return Take(n);}
+    bool Value(unsigned depth){
+        if(depth>16||++nodes>131072||!left)return false;auto tag=*p;if(!Take(1))return false;
+        if(tag==1){if(!left||*p>1)return false;return Take(1);}
+        if(tag==2)return Take(8);
+        if(tag==3){if(left<8)return false;auto bits=Read64(p);double value=0;static_assert(sizeof(double)==8,"binary64 wire");std::memcpy(&value,&bits,8);return std::isfinite(value)&&Take(8);}
+        if(tag==4){const std::uint8_t* text;std::uint32_t n;return Text(4096,text,n);}
+        if(tag!=5&&tag!=6)return false;std::uint32_t count;if(!Count(count)||count>131072)return false;
+        const std::uint8_t* previous=nullptr;std::uint32_t previousSize=0;
+        for(std::uint32_t i=0;i<count;++i){if(tag==6){const std::uint8_t* key;std::uint32_t size;if(!Text(64,key,size))return false;
+            if(previous){const auto order=std::memcmp(previous,key,std::min(previousSize,size));if(order>0||(order==0&&previousSize>=size))return false;}previous=key;previousSize=size;}
+            if(!Value(depth+1))return false;
+        }return true;
+    }
+};
+bool Document(const CookedPayloadView& view)noexcept{
+    if(view.bytes.size>1024*1024||view.chunkCount!=2)return false;
+    const auto& body=view.chunks[0];const auto& deps=view.chunks[1];
+    if(body.tag!=0x4c415644||body.count!=1||body.offset!=160||!body.length||body.stride||body.auxiliary!=1||
+        deps.tag!=0x53504544||deps.count>64||deps.stride!=48||deps.auxiliary||deps.length!=std::uint64_t(deps.count)*48||
+        deps.offset!=body.offset+body.length||deps.offset+deps.length!=view.bytes.size)return false;
+    for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;if(!Nonzero(row,16)||!Nonzero(row+16,32))return false;
+        if(i&&std::memcmp(row-48,row,16)>=0)return false;}
+    ValueCursor cursor{view.bytes.data+body.offset,static_cast<std::size_t>(body.length)};
+    return cursor.Value(1)&&cursor.left==0;
+}
 std::uint32_t Rotate(std::uint32_t value,unsigned amount) noexcept {return (value>>amount)|(value<<(32-amount));}
 void ShaBlock(const std::uint8_t* block,std::uint32_t (&state)[8]) noexcept {
     constexpr std::uint32_t constants[64]={
@@ -126,10 +166,12 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes,const CookedPayloadDesc
     }
     const auto* header=bytes.data;
     const auto kind=Read32(header+84);
-    if(std::memcmp(header,"JETCOOK1",8)!=0 || Read32(header+8)!=1 || Read32(header+12)!=96 ||
+    const bool v1=std::memcmp(header,"JETCOOK1",8)==0&&Read32(header+8)==1;
+    const bool v2=std::memcmp(header,"JETCOOK2",8)==0&&Read32(header+8)==2;
+    if((!v1&&!v2) || Read32(header+12)!=96 ||
         !std::equal(expected.id.bytes.begin(),expected.id.bytes.end(),header+16) ||
         !std::equal(expected.key.bytes.begin(),expected.key.bytes.end(),header+32) ||
-        Read64(header+64)!=bytes.size || kind<1 || kind>3 || kind!=static_cast<std::uint32_t>(expected.kind) || Read64(header+88)!=0){
+        Read64(header+64)!=bytes.size || (v1?(kind<1||kind>3):(kind<4||kind>5)) || kind!=static_cast<std::uint32_t>(expected.kind) || Read64(header+88)!=0){
         return Invalid("Asset.Cooked.Header");
     }
     CookedPayloadView candidate;candidate.bytes=bytes;candidate.descriptor=expected;candidate.chunkCount=Read32(header+80);
@@ -139,7 +181,7 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes,const CookedPayloadDesc
     for(std::uint32_t index=0;index<candidate.chunkCount;++index){
         const auto* encoded=bytes.data+96+index*32;
         auto& chunk=candidate.chunks[index];chunk={Read32(encoded),Read32(encoded+4),Read64(encoded+8),Read64(encoded+16),Read32(encoded+24),Read32(encoded+28)};
-        if(chunk.offset<tableEnd || chunk.offset>bytes.size || chunk.length==0 || chunk.length>bytes.size-chunk.offset){return Invalid("Asset.Cooked.Bounds");}
+        if(chunk.offset<tableEnd || chunk.offset>bytes.size || (chunk.length==0 && !(v2&&index==1)) || chunk.length>bytes.size-chunk.offset){return Invalid("Asset.Cooked.Bounds");}
         for(std::uint32_t previous=0;previous<index;++previous){
             const auto& other=candidate.chunks[previous];
             if(chunk.offset<other.offset+other.length && other.offset<chunk.offset+chunk.length){return Invalid("Asset.Cooked.Bounds");}
@@ -149,6 +191,7 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes,const CookedPayloadDesc
     if(kind==1 && !Mesh(candidate,limits)){return Invalid("Asset.Cooked.Mesh");}
     if(kind==2 && !Texture(candidate,limits)){return Invalid("Asset.Cooked.Texture");}
     if(kind==3 && !Material(candidate)){return Invalid("Asset.Cooked.Material");}
+    if(v2&&!Document(candidate))return Invalid("Asset.Cooked.Document");
     output=candidate;return Core::RuntimeResult::Success();
 }
 } // namespace JetEngine::Asset

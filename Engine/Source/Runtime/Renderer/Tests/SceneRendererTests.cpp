@@ -95,7 +95,7 @@ JET_TEST("Stale surface leases fail and all owned mesh constant buffers retire o
 
 JET_TEST("Packet residency pins survive World scope close and release only after their last owner") {
     Fixture f;f.Items(1);f.Render();
-    std::shared_ptr<RenderCore::GpuContentStore> pins;JET_CHECK(f.renderer.PinFrame(f.scene,pins));
+    RenderCore::ContentPin pins;JET_CHECK(f.renderer.PinFrame(f.scene,pins));
     RenderCore::GpuContentView view;JET_CHECK(pins->Ensure(f.scene.items[0].content,f.assets.Access(f.scope),view));
     JET_CHECK(view.state==RenderCore::GpuResidency::Resident);
     JET_CHECK(f.assets.CloseScope(f.scope));

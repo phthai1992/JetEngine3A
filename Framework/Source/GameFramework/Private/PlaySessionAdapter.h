@@ -6,7 +6,7 @@ namespace JetEngine::GameFramework::Detail {
 class PlaySessionAdapter final : public EngineRuntime::IGameInstance {
     friend class PlayWorldState;
 public:
-    PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&);
+    PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&,Core::Owned<IPlayLevelContentSession> content={});
     ~PlaySessionAdapter() override;
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override;
     World::WorldDesc StartupWorld()const override;
@@ -32,9 +32,9 @@ private:
         try{return call();}catch(...){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Play.GameHook","Game callback threw.");}
     }
     PlayAccessArena& arena_;AccessKey sessionKey_;
-    PlayWorldState world_;Core::Owned<PlayGame> game_;
+    PlayWorldState world_;Core::Owned<PlayGame> game_;Core::Owned<IPlayLevelContentSession> content_;
     Asset::AssetAccess openingAssets_{};
-    bool entered_=false,sessionReleased_=false,shutdownAttempted_=false,shutdownReady_=false;
+    bool entered_=false,sessionReleased_=false,shutdownAttempted_=false,shutdownReady_=false,providerCloseRetained_=false;
     FailureSummary shutdownFailure_{},fatalFailure_{};
     std::optional<PlayLevelDesc> pendingLevel_;
     std::uint64_t levelOriginWorld_=0,levelOriginGeneration_=0;

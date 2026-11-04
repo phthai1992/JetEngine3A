@@ -115,6 +115,8 @@ public:
         }
         gameInstance_ = std::move(provisional);
 
+        if(gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred))
+            return RollbackFailedInitialize(Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Startup.Deferred","Deferred sequencing requires the next startup implementation increment.",Core::RuntimeResultSeverity::Recoverable));
         Record("Game.Init");
         try {
             result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
@@ -381,7 +383,7 @@ public:
         Record("Graphics.AcquireFrame");
 
         framePackets_.CollectReturned();
-        std::shared_ptr<RenderCore::GpuContentStore> resourcePins;
+        RenderCore::ContentPin resourcePins;
         auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins,frameIndex_);
         if(!pinResult){graphics_.DiscardFrame(frame);ClearPhase();return pinResult;}
         if (!framePackets_.Publish(renderScene_,sessionGeneration_,

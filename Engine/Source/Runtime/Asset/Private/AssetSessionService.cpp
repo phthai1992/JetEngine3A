@@ -13,6 +13,14 @@ namespace JetEngine::Asset {
 namespace {
 Core::RuntimeResult Fail(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"Asset.Session","Asset operation rejected.",Core::RuntimeResultSeverity::Recoverable);}
 std::uint64_t Domain(){static std::atomic<std::uint64_t> next{1};auto value=next.load();for(;;){if(!value||value==UINT64_MAX)return 0;if(next.compare_exchange_weak(value,value+1))return value;}}
+bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDesc* entries,std::size_t count){
+    if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument)return true;
+    const auto& deps=view.chunks[1];for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;bool found=false;
+        for(std::size_t j=0;j<count;++j)if(std::equal(entries[j].id.bytes.begin(),entries[j].id.bytes.end(),row)&&std::equal(entries[j].key.bytes.begin(),entries[j].key.bytes.end(),row+16)){
+            const auto kind=static_cast<std::uint32_t>(entries[j].kind);found=view.descriptor.kind==AssetKind::WorldDocument?kind==5:kind>=1&&kind<=3;break;}
+        if(!found)return false;
+    }return true;
+}
 bool Same(AssetScope a,AssetScope b){return a.domain==b.domain&&a.index==b.index&&a.generation==b.generation;}
 }
 struct AssetSessionService::Impl final {
@@ -71,7 +79,8 @@ struct AssetSessionService::Impl final {
             {node.bytes.Data(), static_cast<std::size_t>(entry.descriptor.byteSize)},
             entry.descriptor, limits.content.validation, prepared);
         if (!result) return result;
-        return MaterialDependencies(prepared) ? Core::RuntimeResult::Success()
+        std::array<CookedPayloadDesc,64> catalog{};for(std::uint32_t i=0;i<entryCount;++i)catalog[i]=data->entries[i].descriptor;
+        return MaterialDependencies(prepared)&&DefinitionDependencies(prepared,catalog.data(),entryCount) ? Core::RuntimeResult::Success()
             : Fail(Core::RuntimeResultCode::DataInvalid);
     }
     void Start(Node& node){
@@ -85,6 +94,7 @@ struct AssetSessionService::Impl final {
 struct AssetSessionService::PreparationWork::Data final {
     Private::PayloadPages allocation;
     CookedPayloadDesc descriptor{};CookedValidationLimits limits{};CookedPayloadView prepared{};
+    std::array<CookedPayloadDesc,64> catalog{};std::uint32_t catalogCount=0;
     std::array<AssetId,64> textures{};std::uint32_t textureCount=0,index=0;
     std::uint64_t domain=0,session=0,token=0,charge=0;
     std::uint8_t* bytes=nullptr;
@@ -118,6 +128,7 @@ Core::RuntimeResult AssetSessionService::CapturePreparation(PreparationWork& out
         data->bytes=data->allocation.Data()+sizeof(PreparationWork::Data);
         std::memcpy(data->bytes,node.bytes.Data(),static_cast<std::size_t>(desc.byteSize));
         for(std::uint32_t entry=0;entry<self.entryCount;++entry)if(self.data->entries[entry].descriptor.kind==AssetKind::Texture)data->textures[data->textureCount++]=self.data->entries[entry].descriptor.id;
+        data->catalogCount=self.entryCount;for(std::uint32_t entry=0;entry<self.entryCount;++entry)data->catalog[entry]=self.data->entries[entry].descriptor;
         data->index=i;data->domain=self.domain;data->session=self.session;data->token=self.nextPreparation++;
         node.preparationToken=data->token;node.preparationBytes=charge;
         node.cancelPreparation.store(false);node.preparationDone.store(false);
@@ -135,6 +146,7 @@ void AssetSessionService::Prepare(PreparationWork& work) {
     else {
         const auto validated=ValidateCookedPayload({data.bytes,static_cast<std::size_t>(data.descriptor.byteSize)},data.descriptor,data.limits,data.prepared);
         data.result=validated.Code();
+        if(validated&&!DefinitionDependencies(data.prepared,data.catalog.data(),data.catalogCount))data.result=Core::RuntimeResultCode::DataInvalid;
         if(validated && data.descriptor.kind==AssetKind::Material && data.prepared.chunks[0].length!=48){
             AssetId texture{};std::copy_n(data.bytes+data.prepared.chunks[0].offset+48,16,texture.bytes.begin());
             if(std::find(data.textures.begin(),data.textures.begin()+data.textureCount,texture)==data.textures.begin()+data.textureCount)data.result=Core::RuntimeResultCode::DataInvalid;
@@ -174,12 +186,12 @@ Core::RuntimeResult AssetSessionService::Initialize(){
     self.data=new(self.metadata.Data())Impl::Storage;self.stats.metadataBytes=metadata;self.stats.allocatedBytes=self.stats.peakBytes=metadata;
     if(self.selected){
         if(!self.source)return Fail(Core::RuntimeResultCode::InvalidArgument);
-        if(self.selected->shaderCount>self.selected->shaders.size())return Fail(Core::RuntimeResultCode::DataInvalid);
-        for(std::uint32_t i=0;i<self.selected->shaderCount;++i){const auto& shader=self.selected->shaders[i];
+        if(!self.selected->ValidCatalog())return Fail(Core::RuntimeResultCode::DataInvalid);
+        for(std::uint32_t i=0;i<self.selected->Shaders().size();++i){const auto& shader=self.selected->Shaders()[i];
             if(!shader.key.IsValid()||!shader.layoutKey||!shader.layoutVersion||!shader.variant||!IsPortableCookedPath(shader.vertex)||!IsPortableCookedPath(shader.fragment))return Fail(Core::RuntimeResultCode::DataInvalid);
-            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->shaders[previous].key==shader.key)return Fail(Core::RuntimeResultCode::DataInvalid);
+            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Shaders()[previous].key==shader.key)return Fail(Core::RuntimeResultCode::DataInvalid);
         }
-        for(const auto& file:self.selected->files){
+        for(const auto& file:self.selected->Files()){
             if(!IsPortableCookedPath(file.path)||std::strlen(file.path)>=256||!file.payload.id.IsValid()||!file.payload.key.IsValid()||file.payload.byteSize<96)return Fail(Core::RuntimeResultCode::DataInvalid);
             for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==file.payload.id)return Fail(Core::RuntimeResultCode::DataInvalid);
             auto& entry=self.data->entries[self.entryCount++];std::strcpy(entry.path.data(),file.path);entry.descriptor=file.payload;
@@ -191,7 +203,7 @@ Core::RuntimeResult AssetSessionService::Shader(AssetScope scope,ContentKey key,
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;const auto* found=self.Find(scope);
     if(!found||found->state!=Impl::ScopeState::Open)return Fail(Core::RuntimeResultCode::InvalidTransition);
     if(!self.selected)return Fail(Core::RuntimeResultCode::NotFound);
-    for(std::uint32_t i=0;i<self.selected->shaderCount&&i<self.selected->shaders.size();++i)if(self.selected->shaders[i].key==key){output=self.selected->shaders[i];return Core::RuntimeResult::Success();}
+    for(std::uint32_t i=0;i<self.selected->Shaders().size();++i)if(self.selected->Shaders()[i].key==key){output=self.selected->Shaders()[i];return Core::RuntimeResult::Success();}
     return Fail(Core::RuntimeResultCode::NotFound);
 }
 Core::RuntimeResult AssetSessionService::OpenScope(AssetScope& output){

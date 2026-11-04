@@ -129,7 +129,7 @@ World::WorldDesc SandboxGameInstance::StartupWorld() const {
 
 Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                                          const World::WorldDesc&) {
-    if(startupContent_)for(std::size_t i=0;i<contentDemands_.size();++i){auto result=assets_.Request(startupContent_->files[i].payload.id,contentDemands_[i]);if(!result)return result;}
+    if(startupContent_)for(std::size_t i=0;i<contentDemands_.size();++i){auto result=assets_.Request(startupContent_->Files()[i].payload.id,contentDemands_[i]);if(!result)return result;}
     currentWorldId_ = world.Id();
     worldPlaying_ = true;
 
@@ -188,7 +188,7 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
                                             "Sandbox.WorldOpening",
                                             "Sandbox scene placements could not be stored.");
     }
-    if(startupContent_){const RenderCore::RenderContent content{startupContent_->files[0].payload.id,startupContent_->files[2].payload.id};
+    if(startupContent_){const RenderCore::RenderContent content{startupContent_->Files()[0].payload.id,startupContent_->Files()[2].payload.id};
         if(!world.SetRenderContent(firstDrawable_,content)||!world.SetRenderContent(secondDrawable_,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Drawable content references failed.");
         for(std::uint32_t index=0;index<192;++index){const auto entity=world.CreateEntity();auto local=Math::Transform::identity();
             local.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,2.0f);local.scale=Math::Vec3(0.08f,0.08f,0.08f);

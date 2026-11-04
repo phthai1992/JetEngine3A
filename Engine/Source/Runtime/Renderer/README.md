@@ -67,3 +67,19 @@ not invalidate a leased frame. Switching scenes drops the renderer's cache owner
 but does not forcibly close a cache held by a packet. Binding/constant/pipeline
 submission refs continue through the backend's actual GPU fences. An epoch mismatch
 is Cancelled before recording. This contribution enables no render thread.
+
+## Feature012 unique residency owner and packet pins
+
+SceneRenderer uniquely owns the RenderCore compatibility residency service and
+borrows a selected store only while a root claim or explicit selected pin keeps
+it valid. PinFrame produces a move-only lower-owned ContentPin; Render consumes a
+qualified borrowed token with copied scene values. Changing scope releases only
+current claims/renderer pins, preserving held packets. Shutdown can retire stores
+while external packet pins remain, but the renderer/service object must outlive
+those borrows; reinitialization refuses outstanding pins. Native destruction still
+uses the existing GraphicsRHI recording/upload/fence tracker.
+
+No native Level/World handle, gameplay provider or simulation traversal enters
+render packets or this module. Per-Level demand/readiness feedback and fine-grained
+shared-content reclamation remain later US5 work. Current-thread render consumption
+and the same frame/surface validation contract are preserved.

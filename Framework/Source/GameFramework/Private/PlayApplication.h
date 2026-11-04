@@ -1,6 +1,7 @@
 #pragma once
 #include "PlayTypes.h"
 #include "PlayGame.h"
+#include "Host/PlayLevelContent.h"
 #include "InputSnapshot.h"
 #include "IGameInstanceSource.h"
 #include <array>
@@ -12,11 +13,12 @@ enum class Stage : std::uint8_t {
     GameFrame, Update, Visitor, GameClosing, Stop, Release, SessionShutdown, NativeRelease
 };
 enum class Operation : std::uint8_t { Create, Inspect, Find, Destroy, Mutate, Input, Borrow, Register, Diagnostic, RequestLevel, OwnRead };
-enum class ScopeKind : std::uint8_t { Free, Session, World };
+enum class ScopeKind : std::uint8_t { Free, Session, World, Level };
 enum class ScopeState : std::uint8_t { Free, Opening, Open, Closing, Retired };
 struct ScopeSlot final {
     ScopeKind kind=ScopeKind::Free;ScopeState state=ScopeState::Free;
-    std::uint32_t generation=1;
+    std::uint32_t generation=1,parentSlot=UINT32_MAX,parentGeneration=0,ceilingSlot=UINT32_MAX;
+    std::uint32_t levelIndex=UINT32_MAX,levelGeneration=0;
     std::uint64_t domain=0,world=0,worldGeneration=0,epoch=0,terminalReserve=8;
     PlaySessionAdapter* session=nullptr;PlayWorldState* provider=nullptr;void* nativeWorld=nullptr;
     const Application::InputSnapshot* input=nullptr;
@@ -32,6 +34,8 @@ public:
     const PlayLimits& Limits()const noexcept{return limits_;}
     Core::RuntimeResult Acquire(ScopeKind,std::uint64_t domain,std::uint64_t world,
         std::uint64_t generation,AccessKey& out);
+    Core::RuntimeResult AcquireLevel(const AccessKey& parent,std::uint32_t level,std::uint32_t generation,AccessKey& out);
+    std::uint64_t CurrentEpoch(const AccessKey&)const noexcept;
     void Release(const AccessKey&) noexcept;
     Core::RuntimeResultCode CheckCode(const AccessKey&,Operation,ScopeSlot** out=nullptr)const noexcept;
     bool IsOpen(const AccessKey&)const noexcept;
@@ -68,8 +72,12 @@ private:ScopeSlot* slot_;Stage previous_=Stage::Idle;bool visitor_=false;
 class PlayApplication final : public EngineRuntime::IGameInstanceSource {
 public:
     PlayApplication(PlayGameFactory factory,const PlayLimits& limits):arena_(limits),factory_(factory){}
+    PlayApplication(PlayGameFactory factory,const PlayLimits& limits,Core::Owned<IPlayLevelContentFactory> content,EngineRuntime::SourceBootOptions boot)
+        :arena_(limits),factory_(factory),contentFactory_(std::move(content)),boot_(boot),planPool_(new std::uint8_t[4*1024*1024]){}
     Core::RuntimeResult Create(EngineRuntime::GameInstancePtr& out)override;
-private:PlayAccessArena arena_;const PlayGameFactory factory_;
+    EngineRuntime::SourceResourceRequirements ResourceRequirements()const noexcept override{return {contentFactory_?4ULL*1024*1024:0};}
+    EngineRuntime::SourceBootOptions BootOptions()const noexcept override{return boot_;}
+private:PlayAccessArena arena_;const PlayGameFactory factory_;Core::Owned<IPlayLevelContentFactory> contentFactory_;EngineRuntime::SourceBootOptions boot_{};Core::Owned<std::uint8_t[]> planPool_;bool providerLeased_=false;
 };
 static_assert(sizeof(PlayApplication)<=64*1024,"Application source and arena fit the validation reservation.");
 }

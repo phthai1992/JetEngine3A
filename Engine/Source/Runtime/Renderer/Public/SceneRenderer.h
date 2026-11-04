@@ -45,9 +45,9 @@ public:
     // asserts the composed result against a CPU-computed expectation.
     [[nodiscard]] Core::RuntimeResult Render(const RenderCore::RenderScene& scene,
                                              GraphicsRHI::FrameContext& frame,
-                                             std::shared_ptr<RenderCore::GpuContentStore> pins={});
+                                             const RenderCore::ContentPin& pins={});
 
-    Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,std::shared_ptr<RenderCore::GpuContentStore>&,std::uint64_t frameNumber=0);
+    Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,RenderCore::ContentPin&,std::uint64_t frameNumber=0);
     // Owner-thread, unchanged output on invalid query; no Ensure/admission.
     Core::RuntimeResult QueryContent(const RenderCore::RenderContentQuery&,RenderCore::RenderContentObservation&)const;
     void Shutdown() noexcept;
@@ -55,7 +55,7 @@ public:
     struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
     ContentStats LastContentStats()const noexcept{return contentStats_;}
     std::size_t ContentMetadataBytes()const noexcept{
-        std::size_t bytes=contentStore_?contentStore_->MetadataBytes():0;bytes+=contentGroups_.capacity()*sizeof(ContentGroup);
+        std::size_t bytes=contentStores_?contentStores_->MetadataBytes():0;bytes+=contentGroups_.capacity()*sizeof(ContentGroup);
         for(const auto& group:contentGroups_)bytes+=group.batches.capacity()*sizeof(ContentBatch);
         return bytes+sizeof(observations_)+sizeof(rejection_);
     }
@@ -66,7 +66,7 @@ private:
     struct ContentGroup final{RenderCore::RenderContent content{};GraphicsRHI::PipelineHandle pipeline{};std::vector<ContentBatch> batches;};
     Core::RuntimeResult RenderContentScene(const RenderCore::RenderScene&,GraphicsRHI::FrameContext&);
     void CloseContent()noexcept;
-    Core::RuntimeResult SelectContentScope(Asset::AssetScope,std::shared_ptr<RenderCore::GpuContentStore> pins={});
+    Core::RuntimeResult SelectContentScope(Asset::AssetScope,const RenderCore::ContentPin* pins=nullptr);
     void Feedback(RenderCore::RenderContent,Asset::AssetScope,RenderCore::RenderContentState,
         Core::RuntimeResultCode,RenderCore::RenderObservationStage,std::uint64_t);
 
@@ -74,7 +74,9 @@ private:
     std::unique_ptr<Constants> constants_;
     std::uint64_t surfaceGeneration_ = 0;
     Asset::AssetSessionService* assets_=nullptr;
-    std::shared_ptr<RenderCore::GpuContentStore> contentStore_;
+    std::unique_ptr<RenderCore::GpuContentStorePool> contentStores_;
+    RenderCore::GpuContentStore* contentStore_=nullptr;
+    RenderCore::ContentPin selectedStorePin_;
     Asset::AssetScope contentScope_{};
     std::vector<ContentGroup> contentGroups_;
     GraphicsRHI::RenderSurfaceDesc contentSurface_{};

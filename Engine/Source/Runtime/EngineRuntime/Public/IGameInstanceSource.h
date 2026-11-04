@@ -10,5 +10,7 @@ class IGameInstanceSource {
 public:
     virtual ~IGameInstanceSource() = default;
     virtual Core::RuntimeResult Create(GameInstancePtr& out) = 0;
+    virtual SourceResourceRequirements ResourceRequirements()const noexcept{return {};}
+    virtual SourceBootOptions BootOptions()const noexcept{return {};}
 };
 } // namespace JetEngine::EngineRuntime

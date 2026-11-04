@@ -79,6 +79,7 @@ try {
             if(Test-Path -LiteralPath $extraPath){Remove-Item -LiteralPath $extraPath -Force}
         }
     }
+    & (Join-Path $PSScriptRoot 'host-toml.ps1') -RepositoryRoot $repoRoot
 } finally {
     $resolved=[IO.Path]::GetFullPath($temp)
     if(-not $resolved.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()),[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected fixture cleanup path.' }

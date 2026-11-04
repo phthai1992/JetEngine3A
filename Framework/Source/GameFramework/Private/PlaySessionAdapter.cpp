@@ -12,13 +12,13 @@ Core::RuntimeResult Bounded(const Core::RuntimeResult& value){
     return value?Core::RuntimeResult::Success():Core::RuntimeResult::Failure(value.Code(),value.Stage().substr(0,48),value.Message().substr(0,192),value.Severity());
 }
 }
-PlaySessionAdapter::PlaySessionAdapter(PlayAccessArena& arena,AccessKey key,Core::Owned<PlayGame> game,const PlayLimits& limits)
-    :arena_(arena),sessionKey_(key),world_(arena,limits),game_(std::move(game)){
+PlaySessionAdapter::PlaySessionAdapter(PlayAccessArena& arena,AccessKey key,Core::Owned<PlayGame> game,const PlayLimits& limits,Core::Owned<IPlayLevelContentSession> content)
+    :arena_(arena),sessionKey_(key),world_(arena,limits),game_(std::move(game)),content_(std::move(content)){
     world_.adapter_=this;world_.metadataBytes_=RequestedBytes(limits);
     game_->owner_=this;if(auto* slot=arena_.OwnedSlot(sessionKey_))slot->session=this;
 }
 PlaySessionAdapter::~PlaySessionAdapter(){
-    if(world_.native_)std::terminate();
+    if(world_.native_||providerCloseRetained_)std::terminate();
     if(game_)game_->owner_=nullptr;
     if(!sessionReleased_)arena_.Release(sessionKey_);
 }
@@ -128,6 +128,14 @@ EngineRuntime::GameCleanupResult PlaySessionAdapter::OnShutdownChecked(){
     if(world_.native_)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Shutdown"),false};
     if(entered_&&!shutdownAttempted_){shutdownAttempted_=true;auto result=Invoke(sessionKey_,Stage::SessionShutdown,[&]{return game_->OnShutdown();},true);
         if(!result){PlayDispatcher::SaveSummary(shutdownFailure_,result,Hook::Shutdown,world_);PlayDispatcher::Remember(world_,result,Hook::Shutdown);}}
+    if(content_){
+        EngineRuntime::GameCleanupResult closed;
+        try{closed=content_->CloseChecked();}catch(...){providerCloseRetained_=true;return {PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.Content.Close"),false};}
+        providerCloseRetained_=!closed.releaseReady;
+        if(!closed.releaseReady)return closed;
+        if(!closed.result)PlayDispatcher::SaveSummary(shutdownFailure_,closed.result,Hook::Shutdown,world_);
+        content_.reset();
+    }
     game_->owner_=nullptr;arena_.Release(sessionKey_);sessionReleased_=true;shutdownReady_=true;
     return {PlayDispatcher::FailureResult(shutdownFailure_),true};
 }

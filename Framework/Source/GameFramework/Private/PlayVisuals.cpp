@@ -8,7 +8,7 @@ Core::RuntimeResult PlayWorldState::CheckVisual(PlayVisual visual)const{
     if(EmptyVisual(visual))return Core::RuntimeResult::Success();
     if(!visual.mesh.IsValid()||!visual.material.IsValid()||!content_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Visual.Selection");
     bool mesh=false,material=false;
-    for(const auto& file:content_->files){
+    for(const auto& file:content_->Files()){
         if(file.payload.id==visual.mesh&&file.payload.kind==Asset::AssetKind::Mesh)mesh=true;
         if(file.payload.id==visual.material&&file.payload.kind==Asset::AssetKind::Material)material=true;
     }
@@ -51,7 +51,7 @@ Core::RuntimeResult PlayWorldState::SelectVisual(PlayObject& object,PlayVisual v
 Core::RuntimeResult PlayWorldState::StartupVisual(PlayVisual& out)const{
     if(!content_)return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound,"Play.StartupVisual");
     PlayVisual visual;
-    for(const auto& file:content_->files){if(file.payload.kind==Asset::AssetKind::Mesh)visual.mesh=file.payload.id;if(file.payload.kind==Asset::AssetKind::Material)visual.material=file.payload.id;}
+    for(const auto& file:content_->Files()){if(file.payload.kind==Asset::AssetKind::Mesh)visual.mesh=file.payload.id;if(file.payload.kind==Asset::AssetKind::Material)visual.material=file.payload.id;}
     auto result=CheckVisual(visual);if(!result||EmptyVisual(visual))return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.StartupVisual");
     out=visual;return Core::RuntimeResult::Success();
 }

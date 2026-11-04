@@ -164,7 +164,31 @@ query interface. L5 retains unchanged native entities/transforms/extraction and
 has no gameplay lifecycle/provider. [Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md)
 track executed acceptance of the implemented source.
 
-### General placement questions
+### Accepted Feature012 placement extension (source pending)
+
+[ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md) was accepted
+2026-11-03. A Level is an L5 World-owned technical group with entity membership,
+generation and extraction eligibility; it is not an L2 Object or another World.
+L4 sequences native Level operations, deferred startup and safe-point scope close.
+L6 GameFramework owns checked PlayLevel access and selective managed dispatch;
+SceneFramework owns saved composition, codecs and prepared configuration/plans.
+The optional provider seam belongs to GameFramework's public Host contract; its
+implementation calls downward without including the private session adapter.
+
+L3 owns definition bytes/catalog envelopes and technical residency/packet/fence
+obligations, never Level semantics or native Level handles. Framework host tools
+own private TOML/INI parsing and definition cooking. L7 owns config, concrete
+codecs/content and two independent prototype implementations. The application
+source owns the charged plan pool and outlives sessions/providers/borrowed views.
+The exact Foundation roles, no-RC/no-GC policy and existing runtime identity
+layouts remain unchanged. World:Object stage3 remains deferred.
+
+These placements are accepted authority, not completed source. Eager profiles
+keep their current root-Level compatibility path; generic extraction requires
+both concrete project proofs. Logical close is WorldTransition; native release
+is DeferredRelease; GPU retirement stays in L3 until real obligations drain.
+
+### General placement procedure
 
 Ask, in order:
 
@@ -306,3 +330,13 @@ them without World pointers. Core/L1 owns generic bounded diagnostic values/sink
 not lifecycle vocabulary or scheduling policy. Launcher owns export/IO and full
 bounded evidence witnesses. No render thread, fixed-step loop, ECS, editor or
 World:Object stage3 is enabled by this checkpoint.
+
+## Feature012 foundation source checkpoint (2026-11-04)
+
+After T009 concrete project proof, L5 technical Level groups and native qualified
+membership are implemented; identity layouts and owner-only safe points remain.
+L3 has counted catalogs/generic JETCOOK2 validation and unique residency ownership
+with explicit pins. L6 has root PlayLevel access, parent-Level arena/provider seats
+and charged source storage. L4 carries default-compatible operation/boot/resource
+values and publishes explicit packet pins. Full deferred/managed streaming and
+per-Level residency reclamation remain later tasks; Eager behavior remains current.

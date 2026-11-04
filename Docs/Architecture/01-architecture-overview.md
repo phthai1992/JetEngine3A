@@ -8,6 +8,32 @@
 
 ## Purpose
 
+### Accepted authored-World target (ADR-0025)
+
+[ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md) was accepted
+2026-11-03 for all affected owners. The target is one native simulation World
+with a persistent Level and up to 15 streamed Level slots. L5 World owns technical
+membership, generations and extraction eligibility; L4 EngineRuntime sequences
+requests, scope closure and publication at existing safe points. L6 GameFramework
+owns checked PlayLevel access/selective lifecycle, while SceneFramework owns
+schemas, codecs and uniquely owned prepared configuration/plans.
+
+Framework host tools privately parse pinned TOML 1.0 World/Level content and
+narrow INI startup config; projects own those inputs. Runtime receives cooked
+JETCOOK2 definitions and bounded immutable catalogs through Asset contracts.
+AssetCooker stays an Engine technical tool without Framework dependencies.
+Asset/RenderCore/Renderer own shared bytes, claims and packet/fence obligations;
+they never depend on Levels or gameplay. No Foundation capability is broadened.
+
+LevelStreaming will opt into deferred startup and atomic required-population
+publication. Legacy/PlayObjects retain eager startup. Logical selective close
+occurs at WorldTransition; native disposal remains DeferredRelease, and unsafe
+cleanup retains ownership. Acceptance is not implementation: the
+[feature tasks](../../specs/012-world-level-streaming/tasks.md) track delivery.
+Existing implementation descriptions below continue to describe eager profiles
+until the corresponding target increments land. Two independent project proofs
+must precede shared SceneFramework/tool extraction.
+
 JetEngine is organized around three independently understandable products:
 
 1. **Engine** provides technical capabilities that are not game-specific.

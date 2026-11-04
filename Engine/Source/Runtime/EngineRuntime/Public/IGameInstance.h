@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EntityId.h"
+#include "LevelTransitionTypes.h"
 #include "ObjectAccess.h"
 #include "RuntimeLifecycleTypes.h"
 #include "RuntimeResult.h"
@@ -141,6 +142,15 @@ public:
     IGameInstance& operator=(const IGameInstance&) = delete;
     IGameInstance(IGameInstance&&) = delete;
     IGameInstance& operator=(IGameInstance&&) = delete;
+
+    // Optional technical sequencing seats. Eager compatibility remains default;
+    // Runtime's deferred sequencer is a separate implementation increment.
+    virtual WorldStartupPolicy StartupPolicy()const noexcept{return WorldStartupPolicy::Eager;}
+    virtual SourceBootOptions StartupContent()const noexcept{return {};}
+    virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,Asset::AssetAccess,LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelPrepare","No Level preparation adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,LevelOperationStatus&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Game.LevelStatus","No matching operation.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult OnLevelOpening(World::World&,World::LevelId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelOpening","No Level adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual GameCleanupResult OnLevelClosingChecked(World::World&,World::LevelId){return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelClosing","No Level cleanup adapter.",Core::RuntimeResultSeverity::Recoverable),false};}
 
     // Once, after required engine services are available and before any World
     // exists. A failure prevents World opening and is followed by reverse-order

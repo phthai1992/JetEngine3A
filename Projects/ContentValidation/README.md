@@ -66,3 +66,24 @@ Content failure propagates through game/session startup; pending GPU resources a
 ## Module compatibility
 
 It builds against the same generic engine sources as Sandbox and keeps project content/types outside Renderer, backend and generic Launcher implementation. Authority: [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+
+## Feature012 Phase 1 prototype setup
+
+`ContentValidationWorldLevelPrototypeHost` is this project's Windows-only parser
+harness with six TOML 1.0 checks. `ContentValidationLevelPrototypeTests` builds on
+both compiler graphs and calls `CreateContentValidationPlayApplication`, using
+ContentValidation's own catalog and real 133-entity game/manager path through the
+test-only headless driver. It checks the existing population, stable World
+identity across frames and checked shutdown. The validation runner supplies the
+project-owned technical fixtures.
+
+Host and native harnesses have separate source/output roots and are not shipping
+library/launcher dependencies. The parser root belongs only to the host target;
+Android and ordinary game headers receive none. The existing validation runner
+registers both seats for Legacy/PlayObjects, with host-only Android exclusions.
+Build/header evidence and actual Android execution remain separate.
+
+Saved-population/load-unload behavior remains T008. This smoke cannot satisfy
+the two-consumer gate T009 or justify shared SceneFramework extraction. See
+[Feature012 tasks](../../specs/012-world-level-streaming/tasks.md) and
+[ADR-0025](../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md).

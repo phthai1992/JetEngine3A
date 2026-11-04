@@ -8,3 +8,5 @@ void Check(PlayWorld world,PlayTypeRegistry& types,PlayObjectRef ref){
     (void)world.Find<MissingDeclaration>(ref);
     (void)types.Register<MissingDeclaration>();
 }
+
+void CheckLevel(PlayLevel level,PlayObjectRef ref){(void)level.Create<MissingDeclaration>({});(void)level.Find<MissingDeclaration>(ref);}

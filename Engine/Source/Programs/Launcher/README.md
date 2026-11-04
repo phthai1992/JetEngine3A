@@ -196,3 +196,14 @@ upper bound on CPU work. Buckets have0.5 ms width; overflow reports -1 with a ta
 counter instead of a fabricated finite percentile. This does not measure scanout.
 Tests/Validation/run-p2-live.ps1 binds the actual executable/APK hash, PID,
 resident129+ oracle, process RSS and both native frame/GPU streams to one run.
+
+## Feature012 source reservation and immutable boot seam
+
+Bootstrap owns the selected application source across session resets and exposes
+its lower-owned resource/boot values. The checked boot-factory overload preserves
+output on failed/null/throwing creation. The host subtracts an admitted source plan
+reservation (at most 4 MiB) from the existing Asset remainder: optional content
+sources leave PC/Android 156/56 MiB minus byte-adapter metadata, while legacy zero
+reservation leaves 160/60 MiB. Invalid/oversized reservations reject unchanged
+limits. No profile default is raised and no parser/source-write role is added to
+FoundationHost. Startup file selection and new-profile packaging remain later work.

@@ -57,3 +57,22 @@ The last owner closes that scope and invalidates its GPU handles on the owner
 thread; ADR0015 actual-fence retirement still controls physical destruction.
 Pins must return before the Asset service and graphics device are destroyed.
 RenderScene itself stays value data with no World or backend pointer.
+
+## Feature012 explicit content obligations
+
+ContentPinLedger is a fixed service-owned 64-entry claim/recording/submission
+ledger with nonreused domains, checked generations, saturation/backpressure and
+fence-qualified retirement. Claims are inert values; ContentPin is a move-only
+owner-thread recording obligation borrowing its service. Service lifetime must
+outlast every pin. It contains no World/Level/provider identity or reference
+count ownership API. A packet returned on another thread is collected by its
+owner before pin destruction.
+
+GpuContentStorePool uniquely owns at most four compatibility stores (three
+bounded packets plus current demand), with one aggregate 64-cache-tuple quota.
+Root demand claims and packet/renderer pins keep old stores until obligations
+return; existing GraphicsRHI upload/recording/fence ownership still controls actual
+native frees. The source's old whole-store shared_ptr seats are removed. This is
+a staged compatible root path: per-Level CPU-demand migration, technical-key
+mesh/texture de-duplication, fine-grained tuple eviction and final trim remain the
+later US5 tasks; this checkpoint does not claim their acceptance.

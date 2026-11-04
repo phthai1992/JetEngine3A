@@ -1,5 +1,6 @@
 #pragma once
 #include "PlayTypes.h"
+#include "PlayLevel.h"
 #include "PlayObjectBorrow.h"
 #include <tuple>
 #include <string_view>
@@ -19,6 +20,7 @@ class PlayWorld final {
 public:
     PlayWorld()=default;
     bool IsOpen() const noexcept;
+    PlayLevel PersistentLevel()const noexcept;
     template<class T,class... A> PlayCreateResult Create(const PlaySpawnDesc& desc,A&&... args) const {
         static_assert(std::is_base_of<PlayObject,T>::value,"Create requires PlayObject.");
         static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");

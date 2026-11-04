@@ -65,3 +65,24 @@ Failed content/session startup propagates failure. Loading resources are not rep
 ## Module compatibility
 
 The project consumes the same engine as ContentValidation, selects assets by authored IDs and adds no project literals to generic Renderer/Launcher code. Authority: [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+
+## Feature012 Phase 1 prototype setup
+
+`SandboxWorldLevelPrototypeHost` is a Windows-only parser harness under Tools,
+using the pinned host toml++ capability. Its six checks cover TOML 1.0 syntax and
+rejection cases. `SandboxLevelPrototypeTests` builds on Windows and Android and
+calls the existing `CreateSandboxPlayApplication` public factory, advances its
+real 195-entity scene and manager through the test-only headless driver, checks
+stable World identity/population and shuts down safely. The validation runner
+supplies the project-owned technical fixture catalog.
+
+These are separate verification targets and output files; neither is linked into
+the shipping Sandbox library/launcher. Ordinary game headers receive no parser
+root. Run the registered suites with `Tests/Validation/run-validation.ps1 -Scope
+Native -Project Sandbox -CompositionProfile Legacy` (or PlayObjects) and the
+desired platform/configuration. Android execution requires a selected device.
+
+This setup is not a saved-population/load-unload implementation. T007 supplies
+that project behavior; both projects must pass T009 before shared extraction.
+See [Feature012 tasks](../../specs/012-world-level-streaming/tasks.md) and the
+[accepted ADR](../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md).

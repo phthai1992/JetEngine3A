@@ -18,6 +18,10 @@
         @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
     )
     Suites = @(
+        @{Id='SandboxLevelPrototypeSetup';Owner='Sandbox';Windows='SandboxLevelPrototypeTests';Android='SandboxLevelPrototypeTests';Kind='Tests'}
+        @{Id='SandboxPrototypeHostParser';Owner='Sandbox';Windows='SandboxWorldLevelPrototypeHost';Kind='Tests';AndroidNotApplicable='Pinned source parser is a Windows host tool; Android consumes cooked data only.'}
+        @{Id='ContentValidationLevelPrototypeSetup';Owner='ContentValidation';Windows='ContentValidationLevelPrototypeTests';Android='ContentValidationLevelPrototypeTests';Kind='Tests'}
+        @{Id='ContentValidationPrototypeHostParser';Owner='ContentValidation';Windows='ContentValidationWorldLevelPrototypeHost';Kind='Tests';AndroidNotApplicable='Pinned source parser is a Windows host tool; Android consumes cooked data only.'}
         @{ Id='GameFrameworkTests'; Owner='GameFramework'; Windows='GameFrameworkTests'; Android='GameFrameworkTests'; Kind='Tests' }
         @{ Id='GameFrameworkPublicContract'; Owner='GameFramework'; Windows='GameFrameworkPublicContractCompile'; Android='GameFrameworkPublicContractCompile'; Kind='Compile' }
         @{ Id='ObjectRuntimeTests'; Owner='ObjectRuntime'; Windows='ObjectRuntimeTests'; Android='ObjectRuntimeTests'; Kind='Tests' }

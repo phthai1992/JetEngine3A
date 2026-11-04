@@ -2,3 +2,5 @@
 #error Ordinary gameplay compilation acquired a native integration include root.
 #endif
 #include "../GameFrameworkPublicContractCompile.cpp"
+
+static_assert(std::is_trivially_copyable<JetEngine::GameFramework::PlayLevel>::value,"Level copies never allocate or retain native owners.");

@@ -36,6 +36,7 @@ function Owner([string]$Path) {
     if ($matches.Count -ne 1) { throw "[Dependencies.Owner] missing/ambiguous owner: $Path" }
     return $matches[0]
 }
+$hostCapabilities=if($graph.HostCapabilities){$graph.HostCapabilities}else{@{}}
 $publicRoots=@($modules | ForEach-Object { $_.PublicRoots } | ForEach-Object { Full $_ })
 $inactiveSources=@($graph.InactiveSources | ForEach-Object { Full $_ })
 $scanFiles=@()
@@ -84,6 +85,9 @@ foreach ($file in $scanFiles) {
     # never inferred from an arbitrary directory named Tests.
     $consumers=@($graph.Projects | Where-Object { @((@($_.Sources)+@($_.TestHeaders)) | Where-Object {$_} | ForEach-Object { Full $_ }) -contains $file.FullName })
     foreach ($consumer in $consumers) { $roots+=@($consumer.Includes | ForEach-Object { Full $_ }) }
+    # Resolve the finite vendor root for diagnostics; this does not grant it to
+    # a compiler or to a source/header without an exclusive host consumer.
+    foreach($cap in $hostCapabilities.Values){$roots+=@(Full $cap.IncludeRoot)}
     $text=[IO.File]::ReadAllText($file.FullName)
     # Strip comments but keep newlines/quoted strings, so commented includes
     # cannot supply fake edges and traversal in a real directive is resolved.
@@ -99,7 +103,7 @@ foreach ($file in $scanFiles) {
             # Standard/native SDK includes are governed by the foundation
             # checker; a repository-shaped angle include still resolves below.
             $include=$Matches[1]
-            if ($include -notmatch '^(?:Engine/|Projects/|Framework/|Core/|\.\.)') { continue }
+            if ($include -notmatch '^(?:Engine/|Projects/|Framework/|Core/|toml\+\+/|\.\.)') { continue }
         } elseif ($directive -match '^"([^"\r\n]+)"$') { $include=$Matches[1] }
         else { $violations.Add("[Dependencies.Include] unsupported include form in $($file.FullName): $directive"); continue }
         if ($include -match '^Common_3/') { continue } # checked by the finite foundation gate
@@ -115,6 +119,20 @@ foreach ($file in $scanFiles) {
         if (-not (Under $resolved $RepositoryRoot)) {
             $violations.Add("[Dependencies.Include] include escapes repository: $resolved"); continue
         }
+        $parserInclude=$false
+        foreach($capName in $hostCapabilities.Keys){
+            $cap=$hostCapabilities[$capName]
+            if(Under $resolved (Full $cap.Root)){
+                $parserInclude=$true
+                $ordinaryHeader=@($owner.PublicRoots|Where-Object {Under $file.FullName (Full $_)}).Count -gt 0
+                if($ordinaryHeader -or !$consumers.Count -or @($consumers|Where-Object {
+                    $_.ValidationRole -ne 'HostTool' -or $capName -notin @($_.HostCapabilities)
+                }).Count){
+                    $violations.Add("[Dependencies.HostCapability] parser include is not private to an exclusive host-tool source: $($file.FullName)")
+                }
+            }
+        }
+        if($parserInclude){continue}
         $destination=Owner $resolved
         if($testHeaders.ContainsKey($resolved) -and
             (-not $consumers.Count -or @($consumers|Where-Object {-not (Is-VerificationTarget $_)}).Count)){

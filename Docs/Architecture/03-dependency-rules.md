@@ -8,6 +8,31 @@
 
 ## Allowed direction
 
+### Accepted Feature012 edges (ADR-0025)
+
+Accepted on 2026-11-03; source migration is tracked in
+[Feature012](../../specs/012-world-level-streaming/tasks.md). SceneFramework
+consumes public GameFramework/Asset/Core contracts. Its content factory/provider
+implements GameFramework's public Host interface; it cannot include that module's
+Private adapter. The optional factory is transferred to the application source,
+and a fresh uniquely owned provider belongs to each session adapter. Runtime
+callbacks use lower-owned values/borrows, never Framework types.
+
+Framework WorldLevelTool may depend on public SceneFramework/Asset/Core contracts
+and privately use the pinned host-only toml++ capability. Only Windows host-tool
+targets receive that include root/feature configuration. Runtime, Android native
+targets, ordinary gameplay/public headers and Engine AssetCooker receive none.
+Source parsing/writes remain host operations; no Runtime-to-Programs edge or
+Engine-to-Framework edge is introduced. Project-owned prototype host targets may
+use this capability before shared extraction; shipping project libraries may not.
+
+L5 owns technical Level handles, but L3 packets/feedback retain only copied render
+values and lower-owned claim/pin tokens, never native Level/World/provider handles.
+Asset validates generic envelopes/catalog DEPS; SceneFramework validates gameplay
+bodies/codecs. Renderer never traverses simulation. Default-compatible root/catalog
+adapters preserve eager profiles during same-source migration. The no-RC/no-GC,
+private apply authority and exact Foundation/math boundaries remain binding.
+
 ```text
 Project
   -> Framework

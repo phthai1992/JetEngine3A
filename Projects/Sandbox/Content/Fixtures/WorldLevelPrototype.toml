@@ -1,0 +1,26 @@
+format = "sandbox_population"
+version = 1
+
+[[objects]]
+id = 100
+room = 0
+translation = [1, 0, 3]
+speed = 0.1
+
+[[objects]]
+id = 101
+room = 1
+translation = [2, 1, 4]
+speed = 0.2
+
+[[objects]]
+id = 102
+room = 1
+translation = [3, 1, 4]
+speed = 0.3
+
+[[objects]]
+id = 103
+room = 2
+translation = [4, 2, 5]
+speed = 0.4

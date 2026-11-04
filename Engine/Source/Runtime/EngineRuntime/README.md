@@ -178,3 +178,20 @@ T098 adversarial tests cancel during active fences for0/1/2 workers and run a
 slow consumer thread through1000 packets with forced saturation, out-of-order
 lease return and exact immutable item/frame/surface oracles. Thread joins precede
 final storage/pin assertions. This does not enable a production render thread.
+
+## Feature012 foundation seats and publication ownership
+
+Default-compatible LevelTransitionTypes and optional IGameInstance preparation,
+opening/checked-close/status seats carry values and AssetAccess only. Native Level
+apply authority stays with the WorldContext owner. SourceResourceRequirements and
+SourceBootOptions are graphics-free; old sources declare zero plan reservation
+and keep eager StartupWorld behavior. Deferred policy is explicitly Unsupported
+until its separate startup sequencer increment, rather than reporting a false
+ready World through the eager path.
+
+FramePacketPool owns explicit move-only RenderCore pins. Publication transfers a
+pin, leased packets keep it through consumption, and owner collection releases
+pins only after atomic lease return. Drain/backpressure/three packet slots remain
+unchanged; no shared_ptr store ownership, new render thread or job policy is added.
+Actual GPU submission/fence retention remains lower-owned. Content request queues,
+atomic multi-population startup and selective managed close are later increments.

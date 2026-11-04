@@ -149,3 +149,28 @@ allocations and actual allocator/process memory are separate measurements.
 Capacity errors occur before constructor admission and leave outputs unchanged.
 Failure summaries retain bounded provenance; production probes separately check
 callback census, input correlation, visual stamps and complete scene submission.
+
+## Feature012 Level/provider foundations
+
+PlayLevel and PlayLevelRef are checked application-root borrows/inert identities.
+Current supported creation targets the persistent/root group through PlayWorld,
+while PlayLevel creation passes explicit native membership and PlayObject.GetLevel
+reports its owning instance. ObjectId/EntityId/ClassInfo layouts stay unchanged;
+gameplay refs privately qualify membership. LevelUnloaded and LevelActivationFailed
+extend ending causes without replacing a prior specific object cause.
+
+The same bounded arena supports parent-qualified Level slots, generation expiry,
+inherited invocation epochs, candidate/cleanup ceilings and terminal close reserves.
+Closing a parent clears children/provider pointers before reuse. Views allocate
+no state, pin no providers and never use TLS/global current-Level authority.
+Full selective managed dispatch/publication and public slot load/unload/status
+routing remain later tasks; the existing eager five-hook path stays compatible.
+
+The separate public Host surface owns optional content factory/session interfaces.
+The application source owns a 4 MiB plan/config/boot pool and creates a fresh idle
+provider per admitted session. One provider leases the aggregate pool at a time;
+a new provider rejects before factory/constructor side effects until checked close
+certifies release. Failed/null/throwing provisional outputs unwind. Uncertified
+provider close retains the adapter/source borrow and pool lease for explicit retry;
+no author hooks are delivered by destruction. Legacy sources allocate no pool and
+declare zero resource bytes. Decoder/config semantics still belong to SceneFramework.

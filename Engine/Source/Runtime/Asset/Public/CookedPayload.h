@@ -10,7 +10,7 @@ struct ByteView final {
     const std::uint8_t* data=nullptr;
     std::size_t size=0;
 };
-enum class AssetKind : std::uint32_t { Mesh=1,Texture=2,Material=3 };
+enum class AssetKind : std::uint32_t { Mesh=1,Texture=2,Material=3,WorldDocument=4,LevelDocument=5 };
 struct CookedPayloadDesc final {
     AssetId id;
     ContentKey key;

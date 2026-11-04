@@ -12,7 +12,7 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0004](0004-use-foundation-application-host.md) | Accepted; partially superseded by 0006, 0016 and 0019 | Use The Forge application host at a private Launcher boundary |
 | [0005](0005-foundation-android-host.md) | Accepted; partially superseded by 0006 and 0019 | Reuse the foundation Android host with late-bound presentation surfaces |
 | [0006](0006-public-forge-math-gateway.md) | Accepted | Expose pinned Forge math through one Core gateway |
-| [0007](0007-engine-owned-world-lifetime.md) | Accepted | Move the World container into engine ownership |
+| [0007](0007-engine-owned-world-lifetime.md) | Accepted; partially superseded by 0025 | Move the World container into engine ownership |
 | [0008](0008-handle-based-entity-core.md) | Accepted; partially superseded by 0009 and 0011 | Adopt a handle-based entity core in the Engine World, reserving Actor semantics for Framework |
 | [0009](0009-render-scene-boundary.md) | Accepted; partially superseded by 0015, 0016 and 0018 | Add the RenderCore and Renderer modules and cross the render boundary with an immutable scene snapshot |
 | [0010](0010-depth-buffer-reverse-z.md) | Accepted | Give the render surface a device-owned depth buffer and adopt reverse-Z as the engine's one depth convention |
@@ -21,14 +21,15 @@ Architecture Decision Records capture choices that materially affect module boun
 | [0013](0013-scope-object-identities-to-registry-domains.md) | Accepted | Scope runtime object identities to nonreused registry domains |
 | [0014](0014-normalize-input-events-for-pc-and-android.md) | Accepted; partially superseded by 0019 | Normalize ordered input events and contact lifetimes on PC and Android |
 | [0015](0015-gpu-resource-retirement-and-binding-contracts.md) | Accepted | Separate CPU handles from GPU retirement and declare shader bindings |
-| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted | Version cooked assets and separate identity from CPU/GPU residency |
+| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 | Version cooked assets and separate identity from CPU/GPU residency |
 | [0017](0017-declare-module-and-validation-catalogs.md) | Accepted | Share module ownership and validation inventories between platform tools |
 | [0018](0018-reject-invalid-runtime-time-and-view-values.md) | Accepted | Reject invalid time and view construction explicitly |
 
 | [0019](0019-use-private-native-input-adapters.md) | Accepted; partially superseded by 0020 | Acquire native input privately while retaining an unchanged upstream host |
 
 | [0020](0020-acquire-native-physical-keyboard-input.md) | Accepted | Exclusively acquire physical keyboard raw input without replacing another collection owner |
-| [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted | Add the thin Framework PlayObject/PlayWorld gameplay layer and checked Engine integration |
+| [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 | Add the thin Framework PlayObject/PlayWorld gameplay layer and checked Engine integration |
+| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted | Author World compositions and independently owned additive Levels with config-based startup |
 
 ADR0019 was explicitly accepted by the repository owner in this implementation
 chat. It replaces only 0014's IInput-only/revision gate and the Android entry
@@ -84,6 +85,18 @@ Android-native, application-host, and all other non-math Forge types remain
 forbidden from general public contracts. Constitution4.0.0 additionally authorizes
 only the private read-only cooked-byte adapter through public IFileSystem; no
 non-math native/public type exception is added.
+
+## Feature012 acceptance record (2026-11-03)
+
+The repository owner / task requester approved ADR-0025 for every affected owner:
+`Duyệt ADR-0025 cho toàn bộ phạm vi ảnh hưởng. Hãy tiếp tục thực hiện T002–T006 để hoàn tất Phase 1.`
+The actual ADR records scope, date and evidence. Approval must not be requested
+again. It supersedes only ADR0007's synchronous opening for the new deferred
+composition, ADR0024's named Level/publication/cleanup/resource extensions and
+ADR0016's named format/catalog/World-only demand restrictions. Predecessor
+decision bodies remain historical; identity, apply, fence, packet and Foundation
+guarantees survive. Acceptance and architecture synchronization are distinct from
+feature source, two-project proof and native/device acceptance.
 
 ## Numbering
 

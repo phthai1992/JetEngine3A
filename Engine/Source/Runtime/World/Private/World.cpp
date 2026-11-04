@@ -89,7 +89,49 @@ World::World(WorldId id, WorldGeneration generation) noexcept
     // silent and hard to diagnose, so it is a precondition, not a result.
     // WorldContext issues ids from 1 upward; this guards hand-constructed
     // Worlds in tests.
+    levels_[0].active=true;levels_[0].published=true;
     assert(worldTag_ != 0 && "A World's WorldId must have non-zero low 32 bits.");
+}
+
+namespace {
+Core::RuntimeResult LevelFailure(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"World.Level","Native Level operation rejected.",Core::RuntimeResultSeverity::Recoverable);}
+}
+const World::LevelSlot* World::FindLevel(LevelId id)const noexcept{
+    if(!id.IsValid() || id.world!=id_ || id.worldGeneration!=generation_)return nullptr;
+    const auto& s=levels_[id.index];return s.active&&!s.retired&&s.generation==id.generation?&s:nullptr;
+}
+bool World::IsLevelAlive(LevelId id)const noexcept{return FindLevel(id)!=nullptr;}
+bool World::IsLevelOpen(LevelId id)const noexcept{auto* s=FindLevel(id);return s&&!s->closing;}
+bool World::CanAdmitToLevel(LevelId id)const noexcept{return (phase_==WorldPhase::Created||phase_==WorldPhase::Playing)&&IsLevelOpen(id);}
+bool World::IsLevelPublished(LevelId id)const noexcept{auto* s=FindLevel(id);return s&&s->published&&!s->closing;}
+LevelId World::EntityLevel(EntityId id)const noexcept{const auto* s=FindAliveSlot(id);return s?s->level:LevelId{};}
+Core::RuntimeResult World::CreateLevel(LevelDesc desc,LevelId& out){
+    if(phase_!=WorldPhase::Created&&phase_!=WorldPhase::Playing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    for(std::uint32_t i=1;i<levels_.size();++i){auto& s=levels_[i];if(!s.active&&!s.retired){s.active=true;s.closing=false;s.published=desc.published;s.visible=desc.visible;Touch();out={id_,generation_,i,s.generation};return Core::RuntimeResult::Success();}}
+    return LevelFailure(Core::RuntimeResultCode::CapacityExceeded);
+}
+Core::RuntimeResult World::PublishLevel(LevelId id){
+    auto* found=FindLevel(id);if(!found||found->closing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    levels_[id.index].published=true;Touch();return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult World::SetLevelVisible(LevelId id,bool visible){
+    auto* found=FindLevel(id);if(!found||found->closing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    levels_[id.index].visible=visible;Touch();return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult World::BeginLevelClose(LevelId id){
+    if(!FindLevel(id)||id.index==0)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    std::size_t needed=0;for(auto index:activeIndices_)if(slots_[index].level==id&&!slots_[index].pendingDestroy)++needed;
+    // Reserve before committing logical close; allocation failure changes nothing.
+    pendingDestroy_.reserve(pendingDestroy_.size()+needed);
+    auto& s=levels_[id.index];s.closing=true;s.published=false;Touch();
+    for(auto index:activeIndices_)if(slots_[index].level==id)DestroyEntity({worldTag_,index,slots_[index].generation});
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult World::ReleaseLevel(LevelId id){
+    auto* found=FindLevel(id);if(!found||id.index==0||!found->closing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    for(auto index:activeIndices_)if(slots_[index].level==id)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    auto& s=levels_[id.index];s.active=false;s.closing=false;s.published=false;
+    if(s.generation==UINT32_MAX)s.retired=true;else ++s.generation;Touch();return Core::RuntimeResult::Success();
 }
 
 Core::RuntimeResult World::BeginPlay() {
@@ -118,7 +160,9 @@ auto World::FindAliveSlot(EntityId id) const noexcept -> const EntitySlot* {
     return &slot;
 }
 
-EntityId World::CreateEntity() {
+EntityId World::CreateEntity() { return CreateEntity(PersistentLevel()); }
+EntityId World::CreateEntity(LevelId level) {
+    const auto* group=FindLevel(level);if(!group || group->closing)return {};
     // FR-008: no new objects once the World is ending play or destroyed.
     if (phase_ != WorldPhase::Created && phase_ != WorldPhase::Playing) { return EntityId{}; }
 
@@ -138,7 +182,7 @@ EntityId World::CreateEntity() {
     activeIndices_.insert(std::lower_bound(activeIndices_.begin(), activeIndices_.end(), index), index);
     EntitySlot& slot = slots_[index];
     Touch();
-    slot.alive = true;
+    slot.alive = true;slot.level=level;
     slot.pendingDestroy = false;
     // Explicit identity placement: a recycled slot must not inherit anything
     // from its previous occupant, and the math types do not zero themselves.
@@ -185,7 +229,7 @@ bool World::SetParent(EntityId child, EntityId parent) {
     const EntitySlot* childSlot = FindAliveSlot(child);
     if (childSlot == nullptr) { return false; }
     if (FindAliveSlot(parent) == nullptr) { return false; }
-    if (child == parent) { return false; }
+    if (child == parent || EntityLevel(child)!=EntityLevel(parent)) { return false; }
 
     // Walk the proposed parent's ancestors. Reaching the child means the
     // assignment would close a cycle, directly or transitively. The walk
@@ -297,7 +341,8 @@ void World::UpdateTransforms() {
 void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
     for (const auto index : drawableIndices_) {
         const EntitySlot& slot = slots_[index];
-        if (!slot.alive || !slot.drawable) { continue; }
+        const auto* group=FindLevel(slot.level);
+        if (!slot.alive || !slot.drawable || !group || !group->published || group->closing || !group->visible) { continue; }
         // Index in the low 32 bits, generation in the high 32 (research R5).
         // The world tag is dropped: a snapshot never spans two Worlds. The
         // value is opaque and one-way -- no inverse exists, and none may be

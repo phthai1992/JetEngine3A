@@ -207,3 +207,19 @@ capture returns Cancelled without applying the stale result. Capture admission
 failure permits the sequencer to retain the existing owner-thread settle path.
 Every admitted work must be fenced before apply, replacement or destruction.
 This adds no general component model or World:Object inheritance.
+
+## Feature012 foundation checkpoint (ADR-0025)
+
+World now owns a fixed 16-slot native Level table. Slot zero is the persistent
+compatibility root, and no-argument entity creation targets it. LevelId carries
+full World identity/generation plus slot/generation; exhausted generations retire.
+Entities store membership without changing the 12-byte EntityId or making entities
+Objects. Creation/close/publication/reuse are private owner operations routed by
+WorldContext; public callbacks receive only inert IDs and technical entity access.
+Cross-Level parenting rejects. Closing disables admission/extraction and queues
+normal native disposal; reuse requires the deferred entity flush to finish.
+Published/visible group flags gate extraction independently of each drawable.
+
+These are technical groups. Gameplay hooks, document schemas, codecs and loading
+policy remain outside World. Full asynchronous/selective managed sequencing is a
+later increment; the existing eager World/transform lifecycle stays intact.

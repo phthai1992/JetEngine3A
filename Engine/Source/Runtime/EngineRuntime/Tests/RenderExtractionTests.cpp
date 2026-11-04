@@ -467,12 +467,13 @@ JET_TEST("Frame publication preserves three leases and recovers after release") 
 JET_TEST("Packet shutdown waits for leases and owner collection releases residency scope pins") {
     Tests::NullGraphicsDevice graphics;
     Asset::AssetSessionService assets(nullptr,601,nullptr);JET_CHECK(assets.Initialize());
-    auto pins=std::make_shared<RenderCore::GpuContentStore>(graphics);JET_CHECK(pins->InitializeLifetime(assets));
-    std::weak_ptr<RenderCore::GpuContentStore> weak=pins;
+    Asset::AssetScope scope;JET_CHECK(assets.OpenScope(scope));
+    RenderCore::GpuContentStorePool stores(graphics,assets);RenderCore::GpuContentStore* store=nullptr;JET_CHECK(stores.Select(scope,store));
+    RenderCore::ContentPin pins;JET_CHECK(stores.PinCurrent(pins));
     EngineRuntime::Private::FramePacketPool pool;RenderCore::RenderScene scene;
-    JET_CHECK(pool.Publish(scene,601,1,1,pins,1));pins.reset();auto lease=pool.Acquire();
-    JET_CHECK(lease&&lease.Surface()==1);JET_CHECK(!pool.Drain());JET_CHECK(!weak.expired());
-    lease.Reset();JET_CHECK(pool.Drain());JET_CHECK(weak.expired()&&assets.Stats().scopes==0);
+    JET_CHECK(pool.Publish(scene,601,1,1,std::move(pins),1));stores.DropScope(scope);JET_CHECK(assets.CloseScope(scope));auto lease=pool.Acquire();
+    JET_CHECK(lease&&lease.Surface()==1);JET_CHECK(!pool.Drain());JET_CHECK(stores.HasPins());
+    lease.Reset();JET_CHECK(pool.Drain());JET_CHECK(!stores.HasPins()&&assets.Stats().scopes==0);
     JET_CHECK(assets.Shutdown());
 }
 

@@ -2,6 +2,7 @@
 #include "RenderContent.h"
 
 #include "EntityId.h"
+#include "LevelDesc.h"
 #include "EntityTransform.h"
 #include "RuntimeResult.h"
 #include "WorldId.h"
@@ -70,6 +71,14 @@ public:
     // ending play or destroyed, giving the "no new objects while ending play"
     // rule its first enforcement point.
     [[nodiscard]] EntityId CreateEntity();
+    [[nodiscard]] EntityId CreateEntity(LevelId);
+    LevelId PersistentLevel()const noexcept{return {id_,generation_,0,1};}
+    LevelId EntityLevel(EntityId)const noexcept;
+    bool IsLevelAlive(LevelId)const noexcept;
+    bool IsLevelPublished(LevelId)const noexcept;
+    bool IsLevelOpen(LevelId)const noexcept;
+    bool CanAdmitToLevel(LevelId)const noexcept;
+
     // Checks world tag, then index range, then the slot's alive flag, then the
     // generation -- in that order. Never observes or mutates storage for an
     // identity that fails any check, and callers cannot distinguish "destroyed"
@@ -147,6 +156,14 @@ private:
     // must go through WorldContext.
     friend struct WorldTestAccess;
 
+    Core::RuntimeResult CreateLevel(LevelDesc,LevelId&);
+    Core::RuntimeResult PublishLevel(LevelId);
+    Core::RuntimeResult BeginLevelClose(LevelId);
+    Core::RuntimeResult ReleaseLevel(LevelId);
+    Core::RuntimeResult SetLevelVisible(LevelId,bool);
+    struct LevelSlot {std::uint32_t generation=1;bool active=false,closing=false,published=false,visible=true,retired=false;};
+    const LevelSlot* FindLevel(LevelId)const noexcept;
+    std::array<LevelSlot,16> levels_{};
     [[nodiscard]] Core::RuntimeResult BeginPlay();
     void Tick(const Application::FrameTime& time);
     void FlushPendingRelease();
@@ -169,6 +186,7 @@ private:
     // is by definition the invalid identity.
     struct EntitySlot final {
         TransformRecord transform{};
+        LevelId level{};
         std::uint32_t generation = 1;
         bool alive = false;
         bool pendingDestroy = false; // still alive until the release flush

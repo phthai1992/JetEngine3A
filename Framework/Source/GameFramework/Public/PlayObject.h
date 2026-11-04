@@ -10,6 +10,7 @@ class PlayObject : public ObjectRuntime::Object {
 public:
     ~PlayObject() override=default; // native destruction never dispatches lifecycle
     PlayWorld GetWorld() const noexcept;
+    PlayLevel GetLevel()const noexcept;
     PlayRequestResult RequestDestroy();
     Core::RuntimeResult SetUpdateEnabled(bool);
     Core::RuntimeResult SetVisible(bool);

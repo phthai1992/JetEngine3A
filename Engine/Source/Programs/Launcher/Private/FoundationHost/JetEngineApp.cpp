@@ -249,6 +249,8 @@ public:
 #else
         contentLimits.maxCpuBytes=256ULL*1024*1024-8ULL*1024*1024-88ULL*1024*1024-cookedBytes_->Stats().metadataBytes;
 #endif
+        auto reserved=ReserveSourceResources(bootstrap_.SourceResources(),contentLimits);
+        if(!reserved){Record("Content.SourceBudget",{},"Failure");return false;}
         if (bootstrap_.applicationSource) {
             runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(*graphics_, *bootstrap_.applicationSource,
                 nextSessionGeneration, EngineRuntime::RuntimeFailureInjection{failureStage},

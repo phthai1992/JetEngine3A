@@ -14,7 +14,7 @@ class FramePacketPool final {
         std::atomic<State> state{State::Free};
         RenderCore::RenderScene scene;
         std::uint64_t session=0,world=0,frame=0,surface=0;
-        std::shared_ptr<RenderCore::GpuContentStore> pins;
+        RenderCore::ContentPin pins;
         std::chrono::steady_clock::time_point publishedAt{};
     };
 public:
@@ -29,7 +29,7 @@ public:
         Lease& operator=(Lease&& other)noexcept {if(this!=&other){Reset();packet_=std::exchange(other.packet_,nullptr);}return *this;}
         explicit operator bool()const noexcept{return packet_!=nullptr;}
         const RenderCore::RenderScene& Scene()const {assert(packet_);return packet_->scene;}
-        const std::shared_ptr<RenderCore::GpuContentStore>& Pins()const {assert(packet_);return packet_->pins;}
+        const RenderCore::ContentPin& Pins()const {assert(packet_);return packet_->pins;}
         std::uint64_t AgeMicroseconds()const {assert(packet_);const auto age=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-packet_->publishedAt).count();return age>0?static_cast<std::uint64_t>(age):0;}
         std::uint64_t Surface()const {assert(packet_);return packet_->surface;}
         std::uint64_t Frame()const {assert(packet_);return packet_->frame;}
@@ -37,9 +37,9 @@ public:
     private:friend class FramePacketPool;Packet* packet_=nullptr;
     };
     bool Publish(const RenderCore::RenderScene& scene,std::uint64_t session,
-                 std::uint64_t world,std::uint64_t frame,std::shared_ptr<RenderCore::GpuContentStore> pins={},std::uint64_t surface=0) {
+                 std::uint64_t world,std::uint64_t frame,RenderCore::ContentPin pins={},std::uint64_t surface=0) {
         failure_=PublishFailure::None;
-        const auto pinBytes=pins?pins->MetadataBytes():0;
+        const std::size_t pinBytes=0; // token storage is already in Packet; service metadata is charged once.
         if(pinBytes>PacketBytes-sizeof(Packet)-64 || scene.items.size()>(PacketBytes-sizeof(Packet)-64-pinBytes)/sizeof(RenderCore::RenderItem)) {failure_=PublishFailure::CapacityExceeded;return false;}
         for(auto& packet:packets_) {
             auto expected=State::Free;
@@ -76,7 +76,7 @@ public:
         CollectReturned();return true;
     }
     std::size_t StorageBytes()const noexcept {
-        std::size_t bytes=sizeof(*this);for(const auto& packet:packets_)bytes+=packet.scene.items.capacity()*sizeof(RenderCore::RenderItem)+(packet.pins?packet.pins->MetadataBytes():0);return bytes;
+        std::size_t bytes=sizeof(*this);for(const auto& packet:packets_)bytes+=packet.scene.items.capacity()*sizeof(RenderCore::RenderItem);return bytes;
     }
     std::uint64_t Backpressure()const noexcept{return backpressure_;}
 private:std::array<Packet,3> packets_{};std::uint64_t backpressure_=0;PublishFailure failure_=PublishFailure::None;

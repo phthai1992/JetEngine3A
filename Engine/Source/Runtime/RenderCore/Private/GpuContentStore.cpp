@@ -20,6 +20,7 @@ struct GpuContentStore::Impl final {
         GpuContentView view{};
         RenderResidencyObservation observation{};
     };
+    std::size_t* aggregateTuples=nullptr;
     Asset::AssetSessionService* assets=nullptr;Asset::AssetScope ownedScope{};
     GraphicsRHI::IGraphicsDevice& device;std::array<Entry,64> entries{};Asset::AssetScope scope{};std::uint64_t epoch=0;
     const std::thread::id owner=std::this_thread::get_id();
@@ -33,7 +34,7 @@ struct GpuContentStore::Impl final {
             (void)device.CancelUpload(*ticket);(void)device.ReleaseUpload(*ticket);*ticket={};
         }
         device.DestroyBuffer(entry.view.vertices);device.DestroyBuffer(entry.view.indices);device.DestroyTexture(entry.view.texture);
-        device.DestroySampler(entry.view.sampler);device.DestroyBindingLayout(entry.view.layout);entry={};
+        device.DestroySampler(entry.view.sampler);device.DestroyBindingLayout(entry.view.layout);if(entry.active&&aggregateTuples)--*aggregateTuples;entry={};
     }
     Core::RuntimeResult PollCpu(Asset::AssetAccess access,Asset::AssetDemand demand,Asset::AssetRequestStatus& status){
         auto result=access.Poll(demand,status);if(!result)return result;
@@ -49,6 +50,7 @@ struct GpuContentStore::Impl final {
     }
 };
 GpuContentStore::GpuContentStore(GraphicsRHI::IGraphicsDevice& device):impl_(std::make_unique<Impl>(device)){static_assert(sizeof(Impl)<1024*1024,"Residency metadata must fit its reserved CPU allowance.");}
+GpuContentStore::GpuContentStore(GraphicsRHI::IGraphicsDevice& device,std::size_t& aggregate):GpuContentStore(device){impl_->aggregateTuples=&aggregate;}
 GpuContentStore::~GpuContentStore(){Close();}
 std::size_t GpuContentStore::MetadataBytes()const noexcept{return sizeof(Impl);}
 void GpuContentStore::Close()noexcept{
@@ -93,8 +95,9 @@ Core::RuntimeResult GpuContentStore::EnsureInternal(RenderContent content,Asset:
     Impl::Entry* entry=nullptr;
     for(auto& candidate:self.entries)if(candidate.active&&candidate.content.mesh==content.mesh&&candidate.content.material==content.material){entry=&candidate;break;}
     if(!entry){
+        if(self.aggregateTuples&&*self.aggregateTuples>=64)return Fail(Core::RuntimeResultCode::CapacityExceeded);
         for(auto& candidate:self.entries)if(!candidate.active){entry=&candidate;break;}if(!entry)return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        entry->active=true;entry->content=content;entry->access=access;
+        entry->active=true;if(self.aggregateTuples)++*self.aggregateTuples;entry->content=content;entry->access=access;
         self.stage=RenderObservationStage::CpuRequest;
         auto result=access.Request(content.mesh,entry->mesh);if(result)result=access.Request(content.material,entry->material);
         if(!result){self.Drop(*entry);return result;}
@@ -150,4 +153,37 @@ Core::RuntimeResult GpuContentStore::EnsureInternal(RenderContent content,Asset:
     result=self.PollGpu(entry->indexUpload,pending);if(!result)return result;result=self.PollGpu(entry->textureUpload,pending);if(!result)return result;
     if(!pending&&entry->started)entry->view.state=GpuResidency::Resident;output=entry->view;return Core::RuntimeResult::Success();
 }
+GpuContentStorePool::GpuContentStorePool(GraphicsRHI::IGraphicsDevice& d,Asset::AssetSessionService& a):device_(d),assets_(a){
+    ledger_.SetReleaseObserver(+[](void* p)noexcept{static_cast<GpuContentStorePool*>(p)->Collect();},this);
+}
+GpuContentStorePool::~GpuContentStorePool(){if(!ledger_.OnOwner()||!Shutdown())std::terminate();}
+void GpuContentStorePool::Collect()noexcept{
+    if(collecting_)return;collecting_=true;
+    for(std::uint32_t i=0;i<stores_.size();++i)if(ledger_.ReleaseEntry(i,0))stores_[i].reset();
+    collecting_=false;
+}
+void GpuContentStorePool::DropScope(Asset::AssetScope scope)noexcept{
+    if(current_==UINT32_MAX||!Same(scope,scope_))return;
+    const auto index=current_;current_=UINT32_MAX;scope_={};(void)ledger_.ReleaseClaim(root_);ledger_.Retire(index);Collect();
+}
+bool GpuContentStorePool::Shutdown()noexcept{
+    DropScope(scope_);for(std::uint32_t i=0;i<stores_.size();++i)if(stores_[i])ledger_.Retire(i);Collect();return !ledger_.HasPins();
+}
+Core::RuntimeResult GpuContentStorePool::Select(Asset::AssetScope scope,GpuContentStore*& out){
+    if(!ledger_.OnOwner())return Fail(Core::RuntimeResultCode::ThreadViolation);
+    if(!scope.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+    if(current_!=UINT32_MAX&&Same(scope,scope_)){out=stores_[current_].get();return Core::RuntimeResult::Success();}
+    DropScope(scope_);Collect();
+    for(std::uint32_t i=0;i<stores_.size();++i)if(!stores_[i]){
+        ContentClaim claim;auto result=ledger_.Claim(i,scope,claim);if(!result)return result;
+        try{auto store=std::unique_ptr<GpuContentStore>(new GpuContentStore(device_,aggregateTuples_));result=store->InitializeLifetime(assets_);
+            if(!result){(void)ledger_.ReleaseClaim(claim);ledger_.Retire(i);return result;}
+            stores_[i]=std::move(store);ledger_.SetResource(i,stores_[i].get());current_=i;scope_=scope;root_=claim;out=stores_[i].get();return Core::RuntimeResult::Success();
+        }catch(...){(void)ledger_.ReleaseClaim(claim);ledger_.Retire(i);return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+    }return Fail(Core::RuntimeResultCode::CapacityExceeded);
+}
+Core::RuntimeResult GpuContentStorePool::PinCurrent(ContentPin& out){if(current_==UINT32_MAX)return Fail(Core::RuntimeResultCode::InvalidTransition);return ledger_.Pin(root_,out);}
+GpuContentStore* GpuContentStorePool::Resolve(const ContentPin& pin)const noexcept{return ledger_.Valid(pin)?pin.operator->():nullptr;}
+std::size_t GpuContentStorePool::MetadataBytes()const noexcept{std::size_t bytes=sizeof(*this);for(const auto& p:stores_)if(p)bytes+=p->MetadataBytes();return bytes;}
+
 }

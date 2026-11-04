@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $includeRoot=if($BaselineRoot){[IO.Path]::GetFullPath($BaselineRoot)}else{$repoRoot}
 $includes=@('Core','ObjectRuntime','Application','Asset','RenderCore','World','EngineRuntime')|ForEach-Object {Join-Path $includeRoot "Engine/Source/Runtime/$_/Public"}
 $fixtureRoot=Join-Path $repoRoot 'Engine/Source/Runtime/ObjectRuntime/Tests/Contracts'
-$fixtures=if($BaselineRoot){@('baseline-unrestricted.cpp')}else{@('positive.cpp','forbidden-flush.cpp','forbidden-control.cpp','forbidden-unregister.cpp','forbidden-scope.cpp','forbidden-source-signature.cpp')}
+$fixtures=if($BaselineRoot){@('baseline-unrestricted.cpp')}else{@('positive.cpp','forbidden-flush.cpp','forbidden-control.cpp','forbidden-unregister.cpp','forbidden-scope.cpp','forbidden-source-signature.cpp','forbidden-level-owner.cpp')}
 $platforms=if($Platform -eq 'All'){@('Windows','Android')}else{@($Platform)}
 foreach($selected in $platforms){
     $headerCases=@{}
@@ -64,6 +64,7 @@ foreach($selected in $platforms){
     foreach($fixture in $selectedFixtures){
         $path=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Path}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Path}else{Join-Path $fixtureRoot $fixture}
         $caseIncludes=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Includes}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Includes}else{$includes}
+        if($fixture -eq 'forbidden-level-owner.cpp'){$caseIncludes+=@((Join-Path $repoRoot 'Engine/Source/Runtime'),(Join-Path $repoRoot 'Engine/Foundation/TheForge'))}
         $previous=$ErrorActionPreference;$ErrorActionPreference='Continue'
         try {
             if($selected -eq 'Windows'){

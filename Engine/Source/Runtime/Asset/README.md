@@ -77,3 +77,22 @@ Shutdown; destroying an owner with unacknowledged work fails closed. Pump() with
 arguments remains the sequential source-compatible path. Tight snapshot admission
 can fall back to it without bypassing the CPU cap. Validation chunks remain bounded
 by the admitted payload limit; no fixed CPU deadline is promised.
+
+## Feature012 counted catalogs and cooked envelopes
+
+ProjectContentDesc exposes immutable bounded file/shader views (64/2) borrowed
+from the composition root until every session drains. Existing three-file
+initializers remain an explicit mesh/texture/material compatibility bridge.
+Service initialization validates counts/pointers before copying metadata; the
+blocking typed loader traverses counts and resolves material/texture identity
+without relying on file index. Source schemas and gameplay codecs are not here.
+
+JETCOOK1 kinds 1–3 retain their byte/read semantics. JETCOOK2 WorldDocument=4 and
+LevelDocument=5 use the exact 96-byte header, contiguous DVAL/DEPS chunks, ordered
+nonzero direct dependency records and bounded canonical UTF-8/scalar value tree.
+The validator checks digest, limits, arithmetic, depth, finite numbers and ordering
+before publishing a view, preserving output on rejection. Session/worker paths
+validate dependency ID/key/kind against immutable catalog snapshots captured by
+value. Semantic fields, exact document dependency recomputation and codecs remain
+SceneFramework work. No source parser, filesystem or Framework dependency enters
+Asset.

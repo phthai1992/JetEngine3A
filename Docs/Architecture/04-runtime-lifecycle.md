@@ -16,6 +16,40 @@ contract and compiles the thread-id tracking out.
 
 ## Lifetime tiers
 
+### Accepted LevelStreaming lifecycle (ADR-0025; source pending)
+
+[ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), accepted
+2026-11-03, adds Level instances inside the one World. The eager Legacy/PlayObjects
+sequences below remain implemented behavior; LevelStreaming is a separate future
+opt-in profile, not a changed meaning of their successful Initialize receipt.
+
+Deferred Initialize reports session initialized/Startup Preparing with no current
+World. Prepare all required plans (at most four including persistent) without
+constructors. At WorldTransition own one candidate World, construct/configure
+persistent then declaration cohorts, Prepare, native BeginPlay once, Start/settle,
+candidate Ready notifications, then publish all required populations together.
+Safe Preparing/Failed permits session-only OnFrame status/diagnostics/OpenWorld
+recovery. Unsafe retained cleanup suppresses ordinary frames.
+
+Later activation prepares while survivors play, activates one bounded cohort and
+publishes its Level atomically without another World BeginPlay. Per-slot desired
+revisions/tokens reconcile round-robin; a failed revision never retries implicitly.
+Candidate-origin requests wait for a later transition after successful commit.
+Logical unload commits only at WorldTransition after callbacks unwind: expire the
+affected Level views/bindings, notify closing, reverse Stop before reverse Release.
+Object/entity disposal and transform settlement remain DeferredRelease. Unloaded
+requires certified native/group/CPU-scope teardown and dropped residency claims;
+real GPU fence/pin obligations may remain lower-service-owned and budget-charged.
+
+Travel preflights destination plans before closing the old World. Whole-World
+cleanup preserves all Stops before any Release, streamed populations in reverse
+declaration order and persistent last in each pass. Uncertified cleanup retains
+all backing owners and blocks unsafe apply/publication/replacement. Close clears
+provider slots before generation reuse; supported copied-view use ends at root
+destruction. Surface recreation preserves logical Level/object identity.
+No source parser, extra host loop, new worker authority or incremental constructor
+protocol is added. See the [complete sequencing contract](../../specs/012-world-level-streaming/contracts/runtime-integration.md).
+
 ```mermaid
 flowchart TD
     Host["Host process — JetEngineApp / HeadlessHost"]

@@ -56,18 +56,17 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
     auto& self=*impl_;if(self.owner!=std::this_thread::get_id()){return Fail(Core::RuntimeResultCode::ThreadViolation);}
     const auto begin=std::chrono::steady_clock::now();LoadedProjectContent candidate;
     Core::RuntimeResult result=Core::RuntimeResult::Success();
-    for(std::size_t index=0;index<3;++index){
-        if(content.files[index].payload.kind!=static_cast<AssetKind>(index+1)){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
-        result=Load(content.files[index],candidate.payloads[index]);if(!result){break;}
+    if(!content.ValidCatalog())return Fail(Core::RuntimeResultCode::DataInvalid);
+    const auto files=content.Files();candidate.count=static_cast<std::uint32_t>(files.size());
+    for(std::size_t index=0;index<files.size();++index){
+        if(!content.counted && files[index].payload.kind!=static_cast<AssetKind>(index+1)){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+        result=Load(files[index],candidate.payloads[index]);if(!result){break;}
     }
-    if(result){
-        const auto& material=candidate.payloads[2].View();const auto& chunk=material.chunks[0];
-        // The typed decoder already validated the layout/count. A textured
-        // material must name the exact texture selected with this project.
-        if(chunk.length==64 && !std::equal(candidate.payloads[1].View().descriptor.id.bytes.begin(),
-            candidate.payloads[1].View().descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48)){
-            result=Fail(Core::RuntimeResultCode::DataInvalid);
-        }
+    if(result)for(std::size_t i=0;i<candidate.count;++i){
+        const auto& material=candidate.payloads[i].View();if(material.descriptor.kind!=AssetKind::Material)continue;
+        const auto& chunk=material.chunks[0];if(chunk.length!=64)continue;bool found=false;
+        for(std::size_t j=0;j<candidate.count;++j){const auto& texture=candidate.payloads[j].View();if(texture.descriptor.kind==AssetKind::Texture&&std::equal(texture.descriptor.id.bytes.begin(),texture.descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48))found=true;}
+        if(!found){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
     }
     self.stats.blockingMicroseconds+=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-begin).count());
     if(!result){return result;}output=std::move(candidate);return Core::RuntimeResult::Success();

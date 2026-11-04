@@ -28,7 +28,7 @@ struct Record final {
     bool update=false,desiredUpdate=false,visible=true,commandQueued=false;
     ObjectRuntime::ObjectId id{};PlayObject* object=nullptr;
     const ObjectRuntime::ClassInfo* type=nullptr;
-    World::EntityId entity{};RecordPhase phase=RecordPhase::Pending;
+    World::LevelId level{};World::EntityId entity{};RecordPhase phase=RecordPhase::Pending;
     Math::Transform transform=Math::Transform::identity();PlayVisual visual{};
     PlayVisualStatus visualStatus{};
     PlayEndReason reason=PlayEndReason::None;
@@ -48,11 +48,16 @@ public:
     PlayWorld IssuedView()const noexcept;
     Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo&);
     using Factory=Core::Owned<ObjectRuntime::Object> (*)(void*);
-    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*);
-    PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&);
+    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={});
+    PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&,World::LevelId level={});
     bool AdmissionAllowed(const PlayObject&,ObjectRuntime::ObjectId)const noexcept;
     PlayObjectRef Reference(const Record&)const noexcept;
     PlayWorld ActorView(const PlayObject&)const noexcept;
+    PlayLevel ActorLevel(const PlayObject&)const noexcept;
+    PlayLevel RootLevel(const AccessKey&)const noexcept;
+    bool Belongs(PlayObjectRef,PlayLevelRef)const noexcept;
+    World::LevelId NativeLevel(PlayLevelRef)const noexcept;
+
     PlayInspectResult Inspect(PlayObjectRef,const ObjectRuntime::ClassInfo* requested=nullptr)const;
     Core::RuntimeResult ReadTransform(const PlayObject&,Math::Transform&)const;
     Core::RuntimeResult WriteTransform(PlayObject&,const Math::Transform&);

@@ -8,3 +8,7 @@
 *.jpeg binary
 *.dds binary
 *.glb binary
+
+# Preserve exact reviewed third-party bytes and upstream notices.
+/Framework/ThirdParty/tomlplusplus/v3.4.0/include/toml++/toml.hpp -text
+/Framework/ThirdParty/tomlplusplus/v3.4.0/LICENSE -text

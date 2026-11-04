@@ -99,8 +99,10 @@ foreach($selectedPlatform in $platforms) {
                     $artifactRecords+=@{Target=$targetName;Path=$artifact}
                 }
                 if(-not $SkipBuild){
+                    $prototypeCook=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/prepare-world-level-prototypes.ps1'),'-OutputDirectory',(Join-Path $repoRoot 'DerivedData/WorldLevelPrototypes')) (Join-Path $runDirectory 'prototype-cook.log')
+                    if($prototypeCook.ExitCode -ne 0){throw '[Validation.Prototype] project-owned host cook failed.'}
                     $fixtureDirectory=Join-Path $runDirectory 'cooked-fixtures'
-                    $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory) (Join-Path $runDirectory 'generate-cooked-fixtures.log')
+                    $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory,'-IncludeWorldLevelPrototypes') (Join-Path $runDirectory 'generate-cooked-fixtures.log')
                     if($fixtures.ExitCode -ne 0){throw '[Validation.Content] fixture generation failed.'}
                     if($selectedPlatform -eq 'Windows'){
                         $generate=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1'),'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'generate.log')

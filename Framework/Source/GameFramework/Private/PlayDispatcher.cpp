@@ -97,7 +97,7 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial){
         if(record.phase!=RecordPhase::Pending||record.sequence>world.cohort_||record.due>world.boundary_)continue;
         Core::RuntimeResult result=Core::RuntimeResult::Success();
         try{
-            record.entity=world.native_->CreateEntity();
+            record.entity=world.native_->CreateEntity(record.level);
             if(!record.entity.IsValid()||!world.native_->SetLocalTransform(record.entity,record.transform))
                 result=PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.Prepare.Entity");
             if(result)result=world.ApplyVisual(record,record.visual,record.visible);
