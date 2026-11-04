@@ -20,6 +20,9 @@ protected:
     virtual Core::RuntimeResult OnConfigure(PlayTypeRegistry&) { return Core::RuntimeResult::Success(); }
     virtual PlayLevelDesc StartupLevel() const { return {}; }
     virtual Core::RuntimeResult OnLevelSetup(PlayWorld) { return Core::RuntimeResult::Success(); }
+    virtual Core::RuntimeResult OnLevelInstanceSetup(PlayLevel,const PlayLevelInstanceInfo&){return Core::RuntimeResult::Success();}
+    virtual Core::RuntimeResult OnLevelInstanceReady(PlayLevel,const PlayLevelInstanceInfo&){return Core::RuntimeResult::Success();}
+    virtual Core::RuntimeResult OnLevelInstanceClosing(PlayLevel,const PlayLevelInstanceInfo&,PlayEndReason){return Core::RuntimeResult::Success();}
     virtual Core::RuntimeResult OnFrame(float) { return Core::RuntimeResult::Success(); }
     virtual Core::RuntimeResult OnLevelClosing(PlayEndReason) { return Core::RuntimeResult::Success(); }
     virtual Core::RuntimeResult OnShutdown() { return Core::RuntimeResult::Success(); }

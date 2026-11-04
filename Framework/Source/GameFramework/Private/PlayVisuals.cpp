@@ -57,7 +57,7 @@ Core::RuntimeResult PlayWorldState::StartupVisual(PlayVisual& out)const{
 }
 Core::RuntimeResult PlayWorldState::ReadVisualStatus(const PlayObject& object,PlayVisualStatus& out){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto code=arena_.CheckCode(key_,Operation::OwnRead);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    auto code=arena_.CheckCode(ObjectKey(object),Operation::OwnRead);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
     if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto& record=records_[object.record_];if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto* slot=arena_.OwnedSlot(key_);

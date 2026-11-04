@@ -37,7 +37,9 @@ Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* a
     launch.clientWidth = 1280;
     launch.clientHeight = 720;
     LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
-    if (auto factory = SelectedProjectApplicationFactory()) {
+    if(auto factory=SelectedProjectBootApplicationFactory()){
+        auto created=CreateLauncherApplicationSource(factory,SelectedProjectBootOptions(),result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
+    }else if (auto factory = SelectedProjectApplicationFactory()) {
         auto created = CreateLauncherApplicationSource(factory, result.applicationSource);
         if (!created) return created;
         result.gameFactory = nullptr;

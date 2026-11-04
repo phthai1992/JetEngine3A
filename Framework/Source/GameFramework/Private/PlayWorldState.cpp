@@ -115,14 +115,25 @@ PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object)const noexc
 }
 
 PlayLevel Detail::PlayWorldState::RootLevel(const AccessKey& key)const noexcept{
-    PlayLevel out;if(!arena_.OnOwnerThread()||!native_)return out;out.key_=key;auto id=native_->PersistentLevel();out.ref_={key.world,key.worldGeneration,id.index,id.generation};return out;
+    PlayLevel out;if(!arena_.OnOwnerThread()||!native_)return out;auto id=native_->PersistentLevel();out.key_=streaming_?levelKeys_[id.index]:key;out.ref_={key.world,key.worldGeneration,id.index,id.generation};return out;
 }
 PlayLevel Detail::PlayWorldState::ActorLevel(const PlayObject& object)const noexcept{
-    auto world=ActorView(object);if(!world.key_.arena)return {};const auto& record=records_[object.record_];PlayLevel out;out.key_=world.key_;out.ref_={key_.world,key_.worldGeneration,record.level.index,record.level.generation};return out;
+    auto world=ActorView(object);if(!world.key_.arena)return {};const auto& record=records_[object.record_];PlayLevel out;out.key_=streaming_?levelKeys_[record.level.index]:world.key_;out.ref_={key_.world,key_.worldGeneration,record.level.index,record.level.generation};return out;
 }
 World::LevelId Detail::PlayWorldState::NativeLevel(PlayLevelRef ref)const noexcept{
     if(!native_||ref.world!=key_.world||ref.worldGeneration!=key_.worldGeneration)return {};
     return {native_->Id(),native_->Generation(),ref.index,ref.generation};
+}
+Core::RuntimeResult Detail::PlayWorldState::AddLevelScope(World::LevelId id){
+    AccessKey key;auto result=arena_.AcquireLevel(key_,id.index,id.generation,key);if(result)levelKeys_[id.index]=key;return result;
+}
+PlayLevel Detail::PlayWorldState::LevelView(World::LevelId id)const noexcept{
+    PlayLevel out;if(!native_||!id.IsValid())return out;out.key_=streaming_?levelKeys_[id.index]:key_;out.ref_={key_.world,key_.worldGeneration,id.index,id.generation};
+    if(auto* slot=arena_.OwnedSlot(key_);slot&&(slot->stage==Stage::GameClosing||slot->stage==Stage::Stop)){out.key_.cleanup=true;out.key_.epoch=slot->epoch;}return out;
+}
+Detail::AccessKey Detail::PlayWorldState::ObjectKey(const PlayObject& object)const noexcept{
+    if(!streaming_||object.record_>=limits_.maxObjects)return key_;auto key=levelKeys_[records_[object.record_].level.index];
+    if(auto* slot=arena_.OwnedSlot(key_);slot&&(slot->stage==Stage::GameClosing||slot->stage==Stage::Stop||slot->stage==Stage::Release)){key.cleanup=true;key.epoch=slot->epoch;}return key;
 }
 bool Detail::PlayWorldState::Belongs(PlayObjectRef object,PlayLevelRef level)const noexcept{
     return SameScope(object)&&level.world==key_.world&&level.worldGeneration==key_.worldGeneration&&object.levelIndex_==level.index&&object.levelGeneration_==level.generation;
@@ -173,7 +184,7 @@ PlayInspectResult Detail::PlayWorldState::Inspect(PlayObjectRef ref,const Object
     auto* record=Locate(ref);
     if(!record)return {Core::RuntimeResult::Success(),ref,PlayReferenceState::Expired};
     if(requested&&!ObjectRuntime::ClassDescendsFrom(record->type,*requested))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Find")};
-    const auto state=record->phase==RecordPhase::Ready?PlayReferenceState::Ready:
+    const auto state=record->phase==RecordPhase::Ready&&(!streaming_||(ready_&&native_->IsLevelPublished(record->level)))?PlayReferenceState::Ready:
         (record->phase==RecordPhase::Ending||record->phase==RecordPhase::Retiring)?PlayReferenceState::Ending:PlayReferenceState::Pending;
     return {Core::RuntimeResult::Success(),ref,state};
 }
@@ -193,7 +204,7 @@ Core::RuntimeResult Detail::PlayWorldState::Visit(PlayObjectRef ref,const Object
 }
 Core::RuntimeResult Detail::PlayWorldState::ReadTransform(const PlayObject& object,Math::Transform& out)const{
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto code=arena_.CheckCode(key_,Operation::OwnRead);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    auto code=arena_.CheckCode(ObjectKey(object),Operation::OwnRead);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
     if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     const auto& record=records_[object.record_];
     if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
@@ -201,7 +212,7 @@ Core::RuntimeResult Detail::PlayWorldState::ReadTransform(const PlayObject& obje
 }
 Core::RuntimeResult Detail::PlayWorldState::WriteTransform(PlayObject& object,const Math::Transform& local){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto code=arena_.CheckCode(key_,Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    auto code=arena_.CheckCode(ObjectKey(object),Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
     if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto& record=records_[object.record_];
     if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
@@ -219,13 +230,13 @@ PlayInputView Detail::PlayWorldState::InputView(const PlayObject& object)const n
     if(!arena_.OnOwnerThread()||object.record_>=limits_.maxObjects)return view;
     const auto& record=records_[object.record_];if(!record.occupied||record.object!=&object||record.id!=object.Id())return view;
     auto* slot=arena_.OwnedSlot(key_);if(!slot)return view;
-    auto key=key_;key.epoch=slot->epoch;
+    auto key=ObjectKey(object);key.epoch=slot->epoch;
     if(arena_.CheckCode(key,Operation::Input)==Core::RuntimeResultCode::Success)view.key_=key;
     return view;
 }
 Core::RuntimeResult Detail::PlayWorldState::MutableActor(PlayObject& object,Record*& out){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto code=arena_.CheckCode(key_,Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    auto code=arena_.CheckCode(ObjectKey(object),Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
     if(object.record_>=limits_.maxObjects)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto& record=records_[object.record_];
     if(!record.occupied||record.object!=&object||record.id!=object.Id())return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);

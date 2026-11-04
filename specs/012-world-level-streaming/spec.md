@@ -3,7 +3,7 @@
 **Feature Branch**: `codex/010-architecture-remediation-p1` (existing checkout)  
 **Feature Directory**: `specs/012-world-level-streaming`  
 **Created / Reviewed**: 2026-11-03  
-**Status**: Implementation Phases 1–2 complete (T001–T026), verified 2026-11-04; streaming stories remain pending  
+**Status**: Implementation Phases 1–3 complete (T001–T050), reconciled 2026-11-05; saved-startup MVP delivered; later streaming stories remain pending
 **Input**: Update this feature using speckit-specify and speckit-plan, documentation
 only. Users author multiple prepared levels inside a World, choose the initial
 World through project configuration, and load/unload levels additively. Preserve

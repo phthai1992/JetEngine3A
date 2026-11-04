@@ -1,0 +1,19 @@
+dependencies = []
+format = 'jetlevel'
+name = 'Common'
+version = 1
+
+[[objects]]
+dataVersion = 1
+id = '2eba226f-5fd7-4d1f-8314-5ea9f8c13fd8'
+name = 'MainCamera'
+type = 'jet.scene.object'
+updateEnabled = false
+visible = true
+
+    [objects.data]
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 0.0 ]

@@ -1,22 +1,20 @@
 # Quickstart and Validation: Authored Worlds and Additive Levels
 
-- Status: Phase 1 validation recipe, reviewed 2026-11-03
-- Scope: future LevelStreaming scenarios; Phase 1 parser/harness evidence is separate
+- Status: saved-startup MVP implemented and validated; reconciled 2026-11-05
+- Scope: implemented US1 startup; later additive/recovery/resource/preload recipes remain conditional
 - Related: [validation matrix](contracts/validation-contract.md), [source/CLI](contracts/authoring-format.md),
   [runtime](contracts/runtime-integration.md), [resources](contracts/resource-lifetime.md)
 
 ## What exists now
 
-The repository contains the accepted design, Phase 1 host parser/harness setup
-and Phase 2 concrete prototypes and common native/host/resource foundations. WorldLevelTool,
-PlayLevel and the LevelStreaming build profile remain unimplemented. Do not run
-the future LevelStreaming commands below and interpret rejection as a feature
-test. [ADR-0025](../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md)
-is accepted for all affected scopes; [tasks.md](tasks.md) records actual setup
-completion separately from later saved-population and streaming behavior.
-The [baseline](baseline.md) preserves pre-source Legacy/PlayObjects receipts.
-[Phase 1 validation](phase1-validation.md) records all six completed setup tasks
-and the still-Open Android device observations.
+The repository contains accepted authority, the two concrete consumer proofs and
+shared foundations, plus the saved-startup MVP: WorldLevelTool, semantic codecs,
+constructor configuration, deferred atomic initial publication and the explicit
+LevelStreaming profile. Both projects own Default/Alternate Worlds, Common,
+RoomA/RoomB, sidecars and INI. Default starts Common + RoomA; Alternate starts
+Common + RoomB. Additive controls, preload and final resource/device acceptance
+remain later tasks. See [tasks](tasks.md), [foundation validation](foundation-validation.md)
+and [US1 evidence](evidence/us1-startup.md) for actual completion and receipts.
 
 This existing command checks the planning feature without requiring tasks:
 
@@ -28,9 +26,9 @@ $env:SPECIFY_FEATURE_DIRECTORY = 'specs/012-world-level-streaming'
 
 Expected: feature 012, plan and Phase 0/1 documents are found. This is not a native
 test pass. Local link/traceability checks and review of [requirements quality](checklists/requirements.md)
-are the documentation acceptance for this turn.
+check documentation only; native acceptance is recorded separately in US1 evidence.
 
-## Prerequisites for later execution
+## Build prerequisites
 
 - ADR-0025 accepted and the generated [tasks.md](tasks.md) implemented separately.
 - Existing Windows toolchain and Android JDK/SDK/NDK prerequisites selected through
@@ -40,15 +38,15 @@ are the documentation acceptance for this turn.
   source/cooked examples validated through real project registries.
 - Both projects have their own starter/config/assets and separate profile evidence.
 
-## Future author/cook scenario
+## Author/cook scenario
 
-After the tool exists, from the repository root:
+Build the host tool with Scripts/Build/BuildWorldLevelTool.ps1. The sample already
+has authored content: run validate. Use create-starter only in an empty project.
+From the repository root:
 
 ```powershell
 $worldTool = 'Binaries/HostTools/WorldLevelTool.exe'
-& $worldTool create-starter --project-root Projects/Sandbox `
-    --mesh-id 71b70d5a-30b8-49dc-bb48-97cc3c300001 `
-    --material-id 71b70d5a-30b8-49dc-bb48-97cc3c300003
+# The populated sample uses validate; create-starter is for an empty project.
 & $worldTool validate --project-root Projects/Sandbox
 ```
 
@@ -69,10 +67,12 @@ the previous successful package intact. The authoritative field/CLI definitions
 are in [authoring-format.md](contracts/authoring-format.md); wire expectations are
 in [cooked-content.md](contracts/cooked-content.md).
 
-## Future native/profile commands
+## Native/profile commands
 
-The existing entry points below must first be extended to accept LevelStreaming;
-their current ValidateSet does not. No new independent build pipeline is implied.
+These entry points accept LevelStreaming and isolate generated profile outputs.
+Android binary/APK paths include the selected project. Intermediate/CMake paths
+use LS/S and LS/C aliases for Sandbox/ContentValidation to fit Windows/Ninja limits.
+Existing Legacy/PlayObjects selections keep their own factories and behavior.
 
 ```powershell
 & ./Scripts/Build/Windows/GenerateJetEngineSolution.ps1 -CompositionProfile LevelStreaming
@@ -96,12 +96,12 @@ isolated. Use the validation catalog's registered suites, not ad-hoc shell scrip
 that can bypass header/ownership checks. Runtime/header migrations require both
 native compiler graphs, even when a local headless test passed.
 
-## End-to-end observations
+## Saved startup and later end-to-end observations
 
-1. **V01..V04 / startup**: Select default then alternate World in INI. Observe
+1. **V01..V04 / implemented startup**: Select default then alternate World in INI. Observe
    session initialized separately from World Ready; required initial levels start
    together. Invalid default reports failure without opening a different map.
-2. **V05..V08 / additive**: Keep Common Player reference/state. Load RoomB while A
+2. **V05..V08 / later additive increment**: Keep Common Player reference/state. Load RoomB while A
    plays, explicitly choose placement/viewpoint if desired, unload A. Common and B
    continue with the same World. A's dynamic population also ends; persistent
    unload is rejected.
@@ -126,4 +126,4 @@ unobserved surface recreation or incomplete fence evidence explicitly, not Passe
 
 ## Current foundation evidence
 
-[Foundation validation](foundation-validation.md) records T007–T026 completion and actual native execution on user-selected MuMu instance 12 (Android15, API35, serial127.0.0.1:16768, ADB5061). The existing runner prepares project prototype binaries before suites. Run generated-output Fixtures separately from native build matrices. Future LevelStreaming commands above still require the later story increments; no such profile is registered by Phase 2.
+[Foundation validation](foundation-validation.md) records T007–T026 completion and actual native execution on user-selected MuMu instance 12 (Android15, API35, serial127.0.0.1:16768, ADB5061). The existing runner prepares project prototype binaries before suites. Run generated-output Fixtures separately from native build matrices. Phase 3 registers LevelStreaming for saved startup; the remaining additive/recovery/resource/preload scenarios above still require their later increments.

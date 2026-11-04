@@ -174,3 +174,10 @@ certifies release. Failed/null/throwing provisional outputs unwind. Uncertified
 provider close retains the adapter/source borrow and pool lease for explicit retry;
 no author hooks are delivered by destruction. Legacy sources allocate no pool and
 declare zero resource bytes. Decoder/config semantics still belong to SceneFramework.
+
+
+## Feature012 saved startup
+
+The LevelStreaming source uses the public Host content provider and never calls the legacy StartupLevel/OnLevelSetup placement path. Configure registers explicit codec ClassInfo values; every required plan validates before native groups and managed scopes are reserved. Population is persistent first, then declared initial Levels and source object order. OnLevelInstanceSetup receives a candidate-only PlayLevel; all Prepare/Start calls and native settlement precede OnLevelInstanceReady. Ordinary lookup remains Pending without a borrow until the whole transaction commits. Hook-created children stay in their later cohort. Required failure closes every initial member with Stop before Release; failed revisions do not retry each frame.
+
+Plan/config storage is uniquely source-owned, and source/factory/provider metadata is checked against the existing Framework allowance. Existing eager profiles keep their behavior. New-profile name-only RequestLevel is Unsupported; additive and public recovery operations remain later work. Views and constructor configs are borrows, with no RC, global current Level or native apply capability.

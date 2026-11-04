@@ -6,7 +6,7 @@ param(
     [string[]]$SuiteIds,
     [string]$OutputDirectory,
     [string]$RepositoryRoot,
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 $ErrorActionPreference='Stop'

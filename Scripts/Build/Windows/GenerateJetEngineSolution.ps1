@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipPrerequisites,[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy')
+param([switch]$SkipPrerequisites,[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy')
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
@@ -10,6 +10,12 @@ $intermediateRoot=Join-Path $repoRoot $manifest.Paths.WindowsIntermediateRoot
 foreach($project in $manifest.Projects|Where-Object {$_.Project}){
     $directory=Join-Path (Join-Path $repoRoot $manifest.Paths.WindowsCompositionRoot) $project.Project
     $generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot -CompositionProfile $CompositionProfile
+    if($CompositionProfile -eq 'LevelStreaming'){
+        $definition=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$($project.Project)/Project.psd1")
+        $recipes=Get-Content -Raw (Join-Path $directory 'cooked/manifest.json')|ConvertFrom-Json
+        $project.Shaders=@($recipes.Shaders|ForEach-Object {$definition.ShaderRoot+'/'+$_.Vertex+'.fsl';$definition.ShaderRoot+'/'+$_.Fragment+'.fsl'})+@(($definition.ShaderRoot+'/Unlit.srt.h'),($definition.ShaderRoot+'/shaders.list'))
+        $project.Shaders=@($project.Shaders|Select-Object -Unique)
+    }
     $project.Includes+=@($directory.Substring($repoRoot.Length+1));$project.Defines=@('JETENGINE_PROJECT_COMPOSITION=1')
 }
 
@@ -150,7 +156,7 @@ function New-EngineProject {
   <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
     <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + @($Project.Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
     <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile<AdditionalDependencies>dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
-    <FSLShader><OutDir>`$(OutDir)Shaders</OutDir><BinaryOutDir>`$(OutDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
+    <FSLShader><OutDir>`$(IntDir)Shaders</OutDir><BinaryOutDir>`$(IntDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
   </ItemDefinitionGroup>
 "@
     }

@@ -185,13 +185,20 @@ Default-compatible LevelTransitionTypes and optional IGameInstance preparation,
 opening/checked-close/status seats carry values and AssetAccess only. Native Level
 apply authority stays with the WorldContext owner. SourceResourceRequirements and
 SourceBootOptions are graphics-free; old sources declare zero plan reservation
-and keep eager StartupWorld behavior. Deferred policy is explicitly Unsupported
-until its separate startup sequencer increment, rather than reporting a false
-ready World through the eager path.
+and keep eager StartupWorld behavior. Deferred Initialize creates services and
+admits preparation, with CurrentWorld null and GetStartupStatus=Preparing.
+WorldTransition polls only data preparation, then reserves all required groups/
+managed scopes before construction, calls native BeginPlay once, settles Start
+and every initial Ready notification, and publishes atomically. Safe failure
+latches Failed and permits worldless session frames without automatic retry.
+Unsafe cleanup retains owners and blocks ordinary traversal. SourceBootOptions
+borrows an immutable catalog owned by the application root.
 
 FramePacketPool owns explicit move-only RenderCore pins. Publication transfers a
 pin, leased packets keep it through consumption, and owner collection releases
 pins only after atomic lease return. Drain/backpressure/three packet slots remain
 unchanged; no shared_ptr store ownership, new render thread or job policy is added.
 Actual GPU submission/fence retention remains lower-owned. Content request queues,
-atomic multi-population startup and selective managed close are later increments.
+selective managed close and World recovery are later increments; initial atomic
+multi-population startup is implemented. The nine frame phases and pre-Tick
+Asset completion apply point are unchanged.

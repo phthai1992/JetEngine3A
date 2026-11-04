@@ -488,7 +488,7 @@ Write-Host "Generated-output tracking and deterministic Android generation valid
 foreach($platform in @('Windows','Android')){
     foreach($project in @('Sandbox','ContentValidation')){
         $graphs=@{}
-        foreach($profile in @('Legacy','PlayObjects')){
+        foreach($profile in @('Legacy','PlayObjects','LevelStreaming')){
             $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $platform -Project $project -CompositionProfile $profile
             $graphs[$profile]=$graph
             $selectionRoot=if($platform -eq 'Windows'){$graph.Paths.WindowsCompositionRoot}else{"$($graph.Paths.AndroidIntermediateRoot)/ProjectSelection"}
@@ -500,16 +500,16 @@ foreach($platform in @('Windows','Android')){
             if($hashes[0] -cne $hashes[1]){throw "Non-deterministic $platform/$project/$profile composition."}
             $selectedText=Get-Content -Raw (Join-Path $selection 'JetEngineProjectSelection.h')
             $descriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$project/Project.psd1")
-            $expected=if($profile -eq 'PlayObjects'){'return &'+$descriptor.ApplicationFactory+';'}else{'return '+$descriptor.Factory+'();'}
+            $expected=if($profile -eq 'LevelStreaming'){'return &'+$descriptor.LevelStreamingApplicationFactory+';'}elseif($profile -eq 'PlayObjects'){'return &'+$descriptor.ApplicationFactory+';'}else{'return '+$descriptor.Factory+'();'}
             if(!$selectedText.Contains($expected) -or !$selectedText.Contains('return "'+$profile+'";')){throw 'Wrong selected source factory/profile.'}
         }
-        foreach($key in $graphs.Legacy.Paths.Keys){if($graphs.Legacy.Paths[$key] -eq $graphs.PlayObjects.Paths[$key]){throw "Profile path collision: $key"}}
+        foreach($key in $graphs.Legacy.Paths.Keys){if(@($graphs.Values|ForEach-Object {$_.Paths[$key]}|Select-Object -Unique).Count -ne 3){throw "Profile path collision: $key"}}
         if($platform -eq 'Android'){
-            if($graphs.Legacy.Identity.ApplicationId -eq $graphs.PlayObjects.Identity.ApplicationId){throw 'Profile package ID collision.'}
+            if(@($graphs.Values|ForEach-Object {$_.Identity.ApplicationId}|Select-Object -Unique).Count -ne 3){throw 'Profile package ID collision.'}
             foreach($suite in $graphs.Legacy.NativeSuites){
                 $key=($graphs.Legacy.Projects|Where-Object Name -eq $suite).StableOutputKey
                 foreach($configuration in @('Debug','Release')){
-                    if($graphs.Legacy.Outputs[$key][$configuration] -eq $graphs.PlayObjects.Outputs[$key][$configuration]){throw "StableOutputKey profile collision: $key"}
+                    if(@($graphs.Values|ForEach-Object {$_.Outputs[$key][$configuration]}|Select-Object -Unique).Count -ne 3){throw "StableOutputKey profile collision: $key"}
                 }
             }
         }

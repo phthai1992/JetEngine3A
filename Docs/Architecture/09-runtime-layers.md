@@ -164,7 +164,7 @@ query interface. L5 retains unchanged native entities/transforms/extraction and
 has no gameplay lifecycle/provider. [Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md)
 track executed acceptance of the implemented source.
 
-### Accepted Feature012 placement extension (source pending)
+### Accepted Feature012 placement extension (saved startup implemented)
 
 [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md) was accepted
 2026-11-03. A Level is an L5 World-owned technical group with entity membership,
@@ -183,7 +183,9 @@ source owns the charged plan pool and outlives sessions/providers/borrowed views
 The exact Foundation roles, no-RC/no-GC policy and existing runtime identity
 layouts remain unchanged. World:Object stage3 remains deferred.
 
-These placements are accepted authority, not completed source. Eager profiles
+Initial saved startup, semantic codecs, host tools and publication are implemented
+under this placement. Additive requests/selective close and resource acceptance
+remain later increments. Eager profiles
 keep their current root-Level compatibility path; generic extraction requires
 both concrete project proofs. Logical close is WorldTransition; native release
 is DeferredRelease; GPU retirement stays in L3 until real obligations drain.

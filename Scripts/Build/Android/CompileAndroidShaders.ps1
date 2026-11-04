@@ -4,7 +4,7 @@ param(
     [string]$RepositoryRoot,
     [string]$OutputRoot,
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +12,7 @@ if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
 $manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -Project $Project -CompositionProfile $CompositionProfile
+if($CompositionProfile -eq 'LevelStreaming'){$definition=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1");$manifest.Shaders.Sources=@($definition.ShaderRoot+'/shaders.list')}
 $androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Paths.AndroidIntermediateRoot))
 if (-not $OutputRoot) { $OutputRoot = Join-Path $androidIntermediate 'CompiledShaders' }
 $OutputRoot = [IO.Path]::GetFullPath($OutputRoot)
@@ -49,10 +50,12 @@ $compiled = @(Get-ChildItem -LiteralPath $OutputRoot -File -Recurse | Where-Obje
     $_.FullName -notlike "$intermediateOutput*" -and
     $_.Name -match '^(?i:(?:UnlitColor|UnlitTextured)\.(?:vert|frag)(?:[._].*)?)$'
 })
+foreach($variant in @('UnlitColor','UnlitTextured')){
 foreach ($stage in @('vert','frag')) {
-    if (-not @($compiled | Where-Object { $_.Name -match "(?i)UnlitColor\.$stage" -and $_.Length -gt 0 }).Count) {
-        throw "[Build.Shaders] compiled UnlitColor $stage output is missing or empty."
+    if (-not @($compiled | Where-Object { $_.Name -match "(?i)$variant\.$stage" -and $_.Length -gt 0 }).Count) {
+        throw "[Build.Shaders] compiled $variant $stage output is missing or empty."
     }
+}
 }
 if (Test-Path -LiteralPath (Join-Path $OutputRoot 'reload-server.txt')) {
     throw '[Build.Shaders] ReloadServer metadata is forbidden for the Android MVP.'

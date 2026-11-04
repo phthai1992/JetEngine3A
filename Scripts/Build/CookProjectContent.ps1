@@ -1,11 +1,12 @@
 [CmdletBinding()]
-param([ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$OutputDirectory,[string]$RepositoryRoot)
+param([ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',[Alias('Project')][string]$SelectedProject)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
 if(!$RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
 if(!$OutputDirectory){$OutputDirectory=Join-Path $RepositoryRoot "Intermediate/Cooked/$Platform"}
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$OutputDirectory.StartsWith($RepositoryRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $OutputDirectory -notmatch '[\\/](Intermediate|DerivedData|Saved)[\\/]'){throw '[Cooker.Output] generated content must remain in ignored repository output.'}
+if($CompositionProfile -eq 'LevelStreaming'){if($SelectedProject -notin @('Sandbox','ContentValidation')){throw '[Cooker.LevelStreaming] an explicit project is required.'};return & (Join-Path $PSScriptRoot 'CookLevelStreamingContent.ps1') -Project $SelectedProject -RepositoryRoot $RepositoryRoot -OutputDirectory $OutputDirectory -Platform $Platform}
 $tool=& (Join-Path $PSScriptRoot 'BuildAssetCooker.ps1') -RepositoryRoot $RepositoryRoot
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $assets=@();$lines=@();$shaders=@()

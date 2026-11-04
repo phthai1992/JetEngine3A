@@ -66,6 +66,9 @@ public:
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
+    // Copied owner-thread startup observation. Initialize success in Deferred
+    // mode means session services initialized; Ready requires published data.
+    [[nodiscard]] StartupStatus GetStartupStatus()const noexcept;
 
     // Restricted session-bound object access (ADR0012). The sequencer alone
     // retains ownership/control. Creation, resolution, requests and counts are

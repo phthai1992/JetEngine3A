@@ -270,7 +270,7 @@ public:
             WriteLifecycleReport();
             return false;
         }
-        result = lifecyclePolicy_.CommitSessionInitialized(runtime_->GameWorldId());
+        result = lifecyclePolicy_.CommitSessionInitialized(runtime_->GameWorldId(),bootstrap_.applicationSource&&bootstrap_.applicationSource->BootOptions().policy==EngineRuntime::WorldStartupPolicy::Deferred);
         if (!result) {
             Record("Initialize", {}, "Failure");
             RecordLifecycle("session.init", {}, "failure");
@@ -283,7 +283,7 @@ public:
         RecordLifecycle("session.init", {}, "success");
         Record("Initialize");
         if(!RegisterInputBindings()){Exit();return false;}
-        RecordWorldOpen();
+        if(runtime_->GameWorldId())RecordWorldOpen();
         return true;
     }
 
@@ -462,7 +462,7 @@ public:
         const auto previousWorld=runtime_->GameWorldId();const auto previousGeneration=CurrentWorldGeneration();
         const auto result = runtime_->Tick(deltaTime, input);
         if(result&&runtime_->GameWorldId()&&runtime_->GameWorldId()!=previousWorld){
-            RecordWorldEvent("world.close",previousWorld,previousGeneration);
+            if(previousWorld)RecordWorldEvent("world.close",previousWorld,previousGeneration);
             (void)lifecyclePolicy_.ObserveWorldIdentity(runtime_->GameWorldId());worldCloseLifecycleRecorded_=false;RecordWorldOpen();
         }
         if(result)TraceInputFrame("committed",runtime_->CurrentInput());
@@ -531,7 +531,7 @@ public:
             GraphicsRHI::GraphicsResourceStats gpu;
             if(graphics_->QueryResourceStats(gpu)){
                 const auto cpu=runtime_->AssetStats();const auto io=cookedBytes_->Stats();
-                const auto totalCpu=cpu.allocatedBytes+gpu.cpuUploadCopyBytes+gpu.cpuMappedStagingBytes+gpu.metadataBytes+io.metadataBytes+io.reservedBytes+runtime_->RenderContentMetadataBytes();
+                const auto totalCpu=cpu.allocatedBytes+gpu.cpuUploadCopyBytes+gpu.cpuMappedStagingBytes+gpu.metadataBytes+io.metadataBytes+io.reservedBytes+runtime_->RenderContentMetadataBytes()+bootstrap_.SourceResources().planBytes;
                 RAW_LOGF(eINFO,"JetEngineResources profile=%s;cpuAllocated=%llu;cpuAsset=%llu;cpuIo=%llu;cpuUpload=%llu;gpuAllocated=%llu;gpuResident=%llu;gpuUploading=%llu;gpuRetiring=%llu;gpuPeak=%llu;uploadFrame=%llu;pendingUploads=%u;demands=%u;cacheHits=%llu;cpuAssetPeak=%llu;cpuIoPeak=%llu;cpuUploadPeak=%llu;gpuRetiringPeak=%llu;submitted=%llu;completed=%llu;ioPending=%u;ioPeak=%u;assetPending=%u\n",
                     bootstrap_.resourceProfileHash,static_cast<unsigned long long>(totalCpu),static_cast<unsigned long long>(cpu.allocatedBytes),static_cast<unsigned long long>(io.reservedBytes),
                     static_cast<unsigned long long>(gpu.cpuUploadCopyBytes),static_cast<unsigned long long>(gpu.allocatedBytes),static_cast<unsigned long long>(gpu.residentBytes),

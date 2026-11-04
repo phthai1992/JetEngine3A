@@ -23,10 +23,10 @@ public:
     explicit FoundationHostLifecyclePolicy(FoundationHostPlatform platform) noexcept
         : platform_(platform) {}
 
-    [[nodiscard]] Core::RuntimeResult CommitSessionInitialized(std::uint64_t worldId) {
-        if (initialized_ || worldId == 0) {
+    [[nodiscard]] Core::RuntimeResult CommitSessionInitialized(std::uint64_t worldId,bool deferred=false) {
+        if (initialized_ || (!deferred && worldId == 0)) {
             return Invalid("FoundationHost.SessionInit",
-                           "A new session requires no active session and a non-zero World id.");
+                           "A new session requires no active session; eager startup requires a World id.");
         }
         initialized_ = true;
         hasEverLoadedSurface_ = false;

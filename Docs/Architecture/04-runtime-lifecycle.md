@@ -16,22 +16,28 @@ contract and compiles the thread-id tracking out.
 
 ## Lifetime tiers
 
-### Accepted LevelStreaming lifecycle (ADR-0025; source pending)
+### LevelStreaming lifecycle (ADR-0025; initial startup implemented)
 
 [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), accepted
 2026-11-03, adds Level instances inside the one World. The eager Legacy/PlayObjects
-sequences below remain implemented behavior; LevelStreaming is a separate future
-opt-in profile, not a changed meaning of their successful Initialize receipt.
+sequences below keep their successful-Initialize ready-World guarantee.
+LevelStreaming is an explicit opt-in profile with deferred initial startup.
 
 Deferred Initialize reports session initialized/Startup Preparing with no current
-World. Prepare all required plans (at most four including persistent) without
+World. GetStartupStatus copies Preparing/Ready/Failed separately from Initialize.
+Prepare all required plans (at most four including persistent) without
 constructors. At WorldTransition own one candidate World, construct/configure
-persistent then declaration cohorts, Prepare, native BeginPlay once, Start/settle,
+all native groups and managed Level scopes before the first constructor, then
+persistent/declaration cohorts, Prepare, native BeginPlay once, Start/settle,
 candidate Ready notifications, then publish all required populations together.
-Safe Preparing/Failed permits session-only OnFrame status/diagnostics/OpenWorld
-recovery. Unsafe retained cleanup suppresses ordinary frames.
+Safe Preparing/Failed continues session-only OnFrame and host startup observation.
+The gameplay request/status/OpenWorld recovery facade belongs to the later recovery
+increment. Unsafe retained cleanup suppresses ordinary frames. Source/config/codec
+preflight never constructs gameplay objects; required activation failure rolls back
+all initial populations, preserving every Stop before any Release.
 
-Later activation prepares while survivors play, activates one bounded cohort and
+The remaining accepted target (later implementation phases) is: later activation
+prepares while survivors play, activates one bounded cohort and
 publishes its Level atomically without another World BeginPlay. Per-slot desired
 revisions/tokens reconcile round-robin; a failed revision never retries implicitly.
 Candidate-origin requests wait for a later transition after successful commit.
@@ -57,7 +63,7 @@ flowchart TD
     Engine --> Instance["IGameInstance — play session"]
     Instance -.RequestOpenWorld.-> Ctx
     Engine --> Ctx["WorldContext — current world slot"]
-    Ctx --> World["World — one level"]
+    Ctx --> World["World — persistent and required initial Levels"]
 ```
 
 | Tier | Owner | Created | Destroyed | Survives |

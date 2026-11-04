@@ -1,0 +1,46 @@
+[CmdletBinding()]
+param([string]$Project,[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows')
+$ErrorActionPreference='Stop'
+$descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
+if($descriptor.SchemaVersion -ne 2 -or $descriptor.LevelStreamingApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.LevelStreamingApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$'){throw '[Composition.LevelStreaming] explicit checked factory required; fallback is forbidden.'}
+New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
+$cooked=Join-Path $OutputDirectory 'cooked'
+& (Join-Path $PSScriptRoot 'CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -CompositionProfile LevelStreaming -Project $Project|Out-Null
+$manifest=Get-Content -Raw (Join-Path $cooked 'manifest.json')|ConvertFrom-Json
+if(@($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2 -or $manifest.StartupWorld -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
+function Bytes([string]$Hex){(@(for($i=0;$i -lt $Hex.Length;$i+=2){'0x'+$Hex.Substring($i,2)}) -join ',')}
+$records=@(foreach($asset in $manifest.Assets){
+    $id=Bytes $asset.Id.Replace('-','');$key=Bytes $asset.Key;$digest=Bytes $asset.Digest
+    '{"Cooked/'+$asset.Path+'",{{{'+$id+'}},{{'+$key+'}},{{'+$digest+'}},static_cast<Asset::AssetKind>('+[string]$asset.Kind+'),'+[string]$asset.ByteSize+'ULL}}'
+})
+$shaders=@(foreach($shader in $manifest.Shaders){
+    '{{{'+(Bytes $shader.Key)+'}},'+[string]$shader.LayoutKey+'ULL,'+[string]$shader.LayoutVersion+','+[string]$shader.Variant+',"'+$shader.Vertex+'","'+$shader.Fragment+'"}'
+})
+$profileHash=(Get-FileHash (Join-Path $RepositoryRoot 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$boot=Bytes $manifest.StartupWorld.Replace('-','')
+$header=@"
+// Generated from schema-2 project inputs and the complete cooked closure.
+#pragma once
+#include "$($descriptor.LevelStreamingApplicationHeader)"
+#include "ProjectContent.h"
+#include "IGameInstanceSource.h"
+namespace JetEngine::Launcher::Private {
+inline EngineRuntime::GameInstancePtr CreateSelectedProjectGame(){return nullptr;}
+using SelectedApplicationFactory=Core::RuntimeResult(*)(Core::Owned<EngineRuntime::IGameInstanceSource>&);
+inline SelectedApplicationFactory SelectedProjectApplicationFactory(){return nullptr;}
+using SelectedBootApplicationFactory=Core::RuntimeResult(*)(const EngineRuntime::SourceBootOptions&,Core::Owned<EngineRuntime::IGameInstanceSource>&);
+inline SelectedBootApplicationFactory SelectedProjectBootApplicationFactory(){return &$($descriptor.LevelStreamingApplicationFactory);}
+inline const char* SelectedCompositionProfile(){return "LevelStreaming";}
+inline const Asset::ProjectContentDesc& SelectedProjectContent(){
+    static const Asset::CookedFileDesc files[]={ $($records -join ",`n") };
+    static const Asset::CookedShaderVariant shaders[]={ $($shaders -join ",`n") };
+    static const Asset::ProjectContentDesc value=[] {Asset::ProjectContentDesc data;data.counted=true;data.countedFiles={files,$($records.Count)};data.countedShaders={shaders,$($shaders.Count)};return data;}();return value;
+}
+inline EngineRuntime::SourceBootOptions SelectedProjectBootOptions(){return {{{$boot}},EngineRuntime::WorldStartupPolicy::Deferred,&SelectedProjectContent()};}
+inline const char* SelectedProjectTitle(){return "$($descriptor.Title)";}
+inline const char* SelectedResourceProfileHash(){return "$profileHash";}
+}
+"@
+$destination=Join-Path $OutputDirectory 'JetEngineProjectSelection.h'
+if(!(Test-Path $destination) -or [IO.File]::ReadAllText($destination) -cne $header){[IO.File]::WriteAllText($destination,$header)}
+return $OutputDirectory

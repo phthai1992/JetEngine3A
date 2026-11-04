@@ -87,3 +87,10 @@ Saved-population/load-unload behavior remains T008. This smoke cannot satisfy
 the two-consumer gate T009 or justify shared SceneFramework extraction. See
 [Feature012 tasks](../../specs/012-world-level-streaming/tasks.md) and
 [ADR-0025](../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md).
+
+
+## Saved startup with LevelStreaming
+
+Schema-2 Project.psd1 preserves the Legacy/PlayObjects factories and selects a separate checked LevelStreaming application. Config/DefaultEngine.ini is the startup authority. Default loads persistent Common plus RoomA, with RoomB declared and unloaded; AdditionalWorldRoots includes Alternate. Alternate starts Common plus empty RoomB. Both Worlds and every declared Level/technical dependency are cooked into the counted catalog. Edit INI and regenerate/package to change startup; no C++ placement change is required.
+
+WorldLevelTool validates source/sidecar/config pairs; create-starter refuses the populated sample. The new profile uses an explicit project codec with constructor configuration. Existing gameplay classes and profiles remain independent. Run `Tests/Validation/run-validation.ps1 -Platform Windows -Configuration Debug -Scope Native -CompositionProfile LevelStreaming -Project ContentValidation` for native/header evidence; Android uses the same profile with an explicitly selected device. Additive load/unload, preload and resource/surface acceptance remain later phases.

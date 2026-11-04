@@ -56,6 +56,16 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
     try {
         world_ = std::make_unique<World::World>(NextProcessWorldId(), generation_ + 1);
         published_ = false;
+        const auto levels=gameInstance.InitialLevels();
+        std::array<World::LevelId,16> groups{};
+        if(levels.count){
+            if(levels.count>16||!levels.levels[0].required){world_.reset();return Rejected("Startup.Levels","Invalid initial Level set.");}
+            world_->DeferInitialPublication();groups[0]=world_->PersistentLevel();unsigned required=1;
+            for(std::uint32_t i=1;i<levels.count;++i)if(levels.levels[i].required){
+                if(++required>4){world_.reset();return Rejected("Startup.Levels","More than four required Levels.");}
+                opened=world_->CreateLevel({},groups[i]);if(!opened){world_.reset();return opened;}
+            }
+        }
         if (assets_) {
             opened = assets_->OpenScope(assetScope_);
             if (!opened) { world_.reset(); return opened; }
@@ -64,6 +74,9 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
         }
         populationIssued = true;
         opened = gameInstance.OnWorldOpening(*world_, desc);
+        if(opened&&levels.count)opened=gameInstance.OnInitialLevelGroups(*world_,groups);
+        if(opened&&levels.count)for(std::uint32_t i=0;i<levels.count;++i)if(levels.levels[i].required){opened=gameInstance.OnInitialLevelOpening(*world_,groups[i],i);if(!opened)break;}
+        if(opened)opened=gameInstance.OnInitialPopulationPrepared(*world_);
         if (opened) opened = world_->BeginPlay();
         if (opened) {
             world_->UpdateTransforms();
@@ -71,6 +84,13 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
         }
         if (opened) {
             world_->UpdateTransforms();
+            opened=gameInstance.OnInitialPopulationReady(*world_);
+        }
+        if(opened){
+            world_->UpdateTransforms();
+            for(std::uint32_t i=0;i<levels.count;++i)if(groups[i].IsValid()){opened=world_->PublishLevel(groups[i]);if(!opened)break;}
+        }
+        if(opened){
             generation_ = world_->Generation();
             published_ = true;
             return Core::RuntimeResult::Success();

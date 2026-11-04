@@ -58,7 +58,7 @@ function Get-JetSourceIdentity([string]$Root) {
 }
 
 function Get-JetBuildReceiptPath([string]$Root,[string]$Platform,[string]$Configuration,$Graph) {
-    $suffix=if($Graph.CompositionProfile -eq 'PlayObjects'){"/PlayObjects/$($Graph.SelectedProjectName)"}else{''}
+    $suffix=if($Graph.CompositionProfile -ne 'Legacy'){"/$($Graph.CompositionProfile)/$($Graph.SelectedProjectName)"}else{''}
     Join-Path $Root "Saved/Validation/build-receipts$suffix/$Platform-$Configuration.json"
 }
 
@@ -67,8 +67,9 @@ function Get-JetCompositionIdentity([string]$Root,[string]$Platform,$Graph) {
     $descriptorPath=Join-Path $Root "Projects/$project/Project.psd1"
     $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
     $managed=$Graph.CompositionProfile -eq 'PlayObjects'
-    $header=if($managed){$descriptor.ApplicationHeader}else{$descriptor.Header}
-    $factory=if($managed){$descriptor.ApplicationFactory}else{$descriptor.Factory}
+    $streaming=$Graph.CompositionProfile -eq 'LevelStreaming'
+    $header=if($streaming){$descriptor.LevelStreamingApplicationHeader}elseif($managed){$descriptor.ApplicationHeader}else{$descriptor.Header}
+    $factory=if($streaming){$descriptor.LevelStreamingApplicationFactory}elseif($managed){$descriptor.ApplicationFactory}else{$descriptor.Factory}
     $headerPath=Join-Path $Root "$($descriptor.PublicRoot)/$header"
     $generatedRoot=if($Platform -eq 'Windows'){$Graph.Paths.WindowsCompositionRoot}else{"$($Graph.Paths.AndroidIntermediateRoot)/ProjectSelection"}
     $generated=Join-Path $Root "$generatedRoot/$project/JetEngineProjectSelection.h"

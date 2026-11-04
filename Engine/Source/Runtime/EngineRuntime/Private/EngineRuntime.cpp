@@ -115,8 +115,7 @@ public:
         }
         gameInstance_ = std::move(provisional);
 
-        if(gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred))
-            return RollbackFailedInitialize(Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Startup.Deferred","Deferred sequencing requires the next startup implementation increment.",Core::RuntimeResultSeverity::Recoverable));
+        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);
         Record("Game.Init");
         try {
             result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
@@ -127,6 +126,12 @@ public:
         gameInitialized_ = true;
         sessionState_ = SessionState::Initialized;
 
+        if(deferred_){
+            startup_.world=gameInstance_->StartupContent().world;if(!startup_.world.IsValid()&&source_)startup_.world=source_->BootOptions().world;
+            startup_.state=StartupState::Preparing;startupRequest_.world=startup_.world;
+            startupRequest_.operation={objectTable_.Domain(),0,1,0,1};startupRequest_.target=LevelTarget::Active;
+            sessionState_=SessionState::Running;publicationAllowed_=true;Record("Initialize.Complete");Record("Startup.Preparing");return Core::RuntimeResult::Success();
+        }
         World::WorldDesc startupWorld;
         try { startupWorld = gameInstance_->StartupWorld(); }
         catch (...) { return RollbackFailedInitialize(Core::RuntimeResult::Failure(
@@ -149,7 +154,7 @@ public:
         if(worldContext_.CurrentWorld())Record("World.Open",Core::DiagnosticOutcome::Success,nullptr,true);
         sessionState_ = SessionState::Running;
         publicationAllowed_ = true;
-        Record("Initialize.Complete");
+        startup_.state=StartupState::Ready;Record("Initialize.Complete");
         return Core::RuntimeResult::Success();
     }
 
@@ -244,6 +249,7 @@ public:
         const bool changingWorld=worldContext_.HasPendingRequest();
         if(changingWorld && worldContext_.CurrentWorld())Record("World.Close",Core::DiagnosticOutcome::Success,nullptr,true);
         auto transition = [this]() {
+            if(deferred_&&startup_.state==StartupState::Preparing)return AdvanceStartup();
             return worldContext_.ApplyPendingTransition(*gameInstance_, objectTable_.Control());
         }();
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
@@ -531,6 +537,22 @@ public:
         return worldContext_.RequestOpenWorld(std::move(desc));
     }
 
+    Core::RuntimeResult AdvanceStartup(){
+        LevelOperationStatus status;status.operation=startupRequest_.operation;Core::RuntimeResult prepared=Core::RuntimeResult::Success();
+        try{prepared=gameInstance_->AdvanceLevelPreparation(startupRequest_,assets_->Access(sessionAssets_),status);}
+        catch(...){prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Startup.Preflight","Preparation threw.",Core::RuntimeResultSeverity::Recoverable);}
+        if(prepared&&status.actual!=LevelActualState::Loaded)return Core::RuntimeResult::Success();
+        if(prepared){
+            try{auto desc=gameInstance_->StartupWorld();prepared=worldContext_.RequestOpenWorld(std::move(desc));if(prepared)prepared=worldContext_.ApplyPendingTransition(*gameInstance_,objectTable_.Control());}
+            catch(...){prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Startup.Activation","Activation threw.",Core::RuntimeResultSeverity::Recoverable);}
+        }
+        if(!prepared){startup_.state=StartupState::Failed;startup_.code=prepared.Code();Record("Startup.Failed",Core::DiagnosticOutcome::Failure,prepared.Message().c_str(),true);
+            if(worldContext_.HasRetainedWorld()){RememberCleanupFailure(worldContext_.LastCleanupFailure());return prepared;}
+            return Core::RuntimeResult::Success();
+        }
+        startup_.state=StartupState::Ready;Record("Startup.Ready",Core::DiagnosticOutcome::Success,nullptr,true);return Core::RuntimeResult::Success();
+    }
+    StartupStatus GetStartupStatus()const noexcept{return startup_;}
     [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
     std::size_t LastExtractedItemCount()const noexcept{return renderScene_.items.size();}
     std::size_t LastRenderedItemCount()const noexcept{return static_cast<std::size_t>(sceneRenderer_.LastContentStats().rendered);}
@@ -917,6 +939,7 @@ private:
     double timeDilation_ = 1.0;
     bool graphicsInitialized_ = false;
     bool gameInitialized_ = false;
+    bool deferred_=false;StartupStatus startup_{};LevelPreparationRequest startupRequest_{};
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
     bool paused_ = false;
@@ -983,6 +1006,7 @@ Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
     return impl_->RequestOpenWorld(std::move(desc));
 }
 
+StartupStatus EngineRuntime::GetStartupStatus()const noexcept{return impl_->GetStartupStatus();}
 World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
 
 ObjectRuntime::ObjectAccess EngineRuntime::Objects() noexcept { return impl_->Objects(); }

@@ -42,3 +42,6 @@ Invalid source/schema/platform selections fail the CLI and do not publish a succ
 ## Module compatibility
 
 Cooked scalar wire encoding, content hashes and platform shader variants remain v1. No Forge dependency or runtime importer/compiler is added. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+
+
+Optional `--asset-set <key>` namespaces payload paths as `<Project>/<key>/...` and manifest/index names as `<Project>.<key>.*`. Keys match `[a-z][a-z0-9_]{0,63}`. The namespace does not participate in AssetId, ContentKey, digest or payload bytes. Omitting it preserves the original three-file paths/encoding. Framework/build tooling merges schema-2 technical sets and World/Level definitions; this tool never links SceneFramework.

@@ -63,6 +63,10 @@ int main(int argc,char** argv){
         const fs::path output=Argument(argc,argv,"--out"),shaderRoot=Argument(argc,argv,"--shader-root");
         if(platform!="Windows"&&platform!="Android")throw std::runtime_error("unsupported target platform");
         if(project.empty()||project.size()>64||!std::all_of(project.begin(),project.end(),[](unsigned char c){return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';}))throw std::runtime_error("invalid project identifier");
+        std::string assetSet;bool setSeen=false;for(int i=1;i<argc;++i)if(std::string(argv[i])=="--asset-set"){if(setSeen||i+1==argc||!argv[i+1][0])throw std::runtime_error("missing/duplicate asset-set key");setSeen=true;assetSet=argv[++i];}
+        if(!assetSet.empty()&&(assetSet.size()>64||assetSet[0]<'a'||assetSet[0]>'z'||!std::all_of(assetSet.begin(),assetSet.end(),[](char c){return (c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_';})))throw std::runtime_error("invalid asset-set key");
+        const std::string outputProject=assetSet.empty()?project:project+"/"+assetSet;
+        const std::string manifestName=assetSet.empty()?project:project+"."+assetSet;
         const auto input=Parse(source);Bytes indices;const auto indexSize=*std::max_element(input.indices.begin(),input.indices.end())<=65535?2U:4U;
         for(auto value:input.indices){if(indexSize==2){indices.push_back(static_cast<std::uint8_t>(value));indices.push_back(static_cast<std::uint8_t>(value>>8));}else U32(indices,value);}
         auto mesh=Encode(input.mesh,1,{{1,input.vertexCount,32,0,input.vertices},{2,input.indexCount,indexSize,0,indices}},{});
@@ -76,12 +80,12 @@ int main(int argc,char** argv){
         if(input.variant==2)material.dependencies.push_back(A::ToString(input.texture));
         std::array<Cooked,3> assets={std::move(mesh),std::move(texture),std::move(material)};const char* names[]={"mesh","texture","material"};
         std::string index,manifest="{\"SchemaVersion\":1,\"Profile\":\"cooker-v1-"+platform+"\",\"Assets\":[";
-        for(std::size_t i=0;i<assets.size();++i){auto& asset=assets[i];asset.path=project+"/"+names[i]+".jec";Write(output/asset.path,asset.bytes);
+        for(std::size_t i=0;i<assets.size();++i){auto& asset=assets[i];asset.path=outputProject+"/"+names[i]+".jec";Write(output/asset.path,asset.bytes);
             index+=asset.path+" "+std::to_string(asset.kind)+" "+A::ToString(asset.id)+" "+Hex(asset.key)+" "+Hex(asset.digest)+" "+std::to_string(asset.bytes.size())+"\n";
             if(i)manifest+=",";manifest+="{\"Id\":\""+A::ToString(asset.id)+"\",\"Kind\":"+std::to_string(asset.kind)+",\"Key\":\""+Hex(asset.key)+"\",\"Digest\":\""+Hex(asset.digest)+"\",\"Path\":\""+asset.path+"\",\"ByteSize\":"+std::to_string(asset.bytes.size())+",\"Dependencies\":[";
             for(std::size_t d=0;d<asset.dependencies.size();++d){if(d)manifest+=",";manifest+="\""+asset.dependencies[d]+"\"";}manifest+="]}";
         }
-        manifest+="],\"Shaders\":[{\"Key\":\""+Hex(shader)+"\",\"LayoutKey\":"+std::to_string(input.variant)+",\"LayoutVersion\":1,\"Variant\":"+std::to_string(input.variant)+",\"Vertex\":\""+variant+".vert\",\"Fragment\":\""+variant+".frag\"}]}\n";Text(output/(project+".index.txt"),index);Text(output/(project+".manifest.json"),manifest);
+        manifest+="],\"Shaders\":[{\"Key\":\""+Hex(shader)+"\",\"LayoutKey\":"+std::to_string(input.variant)+",\"LayoutVersion\":1,\"Variant\":"+std::to_string(input.variant)+",\"Vertex\":\""+variant+".vert\",\"Fragment\":\""+variant+".frag\"}]}\n";Text(output/(manifestName+".index.txt"),index);Text(output/(manifestName+".manifest.json"),manifest);
         std::cout<<"Cooked "<<project<<" for "<<platform<<"; assets=3; schema=1\n";return 0;
     }catch(const std::exception& failure){std::cerr<<"[AssetCooker.DataInvalid] "<<failure.what()<<"\n";return 2;}
 }

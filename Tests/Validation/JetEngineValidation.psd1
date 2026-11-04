@@ -2,6 +2,7 @@
     SchemaVersion = 1
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        @{Id='WorldLevelStartup';Script='Tests/Integration/world-level-startup.ps1';Arguments=@();Platforms=@('Windows')}
         @{ Id='PlayWindowsProductionEvidence'; Script='Tests/Integration/playobject-production-windows.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='PlayAndroidProductionEvidence'; Script='Tests/Integration/playobject-production-android.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='P2LiveEvidence'; Script='Tests/Validation/test-p2-live-evidence.ps1'; Arguments=@() }
@@ -18,6 +19,8 @@
         @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
     )
     Suites = @(
+        @{Id='SceneFrameworkTests';Owner='SceneFramework';Windows='SceneFrameworkTests';Android='SceneFrameworkTests';Kind='Tests'}
+        @{Id='WorldLevelToolTests';Owner='WorldLevelTool';Windows='WorldLevelToolTests';Kind='Tests';AndroidNotApplicable='Source authoring is host-only.'}
         @{Id='SandboxLevelPrototypeSetup';Owner='Sandbox';Windows='SandboxLevelPrototypeTests';Android='SandboxLevelPrototypeTests';Kind='Tests'}
         @{Id='SandboxPrototypeHostParser';Owner='Sandbox';Windows='SandboxWorldLevelPrototypeHost';Kind='Tests';AndroidNotApplicable='Pinned source parser is a Windows host tool; Android consumes cooked data only.'}
         @{Id='ContentValidationLevelPrototypeSetup';Owner='ContentValidation';Windows='ContentValidationLevelPrototypeTests';Android='ContentValidationLevelPrototypeTests';Kind='Tests'}

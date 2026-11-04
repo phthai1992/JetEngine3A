@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputDirectory,[string]$Profile='fixture-portable-v1',[string]$InputRoot,[switch]$IncludeWorldLevelPrototypes)
+param([string]$OutputDirectory,[string]$Profile='fixture-portable-v1',[string]$InputRoot,[switch]$IncludeWorldLevelPrototypes,[switch]$IncludeLevelStartup,[ValidateSet('Windows','Android')][string]$StartupPlatform='Windows')
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -114,3 +114,5 @@ if($IncludeWorldLevelPrototypes){
         Copy-Item -LiteralPath $source -Destination (Join-Path $OutputDirectory "$projectName/level-prototype.bin") -Force
     }
 }
+
+if($IncludeLevelStartup){& (Join-Path $repoRoot 'Tests/Integration/prepare-level-startup.ps1') -OutputDirectory $OutputDirectory -Platform $StartupPlatform}

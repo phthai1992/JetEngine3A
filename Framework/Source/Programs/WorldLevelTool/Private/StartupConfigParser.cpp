@@ -1,0 +1,64 @@
+#include "StartupConfigParser.h"
+#include "HostFilePath.h"
+#include "SourceDocumentParser.h"
+#include <fstream>
+#include <set>
+#include <algorithm>
+#include <cctype>
+namespace JetEngine::SceneFramework::Host {
+namespace {
+std::string_view Trim(std::string_view s){while(!s.empty()&&(s.front()==' '||s.front()=='\t'||s.front()=='\r'))s.remove_prefix(1);while(!s.empty()&&(s.back()==' '||s.back()=='\t'||s.back()=='\r'))s.remove_suffix(1);return s;}
+std::string Lower(std::string s){for(auto& c:s)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return s;}
+}
+bool PortableSourcePath(std::string_view path)noexcept {
+    if(path.empty()||path.size()>240||path.substr(0,8)!="Content/"||!ValidUtf8(path))return false;
+    std::size_t start=0;while(start<path.size()){auto end=path.find('/',start);if(end==std::string_view::npos)end=path.size();auto part=path.substr(start,end-start);
+        if(part.empty()||part=="."||part==".."||part.back()=='.'||part.back()==' ')return false;
+        for(unsigned char c:part)if(c<32||c==127||c=='\\'||c==':'||c=='*'||c=='?'||c=='"'||c=='<'||c=='>'||c=='|')return false;
+        auto dot=part.find('.');auto base=part.substr(0,dot);char upper[5]{};if(base.size()<=4){for(std::size_t i=0;i<base.size();++i)upper[i]=base[i]>='a'&&base[i]<='z'?char(base[i]-'a'+'A'):base[i];std::string_view b(upper,base.size());if(b=="CON"||b=="PRN"||b=="AUX"||b=="NUL"||(b.size()==4&&(b.substr(0,3)=="COM"||b.substr(0,3)=="LPT")&&b[3]>='0'&&b[3]<='9'))return false;}
+        start=end+1;}return path.back()!='/';
+}
+Core::RuntimeResult ParseStartupConfig(std::string_view text,StartupConfig& out){
+    if(text.substr(0,3)=="\xef\xbb\xbf")text.remove_prefix(3);if(text.size()>1024*1024||!ValidUtf8(text))return DocumentError("Config/DefaultEngine.ini UTF-8/size");StartupConfig next;bool section=false,game=false,editor=false;
+    while(!text.empty()){auto end=text.find('\n');auto line=Trim(text.substr(0,end));if(end==std::string_view::npos)text={};else text.remove_prefix(end+1);if(line.empty()||line[0]=='#'||line[0]==';')continue;
+        if(line[0]=='['){if(section||line!="[Worlds]")return DocumentError("Config unknown/duplicate section");section=true;continue;}
+        auto equal=line.find('=');if(!section||equal==std::string_view::npos)return DocumentError("Config [Worlds] key=value");auto key=Trim(line.substr(0,equal)),path=Trim(line.substr(equal+1));
+        if(!PortableSourcePath(path)||path.size()<9||path.substr(path.size()-9)!=".jetworld")return DocumentError("Config World path");
+        if(key=="GameDefaultWorld"&&!game){game=true;next.gameDefaultWorld=path;}else if(key=="EditorStartupWorld"&&!editor){editor=true;next.editorStartupWorld=path;}else return DocumentError("Config unknown/duplicate key");
+    }if(!section||!game)return DocumentError("Config missing GameDefaultWorld");out=std::move(next);return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ReadText(const std::filesystem::path& path,std::string& out){
+    std::error_code ec;auto size=std::filesystem::file_size(HostFilePath(path),ec);if(ec)return DocumentError(path.generic_string(),Core::RuntimeResultCode::NotFound);if(size>1024*1024)return DocumentError("Source 1 MiB limit");std::ifstream stream(HostFilePath(path),std::ios::binary);if(!stream)return DocumentError(path.generic_string(),Core::RuntimeResultCode::IoFailure);std::string bytes(static_cast<std::size_t>(size),'\0');if(size&&!stream.read(bytes.data(),static_cast<std::streamsize>(size)))return DocumentError(path.generic_string(),Core::RuntimeResultCode::IoFailure);out=std::move(bytes);return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult CheckedPath(const std::filesystem::path& root,std::string_view relative,std::filesystem::path& out,bool contentOnly){
+    if(contentOnly&&!PortableSourcePath(relative))return DocumentError("Nonportable project Content path");if(!contentOnly&&relative!="Config/DefaultEngine.ini"&&relative!="Project.psd1")return DocumentError("Unsupported project configuration path");
+    std::error_code ec;auto base=std::filesystem::weakly_canonical(HostFilePath(root),ec);if(ec)return DocumentError("Project root",Core::RuntimeResultCode::IoFailure);auto path=std::filesystem::weakly_canonical(base/std::filesystem::u8path(relative),ec);if(ec)return DocumentError("Source path",Core::RuntimeResultCode::IoFailure);
+    auto child=LogicalFilePath(path).lexically_relative(LogicalFilePath(base));if(child.empty()||*child.begin()==".."||child.is_absolute())return DocumentError("Source path escapes project root");out=path;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ReadIdentity(const std::filesystem::path& root,std::string_view relative,Asset::AssetKind kind,Asset::AssetId& out){std::filesystem::path path;auto result=CheckedPath(root,relative,path);if(!result)return result;std::string source,meta;result=ReadText(path,source);if(!result)return result;result=ReadText(SidecarPath(path),meta);if(!result)return DocumentError("Incomplete source/sidecar pair: "+std::string(relative));return ParseSidecar(meta,kind,out);}
+Core::RuntimeResult ScanSources(const std::filesystem::path& root,std::vector<SourceEntry>& out){
+    std::vector<SourceEntry> next;std::set<std::string> paths,ids;std::error_code ec;auto content=HostFilePath(root)/"Content";if(!std::filesystem::exists(content))return DocumentError("Missing Content source root");
+    for(auto& entry:std::filesystem::recursive_directory_iterator(content)){if(entry.is_symlink())return DocumentError("Source symlink forbidden");if(!entry.is_regular_file())continue;auto path=LogicalFilePath(entry.path()).lexically_relative(LogicalFilePath(HostFilePath(root))).generic_u8string();auto lower=Lower(path);if(!paths.insert(lower).second)return DocumentError("Source case-folding collision");auto ext=entry.path().extension().string();
+        if(ext==".meta"){auto original=entry.path();original.replace_extension();auto originalExt=original.extension().string();if((originalExt==".jetworld"||originalExt==".jetlevel")&&!std::filesystem::is_regular_file(original))return DocumentError("Orphan sidecar");continue;}
+        if(ext!=".jetworld"&&ext!=".jetlevel")continue;SourceEntry item;item.path=path;item.kind=ext==".jetworld"?Asset::AssetKind::WorldDocument:Asset::AssetKind::LevelDocument;auto result=ReadIdentity(root,path,item.kind,item.id);if(!result)return result;if(!ids.insert(Asset::ToString(item.id)).second)return DocumentError("Duplicate source AssetId");next.push_back(std::move(item));
+    }std::sort(next.begin(),next.end(),[](auto& a,auto& b){return a.path<b.path;});out=std::move(next);return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult ParseAdditionalWorldRoots(std::string_view text,std::vector<std::string>& out,std::size_t& begin,std::size_t& length){
+    std::size_t at=0,depth=0,start=std::string_view::npos,count=0;std::vector<std::string> roots;
+    auto skip=[&](){for(;;){while(at<text.size()&&(text[at]==' '||text[at]=='\r'||text[at]=='\n'||text[at]=='\t'))++at;if(text.substr(at,2)=="<#"){auto end=text.find("#>",at+2);if(end==std::string_view::npos){at=text.size();return false;}at=end+2;continue;}if(at<text.size()&&text[at]=='#'){auto end=text.find('\n',at);at=end==std::string_view::npos?text.size():end+1;continue;}return true;}};
+    auto quoted=[&](std::string& value,bool literal=false){if(at==text.size()||(text[at]!='\''&&text[at]!='"'))return false;const char quote=text[at++];value.clear();while(at<text.size()){char c=text[at++];if(c==quote){if(at<text.size()&&text[at]==quote){++at;value+=quote;continue;}return true;}if(literal&&quote=='"'&&c=='$')return false;if(quote=='"'&&c=='`'){if(at==text.size())return false;c=text[at++];if(c=='n')c='\n';else if(c=='r')c='\r';else if(c=='t')c='\t';}value+=c;}return false;};
+    while(at<text.size()){
+        if(!skip())return DocumentError("Project.psd1 unterminated comment");if(at==text.size())break;
+        char c=text[at];if(c=='{'){++depth;++at;continue;}if(c=='}'){if(depth)--depth;++at;continue;}
+        std::string token;if(c=='\''||c=='"'){if(!quoted(token))return DocumentError("Project.psd1 literal string");}
+        else if((c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='_'){auto first=at++;while(at<text.size()&&((text[at]>='A'&&text[at]<='Z')||(text[at]>='a'&&text[at]<='z')||(text[at]>='0'&&text[at]<='9')||text[at]=='_'))++at;token=std::string(text.substr(first,at-first));}
+        else{++at;continue;}
+        if(depth!=1||Lower(token)!="additionalworldroots")continue;
+        if(!skip()||at==text.size()||text[at]!='=')continue;++at;if(!skip())return DocumentError("Project.psd1 roots comment");
+        if(start!=std::string_view::npos||text.substr(at,2)!="@(")return DocumentError("Project.psd1 duplicate/nonliteral AdditionalWorldRoots");start=at;at+=2;
+        for(;;){if(!skip()||at==text.size())return DocumentError("Project.psd1 roots array");if(text[at]==')'){++at;break;}if(text[at]==','){++at;continue;}std::string path;if(!quoted(path,true)||!PortableSourcePath(path)||path.size()<9||path.substr(path.size()-9)!=".jetworld"||roots.size()==64)return DocumentError("Project.psd1 literal AdditionalWorldRoots paths");roots.push_back(std::move(path));}
+        count=at-start;
+    }
+    out=std::move(roots);begin=start;length=count;return Core::RuntimeResult::Success();
+}
+}

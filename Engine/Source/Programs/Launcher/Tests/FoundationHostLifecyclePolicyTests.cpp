@@ -10,6 +10,13 @@ using Launcher::Private::FoundationHostLifecyclePolicy;
 using Launcher::Private::FoundationHostPlatform;
 using Launcher::Private::FoundationReloadKind;
 
+JET_TEST("Deferred host session initialization does not manufacture World readiness") {
+    FoundationHostLifecyclePolicy policy(FoundationHostPlatform::Windows);
+    JET_CHECK(!policy.CommitSessionInitialized(0));JET_CHECK(policy.CommitSessionInitialized(0,true));
+    JET_CHECK(policy.WorldId()==0&&policy.SessionGeneration()==1);JET_CHECK(policy.CommitSurfaceLoaded());JET_CHECK(policy.CanDraw());
+    JET_CHECK(policy.ObserveWorldIdentity(9100));JET_CHECK(policy.WorldId()==9100);
+}
+
 JET_TEST("Android host policy preserves a session across full surface recreation") {
     FoundationHostLifecyclePolicy policy(FoundationHostPlatform::Android);
     JET_CHECK(!policy.CanDraw());

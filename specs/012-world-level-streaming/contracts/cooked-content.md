@@ -109,7 +109,9 @@ Compute ContentKey as SHA-256 of length-prefixed components in this order:
 ASCII JetWorldLevelCook/1, domain-kind u32, semantic-schema u32=1, target profile
 UTF-8 string, canonical DVAL bytes, dependencyCount u32 and ordered DEPS bytes.
 Each variable byte component is preceded by u64 byte length. Binary scalar fields
-are little endian. Codec dataVersion is part of DVAL; changing codec semantics
+are little endian. In particular, dependencyCount is followed by u64 DEPS byte
+length and then the DEPS bytes (including an explicit zero length for no edges).
+Codec dataVersion is part of DVAL; changing codec semantics
 requires an explicit version/migration rather than relying on runtime code hashes.
 
 Canonical table formatting/order/comments do not affect keys. Object/declaration

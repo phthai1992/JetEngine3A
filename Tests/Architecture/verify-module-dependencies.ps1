@@ -3,7 +3,7 @@ param(
     [string]$RepositoryRoot,
     [ValidateSet('Windows','Android')][string]$Platform='Windows',
     [ValidateSet('Debug','Release','Automation')][string]$Configuration='Debug',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
     [string]$CompilerDependencyFile,
     [switch]$RequireCompilerEvidence,

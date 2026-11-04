@@ -146,6 +146,12 @@ class ContentSessionLease final:public IPlayLevelContentSession {
 public:
     ContentSessionLease(Core::Owned<IPlayLevelContentSession> inner,bool& leased):inner_(std::move(inner)),leased_(leased){leased_=true;}
     ~ContentSessionLease()override{inner_.reset();leased_=false;}
+    Core::RuntimeResult Configure(PlayTypeRegistry& t)override{return inner_->Configure(t);}
+    Core::RuntimeResult PrepareStartup(Asset::AssetId id,Asset::AssetAccess a,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareStartup(id,a,s);}
+    std::string_view WorldName()const noexcept override{return inner_->WorldName();}
+    EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return inner_->InitialLevels();}
+    Core::RuntimeResult Populate(std::uint32_t slot,PlayLevel level,PlayViewpoint& camera)override{return inner_->Populate(slot,level,camera);}
+    void ReleaseStartup()noexcept override{inner_->ReleaseStartup();}
     Core::RuntimeResult Prepare(const PlayContentAttempt& a,Asset::AssetAccess access)override{return inner_->Prepare(a,access);}
     Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId id)override{return inner_->Cancel(id);}
     EngineRuntime::GameCleanupResult CloseChecked()override{return inner_->CloseChecked();}
@@ -156,6 +162,9 @@ Core::RuntimeResult PlayApplication::Create(EngineRuntime::GameInstancePtr& out)
     if(PlaySessionAdapter::RequestedBytes(arena_.Limits())>arena_.Limits().metadataBytes)
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Application.Metadata");
     if(contentFactory_&&providerLeased_)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.ContentPool.Leased");
+    std::size_t contentMetadata=0;
+    if(contentFactory_){const auto available=arena_.Limits().metadataBytes-PlaySessionAdapter::RequestedBytes(arena_.Limits());contentMetadata=contentFactory_->MetadataBytes();
+        if(contentMetadata>available||sizeof(PlayApplication)>available-contentMetadata)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Content.Metadata");contentMetadata+=sizeof(PlayApplication);}
     AccessKey session;auto lease=arena_.Acquire(ScopeKind::Session,0,0,0,session);if(!lease)return lease;
     try{
         Core::Owned<IPlayLevelContentSession> provider;
@@ -167,7 +176,7 @@ Core::RuntimeResult PlayApplication::Create(EngineRuntime::GameInstancePtr& out)
         }
         auto game=factory_();
         if(!game){arena_.Release(session);return PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.GameFactory.Null");}
-        auto adapter=std::make_unique<PlaySessionAdapter>(arena_,session,std::move(game),arena_.Limits(),std::move(provider));
+        auto adapter=std::make_unique<PlaySessionAdapter>(arena_,session,std::move(game),arena_.Limits(),std::move(provider),boot_,contentMetadata);
         out=std::move(adapter);return Core::RuntimeResult::Success();
     }catch(const std::bad_alloc&){arena_.Release(session);return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Application.Create");}
     catch(...){arena_.Release(session);return PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.GameFactory.Throw");}

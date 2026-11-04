@@ -28,7 +28,7 @@ void PlayDispatcher::Remember(PlayWorldState& world,const Core::RuntimeResult& r
     if(record)Capture(record->failure,result,hook,&world,world.key_,world.session_,record);
     if(hook==Hook::Stop||hook==Hook::Release||hook==Hook::Closing)Capture(world.cleanupFailure_,result,hook,&world,world.key_,world.session_,record);
     const char* events[]={"Configure","Setup","Prepare","Start","Frame","Update","Closing","Stop","Release","Shutdown"};
-    const char* reasons[]={"None","Removed","LevelChanged","SessionEnded","StartupFailed","PrepareFailed","StartFailed","UpdateFailed"};
+    const char* reasons[]={"None","Removed","LevelChanged","SessionEnded","StartupFailed","PrepareFailed","StartFailed","UpdateFailed","LevelUnloaded","LevelActivationFailed"};
     const char* type=current.type&&current.type->name?current.type->name:"PlayGame";
     std::size_t typeLength=0;while(typeLength<33&&type[typeLength])++typeLength;
     const bool truncated=current.truncated||typeLength>32||std::strlen(current.stage.data())>32||std::strlen(current.message.data())>96;
@@ -64,6 +64,7 @@ Core::RuntimeResult PlayDispatcher::Invoke(PlayWorldState& world,Record& record,
     else if(hook==Hook::Stop)stage=Stage::Stop;else if(hook==Hook::Release)stage=Stage::Release;
     Invocation invocation(world.arena_,world.key_,stage,&EngineRuntime::SessionInput(*world.engine_),hook==Hook::Stop||hook==Hook::Release);
     if(!invocation.Result())return invocation.Result();
+    LevelCeiling ceiling(world.arena_,world.key_,world.levelKeys_[record.level.index],world.streaming_&&(!world.ready_||hook==Hook::Stop||hook==Hook::Release));
     const unsigned counter=hook==Hook::Prepare?0:hook==Hook::Start?1:hook==Hook::Update?2:hook==Hook::Stop?3:4;
     if(world.hookAttempts_[counter]!=UINT64_MAX)++world.hookAttempts_[counter];
     try{
@@ -121,7 +122,10 @@ Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial){
             if(initial)return result;
         }else{record.started=true;if(record.phase!=RecordPhase::Ending)record.phase=RecordPhase::Ready;}
     }
-    return Drain(world);
+    // An initial streaming transaction still has required Ready callbacks.
+    // Retain Ending members until commit or whole-population rollback so a
+    // self-removal cannot Release ahead of a later required member's Stop.
+    return initial&&world.streaming_?Core::RuntimeResult::Success():Drain(world);
 }
 Core::RuntimeResult PlayDispatcher::BeginFrame(PlayWorldState& world){
     Reap(world);

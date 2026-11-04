@@ -6,10 +6,18 @@ namespace JetEngine::GameFramework::Detail {
 class PlaySessionAdapter final : public EngineRuntime::IGameInstance {
     friend class PlayWorldState;
 public:
-    PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&,Core::Owned<IPlayLevelContentSession> content={});
+    PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&,Core::Owned<IPlayLevelContentSession> content={},EngineRuntime::SourceBootOptions boot={},std::size_t contentMetadata=0);
     ~PlaySessionAdapter() override;
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override;
     World::WorldDesc StartupWorld()const override;
+    EngineRuntime::WorldStartupPolicy StartupPolicy()const noexcept override{return content_?EngineRuntime::WorldStartupPolicy::Deferred:EngineRuntime::WorldStartupPolicy::Eager;}
+    EngineRuntime::SourceBootOptions StartupContent()const noexcept override{return boot_;}
+    EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return content_?content_->InitialLevels():EngineRuntime::InitialLevelSet{};}
+    Core::RuntimeResult AdvanceLevelPreparation(const EngineRuntime::LevelPreparationRequest&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    Core::RuntimeResult OnInitialLevelOpening(World::World&,World::LevelId,std::uint32_t)override;
+    Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&)override;
+    Core::RuntimeResult OnInitialPopulationPrepared(World::World&)override;
+    Core::RuntimeResult OnInitialPopulationReady(World::World&)override;
     void OnWorldAssetScope(Asset::AssetAccess access)override{if(arena_.OnOwnerThread())openingAssets_=access;}
     Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override;
     Core::RuntimeResult OnWorldReady(World::World&)override;
@@ -23,6 +31,9 @@ public:
     Core::RuntimeResult Diagnostic(const char*,const char*);
     static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{return sizeof(PlaySessionAdapter)+PlayWorldState::ArrayBytes(limits);}
 private:
+    template<class F> Core::RuntimeResult InvokeLevel(World::LevelId id,Stage stage,F&& call,bool terminal=false){
+        return Invoke(world_.key_,stage,[&]{LevelCeiling ceiling(arena_,world_.key_,world_.levelKeys_[id.index],true);return call();},terminal);
+    }
     Core::RuntimeResult FlushLevel();
     void DiscardLevel()noexcept;
     Core::RuntimeResult FailStep(const Core::RuntimeResult&);
@@ -39,5 +50,9 @@ private:
     std::optional<PlayLevelDesc> pendingLevel_;
     std::uint64_t levelOriginWorld_=0,levelOriginGeneration_=0;
     bool committed_=false;
+    EngineRuntime::SourceBootOptions boot_{};std::size_t baseMetadata_=0;
+    std::array<PlayLevelInstanceInfo,16> levelInfo_{};
+    std::array<bool,16> setupEntered_{},levelReadyAttempted_{},levelCloseAttempted_{};
+    PlayViewpoint startupViewpoint_{};
 };
 }

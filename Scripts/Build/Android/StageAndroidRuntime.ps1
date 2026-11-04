@@ -9,14 +9,15 @@ param(
     [switch]$AssetsOnly,
     [string]$ShaderOutputRoot,
     [string]$GpuDataPath,
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+$profileSuffix=if($CompositionProfile -eq 'LevelStreaming'){'/LS/'+$(if($Project -eq 'Sandbox'){'S'}else{'C'})}elseif($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
 $androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot "Intermediate/Android$profileSuffix"))
 if (-not $Destination) { $Destination = Join-Path $androidIntermediate 'Staging' }
 $Destination = [IO.Path]::GetFullPath($Destination)
@@ -90,6 +91,7 @@ if (-not ($shaderFiles.Name -match 'UnlitColor\.vert')) {
 if (-not ($shaderFiles.Name -match 'UnlitColor\.frag')) {
     throw '[Stage.Runtime] compiled UnlitColor fragment shader output is missing.'
 }
+if($CompositionProfile -eq 'LevelStreaming'){foreach($stage in @('vert','frag')){if(-not ($shaderFiles.Name -match ('UnlitTextured\.'+$stage))){throw '[Stage.Runtime] counted recipe shader output missing.'}}}
 
 $allLibraries = @(@($NativeLibraryPath) + @($RuntimeLibraryPaths) | Where-Object { $_ })
 foreach ($library in $allLibraries) {
@@ -113,7 +115,7 @@ $jniRoot = Join-Path $Destination "jniLibs\$Abi"
 $assetRoot = Join-Path $Destination 'assets'
 $compiledDestination = Join-Path $assetRoot 'CompiledShaders'
 New-Item -ItemType Directory -Force -Path $jniRoot,$compiledDestination | Out-Null
-& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -Project $Project
 
 foreach ($library in $allLibraries) {
     Copy-Item -LiteralPath ([IO.Path]::GetFullPath($library)) -Destination $jniRoot -Force

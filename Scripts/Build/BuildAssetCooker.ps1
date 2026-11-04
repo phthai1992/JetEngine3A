@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$RepositoryRoot)
+param([string]$RepositoryRoot,[ValidateSet('AssetCooker','WorldLevelTool')][string]$Target='AssetCooker')
 $ErrorActionPreference='Stop'
 if(!$RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
 $graph=& (Join-Path $PSScriptRoot 'ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Windows
@@ -9,19 +9,21 @@ $selected=@{};function Visit([string]$Name){
     if($target[0].Owner -in @('ForgeBackend','Launcher') -or $Name -match '^Foundation'){throw '[Cooker.Build] native foundation dependency forbidden.'}
     $selected[$Name]=$target[0];foreach($reference in @($target[0].References|Where-Object {$_})){Visit $reference}
 }
-Visit 'AssetCooker'
+Visit $Target
 $sources=@($selected.Values|ForEach-Object {$_.Sources}|Where-Object {$_}|Select-Object -Unique|Sort-Object)
 $includes=@($selected.Values|ForEach-Object {$_.Includes}|Where-Object {$_}|Select-Object -Unique|Sort-Object)
-$directory=Join-Path $RepositoryRoot 'Intermediate/HostTools/AssetCooker';New-Item -ItemType Directory -Force $directory|Out-Null
+$directory=Join-Path $RepositoryRoot ('Intermediate/HostTools/'+$Target);New-Item -ItemType Directory -Force $directory|Out-Null
 $output=Join-Path $RepositoryRoot 'Binaries/HostTools';New-Item -ItemType Directory -Force $output|Out-Null
-$executable=Join-Path $output 'AssetCooker.exe'
-$projectFile=Join-Path $directory 'AssetCooker.vcxproj'
+$executable=Join-Path $output ($Target+'.exe')
+$projectFile=Join-Path $directory ($Target+'.vcxproj')
 function Xml([string]$Value){[Security.SecurityElement]::Escape($Value)}
 $sourceItems=(@($sources|ForEach-Object {'<ClCompile Include="'+(Xml (Join-Path $RepositoryRoot $_))+'" />'}) -join "`n")
 $sdkIncludes=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include'
 $ucrt=Get-ChildItem -LiteralPath $sdkIncludes -Directory|Sort-Object Name -Descending|ForEach-Object {Join-Path $_.FullName 'ucrt'}|Where-Object {Test-Path (Join-Path $_ 'math.h')}|Select-Object -First 1
 if(!$ucrt){throw '[Cooker.Build] UCRT headers are required before the Core Math.h gateway.'}
 $includePaths=(Xml $ucrt)+';'+(@($includes|ForEach-Object {Xml (Join-Path $RepositoryRoot $_)}) -join ';')
+$defines=@($selected.Values|ForEach-Object {$_.Defines}|Where-Object {$_}|Select-Object -Unique) -join ';'
+if(@($selected.Values|Where-Object {$_.UsesFoundationMath}).Count){$includePaths+=';'+(Xml (Join-Path $RepositoryRoot $graph.Foundation.MathGatewayIncludeRoot))+';'+(Xml (Join-Path $RepositoryRoot $graph.Foundation.MathIncludeRoot))}
 $project=@"
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
@@ -29,8 +31,8 @@ $project=@"
 <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 <PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v142</PlatformToolset></PropertyGroup>
 <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.props" />
-<PropertyGroup><OutDir>$(Xml $output)\</OutDir><IntDir>$(Xml $directory)\obj\</IntDir><TargetName>AssetCooker</TargetName></PropertyGroup>
-<ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><PreprocessorDefinitions>NDEBUG;JETENGINE_RELEASE;JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$includePaths;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile><Link><SubSystem>Console</SubSystem><AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions></Link></ItemDefinitionGroup>
+<PropertyGroup><OutDir>$(Xml $output)\</OutDir><IntDir>$(Xml $directory)\obj\</IntDir><TargetName>$Target</TargetName></PropertyGroup>
+<ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><PreprocessorDefinitions>NDEBUG;JETENGINE_RELEASE;JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0;$defines;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$includePaths;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile><Link><SubSystem>Console</SubSystem><AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions></Link></ItemDefinitionGroup>
 <ItemGroup>$sourceItems</ItemGroup><Import Project="`$(VCTargetsPath)\Microsoft.Cpp.targets" /></Project>
 "@
 if(!(Test-Path $projectFile) -or [IO.File]::ReadAllText($projectFile) -cne $project){[IO.File]::WriteAllText($projectFile,$project)}

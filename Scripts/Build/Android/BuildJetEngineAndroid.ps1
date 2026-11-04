@@ -11,7 +11,7 @@ param(
     [string]$AdbPath,
     [switch]$SkipPrerequisites,
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'

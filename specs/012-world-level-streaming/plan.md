@@ -6,12 +6,13 @@
 **Input**: User explicitly requested speckit-specify and speckit-plan for feature 012,
 documentation only, preserving the agreed INI/TOML and additive-Level direction.
 
-**Status**: Implementation Phases 1 and 2 completed 2026-11-04 (T001–T026).
-Accepted authority, project prototypes, native/catalog/provider/pin/resource
-foundations and Windows/MuMu native matrices are recorded in
-[foundation-validation.md](foundation-validation.md). Streaming stories, shared
-schema/tool extraction and physical/GPU/surface acceptance remain T027 onward.
-Historical design records below describe their original review state.
+**Status**: Implementation Phases 1–3 complete (T001–T050), reconciled
+2026-11-05. [Foundation validation](foundation-validation.md) records authority,
+the two project proofs and common lifetime/resource primitives. [US1 evidence](evidence/us1-startup.md)
+records shared schema/tooling, charged codecs and deferred atomic saved startup
+in both consumers, with actual Windows/MuMu/native/header/package receipts.
+Additive/recovery/resource/preload stories and physical/GPU/fence/surface acceptance
+remain T051 onward. Historical design records below preserve their review state.
 
 **Task generation**: The subsequent explicitly requested speckit-tasks workflow
 produced [tasks.md](tasks.md): 113 tasks, all initially unchecked. Current execution

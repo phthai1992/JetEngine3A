@@ -1,0 +1,24 @@
+dependencies = []
+format = 'jetlevel'
+name = 'RoomA'
+version = 1
+
+[[objects]]
+dataVersion = 1
+id = '1cad96cb-7c95-42c1-889a-af1fa101c8ab'
+name = 'Starter'
+type = 'validation.saved_marker'
+updateEnabled = true
+visible = true
+
+    [objects.data]
+    code = 17
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 3.0 ]
+
+    [objects.visual]
+    material = '4f649258-f969-451e-96b9-e7b7f3100003'
+    mesh = '4f649258-f969-451e-96b9-e7b7f3100001'

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([ValidateSet('Windows','Android')][string]$Platform,[string]$Configuration,[Parameter(Mandatory=$true)][string]$OutputPath,
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox')
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))

@@ -2,18 +2,18 @@
 param(
     [ValidateSet('Debug','Release','Automation')][string]$Configuration = 'Debug',
     [string]$Destination,
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 $foundation = Join-Path $repoRoot 'Engine\Foundation\TheForge'
-$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+$profileSuffix=if($CompositionProfile -ne 'Legacy'){'/'+$CompositionProfile}else{''}
 if (-not $Destination) { $Destination = Join-Path $repoRoot "Binaries/Win64$profileSuffix/$Configuration" }
 $buildRoot=Join-Path $repoRoot "Build/Windows$profileSuffix"
 $Destination = [System.IO.Path]::GetFullPath($Destination)
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Destination $Destination -RepositoryRoot $repoRoot
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Destination $Destination -RepositoryRoot $repoRoot -CompositionProfile $CompositionProfile
 
 $files = @(
     @{ Source='Common_3\Graphics\ThirdParty\OpenSource\DirectXShaderCompiler\bin\x64\dxcompiler.dll'; Name='dxcompiler.dll'; Required=$true },
@@ -52,6 +52,8 @@ RD_DEBUG = Debug/
 [System.IO.File]::WriteAllText((Join-Path $Destination 'PathStatement.txt'), $pathStatement)
 
 foreach ($compiled in @(
+    (Join-Path $repoRoot "Intermediate/Win64$profileSuffix/$Configuration/JetEngineSandbox/CompiledShaders"),
+    (Join-Path $repoRoot "Intermediate/Win64$profileSuffix/$Configuration/JetEngineContentValidation/CompiledShaders"),
     (Join-Path $buildRoot "x64/$Configuration/JetEngineSandbox/CompiledShaders"),
     (Join-Path $buildRoot "x64/$Configuration/OS/CompiledShaders")
 )) {

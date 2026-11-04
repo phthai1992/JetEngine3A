@@ -4,7 +4,7 @@ param(
     [ValidateSet('Debug','Release','Automation','All')][string]$Configuration='Debug',
     [ValidateSet('Fixtures','Native','Device','P1','P2')][string]$Scope='Fixtures',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy',
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
     [string]$DeviceSerial,
     [ValidateRange(0,65535)][int]$AdbServerPort=0,
     [string]$MilestoneEvidencePath,
@@ -102,7 +102,7 @@ foreach($selectedPlatform in $platforms) {
                     $prototypeCook=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/prepare-world-level-prototypes.ps1'),'-OutputDirectory',(Join-Path $repoRoot 'DerivedData/WorldLevelPrototypes')) (Join-Path $runDirectory 'prototype-cook.log')
                     if($prototypeCook.ExitCode -ne 0){throw '[Validation.Prototype] project-owned host cook failed.'}
                     $fixtureDirectory=Join-Path $runDirectory 'cooked-fixtures'
-                    $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory,'-IncludeWorldLevelPrototypes') (Join-Path $runDirectory 'generate-cooked-fixtures.log')
+                    $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory,'-IncludeWorldLevelPrototypes','-IncludeLevelStartup','-StartupPlatform',$selectedPlatform) (Join-Path $runDirectory 'generate-cooked-fixtures.log')
                     if($fixtures.ExitCode -ne 0){throw '[Validation.Content] fixture generation failed.'}
                     if($selectedPlatform -eq 'Windows'){
                         $generate=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1'),'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'generate.log')
@@ -136,7 +136,7 @@ foreach($selectedPlatform in $platforms) {
                     $receiptDir=Split-Path -Parent $receiptPath
                     New-Item -ItemType Directory -Force $receiptDir|Out-Null
                     $receipt|ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 $receiptPath
-                    if($selectedPlatform -eq 'Windows' -and $CompositionProfile -eq 'PlayObjects'){
+                    if($selectedPlatform -eq 'Windows' -and $CompositionProfile -ne 'Legacy'){
                         # The Windows solution builds every production project,
                         # and CombinedTests executes both independent games.
                         # Bind each built application to its own selection and
@@ -176,6 +176,19 @@ foreach($selectedPlatform in $platforms) {
                 $report.Profile=@{Id='010-initial-20261031';Hash=(Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash}
                 if($selectedPlatform -eq 'Android'){
                     if(-not $DeviceSerial){throw '[Validation.Device] explicit authorized device serial required for Android execution.'}
+                    if($AdbServerPort -and $DeviceSerial -match '^127\.0\.0\.1:\d+$'){
+                        # A build/header pass can outlive an emulator transport.
+                        # Start the selected local server with redirected handles
+                        # so a spawned daemon cannot hold Run-Command's pipe open,
+                        # then reconnect only the explicitly selected local serial.
+                        $deviceSdk=if($env:ANDROID_SDK_ROOT){$env:ANDROID_SDK_ROOT}else{$env:ANDROID_HOME}
+                        $adb=Join-Path $deviceSdk 'platform-tools/adb.exe'
+                        $server=Start-Process -FilePath $adb -ArgumentList @('-P',[string]$AdbServerPort,'start-server') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $runDirectory 'adb-start.stdout.log') -RedirectStandardError (Join-Path $runDirectory 'adb-start.stderr.log')
+                        $null=$server.Handle;$server.WaitForExit();$server.Refresh()
+                        if($server.ExitCode -ne 0){throw '[Validation.Device] selected local ADB server failed to start.'}
+                        $connection=Run-Command $adb @('-P',[string]$AdbServerPort,'connect',$DeviceSerial) (Join-Path $runDirectory 'adb-connect.log')
+                        if($connection.ExitCode -ne 0){throw '[Validation.Device] selected local emulator reconnect failed.'}
+                    }
                     $deviceEnvironment=if($AdbServerPort){@{ADB_SERVER_SOCKET="tcp:localhost:$AdbServerPort"}}else{@{}}
                     $deviceRun=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/android-runtime-contracts.ps1'),'-DeviceSerial',$DeviceSerial,'-DeviceKind',$DeviceKind,'-Configuration',$config,'-CompositionProfile',$CompositionProfile,'-Project',$Project,'-OutputDirectory',$runDirectory) (Join-Path $runDirectory 'device.log') $deviceEnvironment
                     $deviceReport=Join-Path $runDirectory 'report.json'

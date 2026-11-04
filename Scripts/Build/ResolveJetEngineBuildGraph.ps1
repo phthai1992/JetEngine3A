@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][ValidateSet('Windows','Android')][string]$Platform,
     [string]$ManifestPath,
     [Alias('Project')][ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$')][string]$SelectedProject='Sandbox',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 # Pure metadata resolution: never discover or execute an Android/Windows tool.
@@ -235,11 +235,14 @@ $manifest.NativeSuites = $expectedSuites
 $manifest.NativeTools=@($projects|Where-Object {$_.ValidationRole -eq 'DeviceProbe'}|ForEach-Object Name)
 $manifest.CompositionProfile=$CompositionProfile
 $manifest.SelectedProjectName=$SelectedProject
-$profileSuffix=if($CompositionProfile -eq 'PlayObjects'){'/PlayObjects'}else{''}
+$profileSuffix=if($CompositionProfile -ne 'Legacy'){'/'+$CompositionProfile}else{''}
+$androidSuffix=if($CompositionProfile -eq 'LevelStreaming'){$profileSuffix+'/'+$SelectedProject}else{$profileSuffix}
+# Keep native object paths below the Windows/Ninja limit; binary/profile names stay explicit.
+$androidWorkSuffix=if($CompositionProfile -eq 'LevelStreaming'){'/LS/'+$(if($SelectedProject -eq 'Sandbox'){'S'}else{'C'})}else{$profileSuffix}
 $manifest.Paths=@{
     WindowsBuildRoot="Build/Windows$profileSuffix";WindowsBinaryRoot="Binaries/Win64$profileSuffix"
     WindowsIntermediateRoot="Intermediate/Win64$profileSuffix";WindowsCompositionRoot="Intermediate/Windows/ProjectSelection$profileSuffix"
-    AndroidIntermediateRoot="Intermediate/Android$profileSuffix"
+    AndroidIntermediateRoot="Intermediate/Android$androidWorkSuffix"
 }
 $manifest.InactiveSources = @($catalog.Targets | Where-Object { $Platform -notin $_.Platforms } | ForEach-Object {
     @($_.Common.Sources) + @($_.Platform.Values | ForEach-Object { @($_.Sources)+@($_.AddSources) })
@@ -251,9 +254,10 @@ $manifest.GraphProvenance = @{
     Platform=$Platform
     CompositionProfile=$CompositionProfile
 }
-if($CompositionProfile -eq 'PlayObjects'){
+if($CompositionProfile -ne 'Legacy'){
     foreach($name in @($projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
         $path=Join-Path $RepositoryRoot "Projects/$name/Project.psd1";$definition=Import-PowerShellDataFile $path
+        if($CompositionProfile -eq 'LevelStreaming'){if($definition.SchemaVersion -ne 2){throw '[Graph.Composition] schema 2 is required.'};$definition.ApplicationHeader=$definition.LevelStreamingApplicationHeader;$definition.ApplicationFactory=$definition.LevelStreamingApplicationFactory}
         if($definition.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or
             $definition.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
             -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($definition.PublicRoot)/$($definition.ApplicationHeader)"))){
@@ -265,25 +269,25 @@ if($CompositionProfile -eq 'PlayObjects'){
     function Convert-ManagedOutput($Value){
         if($Value -is [hashtable]){$result=@{};foreach($key in $Value.Keys){$result[$key]=Convert-ManagedOutput $Value[$key]};return $result}
         if($Value -is [array]){return ,@($Value|ForEach-Object {Convert-ManagedOutput $_})}
-        if($Value -is [string]){return $Value.Replace('Binaries/Android/arm64-v8a/','Binaries/Android/arm64-v8a/PlayObjects/').Replace('Intermediate/Android','Intermediate/Android/PlayObjects').Replace('Build/Android','Build/Android/PlayObjects')}
+        if($Value -is [string]){return $Value.Replace('Binaries/Android/arm64-v8a/',"Binaries/Android/arm64-v8a$androidSuffix/").Replace('Intermediate/Android',"Intermediate/Android$androidWorkSuffix").Replace('Build/Android',"Build/Android$androidWorkSuffix")}
         return $Value
     }
     if($Platform -eq 'Android'){$manifest.Outputs=Convert-ManagedOutput $manifest.Outputs}
     foreach($module in $manifest.Modules|Where-Object {$_.GeneratedRoots}){
         $module.GeneratedRoots=@($module.GeneratedRoots|ForEach-Object {
-            if($_ -match '^Intermediate/Android/ProjectSelection$'){$_ -replace 'Android/','Android/PlayObjects/'}
-            elseif($_ -match 'ProjectSelection$'){$_+'/PlayObjects'}else{$_}
+            if($_ -match '^Intermediate/Android/ProjectSelection$'){$_ -replace 'Android/',("Android"+$androidWorkSuffix+"/")}
+            elseif($_ -match 'ProjectSelection$'){$_+$profileSuffix}else{$_}
         })
     }
 }
 if($Platform -eq 'Android'){
     $descriptorPath=Join-Path $RepositoryRoot "Projects/$SelectedProject/Project.psd1"
     $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
-    if($descriptor.SchemaVersion -ne 1 -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
+    if($descriptor.SchemaVersion -notin @(1,2) -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
     $manifest.SelectedProject=$descriptor;$manifest.Target.Name=$descriptor.Target;$manifest.Identity.ApplicationId=$descriptor.ApplicationId
-    if($CompositionProfile -eq 'PlayObjects'){$manifest.Identity.ApplicationId+='.playobjects'}
+    if($CompositionProfile -ne 'Legacy'){$manifest.Identity.ApplicationId+='.'+$CompositionProfile.ToLowerInvariant()}
     $manifest.Outputs.ApkName=$descriptor.Target+'.apk'
-    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a$profileSuffix/$configuration/$($descriptor.Target).apk"}
+    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a$androidSuffix/$configuration/$($descriptor.Target).apk"}
     $manifest.GraphProvenance.Project=$SelectedProject;$manifest.GraphProvenance.ProjectHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
     if($SelectedProject -ne 'Sandbox' -and $manifest.Shaders.SourceRoot -match '^Projects/Sandbox/'){
         $manifest.Shaders.SourceRoot="Projects/$SelectedProject/Content/Shaders/Triangle"

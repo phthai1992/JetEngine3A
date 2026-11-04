@@ -1,6 +1,8 @@
 #pragma once
 #include "IGameInstanceSource.h"
 #include "AssetSessionService.h"
+#include "PlayTypeRegistry.h"
+#include "PlayLevel.h"
 namespace JetEngine::GameFramework {
 // Application-owned storage, borrowed by a fresh provider until its checked
 // close. All plan/config/scratch blocks and their overhead fit this reservation.
@@ -10,6 +12,12 @@ struct PlayContentAttempt {Asset::AssetId world{},level{};EngineRuntime::Content
 class IPlayLevelContentSession {
 public:
     virtual ~IPlayLevelContentSession()=default;
+    virtual Core::RuntimeResult Configure(PlayTypeRegistry&){return Core::RuntimeResult::Success();}
+    virtual Core::RuntimeResult PrepareStartup(Asset::AssetId,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Startup","No startup provider.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual std::string_view WorldName()const noexcept{return {};}
+    virtual EngineRuntime::InitialLevelSet InitialLevels()const noexcept{return {};}
+    virtual Core::RuntimeResult Populate(std::uint32_t,PlayLevel,PlayViewpoint&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Populate","No saved population.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual void ReleaseStartup()noexcept{}
     virtual Core::RuntimeResult Prepare(const PlayContentAttempt&,Asset::AssetAccess){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Prepare","No content preparation provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Cancel","No content attempt.",Core::RuntimeResultSeverity::Recoverable);}
     // Failed result and release safety are independent. False retains the
@@ -19,6 +27,7 @@ public:
 class IPlayLevelContentFactory {
 public:
     virtual ~IPlayLevelContentFactory()=default;
+    virtual std::size_t MetadataBytes()const noexcept{return 0;}
     // Transfer a fresh idle provider on success; no asynchronous work may begin
     // in this factory. Failed/null/throwing provisional outputs are destroyed.
     virtual Core::RuntimeResult CreateSession(PlayPlanStorage,Core::Owned<IPlayLevelContentSession>& out)=0;

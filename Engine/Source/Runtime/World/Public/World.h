@@ -158,6 +158,7 @@ private:
 
     Core::RuntimeResult CreateLevel(LevelDesc,LevelId&);
     Core::RuntimeResult PublishLevel(LevelId);
+    void DeferInitialPublication()noexcept{levels_[0].published=false;}
     Core::RuntimeResult BeginLevelClose(LevelId);
     Core::RuntimeResult ReleaseLevel(LevelId);
     Core::RuntimeResult SetLevelVisible(LevelId,bool);

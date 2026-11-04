@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Destination,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows')
+param([Parameter(Mandatory=$true)][string]$Destination,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',[string]$Project)
 $ErrorActionPreference='Stop'
 if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
 $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$Destination=[IO.Path]::GetFullPath($Destination)
@@ -12,6 +12,19 @@ $source=Join-Path $RepositoryRoot "Intermediate/ContentCooked/$Platform/$key"
 $mutex=[Threading.Mutex]::new($false,"Local\JetEngineCookedStage$key");$locked=$false
 try{
     $locked=$mutex.WaitOne([TimeSpan]::FromSeconds(30));if(-not $locked){throw 'Cooked fixture staging is busy.'}
+if($CompositionProfile -eq 'LevelStreaming'){
+    $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$worldRoots=@()
+    foreach($name in $selections){
+        $projectOutput=Join-Path $source $name
+        & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $projectOutput -CompositionProfile LevelStreaming -Project $name|Out-Null
+        $manifest=Get-Content -Raw (Join-Path $projectOutput 'manifest.json')|ConvertFrom-Json
+        foreach($asset in $manifest.Assets){$from=Join-Path $projectOutput $asset.Path;$to=Join-Path $Destination ('Cooked/'+$asset.Path);New-Item -ItemType Directory -Force (Split-Path -Parent $to)|Out-Null;Copy-Item -LiteralPath $from -Destination $to -Force}
+        $allAssets+=@($manifest.Assets);$allShaders+=@($manifest.Shaders);$worldRoots+=@($manifest.WorldRoots)
+    }
+    if($selections.Count -eq 1){$published=$manifest}else{$published=@{SchemaVersion=1;Profile="LevelStreaming-$Platform";WorldRoots=$worldRoots;Assets=$allAssets;Shaders=$allShaders}}
+    [IO.File]::WriteAllText((Join-Path $Destination 'Cooked/manifest.json'),($published|ConvertTo-Json -Depth 10))
+    return
+}
 & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $source|Out-Null
 foreach($project in @('Sandbox','ContentValidation')){
     $target=Join-Path $Destination "Cooked/$project"

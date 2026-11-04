@@ -16,6 +16,7 @@ enum class PlayRequestDisposition : std::uint8_t { Accepted, AlreadyEnding };
 
 enum class PlayLevelState : std::uint8_t {Unloaded,Loading,Loaded,Activating,Active,Unloading,Failed};
 struct PlayLevelRef final {std::uint64_t world=0,worldGeneration=0;std::uint32_t index=UINT32_MAX,generation=0;bool IsValid()const noexcept{return world&&worldGeneration&&index<16&&generation;}};
+struct PlayLevelInstanceInfo final {Asset::AssetId worldAsset{},levelAsset{};std::array<char,65> key{};PlayLevelRef instance{};};
 // Inert identity data. It neither resolves globally nor keeps a scope alive.
 class PlayObjectRef final {
 public:

@@ -143,13 +143,22 @@ public:
     IGameInstance(IGameInstance&&) = delete;
     IGameInstance& operator=(IGameInstance&&) = delete;
 
-    // Optional technical sequencing seats. Eager compatibility remains default;
-    // Runtime's deferred sequencer is a separate implementation increment.
+    // Optional owner-thread technical sequencing seats. Eager compatibility is
+    // the default. Deferred Initialize admits preparation, without a World;
+    // the owner calls these at WorldTransition and publishes after readiness.
     virtual WorldStartupPolicy StartupPolicy()const noexcept{return WorldStartupPolicy::Eager;}
     virtual SourceBootOptions StartupContent()const noexcept{return {};}
+    virtual InitialLevelSet InitialLevels()const noexcept{return {};}
     virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,Asset::AssetAccess,LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelPrepare","No Level preparation adapter.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,LevelOperationStatus&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Game.LevelStatus","No matching operation.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult OnLevelOpening(World::World&,World::LevelId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelOpening","No Level adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult OnInitialLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}
+    // Reserve every managed binding/scope before any initial constructor.
+    virtual Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&){return Core::RuntimeResult::Success();}
+    virtual Core::RuntimeResult OnInitialPopulationPrepared(World::World&){return Core::RuntimeResult::Success();}
+    // After all Start callbacks and the owner's placement settlement, still
+    // before atomic publication. Eager consumers keep their existing seat.
+    virtual Core::RuntimeResult OnInitialPopulationReady(World::World&){return Core::RuntimeResult::Success();}
     virtual GameCleanupResult OnLevelClosingChecked(World::World&,World::LevelId){return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelClosing","No Level cleanup adapter.",Core::RuntimeResultSeverity::Recoverable),false};}
 
     // Once, after required engine services are available and before any World

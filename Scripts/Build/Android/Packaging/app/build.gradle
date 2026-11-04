@@ -116,6 +116,6 @@ def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/StageAndroidRuntime.ps1",
-        '-RepositoryRoot', jetEngineRepository, '-CompositionProfile', jetEngineProfile, '-AssetsOnly'
+        '-RepositoryRoot', jetEngineRepository, '-CompositionProfile', jetEngineProfile, '-Project', jetEngineProject, '-AssetsOnly'
 }
 tasks.named('preBuild').configure { dependsOn jetEngineStageRuntime }

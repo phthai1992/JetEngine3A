@@ -93,7 +93,7 @@ bool Detail::PlayWorldState::ReserveCommand(std::uint32_t index)noexcept{
 }
 bool Detail::PlayWorldState::AcceptDestroy(PlayObject& object)noexcept{
     if(!arena_.OnOwnerThread())return false;
-    if(arena_.CheckCode(key_,Operation::Destroy)!=Core::RuntimeResultCode::Success||object.record_>=limits_.maxObjects)return false;
+    if(arena_.CheckCode(ObjectKey(object),Operation::Destroy)!=Core::RuntimeResultCode::Success||object.record_>=limits_.maxObjects)return false;
     auto& record=records_[object.record_];
     if(!record.occupied||record.object!=&object||record.id!=object.Id())return false;
     if(record.phase==RecordPhase::Ending)return true;
@@ -109,7 +109,7 @@ PlayRequestResult Detail::PlayWorldState::RequestDestroy(PlayObjectRef ref){
     return {Core::RuntimeResult::Success(),PlayRequestDisposition::Accepted};
 }
 PlayRequestResult Detail::PlayWorldState::RequestSelf(PlayObject& object){
-    auto code=arena_.CheckCode(key_,Operation::Destroy);if(code!=Core::RuntimeResultCode::Success)return {PlayAccessArena::Result(code)};
+    auto code=arena_.CheckCode(ObjectKey(object),Operation::Destroy);if(code!=Core::RuntimeResultCode::Success)return {PlayAccessArena::Result(code)};
     if(object.record_>=limits_.maxObjects)return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};
     auto& record=records_[object.record_];
     if(!record.occupied||record.object!=&object||record.id!=object.Id())return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};

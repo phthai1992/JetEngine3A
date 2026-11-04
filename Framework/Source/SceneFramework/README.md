@@ -1,6 +1,6 @@
 # SceneFramework
 
-- Status: accepted ADR-0025 boundary (2026-11-03); shared implementation pending two-project proof
+- Status: accepted ADR-0025 boundary (2026-11-03); initial saved-startup implementation; additive operations remain later work
 - Owns: scene composition and scene serialization policy — what a level contains and how it persists
 - Does not own: the transform hierarchy or render-scene extraction. Both belong to the World Runtime layer (`Engine/Source/Runtime/World`), per [09-runtime-layers.md](../../../Docs/Architecture/09-runtime-layers.md) and [ADR-0009](../../../Docs/Architecture/Decisions/0009-render-scene-boundary.md)
 - Allowed dependencies: public `GameFramework`, `Asset` and `Core` contracts; public lower-layer render values only when needed, never native GPU ownership
@@ -31,6 +31,21 @@ Legacy/PlayObjects keep eager startup. The new deferred initial transaction and
 selective close must follow the [runtime contract](../../../specs/012-world-level-streaming/contracts/runtime-integration.md),
 including retained unsafe cleanup and real lower-service retirement.
 
-No shared source or new public API is claimed by this synchronization. Both real
-project-owned saved-population prototypes (T007/T008) must pass T009 before shared
-SceneFramework/WorldLevelTool extraction. Phase 1 harness smoke proves setup only.
+Both project-owned prototypes passed T009 before this extraction. WorldValue borrows validated canonical bytes; PreparedLevel owns copied body/configuration in the charged source pool. Required plans validate every codec, direct dependency, viewpoint and aggregate object reservation before construction. Initial activation is persistent first and publication waits for every required Ready callback. Additive request arbitration, preload and selective resource retirement remain later tasks.
+
+
+## Module ownership
+
+SceneFramework owns immutable World/Level document semantics, explicit codecs and prepared configurations. The source owns its 4 MiB plan pool; a fresh uniquely owned provider borrows it per session. Native World lifetime and managed object dispatch remain lower/public contracts, not a second simulation.
+
+## Module contract
+
+[Host composition](Public/Host/LevelStreamingApplication.h) copies codec descriptors and borrows an immutable catalog that outlives the application source. [PlanDecodeContext](Public/PlanDecodeContext.h) reserves native configuration and scratch bytes including block/alignment overhead. All registered noexcept destructors run before any blocks return to the pool. Constructor calls borrow configs and copy their values; arena-backed storage must not escape.
+
+## Module errors
+
+Invalid schema, canonical values, type/version, exact direct dependencies or viewpoint fail before gameplay construction. CapacityExceeded rejects plan/native expansion without raising budgets. Required startup failure rolls back all cohorts and never publishes a partial World. Unsupported schema versions report explicit failure. Additive, preload and resource/device acceptance are separate increments.
+
+## Module compatibility
+
+[Accepted ADR-0025](../../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md) governs the schema and deferred transaction. Existing eager compositions, ClassInfo/ObjectId/EntityId, technical JETCOOK1 bytes and Forge containment remain compatible. The host parser stays outside this Runtime module.

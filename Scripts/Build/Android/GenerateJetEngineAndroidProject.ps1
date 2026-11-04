@@ -3,7 +3,7 @@ param(
     [switch]$SkipPrerequisites,
     [string]$RepositoryRoot,
     [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox',
-    [ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -472,6 +472,8 @@ else()
   message(FATAL_ERROR "JetEngine Android supports only Debug or the AGP Release native mapping; observed='`${CMAKE_BUILD_TYPE}'.")
 endif()
 
+# Hash deep source directories before Windows/Ninja object paths exceed MAX_PATH.
+set(CMAKE_OBJECT_PATH_MAX 250)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)

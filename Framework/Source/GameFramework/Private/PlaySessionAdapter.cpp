@@ -12,10 +12,10 @@ Core::RuntimeResult Bounded(const Core::RuntimeResult& value){
     return value?Core::RuntimeResult::Success():Core::RuntimeResult::Failure(value.Code(),value.Stage().substr(0,48),value.Message().substr(0,192),value.Severity());
 }
 }
-PlaySessionAdapter::PlaySessionAdapter(PlayAccessArena& arena,AccessKey key,Core::Owned<PlayGame> game,const PlayLimits& limits,Core::Owned<IPlayLevelContentSession> content)
-    :arena_(arena),sessionKey_(key),world_(arena,limits),game_(std::move(game)),content_(std::move(content)){
-    world_.adapter_=this;world_.metadataBytes_=RequestedBytes(limits);
-    game_->owner_=this;if(auto* slot=arena_.OwnedSlot(sessionKey_))slot->session=this;
+PlaySessionAdapter::PlaySessionAdapter(PlayAccessArena& arena,AccessKey key,Core::Owned<PlayGame> game,const PlayLimits& limits,Core::Owned<IPlayLevelContentSession> content,EngineRuntime::SourceBootOptions boot,std::size_t contentMetadata)
+    :arena_(arena),sessionKey_(key),world_(arena,limits),game_(std::move(game)),content_(std::move(content)),boot_(boot){
+    world_.adapter_=this;baseMetadata_=RequestedBytes(limits)+contentMetadata;world_.metadataBytes_=baseMetadata_;
+    world_.streaming_=bool(content_);game_->owner_=this;if(auto* slot=arena_.OwnedSlot(sessionKey_))slot->session=this;
 }
 PlaySessionAdapter::~PlaySessionAdapter(){
     if(world_.native_||providerCloseRetained_)std::terminate();
@@ -33,11 +33,11 @@ Core::RuntimeResult PlayWorldState::Bind(World::World& world,Asset::AssetAccess 
     if(!sessionSlot)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto result=arena_.Acquire(ScopeKind::World,sessionSlot->domain,world.Id().Value(),world.Generation(),key_);if(!result)return result;
     native_=&world;assets_=assets;boundary_=0;hookAttempts_={};ready_=false;closing_=false;closingHookAttempted_=false;tupleCount_=0;viewpoint_={};failure_={};cleanupFailure_={};
-    auto* slot=arena_.OwnedSlot(key_);slot->session=adapter_;slot->provider=this;slot->nativeWorld=&world;
+    auto* slot=arena_.OwnedSlot(key_);slot->session=adapter_;slot->provider=this;slot->nativeWorld=&world;levelKeys_={};
     return Core::RuntimeResult::Success();
 }
 void PlayWorldState::Unbind()noexcept{
-    arena_.Release(key_);key_={};native_=nullptr;assets_={};ready_=false;closing_=false;
+    arena_.Release(key_);levelKeys_={};key_={};native_=nullptr;assets_={};ready_=false;closing_=false;
 }
 PlayWorld PlayWorldState::IssuedView()const noexcept{
     PlayWorld result;if(!arena_.OnOwnerThread()||!native_)return result;
@@ -67,25 +67,72 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
     slot->domain=context.objectDomain;sessionKey_.domain=context.objectDomain;
     (void)world_.Initialize(context);entered_=true;
     auto result=Invoke(sessionKey_,Stage::Configure,[&]{
-        PlayTypeRegistry types;types.key_=sessionKey_;types.key_.epoch=slot->epoch;return game_->OnConfigure(types);
+        PlayTypeRegistry types;types.key_=sessionKey_;types.key_.epoch=slot->epoch;auto configured=game_->OnConfigure(types);if(configured&&content_)configured=content_->Configure(types);return configured;
     });
     if(!result){(void)OnShutdownChecked();return result;}
     return Core::RuntimeResult::Success();
 }
-World::WorldDesc PlaySessionAdapter::StartupWorld()const{World::WorldDesc result;result.name=game_->StartupLevel().name;return result;}
+World::WorldDesc PlaySessionAdapter::StartupWorld()const{World::WorldDesc result;if(content_)result.name=content_->WorldName();else result.name=game_->StartupLevel().name;return result;}
 Core::RuntimeResult PlaySessionAdapter::OnWorldOpening(World::World& world,const World::WorldDesc&){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if(fatalFailure_.present)return PlayDispatcher::FailureResult(fatalFailure_);
     DiscardLevel();committed_=false;
     auto result=world_.Bind(world,openingAssets_);if(!result)return result;
+    if(content_){levelInfo_={};setupEntered_={};levelReadyAttempted_={};levelCloseAttempted_={};startupViewpoint_={};return Core::RuntimeResult::Success();}
     result=Invoke(world_.key_,Stage::LevelSetup,[&]{return game_->OnLevelSetup(world_.IssuedView());});
     if(!result)return result;return PlayDispatcher::Prepare(world_,true);
 }
 Core::RuntimeResult PlaySessionAdapter::OnWorldReady(World::World&){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto result=PlayDispatcher::Start(world_,true);if(result){world_.ready_=true;if(auto* slot=arena_.OwnedSlot(world_.key_))slot->state=ScopeState::Open;}
-    if(result)PlayDispatcher::Census(world_,"Ready");
+    auto result=PlayDispatcher::Start(world_,true);if(result&&!content_){world_.ready_=true;if(auto* slot=arena_.OwnedSlot(world_.key_))slot->state=ScopeState::Open;}
+    if(result&&!content_)PlayDispatcher::Census(world_,"Ready");
     return result;
+}
+Core::RuntimeResult PlaySessionAdapter::AdvanceLevelPreparation(const EngineRuntime::LevelPreparationRequest& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    if(!content_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported);
+    return content_->PrepareStartup(request.world,access,status);
+}
+Core::RuntimeResult PlaySessionAdapter::OnInitialLevelGroups(World::World& native,const std::array<World::LevelId,16>& groups){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    if(!content_||&native!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    auto levels=content_->InitialLevels();if(levels.count>16)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    for(std::uint32_t slot=0;slot<levels.count;++slot)if(levels.levels[slot].required){
+        auto id=groups[slot];if(!native.IsLevelOpen(id)||levelInfo_[slot].instance.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+        auto result=world_.AddLevelScope(id);if(!result)return result;auto level=world_.LevelView(id);
+        levelInfo_[slot]={boot_.world,levels.levels[slot].asset,levels.levels[slot].key,level.Reference()};
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlaySessionAdapter::OnInitialLevelOpening(World::World& native,World::LevelId id,std::uint32_t slot){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    if(!content_||&native!=world_.native_||slot>=16||!levelInfo_[slot].instance.IsValid()||world_.NativeLevel(levelInfo_[slot].instance)!=id||setupEntered_[slot])return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    auto level=world_.LevelView(id);
+    return InvokeLevel(id,Stage::LevelSetup,[&]{
+        auto populated=content_->Populate(slot,level,startupViewpoint_);if(!populated)return populated;
+        setupEntered_[slot]=true;return game_->OnLevelInstanceSetup(level,levelInfo_[slot]);
+    });
+}
+Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationPrepared(World::World& native){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    if(&native!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    if(!content_)return Core::RuntimeResult::Success();
+    if(startupViewpoint_.object.IsValid()){auto selected=world_.SelectViewpoint(startupViewpoint_);if(!selected)return selected;}
+    return PlayDispatcher::Prepare(world_,true);
+}
+Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationReady(World::World& native){
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    if(!content_)return Core::RuntimeResult::Success();
+    if(&native!=world_.native_||world_.ready_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    auto levels=content_->InitialLevels();
+    for(std::uint32_t i=0;i<levels.count;++i)if(setupEntered_[i]){
+        if(levelReadyAttempted_[i])return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+        auto id=world_.NativeLevel(levelInfo_[i].instance);levelReadyAttempted_[i]=true;
+        auto result=InvokeLevel(id,Stage::Start,[&]{return game_->OnLevelInstanceReady(world_.LevelView(id),levelInfo_[i]);});if(!result)return result;
+    }
+    world_.ready_=true;if(auto* slot=arena_.OwnedSlot(world_.key_))slot->state=ScopeState::Open;
+    for(auto& key:world_.levelKeys_)if(auto* slot=arena_.OwnedSlot(key))slot->state=ScopeState::Open;
+    content_->ReleaseStartup();PlayDispatcher::Census(world_,"Ready");return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlaySessionAdapter::OnTick(const EngineRuntime::GameUpdateContext& context){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
@@ -117,9 +164,17 @@ EngineRuntime::GameCleanupResult PlaySessionAdapter::OnWorldClosingChecked(World
     // still borrows an object. Retain backing ownership and resume only after
     // that outer stack unwinds; no author closing attempt has happened yet.
     if(auto* slot=arena_.OwnedSlot(world_.key_);slot&&slot->active)return {Core::RuntimeResult::Success(),false};
+    if(content_){
+        auto levels=content_->InitialLevels();
+        for(std::uint32_t i=levels.count;i>0;--i){auto slot=i-1;if(!setupEntered_[slot]||levelCloseAttempted_[slot])continue;levelCloseAttempted_[slot]=true;
+            auto id=world_.NativeLevel(levelInfo_[slot].instance);
+            auto closing=InvokeLevel(id,Stage::GameClosing,[&]{return game_->OnLevelInstanceClosing(world_.LevelView(id),levelInfo_[slot],ending);},true);
+            PlayDispatcher::Remember(world_,closing,Hook::Closing);if(!closing&&manager)manager=closing;
+        }
+    }
     if(!world_.closingHookAttempted_){world_.closingHookAttempted_=true;manager=Invoke(world_.key_,Stage::GameClosing,[&]{return game_->OnLevelClosing(ending);},true);}
     PlayDispatcher::Remember(world_,manager,Hook::Closing);
-    auto result=PlayDispatcher::Close(world_,access,ending);if(!manager&&result.result)result.result=Bounded(manager);return result;
+    auto result=PlayDispatcher::Close(world_,access,ending);if(result.releaseReady&&content_)content_->ReleaseStartup();if(!manager&&result.result)result.result=Bounded(manager);return result;
 }
 EngineRuntime::GameCleanupResult PlaySessionAdapter::OnShutdownChecked(){
     if(!arena_.OnOwnerThread())return {PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation),false};
@@ -149,11 +204,12 @@ Core::RuntimeResult PlaySessionAdapter::FailStep(const Core::RuntimeResult& fail
     return failure; // original manager/dispatch error remains primary
 }
 Core::RuntimeResult PlaySessionAdapter::RequestLevel(PlayLevelDesc level){
+    if(content_)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.RequestLevel","Use explicit World/Level content operations.",Core::RuntimeResultSeverity::Recoverable);
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation,"Play.RequestLevel");
     auto key=world_.native_?world_.key_:sessionKey_;
     auto code=arena_.CheckCode(key,Operation::RequestLevel);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code,"Play.RequestLevel");
     if(level.name.empty())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.RequestLevel");
-    const auto base=RequestedBytes(arena_.Limits()),limit=arena_.Limits().metadataBytes;
+    const auto base=baseMetadata_,limit=arena_.Limits().metadataBytes;
     // Adopt the value's bounded retained capacity. The accounting is
     // conservative for an inline small string and includes its terminator.
     if(base>limit||level.name.capacity()>=limit-base)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.RequestLevel");
@@ -163,7 +219,7 @@ Core::RuntimeResult PlaySessionAdapter::RequestLevel(PlayLevelDesc level){
     return Core::RuntimeResult::Success();
 }
 void PlaySessionAdapter::DiscardLevel()noexcept{
-    pendingLevel_.reset();levelOriginWorld_=0;levelOriginGeneration_=0;world_.metadataBytes_=RequestedBytes(arena_.Limits());
+    pendingLevel_.reset();levelOriginWorld_=0;levelOriginGeneration_=0;world_.metadataBytes_=baseMetadata_;
 }
 Core::RuntimeResult PlaySessionAdapter::FlushLevel(){
     if(!pendingLevel_)return Core::RuntimeResult::Success();

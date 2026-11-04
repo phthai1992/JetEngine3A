@@ -55,6 +55,9 @@ public:
     PlayWorld ActorView(const PlayObject&)const noexcept;
     PlayLevel ActorLevel(const PlayObject&)const noexcept;
     PlayLevel RootLevel(const AccessKey&)const noexcept;
+    PlayLevel LevelView(World::LevelId)const noexcept;
+    Core::RuntimeResult AddLevelScope(World::LevelId);
+    AccessKey ObjectKey(const PlayObject&)const noexcept;
     bool Belongs(PlayObjectRef,PlayLevelRef)const noexcept;
     World::LevelId NativeLevel(PlayLevelRef)const noexcept;
 
@@ -105,5 +108,7 @@ private:
     FailureSummary failure_{};
     FailureSummary cleanupFailure_{};
     bool ready_=false,closing_=false,closingHookAttempted_=false;
+    bool streaming_=false;
+    std::array<AccessKey,16> levelKeys_{};
 };
 }

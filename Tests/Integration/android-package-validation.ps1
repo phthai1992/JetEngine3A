@@ -8,7 +8,7 @@ param(
     [string]$Configuration = 'Debug',
     [switch]$RunSelfTests
     ,[ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
-    ,[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy'
+    ,[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -226,11 +226,14 @@ function Assert-CookedFixtures([string]$Path) {
         $manifestText=Read-ApkTextEntry $Path 'assets/Cooked/manifest.json'
         Assert-True ([bool]$manifestText) 'Cooked fixture manifest is missing.'
         $manifest=$manifestText|ConvertFrom-Json
-        Assert-True ($manifest.Profile -ceq 'cooker-v1-Android' -or ($RunSelfTests -and $manifest.Profile -ceq 'fixture-portable-v1')) 'Cooked content has the wrong target-platform profile.'
-        Assert-True ($manifest.SchemaVersion -eq 1 -and @($manifest.Assets).Count -eq 6) 'Expected six version1 cooked fixture records.'
+
+        $streaming=$manifest.Profile -ceq 'LevelStreaming-Android'
+        Assert-True (($CompositionProfile -eq 'LevelStreaming' -and $streaming) -or ($CompositionProfile -ne 'LevelStreaming' -and $manifest.Profile -ceq 'cooker-v1-Android') -or ($RunSelfTests -and $manifest.Profile -ceq 'fixture-portable-v1')) 'Cooked content has the wrong target-platform profile.'
+        Assert-True ($manifest.SchemaVersion -eq 1 -and $(if($streaming){@($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64 -and @($manifest.Shaders).Count -le 2}else{@($manifest.Assets).Count -eq 6})) 'Invalid cooked catalog count/schema.'
         $methods=Get-ApkCompressionMethods $Path;$ids=@{};$names=@{}
         foreach($asset in $manifest.Assets){
-            Assert-True ($asset.Path -cmatch '^(Sandbox|ContentValidation)/(mesh|texture|material)\.jec$') 'Cooked package path is invalid.'
+            if($streaming){$technical='^'+[regex]::Escape($Project)+'/[a-z][a-z0-9_]{0,63}/(mesh|texture|material)\.jec$';$definition='^Definitions/'+[regex]::Escape($asset.Id)+'\.jec$';Assert-True (($asset.Kind -in @(1,2,3) -and $asset.Path -cmatch $technical) -or ($asset.Kind -in @(4,5) -and $asset.Path -cmatch $definition)) 'Invalid LevelStreaming catalog kind/path.'}
+            else{Assert-True ($asset.Path -cmatch '^(Sandbox|ContentValidation)/(mesh|texture|material)\.jec$') 'Cooked package path is invalid.'}
             Assert-True (-not $ids.ContainsKey($asset.Id) -and -not $names.ContainsKey($asset.Path)) 'Duplicate cooked identity/path.'
             $ids[$asset.Id]=$true;$names[$asset.Path]=$true
             $name='assets/Cooked/'+$asset.Path;$entry=$archive.GetEntry($name)
@@ -238,11 +241,19 @@ function Assert-CookedFixtures([string]$Path) {
             Assert-True ($methods[$name] -eq 0) "Cooked range-readable payload must be stored: $name"
             $memory=[IO.MemoryStream]::new();$input=$entry.Open()
             try {$input.CopyTo($memory);$bytes=$memory.ToArray()} finally {$input.Dispose();$memory.Dispose()}
-            Assert-True ([Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK1' -and [BitConverter]::ToUInt32($bytes,8) -eq 1) "Invalid cooked schema: $name"
+            if($asset.Kind -in @(4,5)){Assert-True ($bytes.Length -le 1MB -and [Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK2' -and [BitConverter]::ToUInt32($bytes,8) -eq 2) "Invalid definition schema/size: $name"}
+            else{Assert-True ([Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK1' -and [BitConverter]::ToUInt32($bytes,8) -eq 1) "Invalid cooked schema: $name"}
+            $headerId=([BitConverter]::ToString($bytes,16,16)).Replace('-','').ToLowerInvariant();$headerKey=([BitConverter]::ToString($bytes,32,32)).Replace('-','').ToLowerInvariant()
+            Assert-True ($headerId -ceq $asset.Id.Replace('-','') -and $headerKey -ceq $asset.Key -and [BitConverter]::ToUInt64($bytes,64) -eq $bytes.Length) "Invalid cooked identity/key/length: $name"
             Assert-True ([BitConverter]::ToUInt32($bytes,84) -eq $asset.Kind) "Invalid cooked kind: $name"
             $sha=[Security.Cryptography.SHA256]::Create()
             try {$digest=([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
             Assert-True ($digest -ceq $asset.Digest) "Cooked integrity mismatch: $name"
+        }
+        if($streaming){
+            foreach($asset in $manifest.Assets){foreach($dependency in $asset.Dependencies){Assert-True ($ids.ContainsKey($dependency)) "Missing declared package dependency: $dependency"}}
+            Assert-True (@($manifest.WorldRoots).Count -gt 0 -and $manifest.StartupWorld -cin $manifest.WorldRoots) 'Missing packaged startup World/root closure.'
+            foreach($root in $manifest.WorldRoots){Assert-True (@($manifest.Assets|Where-Object {$_.Id -ceq $root -and $_.Kind -eq 4}).Count -eq 1) 'World root is not a unique WorldDocument.'}
         }
     } finally {$archive.Dispose()}
 }
@@ -277,7 +288,7 @@ function Assert-AndroidPackage {
     }
 
     $projectDescriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$Project/Project.psd1")
-    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($CompositionProfile -eq 'PlayObjects'){'.playobjects'}else{''})+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
+    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($CompositionProfile -ne 'Legacy'){'.'+$CompositionProfile.ToLowerInvariant()}else{''})+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
     Assert-True ($Badging -match ("package:\s+name='" +
         [regex]::Escape($expectedApplicationId) + "'")) `
         "application id for $BuildConfiguration must be $expectedApplicationId."

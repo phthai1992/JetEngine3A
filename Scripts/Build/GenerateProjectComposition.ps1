@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects')][string]$CompositionProfile='Legacy')
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy')
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
 if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
@@ -7,7 +7,8 @@ if($Project -notmatch '^[A-Za-z][A-Za-z0-9_]*$'){throw 'Invalid project identifi
 $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(-not $OutputDirectory.StartsWith((Join-Path $RepositoryRoot 'Intermediate')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Composition output must be under Intermediate.'}
 $descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
-if($descriptor.SchemaVersion -ne 1 -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
+if($descriptor.SchemaVersion -notin @(1,2) -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
+if($CompositionProfile -eq 'LevelStreaming'){return & (Join-Path $PSScriptRoot 'GenerateLevelStreamingComposition.ps1') -Project $Project -OutputDirectory $OutputDirectory -RepositoryRoot $RepositoryRoot -Platform $Platform}
 $selectedHeader=$descriptor.Header;$gameBody='return '+$descriptor.Factory+'();';$applicationBody='return nullptr;'
 if($CompositionProfile -eq 'PlayObjects'){
     if($descriptor.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
@@ -40,6 +41,9 @@ namespace JetEngine::Launcher::Private {
 inline EngineRuntime::GameInstancePtr CreateSelectedProjectGame(){$gameBody}
 using SelectedApplicationFactory = Core::RuntimeResult (*)(Core::Owned<EngineRuntime::IGameInstanceSource>&);
 inline SelectedApplicationFactory SelectedProjectApplicationFactory(){$applicationBody}
+using SelectedBootApplicationFactory=Core::RuntimeResult(*)(const EngineRuntime::SourceBootOptions&,Core::Owned<EngineRuntime::IGameInstanceSource>&);
+inline SelectedBootApplicationFactory SelectedProjectBootApplicationFactory(){return nullptr;}
+inline EngineRuntime::SourceBootOptions SelectedProjectBootOptions(){return {};}
 inline const char* SelectedCompositionProfile(){return "$CompositionProfile";}
 inline const Asset::ProjectContentDesc& SelectedProjectContent(){
     static const Asset::ProjectContentDesc value=[] {

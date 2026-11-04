@@ -1,0 +1,29 @@
+#include "ContentValidationLevelStreamingApplication.h"
+#include "Host/LevelStreamingApplication.h"
+namespace JetEngine::ContentValidation {
+namespace {
+struct MarkerConfig {std::int64_t code=0;};
+class SavedMarker final:public GameFramework::PlayObject {
+    JET_OBJECT_BODY(SavedMarker,GameFramework::PlayObject)
+public:explicit SavedMarker(const MarkerConfig& config):code_(config.code){}
+private:
+    Core::RuntimeResult OnPrepare()override{return GetTransform(initial_);}
+    Core::RuntimeResult OnUpdate(float)override{++updates_;checksum_^=static_cast<std::uint64_t>(code_);return Core::RuntimeResult::Success();}
+    std::int64_t code_=0;std::uint32_t updates_=0;std::uint64_t checksum_=0;Math::Transform initial_=Math::Transform::identity();
+};
+JET_OBJECT_IMPL_NO_FACTORY(SavedMarker,GameFramework::PlayObject)
+Core::RuntimeResult DecodeMarker(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){std::int64_t code=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("code").Integer(code)||code<0||code>100)return SceneFramework::DocumentError("validation.saved_marker code");MarkerConfig* config=nullptr;auto r=context.Create(config,MarkerConfig{code});if(r)out=config;return r;}
+Core::RuntimeResult Dependencies(SceneFramework::WorldValue,const void*,SceneFramework::CodecDependencies& out){out={};return Core::RuntimeResult::Success();}
+GameFramework::PlayCreateResult Construct(GameFramework::PlayLevel level,const GameFramework::PlaySpawnDesc& spawn,const void* config){return level.Create<SavedMarker>(spawn,*static_cast<const MarkerConfig*>(config));}
+class SavedGame final:public GameFramework::PlayGame {
+    Core::RuntimeResult OnLevelInstanceSetup(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo& info)override{if(!level.IsOpen())return SceneFramework::DocumentError("ContentValidation initial Level scope");return RecordDiagnostic("ContentValidation.Saved.Setup",info.key.data());}
+    Core::RuntimeResult OnLevelInstanceReady(GameFramework::PlayLevel,const GameFramework::PlayLevelInstanceInfo& info)override{return RecordDiagnostic("ContentValidation.Saved.Ready",info.key.data());}
+};
+Core::Owned<GameFramework::PlayGame> Game(){return std::make_unique<SavedGame>();}
+}
+Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
+    SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
+    return SceneFramework::CreateLevelStreamingApplication(Game,{},*boot.catalog,boot,&codec,1,out);
+}
+}

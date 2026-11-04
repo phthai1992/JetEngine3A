@@ -69,6 +69,12 @@ public:
     ~StageOverride(){if(slot_){if(visitor_)--slot_->visitorDepth;slot_->stage=previous_;}}
 private:ScopeSlot* slot_;Stage previous_=Stage::Idle;bool visitor_=false;
 };
+class LevelCeiling final {
+public:
+    LevelCeiling(PlayAccessArena& arena,const AccessKey& parent,const AccessKey& level,bool enabled):slot_(enabled?arena.OwnedSlot(parent):nullptr){if(slot_){previous_=slot_->ceilingSlot;slot_->ceilingSlot=level.slot;}}
+    ~LevelCeiling(){if(slot_)slot_->ceilingSlot=previous_;}
+private:ScopeSlot* slot_=nullptr;std::uint32_t previous_=UINT32_MAX;
+};
 class PlayApplication final : public EngineRuntime::IGameInstanceSource {
 public:
     PlayApplication(PlayGameFactory factory,const PlayLimits& limits):arena_(limits),factory_(factory){}
