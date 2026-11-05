@@ -28,14 +28,17 @@ public:
 
     // Appends without a population cap. Allocation failure is counted and
     // rejects the whole frame at the runtime boundary, never partial drawing.
-    bool AddItem(std::uint64_t objectId, const Math::Mat4& world,RenderContent content={});
+    bool AddItem(std::uint64_t objectId, const Math::Mat4& world,RenderContent content={},Asset::AssetScope scope={});
 
+    void SetContentScopes(const std::array<Asset::AssetScope,16>& scopes)noexcept{scopes_=scopes;}
+    bool AddScopedItem(std::uint32_t scopeIndex,std::uint64_t objectId,const Math::Mat4& world,RenderContent content){if(scopeIndex>=scopes_.size()){++droppedCount_;return false;}return AddItem(objectId,world,content,scopes_[scopeIndex]);}
     [[nodiscard]] std::size_t ItemCount() const noexcept;
     [[nodiscard]] std::size_t DroppedCount() const noexcept;
 
 private:
     RenderScene& target_;
     std::size_t droppedCount_ = 0;
+    std::array<Asset::AssetScope,16> scopes_{};
 };
 
 } // namespace JetEngine::RenderCore

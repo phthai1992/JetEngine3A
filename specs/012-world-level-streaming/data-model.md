@@ -1,6 +1,6 @@
 # Data Model: Authored Worlds and Additive Levels
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; feature closed 2026-11-05 in the owner-approved Windows/MuMu scope
 - Owner: World/EngineRuntime and GameFramework/SceneFramework/Asset owners
 - Related: [spec](spec.md), [research](research.md), [runtime contract](contracts/runtime-integration.md)
 

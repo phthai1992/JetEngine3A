@@ -35,7 +35,7 @@ $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
-    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges', 'valid-cooked-byte-source')) {
+    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges', 'valid-cooked-byte-source', 'valid-level-values')) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
@@ -51,7 +51,9 @@ if ($RunFixtureTests) {
         'invalid-object-runtime-foundation-math',
         'invalid-object-runtime-shared-ownership',
         'invalid-cooked-write', 'invalid-cooked-role', 'invalid-asset-filesystem',
-        'invalid-framework-filesystem', 'invalid-project-filesystem', 'invalid-public-stream'
+        'invalid-framework-filesystem', 'invalid-project-filesystem', 'invalid-public-stream',
+        'invalid-render-level-symbol', 'invalid-render-level-include', 'invalid-gameplay-native',
+        'invalid-gameplay-parser', 'invalid-public-native-include'
     )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -129,6 +131,22 @@ foreach ($file in $files) {
         }
     }
     $isPublic = $path -match '[\\/]Public[\\/]' -or $path -match '[\\/](Framework|Projects)[\\/].*\.(h|hpp)$'
+    # ADR-0025: native groups stay in L5/L4/private adapters. L3 packets carry
+    # lower-owned scope/pin values, and ordinary L6 headers carry checked values.
+    $ordinaryGameplay = $path -match '[\\/]Framework[\\/]Source[\\/](?:GameFramework|SceneFramework)[\\/]Public[\\/]' -and
+        $path -notmatch '[\\/]Public[\\/]Host[\\/]'
+    $lowerService = $path -match '[\\/]Engine[\\/]Source[\\/]Runtime[\\/](?:Asset|GraphicsRHI|ForgeBackend|RenderCore|Renderer)[\\/](?:Public|Private)[\\/]'
+    if (($ordinaryGameplay -or $lowerService) -and
+        ($codeOnly -match '\b(?:LevelId|LevelDesc)\b' -or
+         $codeOnly -match '#\s*include\s*[<"][^>"\r\n]*(?:LevelId|LevelDesc)\.h[>"]')) {
+        $violations.Add("Native Level handle leaked into a lower service or ordinary gameplay header: $path")
+    }
+    if ($ordinaryGameplay -and $codeOnly -match '\btoml\s*::|#\s*include\s*[<"][^>"\r\n]*toml') {
+        $violations.Add("Host parser leaked into an ordinary gameplay header: $path")
+    }
+    if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|jni\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
+        $violations.Add("Native SDK include leaked into a public header: $path")
+    }
     if ($isPublic -and $codeOnly -match $publicForbiddenSymbol) {
         $violations.Add("Foundation/native symbol leaked into a public header: $path ($($Matches[0]))")
     }

@@ -5,6 +5,7 @@
 #include "InputSnapshot.h"
 #include "IGameInstanceSource.h"
 #include <array>
+#include <exception>
 #include <thread>
 
 namespace JetEngine::GameFramework::Detail {
@@ -31,6 +32,7 @@ class PlayAccessArena final {
 public:
     explicit PlayAccessArena(const PlayLimits& limits):owner_(std::this_thread::get_id()),limits_(limits){}
     bool OnOwnerThread()const noexcept{return owner_==std::this_thread::get_id();}
+    bool HasSessions()const noexcept{if(!OnOwnerThread())return true;for(const auto& slot:slots_)if(slot.kind==ScopeKind::Session)return true;return false;}
     const PlayLimits& Limits()const noexcept{return limits_;}
     Core::RuntimeResult Acquire(ScopeKind,std::uint64_t domain,std::uint64_t world,
         std::uint64_t generation,AccessKey& out);
@@ -77,6 +79,7 @@ private:ScopeSlot* slot_=nullptr;std::uint32_t previous_=UINT32_MAX;
 };
 class PlayApplication final : public EngineRuntime::IGameInstanceSource {
 public:
+    ~PlayApplication()override{if(providerLeased_||arena_.HasSessions())std::terminate();}
     PlayApplication(PlayGameFactory factory,const PlayLimits& limits):arena_(limits),factory_(factory){}
     PlayApplication(PlayGameFactory factory,const PlayLimits& limits,Core::Owned<IPlayLevelContentFactory> content,EngineRuntime::SourceBootOptions boot)
         :arena_(limits),factory_(factory),contentFactory_(std::move(content)),boot_(boot),planPool_(new std::uint8_t[4*1024*1024]){}

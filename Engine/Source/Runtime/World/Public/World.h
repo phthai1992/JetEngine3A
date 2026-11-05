@@ -72,6 +72,8 @@ public:
     // rule its first enforcement point.
     [[nodiscard]] EntityId CreateEntity();
     [[nodiscard]] EntityId CreateEntity(LevelId);
+    // Owner-thread intent. Applied by WorldTransition after author calls unwind.
+    Core::RuntimeResult QueueLevelVisible(LevelId,bool);
     LevelId PersistentLevel()const noexcept{return {id_,generation_,0,1};}
     LevelId EntityLevel(EntityId)const noexcept;
     bool IsLevelAlive(LevelId)const noexcept;
@@ -161,8 +163,8 @@ private:
     void DeferInitialPublication()noexcept{levels_[0].published=false;}
     Core::RuntimeResult BeginLevelClose(LevelId);
     Core::RuntimeResult ReleaseLevel(LevelId);
-    Core::RuntimeResult SetLevelVisible(LevelId,bool);
-    struct LevelSlot {std::uint32_t generation=1;bool active=false,closing=false,published=false,visible=true,retired=false;};
+    void CommitLevelVisibility()noexcept;
+    struct LevelSlot {std::uint32_t generation=1;bool active=false,closing=false,published=false,visible=true,retired=false,visibilityPending=false,desiredVisible=true;};
     const LevelSlot* FindLevel(LevelId)const noexcept;
     std::array<LevelSlot,16> levels_{};
     [[nodiscard]] Core::RuntimeResult BeginPlay();

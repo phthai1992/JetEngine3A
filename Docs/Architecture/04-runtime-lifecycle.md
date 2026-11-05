@@ -4,7 +4,7 @@
 
 - Maturity: implemented and validation-backed
 - Scope: `EngineRuntime`, `World`, `GameFramework`, and `Projects`
-- Last reviewed: 2026-08-22
+- Last reviewed: 2026-11-05
 - Related: [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md), [ADR-0009](Decisions/0009-render-scene-boundary.md), [08-core-lifecycle-design.md](08-core-lifecycle-design.md)
 
 `JetEngineApp` owns the application run and one current `EngineRuntime`. The
@@ -16,7 +16,7 @@ contract and compiles the thread-id tracking out.
 
 ## Lifetime tiers
 
-### LevelStreaming lifecycle (ADR-0025; initial startup implemented)
+### LevelStreaming lifecycle (ADR-0025; implemented)
 
 [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), accepted
 2026-11-03, adds Level instances inside the one World. The eager Legacy/PlayObjects
@@ -31,13 +31,12 @@ all native groups and managed Level scopes before the first constructor, then
 persistent/declaration cohorts, Prepare, native BeginPlay once, Start/settle,
 candidate Ready notifications, then publish all required populations together.
 Safe Preparing/Failed continues session-only OnFrame and host startup observation.
-The gameplay request/status/OpenWorld recovery facade belongs to the later recovery
-increment. Unsafe retained cleanup suppresses ordinary frames. Source/config/codec
+The gameplay request/status/OpenWorld recovery facade is session-scoped and works
+without a published World. Unsafe retained cleanup suppresses ordinary frames. Source/config/codec
 preflight never constructs gameplay objects; required activation failure rolls back
 all initial populations, preserving every Stop before any Release.
 
-The remaining accepted target (later implementation phases) is: later activation
-prepares while survivors play, activates one bounded cohort and
+Later activation prepares while survivors play, activates one bounded cohort and
 publishes its Level atomically without another World BeginPlay. Per-slot desired
 revisions/tokens reconcile round-robin; a failed revision never retries implicitly.
 Candidate-origin requests wait for a later transition after successful commit.
@@ -55,6 +54,15 @@ provider slots before generation reuse; supported copied-view use ends at root
 destruction. Surface recreation preserves logical Level/object identity.
 No source parser, extra host loop, new worker authority or incremental constructor
 protocol is added. See the [complete sequencing contract](../../specs/012-world-level-streaming/contracts/runtime-integration.md).
+
+Preload retains a validated Loaded plan without native groups or gameplay hooks.
+It never downgrades Active/pending Active, and rejects pending unload. Cancellation
+remains charged until acknowledgement, even if a newer Active target is accepted.
+Queued Level visibility commits at WorldTransition and only gates extraction;
+object visibility, update permission and viewpoint selection remain independent.
+Four retained owners and the source's 4 MiB reservation are aggregate limits.
+Windows/MuMu evidence is distinct from physical-device/OS-window-loss acceptance;
+see [feature validation](../../specs/012-world-level-streaming/contracts/validation-contract.md).
 
 ```mermaid
 flowchart TD
@@ -76,7 +84,8 @@ flowchart TD
 The rule this document exists to state precisely:
 
 > **`IGameInstance` survives the destruction of a `World`.** Any state that
-> must outlive a level belongs to the game instance, never to the `World`.
+> must outlive a whole World belongs to the game instance. A persistent Level
+> survives additive Level changes, but closes with its owning World.
 
 `World` (`Engine/Source/Runtime/World`) is an Engine module, not a Framework
 one -- moved there by [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md)
@@ -147,7 +156,8 @@ Three independent monotonic counters, each answering one question:
 | Generation | Advances when | Answers |
 |---|---|---|
 | `SessionGeneration` | a new `EngineRuntime` is initialized | "is this the same engine session?" |
-| `WorldGeneration` | a World is successfully opened | "is this the same level instance?" |
+| `WorldGeneration` | a World is successfully opened | "is this the same World instance?" |
+| Level slot generation | a new native Level instance is admitted | "is this the same Level population?" |
 | `SurfaceGeneration` | a surface is successfully loaded | "are these GPU resources still valid?" |
 
 ## Build-profile instrumentation
@@ -191,7 +201,7 @@ Every operation is validated against one data table
 
 | Operation | Required `SessionState` | Required `SurfaceState` | Result |
 |---|---|---|---|
-| `Initialize` | `Constructed` | any | → `Initialized`; opens the startup world |
+| `Initialize` | `Constructed` | any | eager: opens the startup World; deferred: admits startup preparation |
 | `RequestOpenWorld` | `Initialized`, `Running` | any | queued; applied in the next `WorldTransition` phase |
 | `LoadRenderSurface` | `Initialized`, `Running` | `None`, `Bound` | → `SurfaceState::Loaded` |
 | `Tick` | `Running` | any | gameplay advances |
@@ -296,11 +306,11 @@ around each step (`EngineRuntime/Public/FramePhase.h`):
 |---|---|---|
 | `BeginFrame` | advance clock, apply dilation/pause | no gameplay state changes |
 | `Input` | **copy** the host-supplied `InputSnapshot` into session-owned storage, before any game update of this frame | every reader in the frame sees the session's copy, not the caller's argument, so input cannot change underneath the frame |
-| `WorldTransition` | apply a pending `RequestOpenWorld`, if any | the only phase where a World is created or destroyed |
+| `WorldTransition` | advance World/Level preparation and queued intent; commit publication, close and visibility | no mid-callback graph mutation |
 | `Tick` | `World::Tick`, then `IGameInstance::OnTick` | World-owned object destruction is only ever queued here, never applied |
 | `DeferredRelease` | flush the World's pending-release queue, then settle transforms with `World::UpdateTransforms()` | the only phase where a World-owned object is actually released; the World is fully settled when it ends |
 | `Extract` | build the render snapshot: the game reports its viewpoint, `EngineRuntime` resolves it into view and projection matrices, then `World::ExtractRenderScene` appends one item per drawable entity into the engine-owned buffer | read-only over world state |
-| `Render` | `Renderer` records commands from the snapshot; drives the sample's temporary built-in triangle today | no world access at all |
+| `Render` | `Renderer` records declared pipelines/geometry from the leased snapshot | no World/Level handle or gameplay access |
 | `Present` | acquire, submit | may skip without affecting gameplay's own tick count |
 | `EndFrame` | diagnostics, statistics | no state changes |
 
@@ -382,7 +392,8 @@ next `WorldTransition` phase applies, so a world can be requested from inside
 gameplay code without destroying the object graph currently being iterated. A
 second request recorded before the pending one is applied replaces it.
 
-`WorldContext::ApplyPendingTransition` performs all six steps within one call:
+The legacy eager sequence below is distinct from deferred destination preflight
+and checked cleanup described above; it is not a substitute for that protocol:
 
 1. If a world is playing: `World::EndPlay()`.
 2. `IGameInstance::OnWorldClosing(world)`.

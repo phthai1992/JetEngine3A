@@ -1,6 +1,6 @@
 # Contract: World/Level Source, Startup and Authoring Tools
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; actual acceptance/limits in ../evidence/traceability.md
 - Owner: SceneFramework/Framework WorldLevelTool and project/build owners
 - Related: [spec](../spec.md), [data model](../data-model.md), [cooked content](cooked-content.md)
 
@@ -232,10 +232,11 @@ object or retain its views. The plan runs its config destructors before releasin
 blocks after construction/rollback. Object-owned nested allocations remain the
 separately reported game allocation category, not a hidden extension of this pool.
 
-## A7 - Planned host CLI
+## A7 - Implemented host CLI
 
-WorldLevelTool is a new Framework-owned host target, not an existing executable.
-Commands below define the future public interface; none are run by this doc update.
+WorldLevelTool is the Framework-owned host target built by
+Scripts/Build/BuildWorldLevelTool.ps1. Commands below are implemented; source/cook
+and real-codec evidence is indexed in the feature's Phase 8 traceability.
 
 | Command | Inputs and result |
 |---|---|

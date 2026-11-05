@@ -7,7 +7,22 @@ $descriptor=Import-PowerShellDataFile (Join-Path $projectRoot 'Project.psd1')
 if($descriptor.SchemaVersion -ne 2 -or -not @($descriptor.LevelStreamingCookSources).Count){throw '[Cooker.LevelStreaming] schema 2 and explicit technical inputs required.'}
 $assetTool=& (Join-Path $PSScriptRoot 'BuildAssetCooker.ps1') -RepositoryRoot $RepositoryRoot
 $worldTool=& (Join-Path $PSScriptRoot 'BuildWorldLevelTool.ps1') -RepositoryRoot $RepositoryRoot
-$technical=Join-Path (Split-Path -Parent $OutputDirectory) ($Project+'-technical')
+$requestedOutput=[IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\','/')
+$repo=[IO.Path]::GetFullPath($RepositoryRoot).TrimEnd('\','/')
+function Assert-CookOutput([string]$Path){
+    $full=[IO.Path]::GetFullPath($Path)
+    if(!$full.StartsWith($repo+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '[Cooker.Output] output escapes repository.'}
+    $relative=$full.Substring($repo.Length+1).Replace('\','/')
+    if($relative -notmatch '^(Saved|Intermediate|DerivedData|Binaries|Build)/'){throw '[Cooker.Output] ignored generated root required.'}
+    return $full
+}
+[void](Assert-CookOutput $requestedOutput)
+$nonce=[guid]::NewGuid().ToString('N').Substring(0,8)
+$stage=Assert-CookOutput ($requestedOutput+'.staging-'+$nonce)
+$technical=Assert-CookOutput ($requestedOutput+'.technical-'+$nonce)
+$backup=Assert-CookOutput ($requestedOutput+'.previous-'+$nonce)
+$OutputDirectory=$stage
+try{
 New-Item -ItemType Directory -Force $technical|Out-Null
 $assets=@();$shaders=@();$keys=@{}
 foreach($inputSet in $descriptor.LevelStreamingCookSources){
@@ -35,4 +50,24 @@ if(!(Test-Path $manifestPath) -or [IO.File]::ReadAllText($manifestPath) -cne $js
 $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
 try{$message=(& $worldTool cook --project-root $projectRoot --platform $Platform --asset-manifest $manifestPath --out $OutputDirectory 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
 if($code){throw "[Cooker.LevelStreaming] $message"}
-return $OutputDirectory
+. (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
+[void](Assert-JetCookedClosure $stage)
+$same=Test-Path -LiteralPath $requestedOutput -PathType Container
+if($same){
+    $old=@(Get-ChildItem -LiteralPath $requestedOutput -Recurse -File)
+    $new=@(Get-ChildItem -LiteralPath $stage -Recurse -File)
+    $same=$old.Count -eq $new.Count
+    if($same){foreach($file in $new){$relative=$file.FullName.Substring($stage.Length+1);$prior=Join-Path $requestedOutput $relative;if(!(Test-Path -LiteralPath $prior -PathType Leaf) -or (Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath $prior).Hash){$same=$false;break}}}
+}
+if(!$same){
+    New-Item -ItemType Directory -Force (Split-Path -Parent $requestedOutput)|Out-Null
+    if(Test-Path -LiteralPath $requestedOutput){Move-Item -LiteralPath (Assert-CookOutput $requestedOutput) -Destination (Assert-CookOutput $backup)}
+    try{Move-Item -LiteralPath (Assert-CookOutput $stage) -Destination (Assert-CookOutput $requestedOutput)}
+    catch{if(Test-Path -LiteralPath $backup){Move-Item -LiteralPath (Assert-CookOutput $backup) -Destination (Assert-CookOutput $requestedOutput)};throw}
+}
+return $requestedOutput
+}finally{
+    foreach($temporary in @($stage,$technical,$backup)){
+        if(Test-Path -LiteralPath $temporary){Remove-Item -LiteralPath (Assert-CookOutput $temporary) -Recurse -Force}
+    }
+}

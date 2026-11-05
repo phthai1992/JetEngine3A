@@ -181,7 +181,13 @@ public:
             graphics_.reset();
         }
         if (!bootstrapInitialized_) {
-            const auto built = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv, bootstrap_);
+            const auto built = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv, bootstrap_,
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+                InputDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE","debug.jetengine.level_probe")
+#else
+                false
+#endif
+            );
             if (!built) {
                 Record("Bootstrap.Create", built.Message().c_str(), "Failure");
                 return false;
@@ -531,6 +537,7 @@ public:
             GraphicsRHI::GraphicsResourceStats gpu;
             if(graphics_->QueryResourceStats(gpu)){
                 const auto cpu=runtime_->AssetStats();const auto io=cookedBytes_->Stats();
+                const auto content=runtime_->ContentResources();
                 const auto totalCpu=cpu.allocatedBytes+gpu.cpuUploadCopyBytes+gpu.cpuMappedStagingBytes+gpu.metadataBytes+io.metadataBytes+io.reservedBytes+runtime_->RenderContentMetadataBytes()+bootstrap_.SourceResources().planBytes;
                 RAW_LOGF(eINFO,"JetEngineResources profile=%s;cpuAllocated=%llu;cpuAsset=%llu;cpuIo=%llu;cpuUpload=%llu;gpuAllocated=%llu;gpuResident=%llu;gpuUploading=%llu;gpuRetiring=%llu;gpuPeak=%llu;uploadFrame=%llu;pendingUploads=%u;demands=%u;cacheHits=%llu;cpuAssetPeak=%llu;cpuIoPeak=%llu;cpuUploadPeak=%llu;gpuRetiringPeak=%llu;submitted=%llu;completed=%llu;ioPending=%u;ioPeak=%u;assetPending=%u\n",
                     bootstrap_.resourceProfileHash,static_cast<unsigned long long>(totalCpu),static_cast<unsigned long long>(cpu.allocatedBytes),static_cast<unsigned long long>(io.reservedBytes),
@@ -539,6 +546,11 @@ public:
                     static_cast<unsigned long long>(gpu.uploadBytesThisFrame),gpu.pendingUploads,cpu.demands,static_cast<unsigned long long>(cpu.cacheHits),
                     static_cast<unsigned long long>(cpu.peakBytes),static_cast<unsigned long long>(io.peakReservedBytes),static_cast<unsigned long long>(gpu.peakCpuUploadCopyBytes),static_cast<unsigned long long>(gpu.peakRetiringBytes),
                     static_cast<unsigned long long>(gpu.submittedSerial),static_cast<unsigned long long>(gpu.completedSerial),io.outstanding,io.peakOutstanding,cpu.pending);
+                RAW_LOGF(eINFO,"JetEngineLevelMemory planCurrent=%llu;planPeak=%llu;planReserved=%llu;nativeRequested=%llu;nativeReserved=%llu;frameworkMetadata=%llu;retainedOwners=%u;heldPackets=%u\n",
+                    static_cast<unsigned long long>(content.memory.planCurrent),static_cast<unsigned long long>(content.memory.planPeak),
+                    static_cast<unsigned long long>(content.memory.planReserved),static_cast<unsigned long long>(content.memory.nativeRequested),
+                    static_cast<unsigned long long>(content.memory.nativeReserved),static_cast<unsigned long long>(content.memory.frameworkMetadata),
+                    content.memory.retainedOwners,content.heldPackets);
             }
         }
 #endif
@@ -618,7 +630,7 @@ private:
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         // Startup callbacks precede input binding. Honor the existing trace
         // opt-in before Runtime initialization so startup evidence is visible.
-        inputEffectSink_.enabled=InputDiagnosticFlag("JETENGINE_INPUT_TRACE","debug.jetengine.input_trace") ||
+        inputEffectSink_.enabled=InputDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE","debug.jetengine.level_probe") || InputDiagnosticFlag("JETENGINE_INPUT_TRACE","debug.jetengine.input_trace") ||
             InputDiagnosticFlag("JETENGINE_INPUT_DROP","debug.jetengine.input_drop");
         inputEffectSink_.context=this;
         inputEffectSink_.forward=[](void* owner,const char* stage,const char* message) noexcept {

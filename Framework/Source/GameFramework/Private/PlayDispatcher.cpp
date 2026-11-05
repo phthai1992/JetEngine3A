@@ -34,10 +34,10 @@ void PlayDispatcher::Remember(PlayWorldState& world,const Core::RuntimeResult& r
     const bool truncated=current.truncated||typeLength>32||std::strlen(current.stage.data())>32||std::strlen(current.message.data())>96;
     std::array<char,512> message{};
     (void)std::snprintf(message.data(),message.size(),
-        "event=%s;obj=%llu:%u:%u;type=%.32s;session=%llu;world=%llu:%llu;reason=%s;code=%u;extra=%llu;truncated=%u;stage=%.32s;message=%.96s",
+        "event=%s;obj=%llu:%u:%u;type=%.32s;session=%llu;world=%llu:%llu;level=%u:%u;reason=%s;code=%u;extra=%llu;truncated=%u;stage=%.32s;message=%.96s",
         events[static_cast<unsigned>(hook)],static_cast<unsigned long long>(current.object.domain),current.object.index,current.object.generation,type,
         static_cast<unsigned long long>(current.session),static_cast<unsigned long long>(current.world),static_cast<unsigned long long>(current.worldGeneration),
-        reasons[static_cast<unsigned>(current.reason)],static_cast<unsigned>(current.code),static_cast<unsigned long long>(world.failure_.additional),truncated?1u:0u,current.stage.data(),current.message.data());
+        record?record->level.index:UINT32_MAX,record?record->level.generation:0,reasons[static_cast<unsigned>(current.reason)],static_cast<unsigned>(current.code),static_cast<unsigned long long>(world.failure_.additional),truncated?1u:0u,current.stage.data(),current.message.data());
     if(world.diagnostics_)world.diagnostics_->Record("Play.Failure",message.data());
 }
 void PlayDispatcher::End(PlayWorldState& world,Record& record,PlayEndReason reason)noexcept{
@@ -64,7 +64,7 @@ Core::RuntimeResult PlayDispatcher::Invoke(PlayWorldState& world,Record& record,
     else if(hook==Hook::Stop)stage=Stage::Stop;else if(hook==Hook::Release)stage=Stage::Release;
     Invocation invocation(world.arena_,world.key_,stage,&EngineRuntime::SessionInput(*world.engine_),hook==Hook::Stop||hook==Hook::Release);
     if(!invocation.Result())return invocation.Result();
-    LevelCeiling ceiling(world.arena_,world.key_,world.levelKeys_[record.level.index],world.streaming_&&(!world.ready_||hook==Hook::Stop||hook==Hook::Release));
+    LevelCeiling ceiling(world.arena_,world.key_,world.levelKeys_[record.level.index],world.streaming_&&(!world.native_->IsLevelPublished(record.level)||hook==Hook::Stop||hook==Hook::Release));
     const unsigned counter=hook==Hook::Prepare?0:hook==Hook::Start?1:hook==Hook::Update?2:hook==Hook::Stop?3:4;
     if(world.hookAttempts_[counter]!=UINT64_MAX)++world.hookAttempts_[counter];
     try{
@@ -90,11 +90,12 @@ void PlayDispatcher::Reap(PlayWorldState& world)noexcept{
     }
     world.orderCount_=kept;
 }
-Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial){
+Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial,World::LevelId only){
     if(initial)world.cohort_=world.nextSequence_-1;
     const auto count=world.orderCount_;
     for(std::uint32_t i=0;i<count;++i){
         auto& record=world.records_[world.order_[i]];
+        if(only.IsValid()&&record.level!=only)continue;
         if(record.phase!=RecordPhase::Pending||record.sequence>world.cohort_||record.due>world.boundary_)continue;
         Core::RuntimeResult result=Core::RuntimeResult::Success();
         try{
@@ -111,10 +112,11 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial){
     }
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial){
+Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial,World::LevelId only){
     const auto count=world.orderCount_;
     for(std::uint32_t i=0;i<count;++i){
         auto& record=world.records_[world.order_[i]];
+        if(only.IsValid()&&record.level!=only)continue;
         if(record.phase!=RecordPhase::Prepared||record.sequence>world.cohort_||record.due>world.boundary_||record.startAttempted)continue;
         auto result=Invoke(world,record,Hook::Start);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
@@ -143,7 +145,7 @@ Core::RuntimeResult PlayDispatcher::Update(PlayWorldState& world,float delta){
     const auto count=world.orderCount_;
     for(std::uint32_t i=0;i<count;++i){
         auto& record=world.records_[world.order_[i]];
-        if(record.phase!=RecordPhase::Ready||!record.update||record.sequence>world.cohort_)continue;
+        if(record.phase!=RecordPhase::Ready||!record.update||record.sequence>world.cohort_||(world.streaming_&&!world.native_->IsLevelPublished(record.level)))continue;
         auto result=Invoke(world,record,Hook::Update,delta);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::UpdateFailed);Remember(world,result,Hook::Update,&record);
@@ -172,30 +174,47 @@ Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world,Record& record)
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Detach.Native");
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world){
+Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId only){
     if(!world.native_)return Core::RuntimeResult::Success();
     auto* slot=world.arena_.OwnedSlot(world.key_);if(!slot||slot->active)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Drain");
     // Stop cascades can only consume the finite admitted set. All stops finish
     // before releases; attempts are latched by Invoke before author entry.
     for(std::uint32_t pass=0;pass<world.orderCount_+1;++pass){
         bool pending=false;
+        for(int rank=world.streaming_&&world.closing_?15:0;rank>=0;--rank){
         for(std::uint32_t i=world.orderCount_;i>0;--i){
             auto& record=world.records_[world.order_[i-1]];
+            if(world.streaming_&&world.closing_&&world.closeRank_[record.level.index]!=std::uint32_t(rank))continue;
+            if(only.IsValid()&&record.level!=only)continue;
             if(record.phase!=RecordPhase::Ending||!record.started||record.stopAttempted)continue;
             auto result=Invoke(world,record,Hook::Stop);Remember(world,result,Hook::Stop,&record);
             if(!record.stopAttempted)return result;pending=true;
         }
+        }
         if(!pending)break;
     }
+    for(int rank=world.streaming_&&world.closing_?15:0;rank>=0;--rank){
     for(std::uint32_t i=world.orderCount_;i>0;--i){
         auto& record=world.records_[world.order_[i-1]];if(record.phase!=RecordPhase::Ending)continue;
+        if(world.streaming_&&world.closing_&&world.closeRank_[record.level.index]!=std::uint32_t(rank))continue;
+        if(only.IsValid()&&record.level!=only)continue;
         if(record.prepareEntered&&!record.releaseAttempted){
             auto result=Invoke(world,record,Hook::Release);Remember(world,result,Hook::Release,&record);
             if(!record.releaseAttempted)return result;
         }
         auto detached=Detach(world,record);if(!detached){Remember(world,detached,Hook::Release,&record);return detached;}
     }
+    }
     return Core::RuntimeResult::Success();
+}
+void PlayDispatcher::BeginLevelClose(PlayWorldState& world,World::LevelId id,PlayEndReason reason)noexcept{
+    if(auto* slot=world.arena_.OwnedSlot(world.levelKeys_[id.index]))slot->state=ScopeState::Closing;
+    for(std::uint32_t i=0;i<world.orderCount_;++i){auto& record=world.records_[world.order_[i]];if(record.level==id){if(world.viewpoint_.object==world.Reference(record))world.viewpoint_={};End(world,record,reason);}}
+    world.candidate_={};
+}
+EngineRuntime::GameCleanupResult PlayDispatcher::ReleaseLevel(PlayWorldState& world,World::LevelId id){
+    Reap(world);for(std::uint32_t i=0;i<world.orderCount_;++i)if(world.records_[world.order_[i]].level==id)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Level.Release"),false};
+    world.arena_.Release(world.levelKeys_[id.index]);world.levelKeys_[id.index]={};return {};
 }
 void PlayDispatcher::BeginClose(PlayWorldState& world,PlayEndReason reason)noexcept{
     world.closing_=true;Reap(world);

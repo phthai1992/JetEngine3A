@@ -20,7 +20,15 @@ foreach($project in @('Sandbox','ContentValidation')){
     foreach($name in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$name") -Destination $root -Recurse}
     $cooked=Join-Path $OutputDirectory ($project+'-cooked')
     & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot $root -RepositoryRoot $repoRoot -OutputDirectory $cooked|Out-Null
-    $technical=Join-Path $OutputDirectory ($project+'-technical/manifest.json')
+    # CLI fixtures own their technical inputs; production cook scratch is private
+    # and is deleted after its atomic publication transaction.
+    $technicalRoot=Join-Path $OutputDirectory ($project+'-technical')
+    New-Item -ItemType Directory -Force $technicalRoot|Out-Null
+    $accepted=Get-Content -LiteralPath (Join-Path $cooked 'manifest.json') -Raw|ConvertFrom-Json
+    $technicalAssets=@($accepted.Assets|Where-Object Kind -le 3)
+    foreach($asset in $technicalAssets){$target=Join-Path $technicalRoot $asset.Path;New-Item -ItemType Directory -Force (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath (Join-Path $cooked $asset.Path) -Destination $target}
+    $technical=Join-Path $technicalRoot 'manifest.json'
+    [IO.File]::WriteAllText($technical,(@{SchemaVersion=1;Profile='cooker-v1-Windows';Assets=$technicalAssets;Shaders=$accepted.Shaders}|ConvertTo-Json -Depth 10))
     $argsList=@('cook','--project-root',$root,'--platform','Windows','--asset-manifest',$technical,'--out',$cooked)
     $before=Snapshot $cooked;Invoke-World $argsList
     if((Snapshot $cooked) -cne $before){throw '[Startup.Determinism] unchanged output hash/timestamps changed.'}
@@ -53,7 +61,7 @@ $extra=[IO.File]::ReadAllText((Join-Path $repoRoot 'Projects/ContentValidation/C
 foreach($index in @(1,2,3)){$extra=$extra.Replace(('4f649258-f969-451e-96b9-e7b7f310000'+$index),('b1a11e11-5ede-4f00-bb00-00000000000'+$index))}
 $extraPath=Join-Path $multiRoot 'Content/Source/Extra.jetsrc';[IO.File]::WriteAllText($extraPath,$extra)
 $metadata=Join-Path $multiRoot 'Project.psd1';$metadataText=[IO.File]::ReadAllText($metadata)
-$metadataText=$metadataText.Replace("LevelStreamingCookSources=@(@{Key='scene';Source='Content/Source/Scene.jetsrc'})","LevelStreamingCookSources=@(@{Key='scene';Source='Content/Source/Scene.jetsrc'},@{Key='extra';Source='Content/Source/Extra.jetsrc'})")
+$metadataText=[regex]::Replace($metadataText,'(?m)(LevelStreamingCookSources=@\([^\r\n]+)(\)\r?$)',"`$1,@{Key='extra';Source='Content/Source/Extra.jetsrc'}`$2")
 [IO.File]::WriteAllText($metadata,$metadataText)
 $roomB=@'
 format='jetlevel'
@@ -88,9 +96,12 @@ $legacy=Join-Path $OutputDirectory 'legacy-namespace-comparison'
 & $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --platform Windows --shader-root (Join-Path $repoRoot 'Engine/Content/Shaders/Unlit') --out $legacy|Out-Null
 if($LASTEXITCODE){throw '[Startup.Legacy] legacy comparison cook failed.'}
 $legacyManifest=Get-Content -Raw (Join-Path $legacy 'Sandbox.manifest.json')|ConvertFrom-Json
-$technicalRoot=Join-Path $OutputDirectory 'Sandbox-technical';$namespaced=Get-Content -Raw (Join-Path $technicalRoot 'Sandbox.scene.manifest.json')|ConvertFrom-Json
+$technicalRoot=Join-Path $OutputDirectory 'namespace-comparison'
+& $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --asset-set scene --platform Windows --shader-root (Join-Path $repoRoot 'Engine/Content/Shaders/Unlit') --out $technicalRoot|Out-Null
+if($LASTEXITCODE){throw '[Startup.Namespace] independent namespaced cook failed.'}
+$namespaced=Get-Content -Raw (Join-Path $technicalRoot 'Sandbox.scene.manifest.json')|ConvertFrom-Json
 foreach($asset in $legacyManifest.Assets){$other=@($namespaced.Assets|Where-Object Id -ceq $asset.Id)[0];if($asset.Key -cne $other.Key -or $asset.Digest -cne $other.Digest -or (Get-FileHash (Join-Path $legacy $asset.Path)).Hash -cne (Get-FileHash (Join-Path $technicalRoot $other.Path)).Hash){throw '[Startup.Legacy] asset namespace changed technical bytes or keys.'}}
-$lastGood=Snapshot $multiCooked;[IO.File]::WriteAllText($extraPath,$extra.Replace('vertices 4','vertices 4294967295'));$rejected=$false
+$lastGood=Snapshot $multiCooked;[IO.File]::WriteAllText($extraPath,([regex]::Replace($extra,'(?m)^vertices\s+\d+','vertices 4294967295')));$rejected=$false
 try{& (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project Sandbox -ProjectRoot $multiRoot -RepositoryRoot $repoRoot -OutputDirectory $multiCooked|Out-Null}catch{$rejected=$true}
 if(!$rejected -or (Snapshot $multiCooked) -cne $lastGood){throw '[Startup.Multiple] failed second input published a partial package.'}
 $observations+=@{Project='Sandbox-MultipleSources';Status='Passed';Oracles=@('TwoTechnicalNamespaces','TwoShaderRecipes','ManualLevelClosure','ExactDirectDeps','LegacyBytesAndKeys','NoPartialManifest')}

@@ -1,6 +1,6 @@
 # Contract: Gameplay Access to Additive Levels
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; actual acceptance/limits in ../evidence/traceability.md
 - Owner: GameFramework public authoring; SceneFramework content composition
 - Related: [runtime](runtime-integration.md), [data model](../data-model.md)
 
@@ -20,10 +20,11 @@ with checked Level access/read-only info and RuntimeResult author results.
 Ordinary managers may store checked views and inert refs and use them inside
 permitted gameplay invocations; no dummy PlayObject is required.
 
-## G2 - Planned public operations
+## G2 - Implemented public operations
 
-These names define the intended API concepts; generated C++ headers are future
-implementation work, not code delivered by this contract.
+The operations below are implemented in the authored public headers. Copied
+status/view outputs use checked result-before-output parameters; ordinary
+authoring compile contracts exercise the callable streaming surface.
 
 | Surface | Operation and result |
 |---|---|

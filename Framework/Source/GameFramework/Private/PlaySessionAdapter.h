@@ -12,12 +12,20 @@ public:
     World::WorldDesc StartupWorld()const override;
     EngineRuntime::WorldStartupPolicy StartupPolicy()const noexcept override{return content_?EngineRuntime::WorldStartupPolicy::Deferred:EngineRuntime::WorldStartupPolicy::Eager;}
     EngineRuntime::SourceBootOptions StartupContent()const noexcept override{return boot_;}
-    EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return content_?content_->InitialLevels():EngineRuntime::InitialLevelSet{};}
+    EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return arena_.OnOwnerThread()&&content_?content_->InitialLevels():EngineRuntime::InitialLevelSet{};}
     Core::RuntimeResult AdvanceLevelPreparation(const EngineRuntime::LevelPreparationRequest&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
     Core::RuntimeResult OnInitialLevelOpening(World::World&,World::LevelId,std::uint32_t)override;
     Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&)override;
     Core::RuntimeResult OnInitialPopulationPrepared(World::World&)override;
     Core::RuntimeResult OnInitialPopulationReady(World::World&)override;
+    Core::RuntimeResult OnAdditiveLevelOpening(World::World&,World::LevelId,std::uint32_t)override;
+    Core::RuntimeResult OnAdditiveLevelReady(World::World&,World::LevelId)override;
+    EngineRuntime::GameCleanupResult OnLevelClosingChecked(World::World&,World::LevelId,bool)override;
+    EngineRuntime::GameCleanupResult OnLevelReleaseChecked(World::World&,World::LevelId)override;
+    EngineRuntime::GameCleanupResult CancelLevelPreparation(EngineRuntime::ContentOperationId)override;
+    EngineRuntime::GameCleanupResult FinishWorldPreparation(EngineRuntime::ContentOperationId,bool)override;
+    EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{if(!arena_.OnOwnerThread())return {};auto s=content_?content_->ContentMemory():EngineRuntime::ContentMemoryStatistics{};s.nativeRequested=world_.nativeBytes_;s.nativeReserved=world_.nativeBytes_;s.frameworkMetadata=world_.metadataBytes_;return s;}
+    void OnLevelAssetScope(World::LevelId id,Asset::AssetAccess a)override{if(arena_.OnOwnerThread()&&id.index<16)world_.levelAssets_[id.index]=a;}
     void OnWorldAssetScope(Asset::AssetAccess access)override{if(arena_.OnOwnerThread())openingAssets_=access;}
     Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override;
     Core::RuntimeResult OnWorldReady(World::World&)override;
@@ -28,6 +36,11 @@ public:
     PlayWorld IssuedWorld()const noexcept{return world_.IssuedView();}
     Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo& info){return world_.RegisterType(info);}
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
+    PlayContentResult OpenWorld(Asset::AssetId);
+    Core::RuntimeResult StartupStatus(PlayStartupStatus&)const;
+    Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
+    Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
+    Core::RuntimeResult TrimContentCache();
     Core::RuntimeResult Diagnostic(const char*,const char*);
     static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{return sizeof(PlaySessionAdapter)+PlayWorldState::ArrayBytes(limits);}
 private:
@@ -54,5 +67,7 @@ private:
     std::array<PlayLevelInstanceInfo,16> levelInfo_{};
     std::array<bool,16> setupEntered_{},levelReadyAttempted_{},levelCloseAttempted_{};
     PlayViewpoint startupViewpoint_{};
+    EngineRuntime::InitialLevelSet activeDeclarations_{};
+    Asset::AssetId preparingWorld_{},activeWorldAsset_{};
 };
 }

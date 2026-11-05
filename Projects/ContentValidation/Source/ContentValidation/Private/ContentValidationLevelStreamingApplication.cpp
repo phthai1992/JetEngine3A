@@ -1,6 +1,8 @@
 #include "ContentValidationLevelStreamingApplication.h"
 #include "Host/LevelStreamingApplication.h"
 namespace JetEngine::ContentValidation {
+Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingGame();
+Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingProbeGame();
 namespace {
 struct MarkerConfig {std::int64_t code=0;};
 class SavedMarker final:public GameFramework::PlayObject {
@@ -15,15 +17,15 @@ JET_OBJECT_IMPL_NO_FACTORY(SavedMarker,GameFramework::PlayObject)
 Core::RuntimeResult DecodeMarker(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){std::int64_t code=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("code").Integer(code)||code<0||code>100)return SceneFramework::DocumentError("validation.saved_marker code");MarkerConfig* config=nullptr;auto r=context.Create(config,MarkerConfig{code});if(r)out=config;return r;}
 Core::RuntimeResult Dependencies(SceneFramework::WorldValue,const void*,SceneFramework::CodecDependencies& out){out={};return Core::RuntimeResult::Success();}
 GameFramework::PlayCreateResult Construct(GameFramework::PlayLevel level,const GameFramework::PlaySpawnDesc& spawn,const void* config){return level.Create<SavedMarker>(spawn,*static_cast<const MarkerConfig*>(config));}
-class SavedGame final:public GameFramework::PlayGame {
-    Core::RuntimeResult OnLevelInstanceSetup(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo& info)override{if(!level.IsOpen())return SceneFramework::DocumentError("ContentValidation initial Level scope");return RecordDiagnostic("ContentValidation.Saved.Setup",info.key.data());}
-    Core::RuntimeResult OnLevelInstanceReady(GameFramework::PlayLevel,const GameFramework::PlayLevelInstanceInfo& info)override{return RecordDiagnostic("ContentValidation.Saved.Ready",info.key.data());}
-};
-Core::Owned<GameFramework::PlayGame> Game(){return std::make_unique<SavedGame>();}
+
+}
+Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldTypeRegistry& registry){
+    SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
+    auto r=registry.RegisterSceneObject();return r?registry.Register(codec):r;
 }
 Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
     if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
-    return SceneFramework::CreateLevelStreamingApplication(Game,{},*boot.catalog,boot,&codec,1,out);
+    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame,{},*boot.catalog,boot,&codec,1,out);
 }
 }

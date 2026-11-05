@@ -107,16 +107,19 @@ bool World::IsLevelPublished(LevelId id)const noexcept{auto* s=FindLevel(id);ret
 LevelId World::EntityLevel(EntityId id)const noexcept{const auto* s=FindAliveSlot(id);return s?s->level:LevelId{};}
 Core::RuntimeResult World::CreateLevel(LevelDesc desc,LevelId& out){
     if(phase_!=WorldPhase::Created&&phase_!=WorldPhase::Playing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
-    for(std::uint32_t i=1;i<levels_.size();++i){auto& s=levels_[i];if(!s.active&&!s.retired){s.active=true;s.closing=false;s.published=desc.published;s.visible=desc.visible;Touch();out={id_,generation_,i,s.generation};return Core::RuntimeResult::Success();}}
+    for(std::uint32_t i=1;i<levels_.size();++i){auto& s=levels_[i];if(!s.active&&!s.retired){s.active=true;s.closing=false;s.published=desc.published;s.visible=desc.visible;s.visibilityPending=false;s.desiredVisible=desc.visible;Touch();out={id_,generation_,i,s.generation};return Core::RuntimeResult::Success();}}
     return LevelFailure(Core::RuntimeResultCode::CapacityExceeded);
 }
 Core::RuntimeResult World::PublishLevel(LevelId id){
     auto* found=FindLevel(id);if(!found||found->closing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
     levels_[id.index].published=true;Touch();return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult World::SetLevelVisible(LevelId id,bool visible){
+Core::RuntimeResult World::QueueLevelVisible(LevelId id,bool visible){
     auto* found=FindLevel(id);if(!found||found->closing)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
-    levels_[id.index].visible=visible;Touch();return Core::RuntimeResult::Success();
+    auto& slot=levels_[id.index];slot.desiredVisible=visible;slot.visibilityPending=true;return Core::RuntimeResult::Success();
+}
+void World::CommitLevelVisibility()noexcept{
+    for(auto& slot:levels_)if(slot.visibilityPending){slot.visibilityPending=false;if(slot.active&&!slot.closing&&slot.visible!=slot.desiredVisible){slot.visible=slot.desiredVisible;Touch();}}
 }
 Core::RuntimeResult World::BeginLevelClose(LevelId id){
     if(!FindLevel(id)||id.index==0)return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
@@ -351,7 +354,7 @@ void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
         const std::uint64_t objectId =
             (static_cast<std::uint64_t>(slot.generation) << 32U) | index;
         const auto content=index<renderContent_.size()&&renderContent_[index].generation==slot.generation?renderContent_[index].content:RenderCore::RenderContent{};
-        if(!builder.AddItem(objectId,slot.transform.world,content))break;
+        if(!builder.AddScopedItem(slot.level.index,objectId,slot.transform.world,content))break;
     }
 }
 

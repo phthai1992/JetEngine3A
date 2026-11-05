@@ -66,6 +66,7 @@ PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& 
     record.update=desc.updateEnabled;record.desiredUpdate=desc.updateEnabled;record.visual=desc.visual;
     auto* slot=arena_.OwnedSlot(key_);const auto stage=slot->stage==Stage::Visitor?slot->baseStage:slot->stage;
     record.due=stage==Stage::LevelSetup?boundary_:boundary_+1;record.sequence=nextSequence_++;
+    if(candidate_.IsValid()&&stage!=Stage::LevelSetup)record.due=boundary_+2;
     ++pendingCount_;nativeBytes_+=bytes;
     // Backing entity initialization happens before entering Prepare, so failed
     // native admission has no partially admitted simulation entity to unwind.

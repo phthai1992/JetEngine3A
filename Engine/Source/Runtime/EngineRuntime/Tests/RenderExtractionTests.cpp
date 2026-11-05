@@ -524,7 +524,9 @@ JET_TEST("Slow concurrent packet consumer preserves all values and returns every
             std::this_thread::sleep_for(std::chrono::microseconds(50));inspect(lease);
         }
     });
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(15);
+    // Windows may round each 50us consumer sleep to a full 15.6ms tick.
+    // Keep all 1000 packets and contention assertions, allowing that schedule.
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
     while(!ready.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<deadline)std::this_thread::yield();
     const bool saturated=ready.load()&&!publish(3)&&pool.LastFailure()==Pool::PublishFailure::Backpressure;
     release.store(true,std::memory_order_release);

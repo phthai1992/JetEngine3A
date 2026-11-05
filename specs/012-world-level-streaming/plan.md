@@ -6,13 +6,15 @@
 **Input**: User explicitly requested speckit-specify and speckit-plan for feature 012,
 documentation only, preserving the agreed INI/TOML and additive-Level direction.
 
-**Status**: Implementation Phases 1–3 complete (T001–T050), reconciled
-2026-11-05. [Foundation validation](foundation-validation.md) records authority,
-the two project proofs and common lifetime/resource primitives. [US1 evidence](evidence/us1-startup.md)
-records shared schema/tooling, charged codecs and deferred atomic saved startup
-in both consumers, with actual Windows/MuMu/native/header/package receipts.
-Additive/recovery/resource/preload stories and physical/GPU/fence/surface acceptance
-remain T051 onward. Historical design records below preserve their review state.
+**Status**: Implementation T001–T113 complete, reconciled 2026-11-05;
+acceptance closed in the owner-approved Windows/MuMu scope.
+[Foundation validation](foundation-validation.md),
+[US1 evidence](evidence/us1-startup.md) and [US2 evidence](evidence/us2-additive.md)
+record the two-consumer foundations, shared authoring/deferred startup and
+additive/selective-close delivery with actual Windows/MuMu/native/header/package
+receipts. US5 resource/package and Windows/MuMu GPU/fence observations are recorded in
+[US5 evidence](evidence/us5-resources-packaging.md). [US3 evidence](evidence/us3-preload-visibility.md)
+records completed preload/visibility; [closure](closure.md) records final Windows/MuMu acceptance and unobserved physical/OS-window limitations outside its scope.
 
 **Task generation**: The subsequent explicitly requested speckit-tasks workflow
 produced [tasks.md](tasks.md): 113 tasks, all initially unchecked. Current execution
@@ -315,3 +317,56 @@ All six setup tasks are checked. [Baseline](baseline.md) and [final setup valida
 ## Phase 2 foundation verification (2026-11-04)
 
 All 20 foundation tasks are checked after concrete two-project proof and same-source Windows/Android native/header/profile matrices. [Foundation validation](foundation-validation.md) records source and unchanged resource-profile hashes, MuMu provenance, failure/retry dispositions and staged root residency/deferred-seat limits. T027 onward is not implemented by this checkpoint.
+
+## Phase 4 additive verification (2026-11-05)
+
+T051–T064 are checked after native/managed/provider probes, both independent real
+project consumers, Windows Debug/Release/Automation and Android/MuMu Debug/Release,
+old-profile regressions and generated-output/source/cook verification. The native
+matrix passes 7,620/7,620 cases; source/resource-profile/artifact identity is bound
+in [US2 evidence](evidence/us2-additive.md). One World remains Playing through
+additive candidate publication and selective DeferredRelease. Public World recovery,
+preload, exhaustive safety and physical resource acceptance remain outside Phase 4.
+
+## Phase 5 recovery verification (2026-11-05)
+
+T065–T078 are complete. [US4 evidence](evidence/us4-recovery.md) records safe local
+failure, candidate intent buffering, shared bounded history, cancellation
+acknowledgement, session-only recovery, saved-World preflight and explicit retained
+cleanup retry. Windows/MuMu native/header/profile matrices pass 6,801/6,801 cases;
+Windows/Android fixtures pass 12/12 and 14/14. The resource profile is unchanged.
+Resource, preload and final physical/GPU/fence/surface gates remain later tasks.
+
+## Phase 6 resource/package verification (2026-11-05)
+
+T079–T095 are complete. [US5 evidence](evidence/us5-resources-packaging.md) records
+scoped definition/upload work, typed sharing, exact pin/serial lifetime, bounded
+slot reuse/final trim, unchanged reservations, deterministic atomic packages and
+actual codec checks. Eleven native rows pass 6,976/6,976 cases; fixtures pass
+15/15 Windows and 16/16 Android. Four actual project/platform production cases
+pass 120 cycles/81 combinations and real fence/upload probes. MuMu display
+generations requalify 2 -> 3; physical/OS native-window loss remains Open.
+P2 and final contribution acceptance are separate unfinished phases.
+
+## Phase 7 preload/presentation verification (2026-11-05)
+
+T096-T105 are complete under accepted ADR-0025. L4 owns minimum target and
+acknowledged cancellation arbitration; L6 retains immutable plans and checked
+authoring; L5 commits queued presentation gates at WorldTransition. [US3 evidence](evidence/us3-preload-visibility.md)
+records 16 same-source native selections and both platform fixtures, exact
+constructor/hook/update invariants, unchanged caps and explicit MuMu provenance.
+The code reuses existing PreparedLevel ownership and checked state resolution.
+Full contribution acceptance remains T106-T113.
+
+## Phase 8 cross-cutting verification (2026-11-05)
+
+T106-T113 are complete. [Final traceability](evidence/traceability.md) records
+30 same-source native/profile selections (19,626/19,626 cases), all compiler/header
+and selected APK gates, Windows/Android fixtures, four real 120-cycle/81-combination
+production workloads and eight preparation-time reset/surface/shutdown captures.
+[Timings/memory](evidence/performance-memory.md) explicitly distinguish high-water
+counters from sampled maxima; the resource profile is unchanged. [Closure](closure.md)
+records the requester's explicit MuMu-only Android acceptance clarification and
+closes T113. Physical/OS TERM/INIT remain unobserved limitations, not required
+acceptance legs or Passed tests for this delivery.
+No accepted ADR history, requirement-quality checklist or generated source is rewritten.

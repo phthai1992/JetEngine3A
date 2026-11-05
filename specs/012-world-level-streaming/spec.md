@@ -3,7 +3,7 @@
 **Feature Branch**: `codex/010-architecture-remediation-p1` (existing checkout)  
 **Feature Directory**: `specs/012-world-level-streaming`  
 **Created / Reviewed**: 2026-11-03  
-**Status**: Implementation Phases 1–3 complete (T001–T050), reconciled 2026-11-05; saved-startup MVP delivered; later streaming stories remain pending
+**Status**: T001–T113 complete, reconciled 2026-11-05; native/production/measurement acceptance closed in the owner-approved Windows/MuMu scope
 **Input**: Update this feature using speckit-specify and speckit-plan, documentation
 only. Users author multiple prepared levels inside a World, choose the initial
 World through project configuration, and load/unload levels additively. Preserve
@@ -303,3 +303,57 @@ T002–T006 completed under the explicit all-owner ADR approval. [Phase 1 valida
 ## Phase 2 foundation result (2026-11-04)
 
 [Foundation validation](foundation-validation.md) records concrete independent saved-population prototypes, common native/host/resource contracts and same-source Windows/MuMu results. This checkpoint provides foundations only; asynchronous managed streaming, shared authoring/schema/tool behavior and later physical/GPU/surface acceptance remain their original story tasks.
+
+## Phase 4 additive result (2026-11-05)
+
+[US2 evidence](evidence/us2-additive.md) records T051–T064 completion: the playing
+World/Common Player survive RoomB load and selective RoomA unload/reload;
+candidates publish together, cleanup is selective and generation-qualified views
+expire. Both actual project factories/content exercise the behavior. Thirteen
+same-source Windows/MuMu native selections pass 7,620/7,620 cases, with header,
+compiler-include, APK and generated-output/source/cook checks. Exhaustive recovery,
+preload and resource/GPU/surface/performance acceptance remain later task phases.
+
+## Phase 5 implementation checkpoint (2026-11-05)
+
+[US4 recovery evidence](evidence/us4-recovery.md) records constructor/hook failure
+isolation, initial rollback, stale access/terminal reserves, candidate command
+buffering, bounded revision/cancellation arbitration and explicit worldless World
+recovery. Both real projects validate cooked travel and later additive work.
+Same-source Windows/MuMu native and eager-profile selections pass 6,801/6,801 cases;
+compiler/header/APK, platform fixtures and artifact identity are recorded separately.
+This checkpoint does not complete resource, preload or final physical/GPU acceptance.
+
+## Phase 6 implementation checkpoint (2026-11-05)
+
+[US5 evidence](evidence/us5-resources-packaging.md) records typed shared resource
+claims, exact packet/fence obligations, bounded reuse/trim, unchanged budget
+reservations and complete atomic packages checked with actual project codecs.
+Both Windows applications and both MuMu APKs run 120 cycles/81 combinations,
+preserve Common and reach the declared final set. Native/fixture matrices and
+artifact identity are recorded separately. Physical/OS native-window-loss and
+full feature acceptance remain Open; P2 preload/visibility was implemented subsequently in Phase 7.
+
+## Phase 7 implementation checkpoint (2026-11-05)
+
+T096-T105 implement and verify US3-S1 through US3-S4: zero-population preload,
+minimum target receipts, retained configuration activation/discard and queued
+presentation independent of updates/member flags/lifecycle. [US3 evidence](evidence/us3-preload-visibility.md)
+binds both real projects, both native compilers and MuMu to the final source and
+unchanged resource profile. Phase 8 final acceptance remains separate.
+
+## Phase 8 selected-platform acceptance (2026-11-05)
+
+T106-T112 verify the complete 30-selection Windows/Android native/profile matrix
+(19,626/19,626 case executions), compiler/public headers, both platform fixtures,
+all selected APKs, four real 120-cycle/81-combination production cases and eight
+preparation-time reset/surface/clean-shutdown captures. [Traceability](evidence/traceability.md)
+maps every requirement/outcome/scenario/oracle to actual same-source receipts or
+explicit Open legs. [Measurements](evidence/performance-memory.md) distinguish
+service high-water counters from sampled maxima and make no process-heap/FPS
+promise. Android is the user-selected MuMu, not physical hardware. The requester
+explicitly confirmed MuMu is sufficient and physical-device testing is not needed.
+[Closure](closure.md) records that approval and completes T113 using the actual
+Windows/MuMu surface/reset/shutdown evidence. Physical hardware/OS TERM/INIT remain
+unobserved, out-of-scope limitations rather than Passed tests or closure blockers.
+Functional requirements and accepted architecture are unchanged.

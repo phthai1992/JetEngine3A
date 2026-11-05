@@ -6,7 +6,8 @@ if($descriptor.SchemaVersion -ne 2 -or $descriptor.LevelStreamingApplicationHead
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $cooked=Join-Path $OutputDirectory 'cooked'
 & (Join-Path $PSScriptRoot 'CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -CompositionProfile LevelStreaming -Project $Project|Out-Null
-$manifest=Get-Content -Raw (Join-Path $cooked 'manifest.json')|ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
+$manifest=Assert-JetCookedClosure $cooked
 if(@($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2 -or $manifest.StartupWorld -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
 function Bytes([string]$Hex){(@(for($i=0;$i -lt $Hex.Length;$i+=2){'0x'+$Hex.Substring($i,2)}) -join ',')}
 $records=@(foreach($asset in $manifest.Assets){

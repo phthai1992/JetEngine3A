@@ -32,7 +32,7 @@ class ContentPinLedger final {
     friend class ContentPin;
     struct Entry {std::uint32_t generation=1,claims=0,pins=0;bool active=false,retiring=false;std::uint64_t fence=0;GpuContentStore* resource=nullptr;};
     struct ClaimSlot {std::uint32_t generation=1,entry=0,entryGeneration=0;bool active=false;Asset::AssetScope scope{};};
-    struct PinSlot {std::uint32_t generation=1,entry=0,entryGeneration=0;bool active=false;Asset::AssetScope scope{};};
+    struct PinSlot {std::uint32_t generation=1;bool active=false;Asset::AssetScope scope{};std::uint64_t mask=0;std::array<std::uint32_t,64> entries{};GpuContentStore* resource=nullptr;};
 public:
     ContentPinLedger():domain_(Domain()){}
     ContentPinLedger(const ContentPinLedger&)=delete;ContentPinLedger& operator=(const ContentPinLedger&)=delete;
@@ -51,20 +51,38 @@ public:
         auto& c=claims_[claim.index];--entries_[c.entry].claims;c.active=false;Advance(c.generation);claim={};Notify();return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult Pin(ContentClaim claim,ContentPin& out){
-        if(!OnOwner())return Fail(Core::RuntimeResultCode::ThreadViolation);if(!Valid(claim)||out)return Fail(Core::RuntimeResultCode::InvalidArgument);
-        const auto& c=claims_[claim.index];for(std::uint32_t i=0;i<pins_.size();++i){auto& p=pins_[i];if(!p.active&&p.generation){p.active=true;p.entry=c.entry;p.entryGeneration=c.entryGeneration;p.scope=c.scope;++entries_[p.entry].pins;out.owner_=this;out.index_=i;out.generation_=p.generation;return Core::RuntimeResult::Success();}}
+        if(!Valid(claim))return Fail(OnOwner()?Core::RuntimeResultCode::InvalidArgument:Core::RuntimeResultCode::ThreadViolation);
+        return PinMany(&claim,1,claims_[claim.index].scope,out);
+    }
+    Core::RuntimeResult PinMany(const ContentClaim* claims,std::size_t count,Asset::AssetScope scope,ContentPin& out){
+        if(!OnOwner())return Fail(Core::RuntimeResultCode::ThreadViolation);
+        if(out||count>64||(count&&!claims)||!scope.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+        std::uint64_t mask=0;GpuContentStore* resource=defaultResource_;
+        for(std::size_t i=0;i<count;++i){if(!Valid(claims[i]))return Fail(Core::RuntimeResultCode::Cancelled);auto entry=claims_[claims[i].index].entry;mask|=std::uint64_t(1)<<entry;if(!resource)resource=entries_[entry].resource;}
+        for(std::uint32_t i=0;i<pins_.size();++i){auto& p=pins_[i];if(p.active||!p.generation)continue;p.active=true;p.scope=scope;p.mask=mask;p.resource=resource;
+            for(unsigned e=0;e<64;++e)if(mask&(std::uint64_t(1)<<e)){p.entries[e]=entries_[e].generation;++entries_[e].pins;}
+            out.owner_=this;out.index_=i;out.generation_=p.generation;return Core::RuntimeResult::Success();}
         return Fail(Core::RuntimeResultCode::CapacityExceeded);
     }
     Core::RuntimeResult Duplicate(const ContentPin& from,ContentPin& out){
         if(!OnOwner())return Fail(Core::RuntimeResultCode::ThreadViolation);if(!Valid(from)||out)return Fail(Core::RuntimeResultCode::InvalidArgument);
-        const auto old=pins_[from.index_];for(std::uint32_t i=0;i<pins_.size();++i){auto& p=pins_[i];if(!p.active&&p.generation){const auto generation=p.generation;p=old;p.generation=generation;++entries_[p.entry].pins;out.owner_=this;out.index_=i;out.generation_=p.generation;return Core::RuntimeResult::Success();}}
+        const auto old=pins_[from.index_];for(std::uint32_t i=0;i<pins_.size();++i){auto& p=pins_[i];if(!p.active&&p.generation){const auto generation=p.generation;p=old;p.generation=generation;for(unsigned e=0;e<64;++e)if(p.mask&(std::uint64_t(1)<<e))++entries_[e].pins;out.owner_=this;out.index_=i;out.generation_=generation;return Core::RuntimeResult::Success();}}
         return Fail(Core::RuntimeResultCode::CapacityExceeded);
     }
-    bool Valid(const ContentPin& pin)const noexcept{return OnOwner()&&pin.owner_==this&&pin.index_<pins_.size()&&pins_[pin.index_].active&&pins_[pin.index_].generation==pin.generation_&&entries_[pins_[pin.index_].entry].generation==pins_[pin.index_].entryGeneration;}
+    bool Valid(const ContentPin& pin)const noexcept{
+        if(!OnOwner()||pin.owner_!=this||pin.index_>=pins_.size())return false;const auto& p=pins_[pin.index_];if(!p.active||p.generation!=pin.generation_)return false;
+        for(unsigned e=0;e<64;++e)if((p.mask&(std::uint64_t(1)<<e))&&entries_[e].generation!=p.entries[e])return false;return true;
+    }
+    bool Includes(const ContentPin& pin,std::uint32_t entry)const noexcept{return Valid(pin)&&entry<64&&(pins_[pin.index_].mask&(std::uint64_t(1)<<entry));}
     Core::RuntimeResult Submit(const ContentPin& pin,std::uint64_t fence){
         if(!OnOwner())return Fail(Core::RuntimeResultCode::ThreadViolation);if(!Valid(pin)||!fence)return Fail(Core::RuntimeResultCode::InvalidArgument);
-        auto& e=entries_[pins_[pin.index_].entry];if(fence>e.fence)e.fence=fence;return Core::RuntimeResult::Success();
+        for(unsigned e=0;e<64;++e)if(Includes(pin,e)&&fence>entries_[e].fence)entries_[e].fence=fence;return Core::RuntimeResult::Success();
     }
+    void SetDefaultResource(GpuContentStore* resource)noexcept{defaultResource_=resource;}
+    bool Unused(std::uint32_t entry,std::uint64_t completed)const noexcept{if(!OnOwner()||entry>=64)return false;const auto& e=entries_[entry];return !e.claims&&!e.pins&&e.fence<=completed;}
+    bool HeldWithoutClaim(std::uint32_t entry)const noexcept{return OnOwner()&&entry<64&&!entries_[entry].claims&&entries_[entry].pins;}
+    bool FenceWithoutClaim(std::uint32_t entry,std::uint64_t completed)const noexcept{return OnOwner()&&entry<64&&!entries_[entry].claims&&entries_[entry].fence>completed;}
+    std::uint32_t ClaimEntry(ContentClaim c)const noexcept{return Valid(c)?claims_[c.index].entry:UINT32_MAX;}
     void SetResource(std::uint32_t entry,GpuContentStore* resource)noexcept{if(OnOwner()&&entry<entries_.size())entries_[entry].resource=resource;}
     void Retire(std::uint32_t entry)noexcept{if(OnOwner()&&entry<entries_.size()){entries_[entry].retiring=true;Notify();}}
     bool CanRelease(std::uint32_t entry,std::uint64_t completed)const noexcept{if(!OnOwner()||entry>=entries_.size())return false;const auto& e=entries_[entry];return e.active&&e.retiring&&!e.claims&&!e.pins&&e.fence<=completed;}
@@ -77,14 +95,15 @@ private:
     void Notify()noexcept{if(observer_)observer_(observerData_);}
     void ReleasePin(std::uint32_t index,std::uint32_t generation)noexcept{
         if(!OnOwner())std::terminate();if(index>=pins_.size())return;auto& p=pins_[index];if(!p.active||p.generation!=generation)return;
-        --entries_[p.entry].pins;p.active=false;Advance(p.generation);Notify();
+        for(unsigned e=0;e<64;++e)if(p.mask&(std::uint64_t(1)<<e))--entries_[e].pins;p.active=false;p.mask=0;p.resource=nullptr;Advance(p.generation);Notify();
     }
     const std::thread::id owner_=std::this_thread::get_id();const std::uint64_t domain_;
     std::array<Entry,64> entries_{};std::array<ClaimSlot,64> claims_{};std::array<PinSlot,64> pins_{};
+    GpuContentStore* defaultResource_=nullptr;
     void(*observer_)(void*)noexcept=nullptr;void* observerData_=nullptr;
 };
 inline ContentPin::operator bool()const noexcept{return owner_&&owner_->Valid(*this);}
-inline GpuContentStore* ContentPin::operator->()const noexcept{return *this?owner_->entries_[owner_->pins_[index_].entry].resource:nullptr;}
+inline GpuContentStore* ContentPin::operator->()const noexcept{return *this?owner_->pins_[index_].resource:nullptr;}
 inline Asset::AssetScope ContentPin::Scope()const noexcept{return *this?owner_->pins_[index_].scope:Asset::AssetScope{};}
 inline void ContentPin::reset()noexcept{if(auto* p=std::exchange(owner_,nullptr))p->ReleasePin(index_,generation_);}
 }

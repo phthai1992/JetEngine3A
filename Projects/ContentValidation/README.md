@@ -91,6 +91,28 @@ the two-consumer gate T009 or justify shared SceneFramework extraction. See
 
 ## Saved startup with LevelStreaming
 
-Schema-2 Project.psd1 preserves the Legacy/PlayObjects factories and selects a separate checked LevelStreaming application. Config/DefaultEngine.ini is the startup authority. Default loads persistent Common plus RoomA, with RoomB declared and unloaded; AdditionalWorldRoots includes Alternate. Alternate starts Common plus empty RoomB. Both Worlds and every declared Level/technical dependency are cooked into the counted catalog. Edit INI and regenerate/package to change startup; no C++ placement change is required.
+Schema-2 Project.psd1 preserves the Legacy/PlayObjects factories and selects a separate checked LevelStreaming application. Config/DefaultEngine.ini is the startup authority. Default loads persistent Common plus RoomA, with RoomB declared and unloaded; AdditionalWorldRoots includes Alternate and Resources. Alternate starts Common plus authored RoomB. All three Worlds and every declared Level/technical dependency are cooked into the counted catalog. Edit INI and regenerate/package to change startup; no C++ placement change is required.
 
-WorldLevelTool validates source/sidecar/config pairs; create-starter refuses the populated sample. The new profile uses an explicit project codec with constructor configuration. Existing gameplay classes and profiles remain independent. Run `Tests/Validation/run-validation.ps1 -Platform Windows -Configuration Debug -Scope Native -CompositionProfile LevelStreaming -Project ContentValidation` for native/header evidence; Android uses the same profile with an explicitly selected device. Additive load/unload, preload and resource/surface acceptance remain later phases.
+WorldLevelTool validates source/sidecar/config pairs; create-starter refuses the populated sample. The new profile uses an explicit project codec with constructor configuration. Existing gameplay classes and profiles remain independent. Run `Tests/Validation/run-validation.ps1 -Platform Windows -Configuration All -Scope Native -CompositionProfile LevelStreaming -Project ContentValidation` for native/header evidence. Android uses Debug/Release with `-DeviceKind MuMu -DeviceSerial 127.0.0.1:16768 -AdbServerPort 5061` on the selected emulator. Additive load/unload, recovery, preload/visibility and resource probes are implemented; physical/OS-window-loss observations remain separate.
+
+## LevelStreaming resource checks
+
+The opt-in profile packages nine namespaced technical sets plus the included
+Resources World. Default/Alternate selection remains in Config/DefaultEngine.ini.
+The project-owned LevelStreamingContentCheck target registers production codecs
+and validates binary configuration/closure without constructing gameplay.
+
+The diagnostic resource probe is enabled only by the native host's
+JETENGINE_LEVEL_STREAMING_PROBE / debug.jetengine.level_probe flag. It exercises
+the actual saved game, keeps Common alive across 120 cycles/81 combinations and
+trims to the declared Common resource set. Production scripts own flag setup/
+restoration and record actual GPU/fence/surface evidence. Ordinary play keeps the
+probe disabled; no profile budget is increased.
+
+## Preload and visibility controls (LevelStreaming)
+
+W preloads RoomB as validated data with no gameplay population. S cancels or
+discards RoomB; Space activates a retained plan or loads it normally. A hides
+RoomB and D shows it at the next WorldTransition. Hiding preserves each member's
+visibility setting and update permission and adds no lifecycle hooks. The other
+additive/recovery/resource controls keep their existing behavior.

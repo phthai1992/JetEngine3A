@@ -1,13 +1,31 @@
 # Contract: Validation and Requirement Traceability
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: accepted Windows/MuMu scope verified, feature closed 2026-11-05
 - Owner: World/Framework/Asset/render, project and native validation owners
 - Related: [spec](../spec.md), [quickstart](../quickstart.md), [plan](../plan.md)
 
-All rows below are required future oracles, not Passed test results. Use public
+All rows below are required verification recipes, not automatic Passed results.
+Actual disposition is in [Phase 8 traceability](../evidence/traceability.md), with
+same-source native/production receipts and explicit unobserved, out-of-scope
+physical/OS-window mechanisms. Use public
 contracts/headless doubles at the lowest effective boundary; real IO/GPU/input/
 surface evidence is separate. Inject lower limits/counters deterministically to
 reach saturation without changing shipping defaults or claiming performance.
+
+## Accepted verification scope (2026-11-05)
+
+The repository owner / task requester clarified: `không cần trên thiết bị vật lý,
+tôi nói trên mumu emulator là được`. Android acceptance for this feature is on
+the selected MuMu emulator; a physical device is not a closure prerequisite.
+Windows verification remains unchanged. The observed real Foundation
+RenderTargetChange unload/load, display requalification and identity/callback
+checks on MuMu satisfy V20/US5-S4 for this scope. An additional OS ANativeWindow
+TERM/INIT event is not a separate gate for this delivery.
+
+Physical hardware and OS TERM/INIT remain unobserved test limitations, never
+relabelled Passed. Existing raw receipts retain those observations unchanged.
+This clarification changes verification scope only, not runtime behavior,
+functional requirements, resource caps or accepted ADR history.
 
 ## V - Required oracles
 
@@ -80,7 +98,7 @@ reach saturation without changing shipping defaults or claiming performance.
 
 ## Target and evidence integration
 
-Later implementation registers native World group/runtime/Framework/SceneFramework/
+The implementation registers native World group/runtime/Framework/SceneFramework/
 Asset/Renderer suites and ordinary-header guards in the shared authored module and
 validation catalogs. Extend the existing scripts with explicit LevelStreaming
 profile, per-project output/staging/APK IDs and receipts; no Legacy fallback.
@@ -91,11 +109,13 @@ Every receipt records same-source revision/dirty fingerprint, catalog/profile/
 schema hashes, platform/configuration/project/composition and selected device.
 Headless tests prove lifecycle; fake fences prove local ordering only. Actual
 GPU completion and shared-resource correctness need native rendering evidence.
-Emulator/MuMu results stay identified as such. A physical-device/surface event not
-observed is Open/Inconclusive, not Passed. No hardware/FPS/thermal guarantee is
+Emulator/MuMu results stay identified as such. Unobserved physical-device/OS-window
+events are not Passed; they are outside this feature's accepted verification scope
+and do not block closure. Required MuMu surface/reset/shutdown and real fence
+observations still need actual evidence. No hardware/FPS/thermal guarantee is
 inferred from install or native compilation.
 
-## Documentation-only validation
+## Historical documentation-only validation
 
 For this planning workflow: resolve feature 012 through check-prerequisites,
 validate local links and FR/SC/US/V identifiers, parse all source examples and

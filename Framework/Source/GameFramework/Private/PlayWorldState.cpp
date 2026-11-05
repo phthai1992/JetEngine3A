@@ -5,6 +5,8 @@
 #include "PlayAdmission.h"
 #include "ViewMatrices.h"
 #include "EntityTransform.h"
+#include "EngineRuntime.h"
+#include <cstring>
 
 namespace JetEngine::GameFramework {
 Detail::PlayWorldState::PlayWorldState(PlayAccessArena& arena,const PlayLimits& limits)
@@ -50,6 +52,12 @@ Core::RuntimeResult PlayObject::ClearVisual() { return SetVisual({}); }
 Core::RuntimeResult PlayObject::GetVisualStatus(PlayVisualStatus& out) const { if(owner_)return owner_->ReadVisualStatus(*this,out);out=finalVisual_;return Core::RuntimeResult::Success(); }
 PlayInputView PlayObject::Input() const noexcept { return owner_?owner_->InputView(*this):PlayInputView{}; }
 bool PlayWorld::IsOpen() const noexcept { return key_.arena&&key_.arena->IsOpen(key_); }
+PlayContentResult PlayWorld::LoadLevel(std::string_view key)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::RequestLevel,r);return w?w->RequestContent(key,EngineRuntime::LevelTarget::Active):PlayContentResult{r};}
+PlayContentResult PlayWorld::PreloadLevel(std::string_view key)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::RequestLevel,r);return w?w->RequestContent(key,EngineRuntime::LevelTarget::Loaded):PlayContentResult{r};}
+PlayContentResult PlayWorld::UnloadLevel(std::string_view key)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::RequestLevel,r);return w?w->RequestContent(key,EngineRuntime::LevelTarget::Unloaded):PlayContentResult{r};}
+Core::RuntimeResult PlayWorld::LevelStatus(std::string_view key,PlayLevelStatus& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->ContentStatus(key,out):r;}
+Core::RuntimeResult PlayWorld::RequestStatus(PlayContentRequestId id,PlayLevelStatus& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->ContentStatus(id,out):r;}
+Core::RuntimeResult PlayWorld::GetLevel(std::string_view key,PlayLevel& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->DeclaredLevel(key,out):r;}
 PlayCreateResult PlayWorld::CreateErased(const ObjectRuntime::ClassInfo& info,std::size_t size,const PlaySpawnDesc& desc,Factory factory,void* state) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Create,result);
     return world?world->Create(info,size,desc,factory,state):PlayCreateResult{result};
@@ -73,6 +81,7 @@ PlayRequestResult PlayWorld::RequestDestroy(PlayObjectRef ref) const {
 Core::RuntimeResult PlayWorld::StartupVisual(PlayVisual& out) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Inspect,result);return world?world->StartupVisual(out):result;
 }
+Core::RuntimeResult PlayWorld::AvailableVisuals(PlayVisualChoices& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->AvailableVisuals(out):r;}
 Core::RuntimeResult PlayWorld::SetViewpoint(PlayViewpoint value) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Mutate,result);return world?world->SelectViewpoint(value):result;
 }
@@ -105,6 +114,11 @@ Core::RuntimeResult PlayTypeRegistry::RegisterErased(const ObjectRuntime::ClassI
 }
 PlayWorld PlayGame::GetWorld() const noexcept { return owner_?owner_->IssuedWorld():PlayWorld{}; }
 Core::RuntimeResult PlayGame::RequestLevel(PlayLevelDesc level) { return owner_?owner_->RequestLevel(std::move(level)):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+PlayContentResult PlayGame::OpenWorld(Asset::AssetId id){return owner_?owner_->OpenWorld(id):PlayContentResult{Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition)};}
+Core::RuntimeResult PlayGame::StartupStatus(PlayStartupStatus& out)const{return owner_?owner_->StartupStatus(out):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult PlayGame::RequestStatus(PlayContentRequestId id,PlayLevelStatus& out)const{return owner_?owner_->RequestStatus(id,out):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult PlayGame::ContentStatistics(PlayContentStatistics& out)const{return owner_?owner_->ContentStatistics(out):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult PlayGame::TrimContentCache(){return owner_?owner_->TrimContentCache():Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult PlayGame::RecordDiagnostic(const char* stage,const char* message) { return owner_?owner_->Diagnostic(stage,message):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
 
 PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object)const noexcept{
@@ -118,7 +132,27 @@ PlayLevel Detail::PlayWorldState::RootLevel(const AccessKey& key)const noexcept{
     PlayLevel out;if(!arena_.OnOwnerThread()||!native_)return out;auto id=native_->PersistentLevel();out.key_=streaming_?levelKeys_[id.index]:key;out.ref_={key.world,key.worldGeneration,id.index,id.generation};return out;
 }
 PlayLevel Detail::PlayWorldState::ActorLevel(const PlayObject& object)const noexcept{
-    auto world=ActorView(object);if(!world.key_.arena)return {};const auto& record=records_[object.record_];PlayLevel out;out.key_=streaming_?levelKeys_[record.level.index]:world.key_;out.ref_={key_.world,key_.worldGeneration,record.level.index,record.level.generation};return out;
+    auto world=ActorView(object);if(!world.key_.arena)return {};const auto& record=records_[object.record_];return LevelView(record.level);
+}
+Core::RuntimeResult Detail::PlayWorldState::DeclaredSlot(std::string_view name,std::uint32_t& out)const{
+    if(!streaming_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported);
+    if(name.empty()||name.size()>64)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    auto set=adapter_->activeDeclarations_;for(std::uint32_t i=0;i<set.count;++i)if(name==set.levels[i].key.data()){out=i;return Core::RuntimeResult::Success();}
+    return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);
+}
+PlayContentResult Detail::PlayWorldState::RequestContent(std::string_view name,EngineRuntime::LevelTarget target){
+    std::uint32_t slot=0;auto r=DeclaredSlot(name,slot);if(!r)return {r};EngineRuntime::LevelRequestReceipt receipt;
+    r=engine_->RequestLevel(slot,target,receipt);if(!r)return {r};
+    const auto id=receipt.operation;return {r,{id.domain,id.world,id.attempt,id.slot,id.generation},static_cast<PlayContentDisposition>(receipt.disposition)};
+}
+namespace {
+PlayLevelStatus CopyStatus(const EngineRuntime::LevelOperationStatus& status){auto id=status.operation;PlayLevelStatus out;out.operation={id.domain,id.world,id.attempt,id.slot,id.generation};out.actual=static_cast<PlayLevelState>(status.actual);out.target=status.target==EngineRuntime::LevelTarget::Active?PlayLevelState::Active:status.target==EngineRuntime::LevelTarget::Loaded?PlayLevelState::Loaded:PlayLevelState::Unloaded;out.state=static_cast<PlayContentState>(status.state);out.code=status.code;return out;}
+}
+Core::RuntimeResult Detail::PlayWorldState::ContentStatus(std::string_view name,PlayLevelStatus& out)const{std::uint32_t slot=0;auto r=DeclaredSlot(name,slot);if(!r)return r;EngineRuntime::LevelOperationStatus native;r=engine_->LevelStatus(slot,native);if(r)out=CopyStatus(native);return r;}
+Core::RuntimeResult Detail::PlayWorldState::ContentStatus(PlayContentRequestId id,PlayLevelStatus& out)const{EngineRuntime::LevelOperationStatus native;auto r=engine_->LevelStatus({id.domain,id.world,id.attempt,id.slot,id.generation},native);if(r)out=CopyStatus(native);return r;}
+Core::RuntimeResult Detail::PlayWorldState::DeclaredLevel(std::string_view name,PlayLevel& out)const{
+    std::uint32_t slot=0;auto r=DeclaredSlot(name,slot);if(!r)return r;const auto id=NativeLevel(adapter_->levelInfo_[slot].instance);
+    if(!id.IsValid()||!native_->IsLevelOpen(id))return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);out=LevelView(id);return Core::RuntimeResult::Success();
 }
 World::LevelId Detail::PlayWorldState::NativeLevel(PlayLevelRef ref)const noexcept{
     if(!native_||ref.world!=key_.world||ref.worldGeneration!=key_.worldGeneration)return {};
@@ -148,6 +182,11 @@ Detail::PlayWorldState* ResolveLevel(const Detail::AccessKey& key,PlayLevelRef r
     if(!ref.IsValid()||!native||!native->IsLevelAlive(id)||(!key.cleanup&&!native->IsLevelOpen(id))){result=Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);return nullptr;}return world;
 }
 }
+Core::RuntimeResult PlayLevel::SetVisible(bool visible)const{
+    auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Mutate,result);
+    if(!world)return result;auto* scope=key_.arena->OwnedSlot(key_);auto* native=static_cast<World::World*>(scope->nativeWorld);return native->QueueLevelVisible(world->NativeLevel(ref_),visible);
+}
+Core::RuntimeResult PlayLevel::AvailableVisuals(PlayVisualChoices& out)const{auto r=Core::RuntimeResult::Success();auto* w=ResolveLevel(key_,ref_,Detail::Operation::Inspect,r);return w?w->AvailableVisuals(out):r;}
 bool PlayLevel::IsOpen()const noexcept{
     if(!key_.arena||!key_.arena->IsOpen(key_))return false;auto* slot=key_.arena->OwnedSlot(key_);auto* native=slot?static_cast<World::World*>(slot->nativeWorld):nullptr;
     return native&&native->IsLevelOpen({native->Id(),native->Generation(),ref_.index,ref_.generation});

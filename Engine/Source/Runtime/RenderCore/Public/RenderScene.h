@@ -27,6 +27,7 @@ struct RenderItem final {
     std::uint64_t objectId = 0;
     Math::Mat4 world = Math::Mat4::identity();
     RenderContent content{};
+    Asset::AssetScope scope{}; // exact lower-service content demand; no native Level identity
 };
 
 // Immutable per-frame snapshot. Owned by EngineRuntime for the whole session

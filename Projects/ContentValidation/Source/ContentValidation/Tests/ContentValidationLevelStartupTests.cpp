@@ -21,11 +21,11 @@ JET_TEST("ContentValidation starts saved Common and RoomA and selects included a
         JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld());
         for(unsigned frame=0;frame<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++frame)JET_CHECK(runtime.Tick(0,{}));
         JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);JET_CHECK(runtime.CurrentWorld());
-        JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==(std::string(selection)=="Default"?2:1));
+        JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==3);
         JET_CHECK(witness.Count("ContentValidation.Saved.Ready;persistent")==1);
         JET_CHECK(witness.Count(std::string(selection)=="Default"?"ContentValidation.Saved.Ready;room_a":"ContentValidation.Saved.Ready;room_b")==1);
         GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());
-        JET_CHECK(runtime.LastExtractedItemCount()==(std::string(selection)=="Default"?1:0));
+        JET_CHECK(runtime.LastExtractedItemCount()==1);
         JET_CHECK(runtime.Tick(.02,{}));
         if(std::string(selection)=="Default"){RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();runtime.CurrentWorld()->ExtractRenderScene(builder);JET_CHECK(scene.items.size()==1);JET_CHECK(std::abs(static_cast<float>(scene.items[0].world.getElem(3,2))-3.0f)<.00001f);}
         JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.Objects().AliveCount()==0);

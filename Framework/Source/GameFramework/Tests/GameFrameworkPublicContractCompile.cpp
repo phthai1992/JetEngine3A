@@ -1,5 +1,10 @@
 #include "PlayGame.h"
 #include "PlayInput.h"
+#include "PlayLevel.h"
+
+#if __has_include("LevelId.h") || __has_include("LevelTransitionTypes.h") || __has_include("toml++/toml.hpp") || __has_include("PlaySessionAdapter.h")
+#error Ordinary gameplay compilation acquired streaming implementation roots.
+#endif
 
 namespace {
 using namespace JetEngine;
@@ -48,6 +53,22 @@ private:PlayWorld world_;PlayObjectRef actor_{};
 };
 static_assert(!std::is_copy_constructible<PlayObjectBorrow<AuthorMover>>::value,"Borrow is move-only.");
 static_assert(!std::is_convertible<PlayObjectBorrow<AuthorMover>,AuthorMover*>::value,"No raw pointer conversion.");
+static_assert(std::is_trivially_copyable<PlayLevel>::value,"Level views do not own providers.");
+static_assert(std::is_trivially_copyable<PlayLevelRef>::value,"Level identities are inert values.");
+static_assert(std::is_trivially_copyable<PlayContentRequestId>::value,"Request tokens do not pin work.");
+// Compile every streaming authoring seat without native/Host/parser includes.
+[[maybe_unused]] Core::RuntimeResult StreamingAuthoring(PlayWorld world) {
+    auto request=world.PreloadLevel("room_b");if(!request)return request.result;
+    PlayLevelStatus status;auto result=world.LevelStatus("room_b",status);if(!result)return result;
+    if(request.operation.IsValid()){result=world.RequestStatus(request.operation,status);if(!result)return result;}
+    request=world.LoadLevel("room_b");if(!request)return request.result;
+    PlayLevel level;result=world.GetLevel("room_b",level);if(!result)return result;
+    result=level.SetVisible(false);if(!result)return result;
+    auto created=level.Create<AuthorMover>({});if(!created)return created.result;
+    auto found=level.Find<AuthorMover>(created.object);if(!found)return found.result;
+    auto removed=level.RequestDestroy(created.object);if(!removed)return removed.result;
+    return world.UnloadLevel("room_b").result;
+}
 class AuthorGame final : public PlayGame {
 protected:
     Core::RuntimeResult OnConfigure(PlayTypeRegistry& types)override{auto result=types.Register<GuideBeacon>();return result?types.Register<AuthorMover>():result;}

@@ -9,7 +9,7 @@ struct RenderResidencyObservation final {
     RenderResidencyState state=RenderResidencyState::NotRequested;
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
     RenderObservationStage stage=RenderObservationStage::None;
-    std::uint64_t deviceEpoch=0;
+    std::uint64_t deviceEpoch=0,generation=0;
 };
 enum class RenderContentState : std::uint8_t { NotRequested, Loading, Ready, Failed, Unavailable };
 struct RenderContentQuery final { Asset::AssetScope scope{};RenderContent content{}; };
@@ -20,6 +20,6 @@ struct RenderContentObservation final {
     RenderContentState state=RenderContentState::NotRequested;
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
     RenderObservationStage stage=RenderObservationStage::None;
-    std::uint64_t deviceEpoch=0,surfaceGeneration=0,frame=0;
+    std::uint64_t deviceEpoch=0,surfaceGeneration=0,frame=0,generation=0;
 };
 }

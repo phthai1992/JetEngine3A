@@ -223,3 +223,19 @@ Published/visible group flags gate extraction independently of each drawable.
 These are technical groups. Gameplay hooks, document schemas, codecs and loading
 policy remain outside World. Full asynchronous/selective managed sequencing is a
 later increment; the existing eager World/transform lifecycle stays intact.
+
+## Queued Level presentation
+
+QueueLevelVisible records owner-thread intent on a live Level generation. The
+runtime owner commits it at WorldTransition after author invocations unwind.
+Extraction requires publication, Level visibility and member drawable state.
+Closing/reused groups discard pending gates; visibility never changes member
+transforms or simulation/lifecycle permission.
+
+## Queued Level presentation
+
+QueueLevelVisible records owner-thread intent on a live Level generation. The
+runtime owner commits it at WorldTransition after author invocations unwind.
+Extraction requires publication, Level visibility and member drawable state.
+Closing/reused groups discard pending gates; visibility never changes member
+transforms or simulation/lifecycle permission.

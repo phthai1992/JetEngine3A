@@ -12,7 +12,7 @@
 namespace JetEngine::Launcher::Private {
 
 Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* argv,
-    LauncherProjectBootstrap& out) {
+    LauncherProjectBootstrap& out,bool resourceProbe) {
     try {
 #if JETENGINE_ENABLE_AUTOMATION
     bool automation = false;
@@ -38,7 +38,7 @@ Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* a
     launch.clientHeight = 720;
     LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
     if(auto factory=SelectedProjectBootApplicationFactory()){
-        auto created=CreateLauncherApplicationSource(factory,SelectedProjectBootOptions(),result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
+        auto boot=SelectedProjectBootOptions();boot.resourceProbe=resourceProbe;auto created=CreateLauncherApplicationSource(factory,boot,result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
     }else if (auto factory = SelectedProjectApplicationFactory()) {
         auto created = CreateLauncherApplicationSource(factory, result.applicationSource);
         if (!created) return created;

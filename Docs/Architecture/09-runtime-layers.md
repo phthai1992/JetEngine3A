@@ -86,7 +86,7 @@ layer does it belong to".
 |---|---|---|
 | L7 | `Projects/Sandbox`, `Projects/ContentValidation` | independent Legacy and managed PlayObjects consumers implemented |
 | L6 | `Framework/Source/GameFramework` | ADR-0024 implemented: PlayObject/PlayWorld/PlayGame, fixed application arena and private session adapter |
-| L6 | other Framework siblings | planned ownership boundaries only |
+| L6 | `Framework/Source/SceneFramework` | implemented cooked World/Level semantics, explicit codecs and charged plans; other siblings remain planned |
 | L5 | `Engine/Source/Runtime/World` | entity identity, transform, hierarchy, deferred release. **No component model yet.** |
 | L4 | `Engine/Source/Runtime/EngineRuntime` | session/surface state, `WorldContext`, nine frame phases, `IGameInstance`/source, ready and checked cleanup, diagnostics |
 | L4 | `Engine/Source/Programs/Launcher` | the one production entry, private foundation host |
@@ -164,7 +164,7 @@ query interface. L5 retains unchanged native entities/transforms/extraction and
 has no gameplay lifecycle/provider. [Feature011 tasks](../../specs/011-playobject-lifecycle/tasks.md)
 track executed acceptance of the implemented source.
 
-### Accepted Feature012 placement extension (saved startup implemented)
+### Accepted Feature012 placement extension (implemented)
 
 [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md) was accepted
 2026-11-03. A Level is an L5 World-owned technical group with entity membership,
@@ -184,8 +184,10 @@ The exact Foundation roles, no-RC/no-GC policy and existing runtime identity
 layouts remain unchanged. World:Object stage3 remains deferred.
 
 Initial saved startup, semantic codecs, host tools and publication are implemented
-under this placement. Additive requests/selective close and resource acceptance
-remain later increments. Eager profiles
+under this placement. Additive requests and selective close now preserve the playing
+World; session-only recovery, acknowledged cancellation, data-only preload and
+selective resource reclamation are implemented. Physical/OS-window-loss acceptance
+remains separate from native/Windows/MuMu observations. Eager profiles
 keep their current root-Level compatibility path; generic extraction requires
 both concrete project proofs. Logical close is WorldTransition; native release
 is DeferredRelease; GPU retirement stays in L3 until real obligations drain.
@@ -264,9 +266,9 @@ Named so their absence is not mistaken for an oversight.
   a single identity, and it is gated on having a consumer that references a
   World *through* the object system. Until then `WorldId` survives and
   `EntityId` stays 12 bytes.
-- **L6 has no source.** Until it does, L7 talks to L5 and L4 directly with raw
-  entity identities. That is expected, and it is why the entity API is more
-  primitive than the Unreal-shaped surface a project will eventually see.
+- **L6 is implemented for GameFramework and SceneFramework.** Legacy L7 callers
+  may still consume L5/L4 public contracts directly; ordinary managed authoring
+  uses checked PlayWorld/PlayLevel values without native integration roots.
 - **L5 has no component model.** One built-in transform record per entity today.
   A second built-in — a drawable record — arrives with feature 006. A general
   component mechanism stays forbidden until at least two consumers beyond the
@@ -342,3 +344,35 @@ with explicit pins. L6 has root PlayLevel access, parent-Level arena/provider se
 and charged source storage. L4 carries default-compatible operation/boot/resource
 values and publishes explicit packet pins. Full deferred/managed streaming and
 per-Level residency reclamation remain later tasks; Eager behavior remains current.
+
+## Feature012 recovery checkpoint (2026-11-05)
+
+L4 owns bounded World/Level arbitration, cancellation acknowledgement, saved-World
+preflight and explicit retained-cleanup retry. L6 exposes session-only status and
+AssetId recovery while worldless, enforces candidate/cleanup ceilings and latches
+author attempts. SceneFramework preserves committed declarations while it
+prepares provisional destination plans in the existing source pool. The old
+World remains published through safe preflight failures; no second simulation
+World, upward dependency or new Forge role is introduced.
+
+## Feature012 shared-resource checkpoint (2026-11-05)
+
+L4 owns per-Level Asset scope routing and copied resource/reservation statistics.
+It sets RenderSceneBuilder's bounded lower-scope table; L5 only emits a technical
+ordinal during extraction and retains its existing Core/RenderCore dependencies.
+L6 owns resident definition/configuration demands and checked author inspection.
+L3 owns typed shared resources, scoped claims, exact generation-qualified packet
+pins, serial-qualified retirement and reusable cache slots. No native Level handle
+enters a packet or GPU retirement record. Filesystem codec checks remain explicitly
+host-only, using the same project registrations rather than constructing gameplay.
+
+## Feature012 preload and presentation checkpoint (2026-11-05)
+
+L4 reconciles the minimum Loaded target and retains an independent preparation
+token through plan/cancellation acknowledgement and terminal-history eviction.
+L6 SceneFramework retains validated configuration and scoped demands without
+constructing gameplay; GameFramework exposes checked preload/status and queued
+Level visibility. L5 owns the additional extraction gate, committed at the
+existing WorldTransition. Member flags, updates and viewpoint selection remain
+independent. This implements accepted ADR-0025 without a new layer, allocator
+allowance, parser dependency or native graphics capability.

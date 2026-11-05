@@ -1,6 +1,6 @@
 # Contract: Level Demands, Residency and Packet Retirement
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; actual acceptance/limits in ../evidence/traceability.md
 - Owner: Asset/RenderCore/Renderer and EngineRuntime composition owners
 - Related: [research R9/R10](../research.md), [runtime](runtime-integration.md),
   [ADR-0015](../../../Docs/Architecture/Decisions/0015-gpu-resource-retirement-and-binding-contracts.md),

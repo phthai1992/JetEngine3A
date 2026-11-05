@@ -5,6 +5,7 @@
 #include "World.h"
 #include "WorldDesc.h"
 #include "WorldId.h"
+#include "LevelTransitionQueue.h"
 
 #include <memory>
 #include <optional>
@@ -57,9 +58,9 @@ public:
     // dirties exactly the placements Extract is about to read.
     void SettleCurrentWorldTransforms();
 
-    [[nodiscard]] World::World* CurrentWorld() noexcept { return published_ && !closing_ ? world_.get() : nullptr; }
-    [[nodiscard]] const World::World* CurrentWorld() const noexcept { return published_ && !closing_ ? world_.get() : nullptr; }
-    [[nodiscard]] bool HasRetainedWorld() const noexcept { return world_ && closing_; }
+    [[nodiscard]] World::World* CurrentWorld() noexcept { return published_ && !closing_ && !unsafeLevel_ ? world_.get() : nullptr; }
+    [[nodiscard]] const World::World* CurrentWorld() const noexcept { return published_ && !closing_ && !unsafeLevel_ ? world_.get() : nullptr; }
+    [[nodiscard]] bool HasRetainedWorld() const noexcept { return world_ && (closing_||unsafeLevel_); }
     [[nodiscard]] const Core::RuntimeResult& LastCleanupFailure() const noexcept {
         return closeFailure_ ? lastCloseFailure_ : closeFailure_;
     }
@@ -67,8 +68,26 @@ public:
     [[nodiscard]] const World::World* PopulationWorld() const noexcept { return world_.get(); }
     [[nodiscard]] World::WorldGeneration Generation() const noexcept { return generation_; }
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
+    void SetDiagnostics(IGameDiagnosticSink* sink)noexcept{levels_.SetDiagnostics(sink);}
+    void SetOperationDomain(std::uint64_t domain)noexcept{operationDomain_=domain;levels_.Reset(domain,0,{},{});}
+    bool IsCandidate()const noexcept{return candidate_;}
+    std::uint64_t CandidateCommitCount()const noexcept{return candidateCommits_;}
+    Core::RuntimeResult ReserveWorldRequest(LevelRequestReceipt& r){return levels_.WorldRequest(r);}
+    void WorldResult(ContentOperationId id,ContentOperationState state,Core::RuntimeResultCode code,std::string_view stage={}){levels_.WorldResult(id,state,code,stage);}
+    void PreparedWorld(ContentOperationId id){levels_.Checkpoint(id,"World.Prepared");}
+    GameCleanupResult CancelPreparations(IGameInstance&);
+    Core::RuntimeResult RetryLevels(IGameInstance&,ObjectRuntime::ObjectControl);
+    void BlockLevelRequests(bool blocked)noexcept{travel_=blocked;}
+    void SetContentWorld(Asset::AssetId id)noexcept{contentWorld_=id;}
     Asset::AssetAccess Assets()const noexcept{return assets_?assets_->Access(assetScope_):Asset::AssetAccess{};}
+    std::array<Asset::AssetScope,16> ContentScopes()const noexcept{std::array<Asset::AssetScope,16> out{};out[0]=assetScope_;for(const auto& slot:levels_.slots)if(slot.instance.IsValid()&&slot.scope.IsValid())out[slot.instance.index]=slot.scope;return out;}
+    bool OwnsContentScope(Asset::AssetScope scope)const noexcept{for(auto s:ContentScopes())if(s.IsValid()&&s.domain==scope.domain&&s.index==scope.index&&s.generation==scope.generation)return true;return false;}
     Asset::AssetScope AssetScope()const noexcept{return assetScope_;}
+    Core::RuntimeResult RequestLevel(std::uint32_t,LevelTarget,LevelRequestReceipt&);
+    Core::RuntimeResult LevelStatus(std::uint32_t slot,LevelOperationStatus& out)const{return levels_.Status(slot,out);}
+    Core::RuntimeResult LevelStatus(ContentOperationId id,LevelOperationStatus& out)const{return levels_.Status(id,out);}
+    Core::RuntimeResult AdvanceLevels(IGameInstance&);
+    Core::RuntimeResult ReleaseLevels(IGameInstance&);
 
 private:
     std::unique_ptr<World::World> world_;
@@ -80,6 +99,11 @@ private:
     WorldCloseReason closeReason_ = WorldCloseReason::SessionEnded;
     Core::RuntimeResult closeFailure_ = Core::RuntimeResult::Success();
     Core::RuntimeResult lastCloseFailure_ = Core::RuntimeResult::Success();
+    LevelTransitionQueue levels_{};
+    bool unsafeLevel_=false,candidate_=false,travel_=false;
+    std::uint64_t operationDomain_=0;
+    std::uint64_t candidateCommits_=0;
+    Asset::AssetId contentWorld_{};
 };
 
 } // namespace JetEngine::EngineRuntime

@@ -198,7 +198,81 @@ FramePacketPool owns explicit move-only RenderCore pins. Publication transfers a
 pin, leased packets keep it through consumption, and owner collection releases
 pins only after atomic lease return. Drain/backpressure/three packet slots remain
 unchanged; no shared_ptr store ownership, new render thread or job policy is added.
-Actual GPU submission/fence retention remains lower-owned. Content request queues,
-selective managed close and World recovery are later increments; initial atomic
-multi-population startup is implemented. The nine frame phases and pre-Tick
+Actual GPU submission/fence retention remains lower-owned. Bounded per-slot content request queues and selective managed close are
+implemented alongside initial atomic multi-population startup. Preparation/close
+run at WorldTransition; object/entity/transform/CPU-scope release completes at
+DeferredRelease. Additive work never repeats World BeginPlay. World recovery and the cancellation/fault matrix are implemented;
+preload remains a later increment. The nine frame phases and pre-Tick
 Asset completion apply point are unchanged.
+
+## Feature012 request recovery
+
+The AssetId overload of RequestOpenWorld queues a saved World attempt. Its
+preflight runs without a second simulation World and rejects old-World Level
+requests until failure or commit. Preflight failure preserves the old population;
+explicit retry receives a fresh token. Initial failures remain worldless and
+continue safe session frames. World and Level attempts share 64 bounded records;
+only terminal records can be evicted. Token domains never alias a reset session.
+
+Preparation uses a distinct Asset scope, drained on cancellation, rollback or
+commit. Per-slot latest revisions retain cancelling ownership through provider
+acknowledgement. A rotating cursor skips blocked slots. Candidate intents commit
+after publication, then wait until a later transition.
+
+Uncertified selective cleanup retains all backing owners and makes CurrentWorld
+unavailable. Tick/Render cannot traverse or apply native releases. The owner calls
+RetryContentCleanup to certify cleanup, flush native members and release the
+group; author hooks are latched and do not repeat. Session shutdown drains
+provider/config/CPU/IO work before game destruction, with GPU/fence obligations
+still handled by their existing lower-layer owners.
+
+Content.Operation diagnostics contain domain/World/slot/generation/attempt,
+target/actual/state/code, bounded failure stage and elapsed microseconds. They
+use existing diagnostic retention and emit changes rather than property dumps.
+
+## Level resource scopes and production witnesses
+
+Initial streamed groups and later candidates receive their own Asset scopes;
+persistent/eager content uses the root World scope. The owner supplies the scope
+table during extraction and validates visual queries against currently owned live
+scopes. Actual graphics submitted serials extend the packet's exact tuple pins.
+Definition/configuration demands drain before scope release. Aggregate source
+reservation values reject over-limit preparation before population construction.
+
+ContentResources copies current/peak/reserved pool and bounded service counters;
+TrimContentCache explicitly trims renderer and unreferenced Asset cache storage.
+The diagnostic-only boot resource probe retains two real frame leases using the
+existing three packet slots. Both actual project games use that mode to exercise
+120 cycles/81 combinations and an exact Common final set; ordinary sources keep
+it disabled. The flag does not introduce a worker, render thread, new loop, budget
+increase or gameplay lifetime authority.
+
+## Minimum Loaded target
+
+Preload completes at Loaded without native groups, population callbacks or draws.
+A separate preparation token owns retained storage independently of evictable
+terminal operation history. Loaded owners, loading work and cancellation share
+the same four preparation seats until actual release. Explicit Active requests
+reuse a validated Loaded plan. Active/pending Active preload never downgrades
+intent; pending/committed unload rejects minimum preparation. Failure remains
+latched until a fresh explicit request. World travel and shutdown drain Loaded
+owners as well as running attempts.
+
+WorldTransition also commits queued native Level visibility before simulation
+and extraction. The World-owned gate does not alter per-entity flags, transforms,
+update permission or selected viewpoint.
+
+## Minimum Loaded target
+
+Preload completes at Loaded without native groups, population callbacks or draws.
+A separate preparation token owns retained storage independently of evictable
+terminal operation history. Loaded owners, loading work and cancellation share
+the same four preparation seats until actual release. Explicit Active requests
+reuse a validated Loaded plan. Active/pending Active preload never downgrades
+intent; pending/committed unload rejects minimum preparation. Failure remains
+latched until a fresh explicit request. World travel and shutdown drain Loaded
+owners as well as running attempts.
+
+WorldTransition also commits queued native Level visibility before simulation
+and extraction. The World-owned gate does not alter per-entity flags, transforms,
+update permission or selected viewpoint.

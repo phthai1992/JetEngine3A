@@ -39,6 +39,8 @@ public:
     Core::RuntimeResult Shader(ContentKey,CookedShaderVariant&)const;
     AssetScope Scope()const noexcept{return scope_;}
     bool IsValid()const noexcept{return owner_&&scope_.IsValid();}
+    bool IsOpen()const noexcept;
+    Core::RuntimeResult Descriptor(AssetId,CookedPayloadDesc&)const;
 private:
     friend class AssetSessionService;
     AssetSessionService* owner_=nullptr;AssetScope scope_{};
@@ -73,6 +75,7 @@ public:
     AssetAccess Access(AssetScope)noexcept;
     Core::RuntimeResult Pump(bool deferPreparation=false);
     Core::RuntimeResult Drain();
+    Core::RuntimeResult TrimCache();
     Core::RuntimeResult BeginShutdown();
     Core::RuntimeResult Shutdown();
     AssetServiceStats Stats()const noexcept;
@@ -82,6 +85,8 @@ private:
     Core::RuntimeResult Poll(AssetScope,AssetDemand,AssetRequestStatus&);
     Core::RuntimeResult Release(AssetScope,AssetDemand);
     Core::RuntimeResult Shader(AssetScope,ContentKey,CookedShaderVariant&);
+    bool IsOpen(AssetScope)const noexcept;
+    Core::RuntimeResult Descriptor(AssetScope,AssetId,CookedPayloadDesc&)const;
     struct Impl;std::unique_ptr<Impl> impl_;
 };
 }

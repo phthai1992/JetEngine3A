@@ -78,11 +78,12 @@ Core::RuntimeResultCode PlayAccessArena::CheckCode(const AccessKey& key,Operatio
     if(slot.kind==ScopeKind::Level){
         if(slot.parentSlot>=limits_.maxScopeSlots)return Code::Cancelled;auto& parent=slots_[slot.parentSlot];
         if(parent.kind!=ScopeKind::World||parent.generation!=slot.parentGeneration||parent.state==ScopeState::Free||parent.state==ScopeState::Retired||parent.domain!=slot.domain||parent.world!=slot.world||parent.worldGeneration!=slot.worldGeneration)return Code::Cancelled;
+        if(parent.state==ScopeState::Closing&&!key.cleanup)return Code::Cancelled;
         if(parent.stage==Stage::NativeConstruction||parent.stage==Stage::NativeBinding||parent.stage==Stage::NativeRelease)return Code::InvalidTransition;
         if(parent.ceilingSlot!=UINT32_MAX&&parent.ceilingSlot!=key.slot)return Code::InvalidTransition;
         if(!slot.active)invocation=&parent;
     }
-    if(slot.kind==ScopeKind::World&&slot.ceilingSlot!=UINT32_MAX&&op!=Operation::Diagnostic&&op!=Operation::OwnRead)return Code::InvalidTransition;
+    if(slot.kind==ScopeKind::World&&slot.ceilingSlot!=UINT32_MAX&&op!=Operation::Diagnostic&&op!=Operation::OwnRead&&op!=Operation::RequestLevel)return Code::InvalidTransition;
 
     const bool borrowed=op==Operation::Borrow||op==Operation::Input||op==Operation::Register;
     if(borrowed&&(!invocation->active||!key.epoch||key.epoch!=invocation->epoch))return Code::Cancelled;
@@ -116,7 +117,7 @@ bool PlayAccessArena::IsOpen(const AccessKey& key)const noexcept{
     if(slot.generation!=key.generation||(slot.kind!=ScopeKind::World&&slot.kind!=ScopeKind::Level)||!key.domain||
        slot.domain!=key.domain||slot.world!=key.world||slot.worldGeneration!=key.worldGeneration||
        (slot.state!=ScopeState::Open&&slot.state!=ScopeState::Opening))return false;
-    if(slot.kind==ScopeKind::Level){if(slot.parentSlot>=limits_.maxScopeSlots)return false;const auto& p=slots_[slot.parentSlot];if(p.generation!=slot.parentGeneration||p.kind!=ScopeKind::World||p.state==ScopeState::Free||p.state==ScopeState::Retired)return false;}
+    if(slot.kind==ScopeKind::Level){if(slot.parentSlot>=limits_.maxScopeSlots)return false;const auto& p=slots_[slot.parentSlot];if(p.generation!=slot.parentGeneration||p.kind!=ScopeKind::World||p.state==ScopeState::Free||p.state==ScopeState::Retired||p.state==ScopeState::Closing)return false;}
     if(key.cleanup&&(!slot.active||key.epoch!=slot.epoch))return false;
     return slot.stage!=Stage::NativeConstruction&&slot.stage!=Stage::NativeBinding&&slot.stage!=Stage::Release&&
         slot.stage!=Stage::NativeRelease&&slot.stage!=Stage::SessionShutdown;
@@ -152,7 +153,15 @@ public:
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return inner_->InitialLevels();}
     Core::RuntimeResult Populate(std::uint32_t slot,PlayLevel level,PlayViewpoint& camera)override{return inner_->Populate(slot,level,camera);}
     void ReleaseStartup()noexcept override{inner_->ReleaseStartup();}
+    Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareWorld(a,access,s);}
+    EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId id,bool committed)override{return inner_->FinishWorld(id,committed);}
+    Core::RuntimeResult HoldLevel(std::uint32_t slot,Asset::AssetAccess a)override{return inner_->HoldLevel(slot,a);}
+    void ReleaseResident(std::uint32_t slot)noexcept override{inner_->ReleaseResident(slot);}
+    EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{return inner_->ContentMemory();}
     Core::RuntimeResult Prepare(const PlayContentAttempt& a,Asset::AssetAccess access)override{return inner_->Prepare(a,access);}
+    Core::RuntimeResult PrepareLevel(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareLevel(a,access,s);}
+    EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId id)override{return inner_->ReleaseLevel(id);}
+    Core::RuntimeResult PopulationRequirements(std::uint32_t slot,std::uint32_t& count,std::size_t& bytes)const override{return inner_->PopulationRequirements(slot,count,bytes);}
     Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId id)override{return inner_->Cancel(id);}
     EngineRuntime::GameCleanupResult CloseChecked()override{return inner_->CloseChecked();}
 private:Core::Owned<IPlayLevelContentSession> inner_;bool& leased_;

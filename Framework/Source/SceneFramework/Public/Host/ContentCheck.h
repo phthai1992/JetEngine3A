@@ -1,0 +1,38 @@
+#pragma once
+// Filesystem implementation is available only to explicit host tool targets.
+#if defined(JETENGINE_HOST_CONTENT_CHECK)
+#include "WorldTypeRegistry.h"
+#include "WorldDocument.h"
+#include "ViewMatrices.h"
+#include "EntityTransform.h"
+#include <fstream>
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <iostream>
+#include <cstdlib>
+namespace JetEngine::SceneFramework::Host {
+// Host-only binary/catalog preflight. Uses the production semantic decoder and
+// codec registry; never invokes a registered gameplay construction function.
+inline Core::RuntimeResult CheckCookedContent(const std::string& root,const WorldTypeRegistry& registry){
+    std::array<Asset::CookedFileDesc,64> files{};std::array<std::string,64> paths{};std::array<Asset::CookedShaderVariant,2> shaders{};
+    std::size_t count=0,shaderCount=0;std::ifstream index(root+"/index.txt");std::string path,id,key,digest;unsigned kind;std::uint64_t bytes;
+    if(!index)return DocumentError("Content checker index missing",Core::RuntimeResultCode::NotFound);
+    while(index>>path>>kind>>id>>key>>digest>>bytes){if(count==64||!Asset::IsPortableCookedPath(path.c_str()))return DocumentError("Content checker catalog bounds");paths[count]=path;auto& file=files[count];file.path=paths[count].c_str();file.payload.kind=static_cast<Asset::AssetKind>(kind);file.payload.byteSize=bytes;if(!Asset::TryParseAssetId(id,file.payload.id)||!Asset::TryParseContentKey(key,file.payload.key)||!Asset::TryParseContentKey(digest,file.payload.digest))return DocumentError("Content checker catalog identity");for(std::size_t i=0;i<count;++i)if(files[i].payload.id==file.payload.id)return DocumentError("Content checker duplicate AssetId");++count;}
+    auto read=[&](std::size_t n,std::vector<std::uint8_t>& storage,Asset::CookedPayloadView& view){const auto& d=files[n].payload;if(d.byteSize>Asset::CookedValidationLimits{}.maxPayloadBytes||((d.kind==Asset::AssetKind::WorldDocument||d.kind==Asset::AssetKind::LevelDocument)&&d.byteSize>1024*1024))return DocumentError("Content checker payload cap",Core::RuntimeResultCode::CapacityExceeded);std::ifstream input(root+"/"+paths[n],std::ios::binary|std::ios::ate);if(!input||input.tellg()!=static_cast<std::streamoff>(d.byteSize))return DocumentError("Content checker missing/stale bytes");input.seekg(0);storage.resize(static_cast<std::size_t>(d.byteSize));input.read(reinterpret_cast<char*>(storage.data()),static_cast<std::streamsize>(storage.size()));if(!input)return DocumentError("Content checker IO",Core::RuntimeResultCode::IoFailure);return Asset::ValidateCookedPayload({storage.data(),storage.size()},d,{},view);};
+    for(std::size_t i=0;i<count;++i)if(files[i].payload.kind==Asset::AssetKind::Material){std::vector<std::uint8_t> data;Asset::CookedPayloadView view;auto r=read(i,data,view);if(!r)return r;auto* row=data.data()+view.chunks[0].offset;Asset::ContentKey shader;std::copy_n(row+16,32,shader.bytes.begin());bool exists=false;for(std::size_t j=0;j<shaderCount;++j)exists|=shaders[j].key==shader;if(exists)continue;if(shaderCount==2)return DocumentError("Content checker shader cap");auto& entry=shaders[shaderCount++];entry.key=shader;entry.variant=row[8];entry.layoutKey=entry.variant;entry.vertex=entry.variant==2?"UnlitTextured.vert":"UnlitColor.vert";entry.fragment=entry.variant==2?"UnlitTextured.frag":"UnlitColor.frag";}
+    Asset::ProjectContentDesc catalog;auto r=Asset::SetProjectCatalog(files.data(),count,shaders.data(),shaderCount,catalog);if(!r)return r;
+    auto poolBytes=std::make_unique<std::uint8_t[]>(4*1024*1024);PlanPool pool({poolBytes.get(),4*1024*1024});unsigned levels=0,worlds=0,objects=0;
+    struct LevelInfo {Asset::AssetId id{};std::uint32_t count=0;std::uint64_t native=0;std::array<Asset::AssetId,2048> locals{};std::array<bool,2048> invertible{};};
+    auto levelInfo=std::make_unique<LevelInfo[]>(64);
+    for(std::size_t i=0;i<count;++i){std::vector<std::uint8_t> data;Asset::CookedPayloadView view;r=read(i,data,view);if(!r)return r;if(files[i].payload.kind!=Asset::AssetKind::LevelDocument)continue;if(levels==64)return DocumentError("Content checker Level bound");LevelDocument level;r=DecodeCookedLevel(view,catalog,level);if(!r)return r;PlanDecodeContext decode(pool);auto& info=levelInfo[levels++];info.id=files[i].payload.id;info.count=level.objects.Size();
+        if(info.count>2048)return DocumentError("Content checker object limit",Core::RuntimeResultCode::CapacityExceeded);
+        for(unsigned n=0;n<level.objects.Size();++n){LevelObject object;r=DecodeLevelObject(level.objects.At(n),object);if(!r)return r;const WorldTypeCodec* codec=nullptr;const void* config=nullptr;r=registry.Decode(object,level,decode,codec,config);if(!r)return DocumentError("Content checker object "+Asset::ToString(object.localId)+": "+r.Message(),r.Code());if(codec->type->size>64*1024||info.native>8*1024*1024-codec->type->size)return DocumentError("Content checker native admission",Core::RuntimeResultCode::CapacityExceeded);info.native+=codec->type->size;info.locals[n]=object.localId;Math::Mat4 inverse=Math::Mat4::identity();info.invertible[n]=bool(RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(object.spawn.transform),inverse));++objects;}
+    }
+    for(std::size_t i=0;i<count;++i)if(files[i].payload.kind==Asset::AssetKind::WorldDocument){std::vector<std::uint8_t> data;Asset::CookedPayloadView view;r=read(i,data,view);if(!r)return r;WorldDocument world;r=DecodeCookedWorld(view,catalog,world);if(!r)return r;++worlds;std::uint64_t native=0;unsigned total=0,required=0;for(unsigned s=0;s<world.count;++s)if(world.levels[s].initial){++required;auto found=std::find_if(levelInfo.get(),levelInfo.get()+levels,[&](const auto& l){return l.id==world.levels[s].asset;});if(found==levelInfo.get()+levels)return DocumentError("Content checker required Level missing");total+=found->count;native+=found->native;if(world.viewpoint.present&&world.viewpoint.slot==s&&std::find(found->locals.begin(),found->locals.begin()+found->count,world.viewpoint.object)==found->locals.begin()+found->count)return DocumentError("Content checker viewpoint local UUID missing");if(world.viewpoint.present&&world.viewpoint.slot==s){auto position=std::find(found->locals.begin(),found->locals.begin()+found->count,world.viewpoint.object)-found->locals.begin();if(!found->invertible[position])return DocumentError("Content checker singular viewpoint");}}if(required>4||total>2048||native>8*1024*1024)return DocumentError("Content checker World aggregate admission",Core::RuntimeResultCode::CapacityExceeded);}
+    if(!worlds||!levels||pool.UsedBytes())return DocumentError("Content checker empty or retained configuration");
+    std::cout<<"[PASS] real-codec cooked preflight;worlds="<<worlds<<";levels="<<levels<<";objects="<<objects<<";catalog="<<count<<";planPeak="<<pool.PeakBytes()<<";gameplayConstructors=0\n1/1 tests passed\n";return Core::RuntimeResult::Success();
+}
+}
+
+#endif // JETENGINE_HOST_CONTENT_CHECK

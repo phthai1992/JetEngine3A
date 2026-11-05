@@ -1,0 +1,85 @@
+#include "Host/PlayApplication.h"
+#include "EngineRuntime.h"
+#include "NullGraphicsDevice.h"
+#include "TestFramework.h"
+#include <vector>
+#include <string>
+#include <cstring>
+#include <algorithm>
+using namespace JetEngine;using namespace GameFramework;
+namespace {
+struct LifecycleProbe {
+    int action=0,prepared=0,ready=0;bool failReady=false;
+    EngineRuntime::EngineRuntime* runtime=nullptr;
+    std::array<PlayLevel,3> levels{};std::array<PlayObjectRef,3> refs{};
+    PlayWorld world{};PlayObjectRef dynamic{},pending{};PlayContentRequestId load{},unload{};
+    std::vector<std::string> events;std::array<int,3> updates{};
+};
+LifecycleProbe* lifecycle=nullptr;
+class LevelActor final:public PlayObject {
+    JET_OBJECT_BODY(LevelActor,PlayObject)
+public:explicit LevelActor(int n):n_(n){}
+private:
+    Core::RuntimeResult OnPrepare()override{lifecycle->events.push_back("P"+std::to_string(n_));return Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnStart()override{lifecycle->events.push_back("S"+std::to_string(n_));return Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnUpdate(float)override{if(n_<3)++lifecycle->updates[n_];return Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnStop(PlayEndReason reason)override{
+        lifecycle->events.push_back("T"+std::to_string(n_)+":"+std::to_string(unsigned(reason)));
+        if(reason==PlayEndReason::LevelUnloaded||reason==PlayEndReason::LevelActivationFailed){
+            JET_CHECK(GetTransform(final_));if(n_<3)JET_CHECK(GetLevel().Inspect(lifecycle->refs[n_]).result);
+            JET_CHECK(!GetLevel().Create<LevelActor>({},9));JET_CHECK(!GetWorld().RequestDestroy(lifecycle->refs[0]));
+        }return Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnRelease()override{lifecycle->events.push_back("E"+std::to_string(n_));return Core::RuntimeResult::Success();}
+    int n_;Math::Transform final_=Math::Transform::identity();
+};
+JET_OBJECT_IMPL_NO_FACTORY(LevelActor,PlayObject)
+class LifecycleProvider final:public IPlayLevelContentSession {
+    Core::RuntimeResult Configure(PlayTypeRegistry& t)override{return t.Register<LevelActor>();}
+    Core::RuntimeResult PrepareStartup(Asset::AssetId,Asset::AssetAccess,EngineRuntime::LevelOperationStatus& s)override{s.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();}
+    std::string_view WorldName()const noexcept override{return "Lifecycle";}
+    EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{
+        EngineRuntime::InitialLevelSet s;s.count=3;const char* keys[]={"persistent","room_a","room_b"};
+        for(unsigned i=0;i<3;++i){std::strcpy(s.levels[i].key.data(),keys[i]);s.levels[i].asset.bytes[0]=std::uint8_t(i+1);s.levels[i].required=i<2;}return s;}
+    Core::RuntimeResult PrepareLevel(const PlayContentAttempt&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus& s)override{s.actual=++lifecycle->prepared%2?EngineRuntime::LevelActualState::Loading:EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();}
+    Core::RuntimeResult Populate(std::uint32_t slot,PlayLevel level,PlayViewpoint&)override{
+        PlaySpawnDesc spawn;spawn.updateEnabled=true;auto made=level.Create<LevelActor>(spawn,int(slot));if(made){lifecycle->levels[slot]=level;lifecycle->refs[slot]=made.object;}return made.result;}
+    EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId)override{return {};}
+    EngineRuntime::GameCleanupResult CloseChecked()override{return {};}
+};
+class LifecycleFactory final:public IPlayLevelContentFactory {Core::RuntimeResult CreateSession(PlayPlanStorage,Core::Owned<IPlayLevelContentSession>& out)override{out=std::make_unique<LifecycleProvider>();return Core::RuntimeResult::Success();}};
+class LifecycleGame final:public PlayGame {
+    Core::RuntimeResult OnLevelInstanceReady(PlayLevel level,const PlayLevelInstanceInfo& info)override{
+        ++lifecycle->ready;auto found=level.Find<LevelActor>(lifecycle->refs[info.levelAsset.bytes[0]-1]);JET_CHECK(found&&found.state==PlayReferenceState::Pending&&!found.borrow);
+        if(info.levelAsset.bytes[0]==3){JET_CHECK(!GetWorld().SetViewpoint({lifecycle->refs[0]}));auto made=level.Create<LevelActor>({},8);JET_CHECK(made);lifecycle->pending=made.object;
+            if(lifecycle->failReady)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Test.Ready","Injected additive failure.",Core::RuntimeResultSeverity::Recoverable);}
+        return Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnFrame(float)override{
+        auto world=GetWorld();if(!world.IsOpen())return Core::RuntimeResult::Success();lifecycle->world=world;
+        if(lifecycle->action==1){auto result=world.LoadLevel("room_b");JET_CHECK(result);lifecycle->load=result.operation;auto again=world.LoadLevel("room_b");JET_CHECK(again&&again.disposition==PlayContentDisposition::Coalesced);JET_CHECK(!world.UnloadLevel("persistent"));}
+        if(lifecycle->action==2){auto made=lifecycle->levels[1].Create<LevelActor>({},4);JET_CHECK(made);lifecycle->dynamic=made.object;auto unload=world.UnloadLevel("room_a");JET_CHECK(unload);lifecycle->unload=unload.operation;JET_CHECK(lifecycle->levels[1].IsOpen());}
+        if(lifecycle->action==3){PlayLevelStatus status;JET_CHECK(world.RequestStatus(lifecycle->unload,status));JET_CHECK(status.state==PlayContentState::Succeeded&&status.code==Core::RuntimeResultCode::Success);JET_CHECK(world.Inspect(lifecycle->refs[1]).state==PlayReferenceState::Expired);JET_CHECK(lifecycle->levels[1].Inspect(lifecycle->refs[1]).result.Code()==Core::RuntimeResultCode::Cancelled);JET_CHECK(world.Find<LevelActor>(lifecycle->refs[0]).borrow);JET_CHECK(world.Find<LevelActor>(lifecycle->refs[2]).borrow);}
+        if(lifecycle->action==4){JET_CHECK(world.LoadLevel("room_a"));}
+        if(lifecycle->action==5){PlayLevelStatus status;JET_CHECK(world.RequestStatus(lifecycle->load,status));JET_CHECK(status.state==PlayContentState::Failed&&status.code==Core::RuntimeResultCode::GameFailure);JET_CHECK(world.Find<LevelActor>(lifecycle->refs[0]).borrow);JET_CHECK(world.Find<LevelActor>(lifecycle->refs[1]).borrow);}
+        lifecycle->action=0;return Core::RuntimeResult::Success();}
+};
+Core::Owned<PlayGame> LifecycleGameFactory(){return std::make_unique<LifecycleGame>();}
+}
+JET_TEST("Selective Level unload ends authored and pending dynamic members and preserves World Common and other Level views") {
+    LifecycleProbe p;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19100);p.runtime=&runtime;
+    JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(.01,{}));auto* world=runtime.CurrentWorld();JET_CHECK(world);auto common=p.refs[0];
+    p.action=1;JET_CHECK(runtime.Tick(.01,{}));for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.ready==3&&runtime.CurrentWorld()==world&&p.refs[0]==common);
+    auto old=p.levels[1].Reference();p.action=2;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(runtime.Tick(.01,{}));p.action=3;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.updates[0]>5&&p.updates[2]>0);
+    bool release=false;int stopped=0;for(auto& event:p.events){if(event=="E1")release=true;if(event=="T1:8"){JET_CHECK(!release);++stopped;}JET_CHECK(event!="P4"&&event!="S4"&&event!="E4");}JET_CHECK(stopped==1);
+    p.action=4;JET_CHECK(runtime.Tick(0,{}));for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.levels[1].Reference().generation!=old.generation);JET_CHECK(p.refs[0]==common);
+    auto begin=p.events.size();JET_CHECK(runtime.FinalizeShutdown());auto first=p.events.begin()+begin;
+    JET_CHECK(std::find(first,p.events.end(),"T2:3")<std::find(first,p.events.end(),"T1:3"));JET_CHECK(std::find(first,p.events.end(),"T1:3")<std::find(first,p.events.end(),"T0:3"));
+    release=false;for(auto i=first;i!=p.events.end();++i){if((*i)[0]=='E')release=true;if(release)JET_CHECK((*i)[0]!='T');}
+}
+JET_TEST("Additive Ready failure rolls back only candidate and does not retry constructors each frame") {
+    LifecycleProbe p;p.failReady=true;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
+    JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto* world=runtime.CurrentWorld();p.action=1;JET_CHECK(runtime.Tick(0,{}));for(int i=0;i<8;++i)JET_CHECK(runtime.Tick(.01,{}));
+    JET_CHECK(runtime.CurrentWorld()==world&&p.ready==3&&p.prepared==2&&runtime.Objects().AliveCount()==2);p.action=5;JET_CHECK(runtime.Tick(0,{}));
+    JET_CHECK(std::count(p.events.begin(),p.events.end(),"T2:9")==1&&std::count(p.events.begin(),p.events.end(),"E2")==1);JET_CHECK(std::count(p.events.begin(),p.events.end(),"P8")==0);JET_CHECK(runtime.FinalizeShutdown());
+}

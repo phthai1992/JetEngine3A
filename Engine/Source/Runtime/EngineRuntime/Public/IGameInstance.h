@@ -152,6 +152,17 @@ public:
     virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,Asset::AssetAccess,LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelPrepare","No Level preparation adapter.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,LevelOperationStatus&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Game.LevelStatus","No matching operation.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult OnLevelOpening(World::World&,World::LevelId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelOpening","No Level adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    // Additive seats are call borrows at WorldTransition. No BeginPlay/World
+    // ready notification is repeated. Release is polled after native apply.
+    virtual Core::RuntimeResult OnAdditiveLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}
+    virtual Core::RuntimeResult OnAdditiveLevelReady(World::World&,World::LevelId){return Core::RuntimeResult::Success();}
+    virtual GameCleanupResult CancelLevelPreparation(ContentOperationId){return {};}
+    virtual ContentMemoryStatistics ContentMemory()const noexcept{return {};}
+    // World preflight owns no simulation. Cancellation/commit drains its plan
+    // storage separately from the active World's population and declarations.
+    virtual GameCleanupResult FinishWorldPreparation(ContentOperationId id,bool committed){return committed?GameCleanupResult{}:CancelLevelPreparation(id);}
+    virtual GameCleanupResult OnLevelReleaseChecked(World::World&,World::LevelId){return {};}
+    virtual GameCleanupResult OnLevelClosingChecked(World::World& w,World::LevelId id,bool){return OnLevelClosingChecked(w,id);}
     virtual Core::RuntimeResult OnInitialLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}
     // Reserve every managed binding/scope before any initial constructor.
     virtual Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&){return Core::RuntimeResult::Success();}
@@ -172,6 +183,7 @@ public:
     // Called immediately before OnWorldOpening with the newly opened scope.
     // The seat stays session-borrowed, but this scope expires on World close.
     virtual void OnWorldAssetScope(Asset::AssetAccess) {}
+    virtual void OnLevelAssetScope(World::LevelId,Asset::AssetAccess) {}
 
     // Once per World, while it is in phase Created. Everything the World needs
     // at open must exist before begin-play; nothing is populated after

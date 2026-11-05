@@ -64,6 +64,16 @@ public:
     // applied at the start of the next frame's WorldTransition phase. A second
     // request recorded before the pending one is applied replaces it.
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
+    Core::RuntimeResult RequestOpenWorld(Asset::AssetId,LevelRequestReceipt&);
+    // Explicit owner-thread drain after uncertified content cleanup. Ordinary
+    // Tick/Render remain blocked until this certifies all retained ownership.
+    Core::RuntimeResult RetryContentCleanup();
+    ContentResourceStatistics ContentResources()const noexcept;
+    Core::RuntimeResult TrimContentCache();
+    // Owner-thread value requests; effects occur only at WorldTransition.
+    Core::RuntimeResult RequestLevel(std::uint32_t,LevelTarget,LevelRequestReceipt&);
+    Core::RuntimeResult LevelStatus(std::uint32_t,LevelOperationStatus&)const;
+    Core::RuntimeResult LevelStatus(ContentOperationId,LevelOperationStatus&)const;
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
     // Copied owner-thread startup observation. Initialize success in Deferred

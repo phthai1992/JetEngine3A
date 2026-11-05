@@ -58,6 +58,7 @@ public:
             return result;
         }
         Record("Initialize.Begin");
+        if(source_&&source_->ResourceRequirements().planBytes>4ULL*1024*1024)return RollbackFailedInitialize(Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"Source.Reservation","Source plan reservation exceeds the aggregate cap.",Core::RuntimeResultSeverity::Recoverable));
         if(preparationWorkers_>2)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Preparation.Workers","Only zero, one or two workers are supported.");
         if(startupContent_ && !contentLoader_){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Source","Selected content requires a byte source.");}
         if (!objectTable_.IsUsable()) {
@@ -84,6 +85,8 @@ public:
         result=assets_->Initialize();if(!result)return RollbackFailedInitialize(result);
         result=assets_->OpenScope(sessionAssets_);if(!result)return RollbackFailedInitialize(result);
         worldContext_.SetAssetService(assets_.get());
+        worldContext_.SetOperationDomain(objectTable_.Domain());
+        worldContext_.SetDiagnostics(&gameDiagnosticSink_);
         sceneRenderer_.SetAssetService(assets_.get());
         // The session's one snapshot buffer: capacity reserved to the cap
         // here and never released, so no frame -- including the first --
@@ -115,7 +118,7 @@ public:
         }
         gameInstance_ = std::move(provisional);
 
-        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);
+        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;
         Record("Game.Init");
         try {
             result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
@@ -129,7 +132,8 @@ public:
         if(deferred_){
             startup_.world=gameInstance_->StartupContent().world;if(!startup_.world.IsValid()&&source_)startup_.world=source_->BootOptions().world;
             startup_.state=StartupState::Preparing;startupRequest_.world=startup_.world;
-            startupRequest_.operation={objectTable_.Domain(),0,1,0,1};startupRequest_.target=LevelTarget::Active;
+            LevelRequestReceipt receipt;result=worldContext_.ReserveWorldRequest(receipt);if(!result)return RollbackFailedInitialize(result);
+            startupRequest_.operation=receipt.operation;startupRequest_.target=LevelTarget::Active;
             sessionState_=SessionState::Running;publicationAllowed_=true;Record("Initialize.Complete");Record("Startup.Preparing");return Core::RuntimeResult::Success();
         }
         World::WorldDesc startupWorld;
@@ -200,7 +204,7 @@ public:
         if (auto result = ValidateOperation(LifecycleOperation::Tick, "Tick"); !result) {
             return result;
         }
-        if (worldContext_.HasRetainedWorld()) return Invalid("Tick", "release-ready World cleanup");
+        if (worldContext_.HasRetainedWorld()||worldPreparationRetained_) return Invalid("Tick", "release-ready content cleanup");
         if (!std::isfinite(realDeltaSeconds) || realDeltaSeconds < 0.0) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Tick",
                                                 "Delta time must be finite and non-negative.");
@@ -249,9 +253,15 @@ public:
         const bool changingWorld=worldContext_.HasPendingRequest();
         if(changingWorld && worldContext_.CurrentWorld())Record("World.Close",Core::DiagnosticOutcome::Success,nullptr,true);
         auto transition = [this]() {
-            if(deferred_&&startup_.state==StartupState::Preparing)return AdvanceStartup();
-            return worldContext_.ApplyPendingTransition(*gameInstance_, objectTable_.Control());
+            if(deferred_&&(startup_.state==StartupState::Preparing||worldDesired_))return AdvanceStartup();
+            auto result=worldContext_.ApplyPendingTransition(*gameInstance_, objectTable_.Control());
+            return result?worldContext_.AdvanceLevels(*gameInstance_):result;
         }();
+        if(candidateWorld_){
+            if(worldContext_.CandidateCommitCount()!=candidateWorldCommit_){worldDesired_=candidateWorld_;worldContext_.BlockLevelRequests(true);}
+            else worldContext_.WorldResult(candidateWorld_->operation,ContentOperationState::Cancelled,Core::RuntimeResultCode::Cancelled);
+            candidateWorld_.reset();
+        }
         Record("WorldTransition", transition ? Core::DiagnosticOutcome::Success
                                              : Core::DiagnosticOutcome::Failure,
                transition ? nullptr : transition.Message().c_str());
@@ -284,7 +294,7 @@ public:
         Record("Game.Tick", gameResult ? Core::DiagnosticOutcome::Success
                                        : Core::DiagnosticOutcome::Failure);
         if (!gameResult) { publicationAllowed_ = false; ClearPhase(); return gameResult; }
-        if(sessionState_!=SessionState::Running||worldContext_.HasRetainedWorld()){
+        if(sessionState_!=SessionState::Running||worldContext_.HasRetainedWorld()||worldPreparationRetained_){
             publicationAllowed_=false;ClearPhase();return Invalid("Tick","a running session with release-ready ownership");
         }
         ++tickIndex_;
@@ -306,6 +316,10 @@ public:
             // Last, always: the World must be fully settled before Extract
             // reads it.
             PrepareWorld();
+            auto released=worldContext_.ReleaseLevels(*gameInstance_);
+            if(!released){publicationAllowed_=false;ClearPhase();return released;}
+            sceneRenderer_.CollectContent();
+            if(resourceProbe_){auto stats=sceneRenderer_.ResidencyStats();if(stats.heldUnclaimed!=lastHeldUnclaimed_||stats.fencedUnclaimed!=lastFencedUnclaimed_){lastHeldUnclaimed_=stats.heldUnclaimed;lastFencedUnclaimed_=stats.fencedUnclaimed;char text[128]{};std::snprintf(text,sizeof(text),"heldUnclaimed=%u;fencedUnclaimed=%u;tuples=%u",stats.heldUnclaimed,stats.fencedUnclaimed,stats.tuples);RecordGameDiagnostic("Content.Retirement",text);}}
             Record("World.TransformSettle");
         }
         ClearPhase();
@@ -315,7 +329,7 @@ public:
 
     Core::RuntimeResult RenderFrame() {
         if (auto result = ValidateThread("RenderFrame"); !result) { return result; }
-        if (!publicationAllowed_ || worldContext_.HasRetainedWorld()) {
+        if (!publicationAllowed_ || worldContext_.HasRetainedWorld()||worldPreparationRetained_) {
             Record("RenderFrame.Skipped", Core::DiagnosticOutcome::Skipped, "Gameplay publication is unavailable.");
             return Core::RuntimeResult::Success();
         }
@@ -360,7 +374,7 @@ public:
                                "Viewpoint failed numerical validation (NV1).");
                     } else {
                         builder.SetView(view);
-                        world->ExtractRenderScene(builder);
+                        builder.SetContentScopes(worldContext_.ContentScopes());world->ExtractRenderScene(builder);
                         Record("World.ExtractRenderScene");
                         if(builder.DroppedCount()){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"Extract.Scene","Snapshot allocation failed; partial scene rejected.",Core::RuntimeResultSeverity::Recoverable);}
                         // FR-017: expose truncation until the content cutover.
@@ -388,6 +402,7 @@ public:
         if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
         Record("Graphics.AcquireFrame");
 
+        if(resourceProbe_){const auto slot=frameIndex_%2;heldPackets_[slot].Reset();}
         framePackets_.CollectReturned();
         RenderCore::ContentPin resourcePins;
         auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins,frameIndex_);
@@ -413,6 +428,7 @@ public:
         EnterPhase(FramePhase::Present);
         result = graphics_.SubmitFrame(frame);
         if (!result) { ClearPhase(); return result; }
+        GraphicsRHI::GraphicsResourceStats submittedStats;if(packetLease.Pins()&&graphics_.QueryResourceStats(submittedStats)&&submittedStats.submittedSerial){auto pinned=sceneRenderer_.Submitted(packetLease.Pins(),submittedStats.submittedSerial);if(!pinned){ClearPhase();return pinned;}}
         Record("Present");
         if(frameIndex_%120==0){char packetMessage[96]={};
             (void)std::snprintf(packetMessage,sizeof(packetMessage),"age_us=%llu;backpressure=%llu;bytes=%llu",
@@ -425,6 +441,7 @@ public:
             static_cast<unsigned long long>(contentStats.items),static_cast<unsigned long long>(contentStats.rendered),static_cast<unsigned long long>(contentStats.loading),static_cast<unsigned long long>(contentStats.batches));
         Record("Render.Content",Core::DiagnosticOutcome::Success,contentMessage);
         if(diagnosticObserver_&&frameIndex_%30==0)diagnosticObserver_->Record("Render.Content",contentMessage);
+        if(resourceProbe_)heldPackets_[frameIndex_%2]=std::move(packetLease);
         ++frameIndex_;
 
         EnterPhase(FramePhase::EndFrame);
@@ -441,12 +458,18 @@ public:
             // safe idempotent no-op, not a failure.
             return Core::RuntimeResult::Success();
         }
+        for(auto& held:heldPackets_)held.Reset();
         if(!framePackets_.Drain())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);
         sessionState_ = SessionState::ShuttingDown;
         publicationAllowed_ = false;
         objectTable_.Control().BeginShutdown();
         if(assets_)(void)assets_->BeginShutdown();
         Record("BeginShutdown");
+        if(deferred_&&(startup_.state==StartupState::Preparing||worldPreparationRetained_)){
+            auto drained=FinishWorldAttempt(false);if(!drained.releaseReady)return drained.result?Invalid("World.Cancel","release-ready preparation"):drained.result;
+        }
+        if(worldDesired_){worldContext_.WorldResult(worldDesired_->operation,ContentOperationState::Cancelled,Core::RuntimeResultCode::Cancelled);worldDesired_.reset();}
+        if(candidateWorld_){worldContext_.WorldResult(candidateWorld_->operation,ContentOperationState::Cancelled,Core::RuntimeResultCode::Cancelled);candidateWorld_.reset();}
         Core::RuntimeResult result = Core::RuntimeResult::Success();
         if (graphicsInitialized_ && !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
@@ -508,6 +531,9 @@ public:
             if (!cleanup.releaseReady) return cleanup.result ? Invalid("Game.Shutdown", "release-ready session cleanup") : cleanup.result;
             gameShutdownReady_ = true;
         }
+        // Provider/game borrows are no longer usable. Drain remaining captured
+        // CPU/IO work before destroying the session that originated it.
+        if(assets_){auto drained=assets_->Drain();if(!drained)return drained;}
         gameInstance_.reset();
         gameInitialized_ = false;
         objectTable_.Control().DestroyAll();
@@ -534,25 +560,86 @@ public:
             !result) {
             return result;
         }
+        if(deferred_)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"World.Request","Saved content requires an explicit World AssetId.",Core::RuntimeResultSeverity::Recoverable);
         return worldContext_.RequestOpenWorld(std::move(desc));
     }
 
+    Core::RuntimeResult RequestOpenWorld(Asset::AssetId id,LevelRequestReceipt& out){
+        if(auto r=ValidateThread("World.Request");!r)return r;
+        auto reject=[](Core::RuntimeResultCode c){return Core::RuntimeResult::Failure(c,"World.Request","World content request rejected.",Core::RuntimeResultSeverity::Recoverable);};
+        if(!deferred_)return reject(Core::RuntimeResultCode::Unsupported);
+        if(sessionState_!=SessionState::Running||worldContext_.HasRetainedWorld()||worldPreparationRetained_)return reject(Core::RuntimeResultCode::InvalidTransition);
+        if(!id.IsValid())return reject(Core::RuntimeResultCode::InvalidArgument);
+        if(startupContent_){bool found=false;for(const auto& f:startupContent_->Files())if(f.payload.id==id&&f.payload.kind==Asset::AssetKind::WorldDocument)found=true;if(!found)return reject(Core::RuntimeResultCode::NotFound);}
+        auto& pending=worldContext_.IsCandidate()?candidateWorld_:worldDesired_;
+        if(pending&&pending->world==id){out={pending->operation,LevelRequestDisposition::Coalesced};return Core::RuntimeResult::Success();}
+        if(!pending&&startup_.state==StartupState::Preparing&&startupRequest_.world==id){out={startupRequest_.operation,LevelRequestDisposition::Coalesced};return Core::RuntimeResult::Success();}
+        if(!pending&&startup_.state==StartupState::Ready&&startup_.world==id&&worldContext_.CurrentWorld()){out={{},LevelRequestDisposition::AlreadyAtTarget};return Core::RuntimeResult::Success();}
+        LevelRequestReceipt receipt;auto r=worldContext_.ReserveWorldRequest(receipt);if(!r)return r;
+        if(pending)worldContext_.WorldResult(pending->operation,ContentOperationState::Cancelled,Core::RuntimeResultCode::Cancelled);
+        LevelPreparationRequest request;request.world=id;request.operation=receipt.operation;request.target=LevelTarget::Active;pending=request;
+        if(worldContext_.IsCandidate())candidateWorldCommit_=worldContext_.CandidateCommitCount();else worldContext_.BlockLevelRequests(true);
+        out=receipt;return Core::RuntimeResult::Success();
+    }
+
+    GameCleanupResult FinishWorldAttempt(bool committed)try{
+        worldFinishCommitted_=committed;
+        auto r=gameInstance_->FinishWorldPreparation(startupRequest_.operation,committed);worldPreparationRetained_=!r.releaseReady;if(!r.releaseReady)return r;
+        if(assets_&&worldPrepareScope_.IsValid()){auto closed=assets_->CloseScope(worldPrepareScope_);if(!closed){worldPreparationRetained_=true;return {closed,false};}worldPrepareScope_={};}
+        return r;
+    }catch(...){worldPreparationRetained_=true;return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"World.Drain","Preparation drain threw."),false};}
+
     Core::RuntimeResult AdvanceStartup(){
+        if(worldDesired_){
+            auto cancelled=worldContext_.CancelPreparations(*gameInstance_);if(!cancelled.releaseReady)return cancelled.result;
+            if(startup_.state==StartupState::Preparing){auto closed=FinishWorldAttempt(false);if(!closed.releaseReady)return closed.result?Invalid("World.Cancel","release-ready preparation"):closed.result;worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Cancelled,Core::RuntimeResultCode::Cancelled);}
+            startupRequest_=*worldDesired_;worldDesired_.reset();startup_={StartupState::Preparing,startupRequest_.world,Core::RuntimeResultCode::Success};
+        }
+        if(!worldPrepareScope_.IsValid()){auto opened=assets_->OpenScope(worldPrepareScope_);if(!opened){startup_.state=StartupState::Failed;startup_.code=opened.Code();worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Failed,opened.Code());worldContext_.BlockLevelRequests(false);return Core::RuntimeResult::Success();}}
+        worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Running,Core::RuntimeResultCode::Success);
         LevelOperationStatus status;status.operation=startupRequest_.operation;Core::RuntimeResult prepared=Core::RuntimeResult::Success();
-        try{prepared=gameInstance_->AdvanceLevelPreparation(startupRequest_,assets_->Access(sessionAssets_),status);}
+        try{prepared=gameInstance_->AdvanceLevelPreparation(startupRequest_,assets_->Access(worldPrepareScope_),status);}
         catch(...){prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Startup.Preflight","Preparation threw.",Core::RuntimeResultSeverity::Recoverable);}
+        if(prepared&&(status.operation!=startupRequest_.operation||(status.actual!=LevelActualState::Loaded&&status.actual!=LevelActualState::Loading)))prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Startup.Preflight","Stale operation or invalid readiness.",Core::RuntimeResultSeverity::Recoverable);
+        if(prepared)prepared=ValidateContentMemory(gameInstance_->ContentMemory());
         if(prepared&&status.actual!=LevelActualState::Loaded)return Core::RuntimeResult::Success();
         if(prepared){
+            worldContext_.PreparedWorld(startupRequest_.operation);
             try{auto desc=gameInstance_->StartupWorld();prepared=worldContext_.RequestOpenWorld(std::move(desc));if(prepared)prepared=worldContext_.ApplyPendingTransition(*gameInstance_,objectTable_.Control());}
             catch(...){prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Startup.Activation","Activation threw.",Core::RuntimeResultSeverity::Recoverable);}
         }
         if(!prepared){startup_.state=StartupState::Failed;startup_.code=prepared.Code();Record("Startup.Failed",Core::DiagnosticOutcome::Failure,prepared.Message().c_str(),true);
+            worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Failed,prepared.Code(),prepared.Stage());
             if(worldContext_.HasRetainedWorld()){RememberCleanupFailure(worldContext_.LastCleanupFailure());return prepared;}
+            auto drained=FinishWorldAttempt(false);if(!drained.releaseReady)return drained.result?Invalid("Startup.Drain","release-ready preparation"):drained.result;
+            worldContext_.BlockLevelRequests(false);
             return Core::RuntimeResult::Success();
         }
+        auto drained=FinishWorldAttempt(true);if(!drained.releaseReady)return drained.result?Invalid("Startup.Drain","release-ready preparation"):drained.result;
+        worldContext_.SetContentWorld(startupRequest_.world);
+        worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Succeeded,Core::RuntimeResultCode::Success);worldContext_.BlockLevelRequests(false);
         startup_.state=StartupState::Ready;Record("Startup.Ready",Core::DiagnosticOutcome::Success,nullptr,true);return Core::RuntimeResult::Success();
     }
+    Core::RuntimeResult RetryContentCleanup(){
+        if(auto r=ValidateThread("Content.Retry");!r)return r;if(sessionState_!=SessionState::Running)return Invalid("Content.Retry","a running session");
+        if(worldContext_.HasRetainedWorld()){
+            EnterPhase(FramePhase::WorldTransition);auto r=worldContext_.RetryLevels(*gameInstance_,objectTable_.Control());ClearPhase();if(!r)return r;
+            if(worldContext_.HasRetainedWorld()){auto closed=CloseWorldOutsideTheFrame(WorldCloseReason::StartupFailed);if(!closed.releaseReady)return closed.result?Invalid("Content.Retry","release-ready World"):closed.result;}
+        }
+        if(worldPreparationRetained_){auto r=FinishWorldAttempt(worldFinishCommitted_);if(!r.releaseReady)return r.result?Invalid("Content.Retry","release-ready preparation"):r.result;
+            if(worldFinishCommitted_){startup_.state=StartupState::Ready;worldContext_.SetContentWorld(startupRequest_.world);worldContext_.WorldResult(startupRequest_.operation,ContentOperationState::Succeeded,Core::RuntimeResultCode::Success);}}
+        publicationAllowed_=true;worldContext_.BlockLevelRequests(false);return Core::RuntimeResult::Success();
+    }
     StartupStatus GetStartupStatus()const noexcept{return startup_;}
+    ContentResourceStatistics ContentResources()const noexcept{ContentResourceStatistics s;if(gameInstance_)s.memory=gameInstance_->ContentMemory();auto residency=sceneRenderer_.ResidencyStats();s.tuples=residency.tuples;s.meshes=residency.meshes;s.materials=residency.materials;s.textures=residency.textures;s.claims=residency.claims;if(assets_){auto a=assets_->Stats();s.scopes=a.scopes;s.demands=a.demands;s.requests=a.requests;s.pending=a.pending;s.cpuAllocated=a.allocatedBytes;}GraphicsRHI::GraphicsResourceStats gpu;if(graphics_.QueryResourceStats(gpu)){s.gpuAllocated=gpu.allocatedBytes;s.gpuRetiring=gpu.retiringBytes;s.submitted=gpu.submittedSerial;s.completed=gpu.completedSerial;}for(const auto& held:heldPackets_)s.heldPackets+=bool(held);return s;}
+    Core::RuntimeResult TrimContentCache(){if(auto r=ValidateThread("Content.Trim");!r)return r;sceneRenderer_.TrimContent();return assets_?assets_->TrimCache():Core::RuntimeResult::Success();}
+    Core::RuntimeResult RequestLevel(std::uint32_t slot,LevelTarget target,LevelRequestReceipt& out){
+        if(auto r=ValidateThread("Level.Request");!r)return r;
+        if(sessionState_!=SessionState::Running)return Invalid("Level.Request","a running session");
+        return worldContext_.RequestLevel(slot,target,out);
+    }
+    Core::RuntimeResult LevelStatus(std::uint32_t slot,LevelOperationStatus& out)const{if(auto r=ValidateThread("Level.Status");!r)return r;return worldContext_.LevelStatus(slot,out);}
+    Core::RuntimeResult LevelStatus(ContentOperationId id,LevelOperationStatus& out)const{if(auto r=ValidateThread("Level.Status");!r)return r;return worldContext_.LevelStatus(id,out);}
     [[nodiscard]] World::World* CurrentWorld() noexcept { return worldContext_.CurrentWorld(); }
     std::size_t LastExtractedItemCount()const noexcept{return renderScene_.items.size();}
     std::size_t LastRenderedItemCount()const noexcept{return static_cast<std::size_t>(sceneRenderer_.LastContentStats().rendered);}
@@ -580,7 +667,7 @@ public:
         return committedInput_;
     }
 
-    [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running && !worldContext_.HasRetainedWorld(); }
+    [[nodiscard]] bool CanTick() const noexcept { return sessionState_ == SessionState::Running && !worldContext_.HasRetainedWorld()&&!worldPreparationRetained_; }
     [[nodiscard]] bool CanRender() const noexcept {
         return CanTick() && publicationAllowed_ && surfaceState_ == SurfaceState::Loaded;
     }
@@ -642,9 +729,9 @@ private:
         if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Game.VisualQuery","Owner thread required.");
         const auto* world=worldContext_.PopulationWorld();
         if(worldContext_.HasRetainedWorld())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Game.VisualQuery","World is closing.");
-        const auto scope=worldContext_.AssetScope();
+        const auto scope=query.sceneScope;
         if(!world||query.sessionGeneration!=sessionGeneration_||query.world!=world->Id()||query.worldGeneration!=world->Generation()||
-           !query.sceneScope.IsValid()||query.sceneScope.domain!=scope.domain||query.sceneScope.index!=scope.index||query.sceneScope.generation!=scope.generation||
+           !query.sceneScope.IsValid()||!worldContext_.OwnsContentScope(scope)||!assets_->Access(scope).IsOpen()||
            !query.mesh.IsValid()||!query.material.IsValid())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Game.VisualQuery","Query does not match the current population scope.");
         GameVisualObservation observed;observed.sessionGeneration=sessionGeneration_;observed.world=query.world;
         observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=graphics_.DeviceEpoch();
@@ -940,6 +1027,12 @@ private:
     bool graphicsInitialized_ = false;
     bool gameInitialized_ = false;
     bool deferred_=false;StartupStatus startup_{};LevelPreparationRequest startupRequest_{};
+    std::optional<LevelPreparationRequest> worldDesired_,candidateWorld_;
+    Asset::AssetScope worldPrepareScope_{};bool worldPreparationRetained_=false;
+    bool worldFinishCommitted_=false;
+    std::uint32_t lastHeldUnclaimed_=0,lastFencedUnclaimed_=0;
+    bool resourceProbe_=false;std::array<Private::FramePacketPool::Lease,2> heldPackets_{};
+    std::uint64_t candidateWorldCommit_=0;
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
     bool paused_ = false;
@@ -1005,8 +1098,15 @@ std::size_t EngineRuntime::RenderContentMetadataBytes()const noexcept{return imp
 Core::RuntimeResult EngineRuntime::RequestOpenWorld(World::WorldDesc desc) {
     return impl_->RequestOpenWorld(std::move(desc));
 }
+Core::RuntimeResult EngineRuntime::RequestOpenWorld(Asset::AssetId id,LevelRequestReceipt& out){return impl_->RequestOpenWorld(id,out);}
+Core::RuntimeResult EngineRuntime::RetryContentCleanup(){return impl_->RetryContentCleanup();}
+ContentResourceStatistics EngineRuntime::ContentResources()const noexcept{return impl_->ContentResources();}
+Core::RuntimeResult EngineRuntime::TrimContentCache(){return impl_->TrimContentCache();}
 
 StartupStatus EngineRuntime::GetStartupStatus()const noexcept{return impl_->GetStartupStatus();}
+Core::RuntimeResult EngineRuntime::RequestLevel(std::uint32_t slot,LevelTarget target,LevelRequestReceipt& out){return impl_->RequestLevel(slot,target,out);}
+Core::RuntimeResult EngineRuntime::LevelStatus(std::uint32_t slot,LevelOperationStatus& out)const{return impl_->LevelStatus(slot,out);}
+Core::RuntimeResult EngineRuntime::LevelStatus(ContentOperationId id,LevelOperationStatus& out)const{return impl_->LevelStatus(id,out);}
 World::World* EngineRuntime::CurrentWorld() noexcept { return impl_->CurrentWorld(); }
 
 ObjectRuntime::ObjectAccess EngineRuntime::Objects() noexcept { return impl_->Objects(); }

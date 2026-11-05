@@ -1,7 +1,7 @@
 # Quickstart and Validation: Authored Worlds and Additive Levels
 
-- Status: saved-startup MVP implemented and validated; reconciled 2026-11-05
-- Scope: implemented US1 startup; later additive/recovery/resource/preload recipes remain conditional
+- Status: complete; Phase 8 Windows/MuMu acceptance closed 2026-11-05 under the requester's confirmed scope
+- Scope: US1/US2/US3/US4/US5 implemented and accepted on Windows/MuMu; physical hardware is not required
 - Related: [validation matrix](contracts/validation-contract.md), [source/CLI](contracts/authoring-format.md),
   [runtime](contracts/runtime-integration.md), [resources](contracts/resource-lifetime.md)
 
@@ -12,9 +12,15 @@ shared foundations, plus the saved-startup MVP: WorldLevelTool, semantic codecs,
 constructor configuration, deferred atomic initial publication and the explicit
 LevelStreaming profile. Both projects own Default/Alternate Worlds, Common,
 RoomA/RoomB, sidecars and INI. Default starts Common + RoomA; Alternate starts
-Common + RoomB. Additive controls, preload and final resource/device acceptance
-remain later tasks. See [tasks](tasks.md), [foundation validation](foundation-validation.md)
-and [US1 evidence](evidence/us1-startup.md) for actual completion and receipts.
+Common + RoomB. Both projects have a Common Player and distinct authored RoomB
+content. Declared-slot additive controls and session-level World recovery are implemented;
+US5 resource/package and selected Windows/MuMu GPU observations are validated;
+preload/visibility are implemented; the requester confirmed MuMu completes Android acceptance. See [tasks](tasks.md), [foundation validation](foundation-validation.md)
+and [US1 evidence](evidence/us1-startup.md), [US2 evidence](evidence/us2-additive.md)
+for earlier increments. Final same-source results are [Windows](evidence/native-windows.md),
+[Android/MuMu](evidence/native-android.md), [quickstart/production](evidence/quickstart.md),
+[measurements](evidence/performance-memory.md) and [traceability](evidence/traceability.md).
+See [feature closure](closure.md): T113 is complete; physical-device testing is not required by the requester.
 
 This existing command checks the planning feature without requiring tasks:
 
@@ -70,6 +76,9 @@ in [cooked-content.md](contracts/cooked-content.md).
 ## Native/profile commands
 
 These entry points accept LevelStreaming and isolate generated profile outputs.
+On Windows PowerShell with scripts disabled, start a process with
+`powershell -NoProfile -ExecutionPolicy Bypass -File <script> ...`; no machine-wide
+execution-policy change is required.
 Android binary/APK paths include the selected project. Intermediate/CMake paths
 use LS/S and LS/C aliases for Sandbox/ContentValidation to fit Windows/Ninja limits.
 Existing Legacy/PlayObjects selections keep their own factories and behavior.
@@ -88,6 +97,9 @@ $levelAndroid = @{
     CompositionProfile = 'LevelStreaming'
 }
 & ./Scripts/Build/Android/BuildJetEngineAndroid.ps1 @levelAndroid
+
+# Execute arm64 native suites on the explicitly selected MuMu (not a phone).
+& ./Tests/Validation/run-validation.ps1 -Platform Android -Configuration All -Scope Native -Project Sandbox -CompositionProfile LevelStreaming -DeviceSerial '127.0.0.1:16768' -AdbServerPort 5061 -DeviceKind MuMu -OutputDirectory Saved/Validation/repeat-012/ASL
 ```
 
 Repeat native/packaging checks for ContentValidation, Android Release, and existing
@@ -96,12 +108,12 @@ isolated. Use the validation catalog's registered suites, not ad-hoc shell scrip
 that can bypass header/ownership checks. Runtime/header migrations require both
 native compiler graphs, even when a local headless test passed.
 
-## Saved startup and later end-to-end observations
+## Saved startup, additive play and later observations
 
 1. **V01..V04 / implemented startup**: Select default then alternate World in INI. Observe
    session initialized separately from World Ready; required initial levels start
    together. Invalid default reports failure without opening a different map.
-2. **V05..V08 / later additive increment**: Keep Common Player reference/state. Load RoomB while A
+2. **V05..V08 / implemented additive increment**: Keep Common Player reference/state. Load RoomB while A
    plays, explicitly choose placement/viewpoint if desired, unload A. Common and B
    continue with the same World. A's dynamic population also ends; persistent
    unload is rejected.
@@ -126,4 +138,143 @@ unobserved surface recreation or incomplete fence evidence explicitly, not Passe
 
 ## Current foundation evidence
 
-[Foundation validation](foundation-validation.md) records T007–T026 completion and actual native execution on user-selected MuMu instance 12 (Android15, API35, serial127.0.0.1:16768, ADB5061). The existing runner prepares project prototype binaries before suites. Run generated-output Fixtures separately from native build matrices. Phase 3 registers LevelStreaming for saved startup; the remaining additive/recovery/resource/preload scenarios above still require their later increments.
+[Foundation validation](foundation-validation.md) records T007–T026 completion and actual native execution on user-selected MuMu instance 12 (Android15, API35, serial127.0.0.1:16768, ADB5061). The existing runner prepares project prototype binaries before suites. Run generated-output Fixtures separately from native build matrices. Phase 3 registers LevelStreaming for saved startup; Phase 4 adds declared-slot additive/selective-close behavior; recovery/resource/preload
+scenarios are recorded in their respective evidence summaries.
+
+## Additive sample controls (LevelStreaming)
+
+Both real project profiles keep a Player and its state in Common. On a published
+World, the sample Player interprets these physical key presses through the normal
+committed input snapshot:
+
+| Key | Operation |
+|---|---|
+| W | Preload RoomB data without constructing gameplay objects. |
+| S | Cancel/discard or unload RoomB. |
+| A / D | Hide/show RoomB at a later WorldTransition, preserving member flags and updates. |
+| Space | Activate retained RoomB data or load RoomB alongside Common and RoomA. |
+| Down | Create a pending dynamic RoomA child, then queue RoomA unload. |
+| Up | Reload RoomA as a fresh instance. |
+| Left | Explicitly create/select a RoomB viewpoint. |
+| Right | Unload RoomB; its selected viewpoint clears, with no automatic replacement. |
+
+Requests take effect at a later WorldTransition. Common Player identity, score
+and World time survive the additive operations. Diagnostic action rows record
+Player identity/state and the request result. Rejected interactive requests stay
+local. Default/Alternate now both have actual room content; Legacy/PlayObjects
+still select their own eager game factories.
+
+## Saved World recovery (US4)
+
+Inside PlayGame.OnFrame, StartupStatus(out) reports Preparing/Ready/Failed even
+when GetWorld() is empty. RecordDiagnostic and OpenWorld(includedAssetId) are
+available in that safe session-only scope; RequestStatus(token,out) polls both
+World and Level requests. Successful request receipt means queued intent.
+A failed revision stays latched until a new explicit request.
+
+OpenWorld takes a packaged World AssetId, validates all destination initial plans
+while the current population keeps running, then closes the old World before
+constructing the replacement. Old-World Level requests reject during preflight.
+A safe preflight failure preserves that World and reopens its Level request seat.
+A failure after irreversible close cannot restore the old population.
+
+Candidate-origin requests wait for commit and a later WorldTransition; rollback
+cancels their tokens. Normal views expire at logical close; cleanup views expire
+on callback return. No copied value pins provider/source ownership.
+
+If native cleanup cannot certify release, ordinary frames and publication stop.
+The native session owner calls RetryContentCleanup explicitly after correcting
+the blocking condition. Retry drains ownership and skips author hooks already
+attempted; it never substitutes a successful request receipt for release safety.
+
+The deterministic native suites cover local author errors separately from retained
+cleanup, source/factory failures, stale access, request saturation and real cooked
+travel in both projects. They use NullGraphicsDevice; GPU/fence/surface and
+physical-device acceptance remain separate from these lifecycle checks.
+
+[US4 validation evidence](evidence/us4-recovery.md) records the completed Phase 5
+Windows/MuMu matrix, source/profile hashes, failure dispositions and remaining
+resource/device limits. US5 and US3 delivery is recorded below; Phase 8 final acceptance remains separate.
+
+## Shared resource/package validation (US5)
+
+Both projects include nine technical sets and a Resources packaging World, keeping
+the default INI and ordinary play unchanged. Each selected catalog has 34 entries
+and two shader recipes. Build the LevelStreaming profile, then run the two
+project-owned LevelStreamingContentCheck executables against a cooked root (or
+the native runner's JETENGINE_COOKED_FIXTURES environment). They use actual codecs
+without constructing gameplay.
+
+After matching native build receipts exist, run
+Tests/Integration/level-streaming-production-windows.ps1 and
+Tests/Integration/level-streaming-production-android.ps1. Android selects Project,
+DeviceSerial, DeviceKind=MuMu and AdbServerPort=5061. These diagnostic-only workloads
+run 120 cycles/81 combinations, retain two real packet leases and explicitly trim
+to Common. They set/restore their listed debug properties and do not repoint
+Legacy/PlayObjects. The source/fence/surface/package/native receipts and exact
+reproduction scope are in [US5 evidence](evidence/us5-resources-packaging.md).
+
+MuMu's observed surface mechanism is real Foundation RenderTargetChange, not a
+claim about OS ANativeWindow TERM/INIT or physical devices. Those remain unobserved
+limitations outside the approved Windows/MuMu acceptance scope, not closure gates.
+Preload/visibility is implemented and validated through T105; see the Phase 7 evidence.
+
+## Data-only preload and presentation (US3)
+
+Use W, wait for LevelStatus(room_b)=Loaded, then Space to activate or S to
+discard. Loaded retains charged validated configuration and definition/dependency
+demands without native entities or gameplay hooks; GetLevel cannot issue an
+instance view. A repeated preload returns AlreadyAtTarget at Loaded/Active, joins
+a pending Active request with Coalesced, and rejects pending/committed unload.
+Activation reuses the retained configuration without another codec decode.
+
+A/D queues RoomB visibility. Extraction observes the change at the next
+WorldTransition; individual member visibility, update counts, transforms and
+lifecycle are preserved. Viewpoint selection remains explicit. Native tests
+distinguish extracted items from actual GPU rendering; MuMu evidence identifies
+emulator provenance. Phase 7 receipts are recorded in
+[US3 evidence](evidence/us3-preload-visibility.md). Final contribution acceptance
+is recorded in [Phase 8 evidence](evidence/traceability.md) for the approved Windows/MuMu scope.
+
+## Full contribution matrix and production commands
+
+Run configurations for each profile/project serially: host tool outputs are shared.
+Use a fresh evidence root; never overwrite an existing production receipt. Windows
+builds both applications, but Android must build/execute each project selection.
+
+```powershell
+foreach ($project in @('Sandbox','ContentValidation')) {
+    foreach ($profile in @('Legacy','PlayObjects','LevelStreaming')) {
+        & ./Tests/Validation/run-validation.ps1 -Platform Windows -Configuration All -Scope Native -Project $project -CompositionProfile $profile -OutputDirectory "Saved/Validation/repeat-012/Windows-$project-$profile"
+        if ($LASTEXITCODE -ne 0) { throw 'Windows validation failed' }
+    }
+}
+# Only after Windows completes, repeat all six selections on MuMu.
+foreach ($project in @('Sandbox','ContentValidation')) {
+    foreach ($profile in @('Legacy','PlayObjects','LevelStreaming')) {
+        & ./Tests/Validation/run-validation.ps1 -Platform Android -Configuration All -Scope Native -Project $project -CompositionProfile $profile -DeviceSerial '127.0.0.1:16768' -AdbServerPort 5061 -DeviceKind MuMu -OutputDirectory "Saved/Validation/repeat-012/Android-$project-$profile"
+        if ($LASTEXITCODE -ne 0) { throw 'Android validation failed' }
+    }
+}
+& ./Tests/Validation/run-validation.ps1 -Platform All -Configuration Debug -Scope Fixtures -CompositionProfile LevelStreaming -OutputDirectory Saved/Validation/repeat-012/fixtures
+
+& ./Tests/Integration/level-streaming-production-windows.ps1 -OutputDirectory Saved/Validation/repeat-012/production/windows
+& ./Tests/Integration/level-streaming-production-android.ps1 -Project Sandbox -DeviceSerial '127.0.0.1:16768' -AdbServerPort 5061 -DeviceKind MuMu -OutputDirectory Saved/Validation/repeat-012/production/android-sandbox
+& ./Tests/Integration/level-streaming-production-android.ps1 -Project ContentValidation -DeviceSerial '127.0.0.1:16768' -AdbServerPort 5061 -DeviceKind MuMu -OutputDirectory Saved/Validation/repeat-012/production/android-contentvalidation
+```
+
+Registered fixture checks execute authoring/default/invalid-config/identity,
+deterministic cook/closure/atomic-failure and real-codec checks without editing
+the populated projects. Native suites inject recovery, unsafe close, delayed
+completion, reset/shutdown and preload/visibility cases. Production probes exercise
+real backend uploads, held packets/fences and 120 cycles/81 combinations. Their
+receipts include monotonic request/prepared/outcome timings, plan/native/metadata
+samples, CPU/GPU/IO service peaks and packet storage. Post-prepared time includes
+activation/settlement/plan release; sampled maxima are not process-heap peaks.
+
+An Android Foundation RenderTargetChange is not OS native-window TERM/INIT.
+The required MuMu surface/reset/shutdown events have actual receipts. The requester
+confirmed MuMu is sufficient, so physical hardware and a separate OS TERM/INIT
+event are not closure prerequisites for this delivery. They remain unobserved,
+never relabelled Passed. Compilation or installation alone cannot replace the
+required actual observations. The read-only checklist describes requirement quality only.

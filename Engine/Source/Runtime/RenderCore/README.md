@@ -68,11 +68,21 @@ outlast every pin. It contains no World/Level/provider identity or reference
 count ownership API. A packet returned on another thread is collected by its
 owner before pin destruction.
 
-GpuContentStorePool uniquely owns at most four compatibility stores (three
-bounded packets plus current demand), with one aggregate 64-cache-tuple quota.
-Root demand claims and packet/renderer pins keep old stores until obligations
-return; existing GraphicsRHI upload/recording/fence ownership still controls actual
-native frees. The source's old whole-store shared_ptr seats are removed. This is
-a staged compatible root path: per-Level CPU-demand migration, technical-key
-mesh/texture de-duplication, fine-grained tuple eviction and final trim remain the
-later US5 tasks; this checkpoint does not claim their acceptance.
+GpuContentStorePool now uniquely owns one bounded residency service. Mesh,
+material and texture resources use separate AssetId/ContentKey/kind/device-epoch
+records; draw tuples reference these records. Qualified live Asset scopes own
+claims. Captured packets pin the exact tuple entries and generations they emit,
+with up to 64 entries in one move-only token. Submitted serials extend those
+obligations through observed graphics completion.
+
+The caller scope is validated before admission; a separate explicit technical
+upload scope owns copied CPU/upload work. Closing one Level drops only its claims.
+Other claims, packet leases and incomplete submitted serials retain resources.
+Cancelling uploads/IO remain charged through acknowledgement. Collect prunes
+expired scopes, Reconcile removes no-longer-emitted claims, and Trim reclaims
+unclaimed entries after all obligations. Reusable slots and typed de-duplication
+prevent historical tuple visits from becoming a lifetime quota. Device epochs,
+nonreused tuple generations and scope membership qualify observations.
+
+All entry/claim/pin/resource arrays stay bounded at 64; service metadata fits its
+existing reservation. World and native Level handles do not enter these records.

@@ -1,6 +1,6 @@
 # Contract: Cooked World/Level Content and Catalogs
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; actual acceptance/limits in ../evidence/traceability.md
 - Owner: Asset envelope/catalog; SceneFramework semantic body; Framework WorldLevelTool
 - Related: [authoring](authoring-format.md), [resource contract](resource-lifetime.md)
 
@@ -100,8 +100,9 @@ Minimal scalar golden vectors for encoder/decoder tests:
 | empty table | 0600000000 |
 | table version=1 | 06010000000700000076657273696f6e020100000000000000 |
 
-These are wire examples, not executed implementation tests. Later native golden
-tests must also cover full header/chunk/dependency hashing and corrupt vectors.
+These are normative wire examples. Registered WorldLevelEnvelope/DocumentCodec
+tests and independent source/cook fixtures cover the actual golden bytes,
+header/chunk/dependency hashing and corrupt vectors; see Phase 8 evidence.
 
 ## C4 - Keys, closure and publication
 

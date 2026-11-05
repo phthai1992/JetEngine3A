@@ -71,8 +71,8 @@ is Cancelled before recording. This contribution enables no render thread.
 ## Feature012 unique residency owner and packet pins
 
 SceneRenderer uniquely owns the RenderCore compatibility residency service and
-borrows a selected store only while a root claim or explicit selected pin keeps
-it valid. PinFrame produces a move-only lower-owned ContentPin; Render consumes a
+borrows its one uniquely owned store while qualified claims or explicit packet
+pins keep the referenced entries valid. PinFrame produces a move-only lower-owned ContentPin; Render consumes a
 qualified borrowed token with copied scene values. Changing scope releases only
 current claims/renderer pins, preserving held packets. Shutdown can retire stores
 while external packet pins remain, but the renderer/service object must outlive
@@ -80,6 +80,21 @@ those borrows; reinitialization refuses outstanding pins. Native destruction sti
 uses the existing GraphicsRHI recording/upload/fence tracker.
 
 No native Level/World handle, gameplay provider or simulation traversal enters
-render packets or this module. Per-Level demand/readiness feedback and fine-grained
-shared-content reclamation remain later US5 work. Current-thread render consumption
+render packets or this module. Per-Level claim validation, typed sharing and bounded reclamation are implemented. Current-thread render consumption
 and the same frame/surface validation contract are preserved.
+
+## Level-scoped resource publication
+
+RenderItem carries its exact lower AssetScope alongside copied render values.
+EngineRuntime configures a bounded scope table on RenderSceneBuilder; World emits
+technical scope ordinals while extracting, without depending directly on Asset.
+PinFrame preflights at most 64 distinct scope/tuple pairs, reconciles current
+claims and pins precisely those entries. Render consumes an immutable pin even
+when its original gameplay scope has closed. Submit records actual device serials;
+CPU lease return alone is never treated as GPU completion.
+
+Unused pipeline/binding groups retire instead of accumulating with historical
+visits. At most 64 feedback records plus one explicit rejection witness are kept;
+queries validate live scope membership and tuple/device/surface generations.
+Surface reload invalidates display Ready until compatible submission resumes.
+TrimContent explicitly reclaims unclaimed cache entries after pin/fence drain.

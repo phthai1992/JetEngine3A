@@ -3,7 +3,24 @@
 **Feature**: `012-world-level-streaming`  
 **Date**: 2026-11-03 | **Branch**: `codex/010-architecture-remediation-p1` (existing checkout)  
 **Input**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/validation-contract.md](contracts/validation-contract.md) and the other contracts.  
-**Status**: Phases 1–3 complete (T001–T050), reconciled 2026-11-05. [Foundation validation](foundation-validation.md) records the prerequisites; [US1 validation](evidence/us1-startup.md) records saved startup, both consumers and the actual Windows/MuMu/source/cook results. T051–T113 remain unchecked. Physical/GPU/fence/surface acceptance remains later work.
+**Status**: T001–T113 complete, reconciled 2026-11-05 in the owner-approved Windows/MuMu scope.
+[Foundation validation](foundation-validation.md) records the prerequisites;
+[US1 validation](evidence/us1-startup.md) records saved startup;
+[US2 validation](evidence/us2-additive.md) records additive/selective-close,
+real project consumers and the same-source Windows/MuMu/profile/fixture results.
+[US4 validation](evidence/us4-recovery.md) records failure isolation, bounded
+requests, worldless recovery and the same-source Windows/MuMu/fixture audit.
+[US3 validation](evidence/us3-preload-visibility.md) records the Phase 7 preload/visibility matrix.
+[US5 validation](evidence/us5-resources-packaging.md) records shared resources,
+atomic package closure, native/real GPU Windows/MuMu and the source/artifact audit.
+[Phase 8 traceability](evidence/traceability.md) records 30 final native selections,
+19,626/19,626 case executions, both platform fixtures, four real production cases
+and eight preparation/reset/surface/shutdown captures. T113 is complete after the
+owner confirmed MuMu is sufficient; physical/OS TERM/INIT observations remain
+unobserved limitations outside this delivery's acceptance scope, not Passed.
+
+Earlier phase execution records below describe their historical checkpoints;
+their pending/Open wording does not override this final owner-approved scope.
 
 **Tests**: Required by specification SC-003/SC-005, the 26 validation oracles and Constitution VI. Test tasks precede their behavior changes; verification/production evidence is never inferred from writing a test.
 
@@ -166,22 +183,40 @@ T007–T026 completed in dependency order under accepted ADR-0025. [Concrete pro
 
 **Tests first**: tasks marked as tests establish this story's contract before its production changes. Individual story checks are increments, not permission to skip later P1 safety/resource acceptance.
 
-- [ ] T051 [P] [US2] Add native additive state/membership/settlement tests that assert no World restart and no partial Level extraction in `Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp`; depends: T050; oracles: V05, V07.
-- [ ] T052 [P] [US2] Add managed selective Stop/Release, dynamic/Pending-child ownership and survivor-view tests before additive dispatcher changes in `Framework/Source/GameFramework/Tests/PlayLevelLifecycleTests.cpp`; depends: T050; oracles: V06, V15.
-- [ ] T053 [P] [US2] Add declared-slot-to-asset loading tests for independent Level data plans and explicit instance ownership in `Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp`; depends: T050; oracles: V05, V06.
-- [ ] T054 [US2] Implement bounded per-slot desired state/attempt receipts, AlreadyAtTarget/coalescing and rotating round-robin advancement separately from whole-World travel in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.h`, `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T051.
-- [ ] T055 [US2] Implement later declared-Level read/validate/prepare and scoped content lookup in the provider without touching active population during IO in `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`; depends: T053, T054.
-- [ ] T056 [US2] Connect LoadLevel/UnloadLevel/GetLevel/LevelStatus and explicit native request translation through the public gameplay facade/private adapter in `Framework/Source/GameFramework/Public/PlayWorld.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T055.
-- [ ] T057 [US2] Implement additive candidate cohorts/Ready notification, placement settlement and whole-Level publication gating while the native World remains Playing; rollback only the candidate on activation failure in `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`; depends: T056, T052; oracles: V05, V10.
-- [ ] T058 [US2] Implement logical Level close only at WorldTransition, expire only that Level's views/bindings, and run same-Level restricted reverse Stop then Release with LevelUnloaded/first-cause semantics in `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T057; oracles: V06, V07, V15.
-- [ ] T059 [US2] Complete ordinary Level release at DeferredRelease after ObjectTable/entity flush, transforms and CPU-scope acknowledgement; keep Unloading charged/reject persistent removal until certified and propagate uncertified cleanup to the existing session fail-closed gate in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T058; oracles: V06, V07.
-- [ ] T060 [US2] Finish explicit Level-targeted spawn and GetLevel child ownership, reject cross-Level parenting/cleanup mutation, and invalidate authored maps without tombstones on reload in `Framework/Source/GameFramework/Private/PlayAdmission.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`, `Framework/Source/GameFramework/Public/PlayLevel.h`; depends: T059; oracles: V06, V15.
-- [ ] T061 [US2] Keep viewpoint selection/player placement explicit on additive load and clear a selected viewpoint when its owner logically closes before extraction in `Framework/Source/GameFramework/Private/PlayVisuals.cpp`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T060; oracles: V08.
-- [ ] T062 [P] [US2] Exercise Common Player identity/state and authored/dynamic RoomA-to-RoomB transitions in the actual Sandbox new profile in `Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp`, `Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp`; depends: T061; oracles: V05, V06, V08.
-- [ ] T063 [P] [US2] Exercise independently configured persistent/additive content in the actual ContentValidation profile without shared dispatcher special cases in `Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp`, `Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp`; depends: T061; oracles: V05, V06, V08.
-- [ ] T064 [US2] Run additive/selective-close and old-profile regression oracles on both native graphs; distinguish persistent survival during additive changes from replacement during World travel in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us2-additive.md`; depends: T062, T063; oracles: V05, V06, V07, V08, V10, V15.
+- [X] T051 [P] [US2] Add native additive state/membership/settlement tests that assert no World restart and no partial Level extraction in `Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp`; depends: T050; oracles: V05, V07.
+- [X] T052 [P] [US2] Add managed selective Stop/Release, dynamic/Pending-child ownership and survivor-view tests before additive dispatcher changes in `Framework/Source/GameFramework/Tests/PlayLevelLifecycleTests.cpp`; depends: T050; oracles: V06, V15.
+- [X] T053 [P] [US2] Add declared-slot-to-asset loading tests for independent Level data plans and explicit instance ownership in `Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp`; depends: T050; oracles: V05, V06.
+- [X] T054 [US2] Implement bounded per-slot desired state/attempt receipts, AlreadyAtTarget/coalescing and rotating round-robin advancement separately from whole-World travel in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.h`, `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T051.
+- [X] T055 [US2] Implement later declared-Level read/validate/prepare and scoped content lookup in the provider without touching active population during IO in `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`; depends: T053, T054.
+- [X] T056 [US2] Connect LoadLevel/UnloadLevel/GetLevel/LevelStatus and explicit native request translation through the public gameplay facade/private adapter in `Framework/Source/GameFramework/Public/PlayWorld.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T055.
+- [X] T057 [US2] Implement additive candidate cohorts/Ready notification, placement settlement and whole-Level publication gating while the native World remains Playing; rollback only the candidate on activation failure in `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`; depends: T056, T052; oracles: V05, V10.
+- [X] T058 [US2] Implement logical Level close only at WorldTransition, expire only that Level's views/bindings, and run same-Level restricted reverse Stop then Release with LevelUnloaded/first-cause semantics in `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T057; oracles: V06, V07, V15.
+- [X] T059 [US2] Complete ordinary Level release at DeferredRelease after ObjectTable/entity flush, transforms and CPU-scope acknowledgement; keep Unloading charged/reject persistent removal until certified and propagate uncertified cleanup to the existing session fail-closed gate in `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T058; oracles: V06, V07.
+- [X] T060 [US2] Finish explicit Level-targeted spawn and GetLevel child ownership, reject cross-Level parenting/cleanup mutation, and invalidate authored maps without tombstones on reload in `Framework/Source/GameFramework/Private/PlayAdmission.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`, `Framework/Source/GameFramework/Public/PlayLevel.h`; depends: T059; oracles: V06, V15.
+- [X] T061 [US2] Keep viewpoint selection/player placement explicit on additive load and clear a selected viewpoint when its owner logically closes before extraction in `Framework/Source/GameFramework/Private/PlayVisuals.cpp`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T060; oracles: V08.
+- [X] T062 [P] [US2] Exercise Common Player identity/state and authored/dynamic RoomA-to-RoomB transitions in the actual Sandbox new profile in `Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp`, `Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp`; depends: T061; oracles: V05, V06, V08.
+- [X] T063 [P] [US2] Exercise independently configured persistent/additive content in the actual ContentValidation profile without shared dispatcher special cases in `Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp`, `Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp`; depends: T061; oracles: V05, V06, V08.
+- [X] T064 [US2] Run additive/selective-close and old-profile regression oracles on both native graphs; distinguish persistent survival during additive changes from replacement during World travel in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us2-additive.md`; depends: T062, T063; oracles: V05, V06, V07, V08, V10, V15.
 
 **Checkpoint**: World/time/Common identities survive additive changes; RoomA's authored/dynamic members end exactly once; persistent unload rejects; whole-World travel replaces every old level.
+
+### Phase 4 execution record (completed 2026-11-05)
+
+T051–T053 established native additive, managed selective lifecycle and declared
+content-provider probes. T054–T061 implement bounded intent/status, scoped plans,
+candidate-only publication and rollback, selective logical close/native release,
+explicit member ownership and viewpoint removal. T062–T063 exercise the actual
+independent Sandbox and ContentValidation factories/content with persistent
+Player identity/state, RoomB load and authored/pending-dynamic RoomA unload/reload.
+
+T064 records 13 passing native selections (7,620/7,620 cases): Windows
+Debug/Release/Automation, both Android Debug/Release LevelStreaming projects and
+Legacy/PlayObjects regressions on both native graphs. Android execution is on
+MuMu instance 12 (127.0.0.1:16768, API35). Public headers, actual compiler includes,
+APK inspection, generated-output/source/cook fixtures and 1,285 artifact hashes
+pass against the unchanged resource profile. See [US2 evidence](evidence/us2-additive.md)
+for receipts, source identity, earlier failure disposition and remaining limits.
+Checklist markers are unchanged; no pre/post implement hooks are registered.
 
 ## Phase 5: User Story 4 — Failures, requests and stale references (P1)
 
@@ -191,22 +226,39 @@ T007–T026 completed in dependency order under accepted ADR-0025. [Concrete pro
 
 **Tests first**: tasks marked as tests establish this story's contract before its production changes. Individual story checks are increments, not permission to skip later P1 safety/resource acceptance.
 
-- [ ] T065 [P] [US4] Add constructor/setup/Prepare/Start/Ready/Stop/Release fault cases at every cohort position, including initial all-population rollback and latched attempts; assert additive peer LevelActivationFailed versus initial peer StartupFailed without overwriting earlier causes in `Framework/Source/GameFramework/Tests/LevelFailureTests.cpp`; depends: T064; oracles: V13, V16, V24.
-- [ ] T066 [P] [US4] Add wrong-thread/phase, expired view/borrow, nested visitor, candidate-cross-Level and generation/terminal-epoch saturation matrix tests in `Framework/Source/GameFramework/Tests/PlayLevelAccessTests.cpp`; depends: T064; oracles: V15, V22.
-- [ ] T067 [P] [US4] Add supersession/independent-slot/cancel-ack/fairness/exhaustion tests and prove failed revisions do not auto-retry or reuse tokens in `Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp`; depends: T064; oracles: V14, V21, V25.
-- [ ] T068 [P] [US4] Add source/provider null/throw/provisional-output/resource-failure tests and safe worldless Preparing/Failed status/recovery assertions in `Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp`; depends: T064; oracles: V23, V26.
-- [ ] T069 [US4] Separate recoverable Level errors/status from global FailStep, preserve original failure/first ending reason and latch all setup/Ready/closing attempts without replay; use LevelActivationFailed for later candidate peers and StartupFailed for required initial peers in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`; depends: T065.
-- [ ] T070 [US4] Enforce full parent/Level/epoch/permission/identity/readiness validation and terminal reserves before provider reads; copied views remain non-owning across close/reset in `Framework/Source/GameFramework/Private/PlayApplication.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T066, T069.
-- [ ] T071 [US4] Buffer candidate-origin World/Level commands until later post-commit transition, discard on rollback, and deny unsupported cross-Level mutation/global viewpoint effects during activation/cleanup in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayAdmission.cpp`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`; depends: T070; oracles: V10, V13, V22.
-- [ ] T072 [US4] Complete latest-revision arbitration, cancellation acknowledgement and terminal-history eviction; latch terminal failure, preserve independent slots and start explicit retries with fresh generation in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T067, T071; oracles: V14, V21.
-- [ ] T073 [US4] Expose session StartupStatus/RequestStatus and restricted OnFrame/OpenWorld recovery without a World; reject World/object access and suppress ordinary frames during unsafe retained close in `Framework/Source/GameFramework/Public/PlayGame.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T068, T072; oracles: V23, V26.
-- [ ] T074 [US4] Preflight a destination while old active content survives, reject new old-World Level work during travel and preserve all-Stop-before-any-Release/persistent-last passes after irreversible World close in `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`; depends: T073; oracles: V07, V24, V25.
-- [ ] T075 [US4] Implement uncertified selective cleanup retention and explicit retry/drain without repeating author hooks; block traversal/publication/native apply/replacement while safety is unknown in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T074; oracles: V16.
-- [ ] T076 [US4] Cancel/drain all generation-qualified IO/preparation/providers before World/session/source destruction, clear pointers before slot reuse and end supported borrowed-view use at root destruction in `Framework/Source/GameFramework/Private/PlayApplication.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp`; depends: T075; oracles: V15, V25, V26.
-- [ ] T077 [US4] Add bounded correlated operation/failure/timing records under existing diagnostic retention; distinguish cancellation, safe failure and unsafe close without per-frame property dumps in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`; depends: T076; oracles: V13, V14, V16, V23.
-- [ ] T078 [US4] Run deterministic fault/access/request/source/saturation suites on both compilers and record no false release-ready, stale completion, root pin or automatic failure retry in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us4-recovery.md`; depends: T077; oracles: V12, V13, V14, V15, V16, V21, V22, V23, V24, V25, V26.
+- [X] T065 [P] [US4] Add constructor/setup/Prepare/Start/Ready/Stop/Release fault cases at every cohort position, including initial all-population rollback and latched attempts; assert additive peer LevelActivationFailed versus initial peer StartupFailed without overwriting earlier causes in `Framework/Source/GameFramework/Tests/LevelFailureTests.cpp`; depends: T064; oracles: V13, V16, V24.
+- [X] T066 [P] [US4] Add wrong-thread/phase, expired view/borrow, nested visitor, candidate-cross-Level and generation/terminal-epoch saturation matrix tests in `Framework/Source/GameFramework/Tests/PlayLevelAccessTests.cpp`; depends: T064; oracles: V15, V22.
+- [X] T067 [P] [US4] Add supersession/independent-slot/cancel-ack/fairness/exhaustion tests and prove failed revisions do not auto-retry or reuse tokens in `Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp`; depends: T064; oracles: V14, V21, V25.
+- [X] T068 [P] [US4] Add source/provider null/throw/provisional-output/resource-failure tests and safe worldless Preparing/Failed status/recovery assertions in `Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp`; depends: T064; oracles: V23, V26.
+- [X] T069 [US4] Separate recoverable Level errors/status from global FailStep, preserve original failure/first ending reason and latch all setup/Ready/closing attempts without replay; use LevelActivationFailed for later candidate peers and StartupFailed for required initial peers in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`; depends: T065.
+- [X] T070 [US4] Enforce full parent/Level/epoch/permission/identity/readiness validation and terminal reserves before provider reads; copied views remain non-owning across close/reset in `Framework/Source/GameFramework/Private/PlayApplication.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T066, T069.
+- [X] T071 [US4] Buffer candidate-origin World/Level commands until later post-commit transition, discard on rollback, and deny unsupported cross-Level mutation/global viewpoint effects during activation/cleanup in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayAdmission.cpp`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`; depends: T070; oracles: V10, V13, V22.
+- [X] T072 [US4] Complete latest-revision arbitration, cancellation acknowledgement and terminal-history eviction; latch terminal failure, preserve independent slots and start explicit retries with fresh generation in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T067, T071; oracles: V14, V21.
+- [X] T073 [US4] Expose session StartupStatus/RequestStatus and restricted OnFrame/OpenWorld recovery without a World; reject World/object access and suppress ordinary frames during unsafe retained close in `Framework/Source/GameFramework/Public/PlayGame.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T068, T072; oracles: V23, V26.
+- [X] T074 [US4] Preflight a destination while old active content survives, reject new old-World Level work during travel and preserve all-Stop-before-any-Release/persistent-last passes after irreversible World close in `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Framework/Source/GameFramework/Private/PlayDispatcher.cpp`; depends: T073; oracles: V07, V24, V25.
+- [X] T075 [US4] Implement uncertified selective cleanup retention and explicit retry/drain without repeating author hooks; block traversal/publication/native apply/replacement while safety is unknown in `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T074; oracles: V16.
+- [X] T076 [US4] Cancel/drain all generation-qualified IO/preparation/providers before World/session/source destruction, clear pointers before slot reuse and end supported borrowed-view use at root destruction in `Framework/Source/GameFramework/Private/PlayApplication.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp`, `Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp`; depends: T075; oracles: V15, V25, V26.
+- [X] T077 [US4] Add bounded correlated operation/failure/timing records under existing diagnostic retention; distinguish cancellation, safe failure and unsafe close without per-frame property dumps in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`; depends: T076; oracles: V13, V14, V16, V23.
+- [X] T078 [US4] Run deterministic fault/access/request/source/saturation suites on both compilers and record no false release-ready, stale completion, root pin or automatic failure retry in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us4-recovery.md`; depends: T077; oracles: V12, V13, V14, V15, V16, V21, V22, V23, V24, V25, V26.
 
 **Checkpoint**: Inject every setup/start/Ready/close/factory error and cancellation point; survivors remain only when safety is certified; no automatic failed-revision retry, stale publication or mid-callback unload occurs.
+
+### Phase 5 execution record (completed 2026-11-05)
+
+T065–T078 are checked after 102 fault trials, access/epoch/generation, shared
+request-history/cancellation/fairness, deferred-source, worldless recovery and
+retained-cleanup probes. Candidate commands wait for commit or cancel on rollback;
+failed revisions do not auto-retry. Both real project factories travel using
+cooked Alternate content and subsequently load additive content in the new World.
+
+Windows LevelStreaming Debug/Release/Automation and Android/MuMu Debug/Release for
+both projects pass; selected Legacy/PlayObjects Debug regressions pass on both
+compilers. The 11 native rows pass 6,801/6,801 cases, public headers, compiler
+includes and Android APK inspection. Windows/Android fixtures pass 12/12 and 14/14.
+The audit verifies 3,069 hash bindings without mismatches or a resource-profile
+change. [US4 evidence](evidence/us4-recovery.md) records receipts, provenance,
+initial failure dispositions and limits. T079 onward remains unimplemented;
+headless/MuMu results do not close later real GPU/physical/surface acceptance.
 
 ## Phase 6: User Story 5 — Shared content and reproducible shipping (P1)
 
@@ -216,25 +268,46 @@ T007–T026 completed in dependency order under accepted ADR-0025. [Concrete pro
 
 **Tests first**: tasks marked as tests establish this story's contract before its production changes. Individual story checks are increments, not permission to skip later P1 safety/resource acceptance.
 
-- [ ] T079 [P] [US5] Add cross-scope coalescing/closed-demand/capture/IO-ack tests showing A release cannot cancel B and cancelling work remains budget-charged in `Engine/Source/Runtime/Asset/Tests/LevelAssetScopeTests.cpp`; depends: T064; oracles: V17, V21.
-- [ ] T080 [P] [US5] Add shared mesh/texture versus tuple de-duplication, claim-generation, bounded eviction/trim and stale-observation tests in `Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp`; depends: T064; oracles: V17, V18.
-- [ ] T081 [P] [US5] Add multi-Level packet discard/lease/submission tests with scope/device/surface stamps and no native Level handles in render packets in `Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp`; depends: T064; oracles: V17, V20.
-- [ ] T082 [P] [US5] Add deterministic cook/closure/dependency-edit/atomic-failure/package fixtures, including initially unloaded and additional travel Worlds; cover multi-input namespaces, duplicate set keys/AssetIds, shader recipe deduplication and no output/key clobbering in `Tests/Integration/world-level-cooker.ps1`; depends: T064; oracles: V19.
-- [ ] T083 [P] [US5] Add exact/over-limit and >=100-cycle headless accounting tests for 16 slots, 4 retained owners/initial slots, 64 ops/tuples/catalog entries and aggregate memory/native caps; use native provider doubles for reservation reporting, leaving actual codec-allocation tests in SceneFramework so Engine tests do not link Framework in `Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp`; depends: T064; oracles: V18, V21.
-- [ ] T084 [US5] Complete per-Level definition/config demand closure and upload-work ownership without per-object fan-out or a hidden World-lifetime scope; preserve cancellation acknowledgements and reduced Asset sub-pool charges in `Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp`, `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`; depends: T079, T078.
-- [ ] T085 [US5] Complete typed-key resource de-duplication, Level claims, retiring entry reuse and explicit final trim so historical tuple visitation never becomes a lifetime quota in `Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp`, `Engine/Source/Runtime/RenderCore/Public/GpuContentStore.h`; depends: T080, T084; oracles: V17, V18.
-- [ ] T086 [US5] Qualify visual observations by live Level claim/content/device/surface and retire feedback entries within 64 records plus one witness/32 KiB, replacing World-only validation in `Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T085, T081; oracles: V17, V20.
-- [ ] T087 [US5] Enforce every aggregate plan/native/CPU/GPU/retiring/IO/packet counter before allocation, charge activation-held/cancelling work through acknowledgement and report requested versus actual reserved bytes in `Framework/Source/SceneFramework/Private/PreparedLevel.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`, `Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp`; depends: T083, T086; oracles: V18, V21.
-- [ ] T088 [US5] Finish counted merged catalog/default/additional-root staging on Windows with full declared closure and profile-isolated receipts; reject partial/stale or case-colliding packages in `Scripts/Build/CookProjectContent.ps1`, `Scripts/Build/GenerateProjectComposition.ps1`, `Scripts/Build/Windows/StageFoundationRuntime.ps1`; depends: T082, T087; oracles: V19.
-- [ ] T089 [US5] Finish identical LevelStreaming closure/asset staging/APK IDs and inspection on Android while leaving Windows independent of Android prerequisites in `Scripts/Build/Android/StageAndroidRuntime.ps1`, `Scripts/Build/Android/JetEngineAndroidBuild.psd1`, `Tests/Integration/android-package-validation.ps1`, `Scripts/Build/Android/CompileAndroidShaders.ps1`; depends: T088; oracles: V19, V20.
-- [ ] T090 [P] [US5] Add a Sandbox-linked content-check entry using actual codec registrations/dependency results and zero gameplay construction before package acceptance in `Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp`; depends: T089; oracles: V10, V12, V19.
-- [ ] T091 [P] [US5] Add ContentValidation's independent real-registry content checker and register distinct asset/type coverage without importing project code into shared tools in `Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp`; depends: T089; oracles: V10, V12, V19.
-- [ ] T092 [US5] Implement bounded profile/source/request/callback/memory/package/fence evidence assessment helpers and register project checkers/native cases in the validation inventory in `Tests/Integration/LevelStreamingEvidence.ps1`, `Tests/Validation/JetEngineValidation.psd1`; depends: T090, T091; oracles: V17, V18, V19, V20, V21.
-- [ ] T093 [P] [US5] Add production Windows probes for both projects covering shared resources, held/incomplete fences, >64 historical tuples and package closure; distinguish actual native completion from mock ordering in `Tests/Integration/level-streaming-production-windows.ps1`; depends: T092; oracles: V17, V18, V19.
-- [ ] T094 [P] [US5] Add production Android probes and surface-loss/recreation correlation for both projects; identify physical versus MuMu evidence and leave unobserved required events Open/Inconclusive in `Tests/Integration/level-streaming-production-android.ps1`; depends: T092; oracles: V17, V18, V19, V20.
-- [ ] T095 [US5] Run resource/cook/content-check/package oracles and production probes with actual caps, final trim and real fence evidence; record per-project/platform outcomes without inflating budgets or declaring unavailable device legs passed in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us5-resources-packaging.md`; depends: T093, T094; oracles: V17, V18, V19, V20, V21, V26.
+- [X] T079 [P] [US5] Add cross-scope coalescing/closed-demand/capture/IO-ack tests showing A release cannot cancel B and cancelling work remains budget-charged in `Engine/Source/Runtime/Asset/Tests/LevelAssetScopeTests.cpp`; depends: T064; oracles: V17, V21.
+- [X] T080 [P] [US5] Add shared mesh/texture versus tuple de-duplication, claim-generation, bounded eviction/trim and stale-observation tests in `Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp`; depends: T064; oracles: V17, V18.
+- [X] T081 [P] [US5] Add multi-Level packet discard/lease/submission tests with scope/device/surface stamps and no native Level handles in render packets in `Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp`; depends: T064; oracles: V17, V20.
+- [X] T082 [P] [US5] Add deterministic cook/closure/dependency-edit/atomic-failure/package fixtures, including initially unloaded and additional travel Worlds; cover multi-input namespaces, duplicate set keys/AssetIds, shader recipe deduplication and no output/key clobbering in `Tests/Integration/world-level-cooker.ps1`; depends: T064; oracles: V19.
+- [X] T083 [P] [US5] Add exact/over-limit and >=100-cycle headless accounting tests for 16 slots, 4 retained owners/initial slots, 64 ops/tuples/catalog entries and aggregate memory/native caps; use native provider doubles for reservation reporting, leaving actual codec-allocation tests in SceneFramework so Engine tests do not link Framework in `Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp`; depends: T064; oracles: V18, V21.
+- [X] T084 [US5] Complete per-Level definition/config demand closure and upload-work ownership without per-object fan-out or a hidden World-lifetime scope; preserve cancellation acknowledgements and reduced Asset sub-pool charges in `Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp`, `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`; depends: T079, T078.
+- [X] T085 [US5] Complete typed-key resource de-duplication, Level claims, retiring entry reuse and explicit final trim so historical tuple visitation never becomes a lifetime quota in `Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp`, `Engine/Source/Runtime/RenderCore/Public/GpuContentStore.h`; depends: T080, T084; oracles: V17, V18.
+- [X] T086 [US5] Qualify visual observations by live Level claim/content/device/surface and retire feedback entries within 64 records plus one witness/32 KiB, replacing World-only validation in `Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`; depends: T085, T081; oracles: V17, V20.
+- [X] T087 [US5] Enforce every aggregate plan/native/CPU/GPU/retiring/IO/packet counter before allocation, charge activation-held/cancelling work through acknowledgement and report requested versus actual reserved bytes in `Framework/Source/SceneFramework/Private/PreparedLevel.cpp`, `Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp`, `Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp`; depends: T083, T086; oracles: V18, V21.
+- [X] T088 [US5] Finish counted merged catalog/default/additional-root staging on Windows with full declared closure and profile-isolated receipts; reject partial/stale or case-colliding packages in `Scripts/Build/CookProjectContent.ps1`, `Scripts/Build/GenerateProjectComposition.ps1`, `Scripts/Build/Windows/StageFoundationRuntime.ps1`; depends: T082, T087; oracles: V19.
+- [X] T089 [US5] Finish identical LevelStreaming closure/asset staging/APK IDs and inspection on Android while leaving Windows independent of Android prerequisites in `Scripts/Build/Android/StageAndroidRuntime.ps1`, `Scripts/Build/Android/JetEngineAndroidBuild.psd1`, `Tests/Integration/android-package-validation.ps1`, `Scripts/Build/Android/CompileAndroidShaders.ps1`; depends: T088; oracles: V19, V20.
+- [X] T090 [P] [US5] Add a Sandbox-linked content-check entry using actual codec registrations/dependency results and zero gameplay construction before package acceptance in `Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp`; depends: T089; oracles: V10, V12, V19.
+- [X] T091 [P] [US5] Add ContentValidation's independent real-registry content checker and register distinct asset/type coverage without importing project code into shared tools in `Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp`; depends: T089; oracles: V10, V12, V19.
+- [X] T092 [US5] Implement bounded profile/source/request/callback/memory/package/fence evidence assessment helpers and register project checkers/native cases in the validation inventory in `Tests/Integration/LevelStreamingEvidence.ps1`, `Tests/Validation/JetEngineValidation.psd1`; depends: T090, T091; oracles: V17, V18, V19, V20, V21.
+- [X] T093 [P] [US5] Add production Windows probes for both projects covering shared resources, held/incomplete fences, >64 historical tuples and package closure; distinguish actual native completion from mock ordering in `Tests/Integration/level-streaming-production-windows.ps1`; depends: T092; oracles: V17, V18, V19.
+- [X] T094 [P] [US5] Add production Android probes and surface-loss/recreation correlation for both projects; identify physical versus MuMu evidence and leave unobserved required events Open/Inconclusive in `Tests/Integration/level-streaming-production-android.ps1`; depends: T092; oracles: V17, V18, V19, V20.
+- [X] T095 [US5] Run resource/cook/content-check/package oracles and production probes with actual caps, final trim and real fence evidence; record per-project/platform outcomes without inflating budgets or declaring unavailable device legs passed in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us5-resources-packaging.md`; depends: T093, T094; oracles: V17, V18, V19, V20, V21, V26.
 
 **Checkpoint**: Both packaged projects include initial/manual levels; A removal preserves B and held packets/fences; >=100 cycles and >64 historical tuples reuse bounded slots and final trim retains only the exact Common fixture set.
+
+### Phase 6 execution record (completed 2026-11-05)
+
+T079–T095 are checked after scoped IO/capture/cancellation, typed mesh/material/
+texture sharing, exact packet pins, bounds/final-trim, 120-cycle/81-combination,
+atomic deterministic cook and both real-codec content checkers. Initial/additive
+Level scopes hold their own definition/config demand sets; source reservations
+and actual service budgets stay unchanged. L4 configures lower scope mapping;
+World does not gain an Asset dependency or leak native Level handles into packets.
+
+All 11 same-source native selections pass 6,976/6,976 cases, public headers,
+compiler include evidence and Android APK inspection. Windows/Android fixtures
+pass 15/15 and 16/16. Both actual Windows applications and both MuMu APKs pass
+120 production cycles/81 combinations, native fence/upload probes and the exact
+Common trim set. Android records actual Foundation render-target recreation and
+requalified surfaces 2 -> 3 while Common survives. Physical hardware and OS native
+window loss remain Open, not Passed. The audit verifies 5,574 hash bindings without
+mismatches. [US5 evidence](evidence/us5-resources-packaging.md) records receipts,
+source/profile identity, initial failure dispositions and precise limits.
+At the Phase 6 checkpoint, T096 onward remained unchecked; P2 preload/visibility
+was delivered subsequently in Phase 7, while full final acceptance remains separate. Checklist markers are unchanged; hooks are absent.
 
 ## Phase 7: User Story 3 — Prepare content and control presentation (P2)
 
@@ -244,18 +317,41 @@ T007–T026 completed in dependency order under accepted ADR-0025. [Concrete pro
 
 **Tests first**: tasks marked as tests establish this story's contract before its production changes. Individual story checks are increments, not permission to skip later P1 safety/resource acceptance.
 
-- [ ] T096 [P] [US3] Add preload/Loaded/cancel/discard/no-constructor/minimum-target tests, including joining pending Active and rejecting pending/committed unload in `Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp`; depends: T078, T087; oracles: V09.
-- [ ] T097 [P] [US3] Add hidden-but-updating/member-visibility-preservation/no-extra-hooks and selected-viewpoint/presentation checks in `Framework/Source/GameFramework/Tests/PlayLevelVisibilityTests.cpp`; depends: T078, T087; oracles: V08, V11.
-- [ ] T098 [US3] Implement minimum Loaded target reconciliation with no Active-to-Loaded transition, coalesced pending Active, explicit failed-attempt retry and four-owner admission through actual release in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T096.
-- [ ] T099 [US3] Retain/discard validated plans without native population and release all bytes/demands on acknowledgement; activate the retained configuration without reinterpreting source data in `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`, `Framework/Source/SceneFramework/Private/PreparedLevel.cpp`; depends: T098; oracles: V09, V10, V21.
-- [ ] T100 [US3] Finish public PreloadLevel/status routing and correct Accepted/Coalesced/AlreadyAtTarget receipts, keeping Level view issuance restricted to permitted live candidate/Active scopes in `Framework/Source/GameFramework/Public/PlayWorld.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`; depends: T099; oracles: V09.
-- [ ] T101 [US3] Implement queued Level visibility as a native extraction gate combined with publication and member drawable flags, leaving transforms/update permission unchanged in `Engine/Source/Runtime/World/Public/World.h`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T097, T100; oracles: V11.
-- [ ] T102 [US3] Finish checked SetLevelVisible authoring and effective visibility updates without overwriting per-object flags or triggering lifecycle; qualify hidden resources without promising visible capture in `Framework/Source/GameFramework/Public/PlayLevel.h`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`; depends: T101; oracles: V11.
-- [ ] T103 [P] [US3] Exercise prepare-then-activate/cancel and hide/show in the actual Sandbox new-profile manager with independent update/draw observations in `Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp`, `Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp`; depends: T102; oracles: V09, V10, V11.
-- [ ] T104 [P] [US3] Independently exercise data-only preload and presentation gating with ContentValidation's distinct objects/registrations in `Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp`, `Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp`; depends: T102; oracles: V09, V10, V11.
-- [ ] T105 [US3] Run P2 preload/visibility checks plus P1 regressions on both compilers/projects and record zero lifecycle construction during preload and unchanged hidden-object update counts in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us3-preload-visibility.md`; depends: T103, T104; oracles: V08, V09, V10, V11, V21.
+- [X] T096 [P] [US3] Add preload/Loaded/cancel/discard/no-constructor/minimum-target tests, including joining pending Active and rejecting pending/committed unload in `Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp`; depends: T078, T087; oracles: V09.
+- [X] T097 [P] [US3] Add hidden-but-updating/member-visibility-preservation/no-extra-hooks and selected-viewpoint/presentation checks in `Framework/Source/GameFramework/Tests/PlayLevelVisibilityTests.cpp`; depends: T078, T087; oracles: V08, V11.
+- [X] T098 [US3] Implement minimum Loaded target reconciliation with no Active-to-Loaded transition, coalesced pending Active, explicit failed-attempt retry and four-owner admission through actual release in `Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp`; depends: T096.
+- [X] T099 [US3] Retain/discard validated plans without native population and release all bytes/demands on acknowledgement; activate the retained configuration without reinterpreting source data in `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`, `Framework/Source/SceneFramework/Private/PreparedLevel.cpp`; depends: T098; oracles: V09, V10, V21.
+- [X] T100 [US3] Finish public PreloadLevel/status routing and correct Accepted/Coalesced/AlreadyAtTarget receipts, keeping Level view issuance restricted to permitted live candidate/Active scopes in `Framework/Source/GameFramework/Public/PlayWorld.h`, `Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T099; oracles: V09.
+- [X] T101 [US3] Implement queued Level visibility as a native extraction gate combined with publication and member drawable flags, leaving transforms/update permission unchanged in `Engine/Source/Runtime/World/Public/World.h`, `Engine/Source/Runtime/World/Private/World.cpp`; depends: T097, T100; oracles: V11.
+- [X] T102 [US3] Finish checked SetLevelVisible authoring and effective visibility updates without overwriting per-object flags or triggering lifecycle; qualify hidden resources without promising visible capture in `Framework/Source/GameFramework/Public/PlayLevel.h`, `Framework/Source/GameFramework/Private/PlayVisuals.cpp`, `Framework/Source/GameFramework/Private/PlayWorldState.cpp`; depends: T101; oracles: V11.
+- [X] T103 [P] [US3] Exercise prepare-then-activate/cancel and hide/show in the actual Sandbox new-profile manager with independent update/draw observations in `Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp`, `Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp`; depends: T102; oracles: V09, V10, V11.
+- [X] T104 [P] [US3] Independently exercise data-only preload and presentation gating with ContentValidation's distinct objects/registrations in `Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp`, `Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp`; depends: T102; oracles: V09, V10, V11.
+- [X] T105 [US3] Run P2 preload/visibility checks plus P1 regressions on both compilers/projects and record zero lifecycle construction during preload and unchanged hidden-object update counts in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/us3-preload-visibility.md`; depends: T103, T104; oracles: V08, V09, V10, V11, V21.
 
 **Checkpoint**: Preload performs zero constructors/hooks/draws; Active/pending Active is never downgraded; cancelling releases its charged plan; hide/show leaves update/lifecycle/member visibility unchanged.
+
+### Phase 7 execution record (completed 2026-11-05)
+
+T096-T105 are checked. Data-only Loaded retains validated configuration and
+scoped demands without groups, construction or gameplay hooks. Active/pending
+Active minimum preload receipts preserve intent; cancellation remains latched
+through actual acknowledgement before a newer Active target can prepare afresh.
+Retained preparation identity survives terminal-history eviction. Four owners,
+the 4 MiB source pool and all existing aggregate resource caps remain unchanged.
+
+Queued native Level visibility combines with publication/member flags only at
+extraction. Both actual project managers exercise W/S preload/discard, Space
+activation and A/D hide/show. Their independent suites verify exact population,
+lifecycle and update census. The existing checked state resolver implements the
+public routes; existing PreparedLevel config ownership is reused unchanged.
+
+The final matrix passes 10,402/10,402 cases across 16 native selections,
+with public headers/compiler includes, both project/profile APKs, all selected
+Legacy/PlayObjects regressions and both platform fixtures. Android runs on MuMu;
+physical/OS native-window loss and final acceptance remain Open. [US3 evidence](evidence/us3-preload-visibility.md)
+records exact receipts, source/profile identity, the corrected cancellation probe
+and 3,139 verified hash bindings. Checklist markers are unchanged; hooks are absent.
+T106-T113 remain unchecked.
 
 ## Phase 8: Polish and cross-cutting acceptance
 
@@ -263,16 +359,46 @@ T007–T026 completed in dependency order under accepted ADR-0025. [Concrete pro
 
 **Independent test / exit criterion**: All 22 requirements, six outcomes and 26 oracles have same-source evidence or explicit still-open external limitations; no source work is counted from documentation generation.
 
-- [ ] T106 Extend ordinary-header and ownership fixtures to reject parser/native/Private/Level-handle leakage into forbidden layers; register new production/suite ownership in both authored catalogs in `Framework/Source/GameFramework/Tests/GameFrameworkPublicContractCompile.cpp`, `Tests/Architecture/verify-foundation-boundary.ps1`, `Tests/Architecture/verify-module-dependencies.ps1`, `Scripts/Build/JetEngineModules.psd1`, `Tests/Validation/JetEngineValidation.psd1`; depends: T105, T093, T094; oracles: V22, V26.
-- [ ] T107 Synchronize implemented module contracts, project usage and runtime/content/layer docs with actual behavior while preserving accepted ADR history; replace conditional quickstart commands only when they really exist in `Docs/Architecture/04-runtime-lifecycle.md`, `Docs/Architecture/09-runtime-layers.md`, `Framework/Source/SceneFramework/README.md`, `Framework/Source/GameFramework/README.md`, `Projects/Sandbox/README.md`, `Projects/ContentValidation/README.md`, `specs/012-world-level-streaming/quickstart.md`; depends: T106.
-- [ ] T108 Run Windows Debug/Release/Automation native/header/fixture suites and Legacy/PlayObjects/LevelStreaming regressions for both projects with isolated receipts in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/native-windows.md`; depends: T107.
-- [ ] T109 Run Android arm64 Debug/Release native/header/fixture/profile regressions and inspect both project APKs; report emulator/physical provenance without borrowing Windows acceptance in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/native-android.md`; depends: T108.
-- [ ] T110 Execute every applicable quickstart/production scenario after native matrices, including surface events during preparation, delayed upload, reset/shutdown and actual shared-fence retirement in `specs/012-world-level-streaming/quickstart.md`, `Tests/Integration/level-streaming-production-windows.ps1`, `Tests/Integration/level-streaming-production-android.ps1`, `specs/012-world-level-streaming/evidence/quickstart.md`; depends: T108, T109; oracles: V01, V05, V09, V16, V17, V18, V19, V20, V23, V25.
-- [ ] T111 Record actual startup/preflight/activation/unload timings and current/peak native/plan/CPU/GPU/retiring/IO/packet memory for 100+ distinct-combination cycles against unchanged profile hashes in `specs/012-world-level-streaming/evidence/performance-memory.md`; depends: T110; oracles: V18, V21.
-- [ ] T112 Reconcile every requirement/scenario/oracle with real task receipts and source/profile identity; leave any unobserved required native/device/fence leg open instead of converting it to Passed in `specs/012-world-level-streaming/contracts/validation-contract.md`, `specs/012-world-level-streaming/tasks.md`, `specs/012-world-level-streaming/evidence/traceability.md`; depends: T111, T095.
-- [ ] T113 Write feature closure with delivered/deferred scope, actual resource/compatibility results and remaining external limitations; mark completion only when all required gates are achieved in `specs/012-world-level-streaming/closure.md`; depends: T112.
+- [X] T106 Extend ordinary-header and ownership fixtures to reject parser/native/Private/Level-handle leakage into forbidden layers; register new production/suite ownership in both authored catalogs in `Framework/Source/GameFramework/Tests/GameFrameworkPublicContractCompile.cpp`, `Tests/Architecture/verify-foundation-boundary.ps1`, `Tests/Architecture/verify-module-dependencies.ps1`, `Scripts/Build/JetEngineModules.psd1`, `Tests/Validation/JetEngineValidation.psd1`; depends: T105, T093, T094; oracles: V22, V26.
+- [X] T107 Synchronize implemented module contracts, project usage and runtime/content/layer docs with actual behavior while preserving accepted ADR history; replace conditional quickstart commands only when they really exist in `Docs/Architecture/04-runtime-lifecycle.md`, `Docs/Architecture/09-runtime-layers.md`, `Framework/Source/SceneFramework/README.md`, `Framework/Source/GameFramework/README.md`, `Projects/Sandbox/README.md`, `Projects/ContentValidation/README.md`, `specs/012-world-level-streaming/quickstart.md`; depends: T106.
+- [X] T108 Run Windows Debug/Release/Automation native/header/fixture suites and Legacy/PlayObjects/LevelStreaming regressions for both projects with isolated receipts in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/native-windows.md`; depends: T107.
+- [X] T109 Run Android arm64 Debug/Release native/header/fixture/profile regressions and inspect both project APKs; report emulator/physical provenance without borrowing Windows acceptance in `Tests/Validation/run-validation.ps1`, `specs/012-world-level-streaming/evidence/native-android.md`; depends: T108.
+- [X] T110 Execute every applicable quickstart/production scenario after native matrices, including surface events during preparation, delayed upload, reset/shutdown and actual shared-fence retirement in `specs/012-world-level-streaming/quickstart.md`, `Tests/Integration/level-streaming-production-windows.ps1`, `Tests/Integration/level-streaming-production-android.ps1`, `specs/012-world-level-streaming/evidence/quickstart.md`; depends: T108, T109; oracles: V01, V05, V09, V16, V17, V18, V19, V20, V23, V25.
+- [X] T111 Record actual startup/preflight/activation/unload timings and current/peak native/plan/CPU/GPU/retiring/IO/packet memory for 100+ distinct-combination cycles against unchanged profile hashes in `specs/012-world-level-streaming/evidence/performance-memory.md`; depends: T110; oracles: V18, V21.
+- [X] T112 Reconcile every requirement/scenario/oracle with real task receipts and source/profile identity; leave any unobserved required native/device/fence leg open instead of converting it to Passed in `specs/012-world-level-streaming/contracts/validation-contract.md`, `specs/012-world-level-streaming/tasks.md`, `specs/012-world-level-streaming/evidence/traceability.md`; depends: T111, T095.
+- [X] T113 Write feature closure with delivered/deferred scope, actual resource/compatibility results and remaining external limitations; mark completion only when all required gates are achieved in `specs/012-world-level-streaming/closure.md`; depends: T112.
 
 **Checkpoint**: All 22 requirements, six outcomes and 26 oracles have same-source evidence or explicit still-open external limitations; no source work is counted from documentation generation.
+
+### Phase 8 execution record (2026-11-05)
+
+T106-T107 strengthen ordinary-header/parser/native/Private/Level-handle and suite
+ownership gates, synchronize implemented usage and preserve accepted ADR history.
+T108-T109 pass the complete two-project/three-profile Windows Debug/Release/
+Automation and Android arm64 Debug/Release matrices: 19,626/19,626 case executions,
+public headers/actual compiler includes, all 12 APK inspections and fixtures
+15/15 Windows, 16/16 Android. Android uses explicit MuMu 127.0.0.1:16768, ADB5061.
+
+T110 runs four real production cases at 120 cycles/81 combinations each with
+actual held packets/fences/uploads, exact trim and stable Common. Eight additional
+captures verify reset/surface during preparation and clean final shutdown. T111
+records monotonic timings, actual current samples/service high-water counters and
+explicitly sampled native/packet maxima without claiming total process heap peaks.
+T112 maps all 22 FRs, six SCs, 21 scenarios and 26 oracles to same-source evidence
+or named Open legs. [Traceability](evidence/traceability.md) and [closure](closure.md)
+bind final BuildFingerprint E2614AC3DECEE231DEB26A5F61A975ABF2925DBC24FB7391F3B8BF0FCC54AA5B,
+the unchanged resource profile and 5,490 archived hash bindings. The earlier
+process-exit harness, controller timing and ignored audit-driver failures are
+preserved and explicitly superseded, never counted as passing observations.
+
+The initial closure disposition left T113 open for physical/OS-window observations.
+The requester then explicitly clarified on 2026-11-05: `không cần trên thiết bị vật lý,
+tôi nói trên mumu emulator là được`. T113 is now complete in the approved
+Windows/MuMu scope, using actual MuMu surface reload/reset/shutdown evidence.
+Foundation RenderTargetChange is still not claimed as TERM/INIT; those unobserved
+mechanisms and physical hardware are non-blocking limitations, not Passed tests.
+Raw receipts and accepted ADR history are preserved. The read-only requirement-
+quality checklist remains 16/16. Hooks are absent.
 
 ## Dependencies and completion order
 
@@ -423,6 +549,6 @@ Every FR below has concrete tasks; per-task oracle tags link to V01-V26 in the v
 | Polish and cross-cutting acceptance | 8 | T106-T113 |
 | Total | 113 | T001-T113 |
 
-37 tasks are marked [P], all conditional on explicit completed prerequisites and disjoint primary files. At generation all 113 task boxes were unchecked; current execution has checked T001–T050 (50 complete, 63 remaining).
+37 tasks are marked [P], all conditional on explicit completed prerequisites and disjoint primary files. At generation all 113 task boxes were unchecked; current execution has checked T001–T113 (113 complete, none remaining) in the approved Windows/MuMu scope.
 
-setup-tasks.ps1 -Json resolved the explicit feature 012, composed the active tasks template and found research/data-model/contracts/quickstart. Before/after task hooks were absent. The task workflow did not create/switch a branch, run tests/builds/cookers, vendor dependencies or implement any task. ADR-0025 remains Proposed.
+setup-tasks.ps1 -Json resolved the explicit feature 012, composed the active tasks template and found research/data-model/contracts/quickstart. Before/after task hooks were absent. That historical task-generation workflow did not create/switch a branch, run tests/builds/cookers, vendor dependencies or implement any task; ADR-0025 was Proposed then. The subsequent accepted authority and actual implementation/evidence are recorded above.

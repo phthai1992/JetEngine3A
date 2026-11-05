@@ -9,7 +9,7 @@ function Write-FixtureFile([string]$Path,[string]$Text) {
     [IO.File]::WriteAllText($full,$Text)
 }
 try {
-    foreach ($case in @($cases.Valid)+@($cases.Invalid)) {
+    foreach ($case in @($cases.Valid)+@($cases.Invalid)+@('public own private include')) {
         # A minimal complete catalog with independent names: the checker must
         # not depend on the production module-name blacklist.
         $edge=if($case -eq 'undeclared new module edge'){'@()'}else{"@('B')"}
@@ -39,6 +39,10 @@ try {
         Write-FixtureFile 'Scripts/Build/Windows/JetEngineBuild.psd1' "@{CatalogSchemaVersion=1;Catalog='Scripts/Build/JetEngineModules.psd1'}"
         Write-FixtureFile 'Scripts/Build/JetEngineModules.psd1' "@{SchemaVersion=1;Modules=$modules;Targets=$targets;ExpectedTargets=@{Windows=$expectedTargets};ExpectedNativeSuites=@{Windows=@('Suite')}}"
         Write-FixtureFile 'A/Public/Value.h' '#pragma once'
+        if($case -eq 'public own private include') {
+            Write-FixtureFile 'A/Public/Value.h' '#include "../Private/Secret.h"'
+            Write-FixtureFile 'A/Private/Secret.h' '#pragma once'
+        }
         Write-FixtureFile 'B/Public/ValueB.h' '#pragma once'
         Write-FixtureFile 'B/Private/Secret.h' '#pragma once'
         $source=switch($case) {
@@ -66,7 +70,7 @@ try {
         $output=(& powershell.exe @arguments 2>&1 | Out-String); $code=$LASTEXITCODE
         $ErrorActionPreference=$previous
         if($case -in $cases.Valid -and $code -ne 0) { throw "Valid fixture failed: $output" }
-        if($case -in $cases.Invalid -and ($code -eq 0 -or $output -notmatch '\[(Dependencies|Graph)\.')) {
+        if(($case -in $cases.Invalid -or $case -eq 'public own private include') -and ($code -eq 0 -or $output -notmatch '\[(Dependencies|Graph)\.')) {
             throw "Negative fixture did not fail for an intended rule: $case $output"
         }
         Write-Host "[PASS] graph fixture: $case"

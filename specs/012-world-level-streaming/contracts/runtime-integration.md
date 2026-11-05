@@ -1,6 +1,6 @@
 # Contract: Native Sequencing and Level Lifecycle
 
-- Status: Accepted ADR-0025 target (2026-11-03); corresponding implementation/evidence tasks remain pending
+- Status: implemented under accepted ADR-0025; actual acceptance/limits in ../evidence/traceability.md
 - Owner: EngineRuntime/World and GameFramework/SceneFramework owners
 - Related: [gameplay API](gameplay-api.md), [resources](resource-lifetime.md)
 

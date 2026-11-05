@@ -134,6 +134,11 @@ foreach ($file in $scanFiles) {
         }
         if($parserInclude){continue}
         $destination=Owner $resolved
+        $publicSource=@($owner.PublicRoots | Where-Object { Under $file.FullName (Full $_) }).Count -gt 0
+        $privateDestination=@($destination.PrivateRoots | Where-Object { Under $resolved (Full $_) }).Count -gt 0
+        if($publicSource -and $privateDestination){
+            $violations.Add("[Dependencies.Private] public header includes private implementation: $($file.FullName) -> $resolved")
+        }
         if($testHeaders.ContainsKey($resolved) -and
             (-not $consumers.Count -or @($consumers|Where-Object {-not (Is-VerificationTarget $_)}).Count)){
             $violations.Add("[Dependencies.TestHeader] non-verification consumer includes test-only header: $resolved")

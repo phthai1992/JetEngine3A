@@ -21,6 +21,14 @@ public:
     PlayWorld()=default;
     bool IsOpen() const noexcept;
     PlayLevel PersistentLevel()const noexcept;
+    // Requests queue intent; copied views remain valid until a later transition.
+    PlayContentResult LoadLevel(std::string_view slotKey)const;
+    // Minimum Loaded preparation: no objects/hooks and no Active downgrade.
+    PlayContentResult PreloadLevel(std::string_view slotKey)const;
+    PlayContentResult UnloadLevel(std::string_view slotKey)const;
+    Core::RuntimeResult LevelStatus(std::string_view slotKey,PlayLevelStatus& out)const;
+    Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus& out)const;
+    Core::RuntimeResult GetLevel(std::string_view slotKey,PlayLevel& out)const;
     template<class T,class... A> PlayCreateResult Create(const PlaySpawnDesc& desc,A&&... args) const {
         static_assert(std::is_base_of<PlayObject,T>::value,"Create requires PlayObject.");
         static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
@@ -46,6 +54,7 @@ public:
     }
     PlayRequestResult RequestDestroy(PlayObjectRef) const;
     Core::RuntimeResult StartupVisual(PlayVisual& out) const;
+    Core::RuntimeResult AvailableVisuals(PlayVisualChoices&)const;
     Core::RuntimeResult SetViewpoint(PlayViewpoint) const;
     Core::RuntimeResult ClearViewpoint() const;
 private:

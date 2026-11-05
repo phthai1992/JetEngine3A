@@ -4,11 +4,13 @@ namespace JetEngine::GameFramework::Detail {
 class PlayDispatcher final {
     friend class PlayWorldState;
 public:
-    static Core::RuntimeResult Prepare(PlayWorldState&,bool initial);
-    static Core::RuntimeResult Start(PlayWorldState&,bool initial);
+    static Core::RuntimeResult Prepare(PlayWorldState&,bool initial,World::LevelId only={});
+    static Core::RuntimeResult Start(PlayWorldState&,bool initial,World::LevelId only={});
     static Core::RuntimeResult BeginFrame(PlayWorldState&);
     static Core::RuntimeResult Update(PlayWorldState&,float);
-    static Core::RuntimeResult Drain(PlayWorldState&);
+    static Core::RuntimeResult Drain(PlayWorldState&,World::LevelId only={});
+    static void BeginLevelClose(PlayWorldState&,World::LevelId,PlayEndReason)noexcept;
+    static EngineRuntime::GameCleanupResult ReleaseLevel(PlayWorldState&,World::LevelId);
     static void BeginClose(PlayWorldState&,PlayEndReason)noexcept;
     static EngineRuntime::GameCleanupResult Close(PlayWorldState&,ObjectRuntime::ObjectCloseAccess,PlayEndReason);
     static void Remember(PlayWorldState&,const Core::RuntimeResult&,Hook,Record* record=nullptr);

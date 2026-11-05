@@ -1,0 +1,3 @@
+#include "Host/ContentCheck.h"
+namespace JetEngine::ContentValidation {Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldTypeRegistry&);}
+int main(int argc,const char* const* argv){using namespace JetEngine;try{const char* fixtures=std::getenv("JETENGINE_COOKED_FIXTURES");std::string root=argc>1?argv[1]:std::string(fixtures?fixtures:"DerivedData/CookedFixtures")+"/LevelStreaming/ContentValidation";SceneFramework::WorldTypeRegistry registry;auto r=ContentValidation::RegisterContentValidationContentTypes(registry);if(r)r=SceneFramework::Host::CheckCookedContent(root,registry);if(!r){std::cerr<<r.Stage()<<": "<<r.Message()<<"\n";return 1;}return 0;}catch(...){std::cerr<<"Content check failed before gameplay construction.\n";return 1;}}

@@ -34,6 +34,8 @@
         'Windows' = @(
             'SceneFrameworkTests'
             'WorldLevelToolTests'
+            'SandboxLevelStreamingContentCheck'
+            'ContentValidationLevelStreamingContentCheck'
             'SandboxLevelPrototypeTests'
             'ContentValidationLevelPrototypeTests'
             'SandboxWorldLevelPrototypeHost'
@@ -95,6 +97,8 @@
             'SceneFrameworkTests'
             'SceneFramework'
             'WorldLevelToolTests'
+            'SandboxLevelStreamingContentCheck'
+            'ContentValidationLevelStreamingContentCheck'
             'SandboxLevelPrototypeTests'
             'ContentValidationLevelPrototypeTests'
             'SandboxWorldLevelPrototypeHost'
@@ -502,7 +506,7 @@
         }
         @{
             Name='SceneFrameworkTests';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp')}
+            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SceneFrameworkTests'};Android=@{Type='NativeExecutable';OutputName='SceneFrameworkTests';StableOutputKey='SceneFrameworkTests';AllowedReferences=@('SceneFramework')}}
         }
         @{
@@ -565,6 +569,16 @@
             Platform=@{Windows=@{};Android=@{}}
         }
         @{
+            Name='SandboxLevelStreamingContentCheck';Owner='Sandbox';Platforms=@('Windows')
+            Common=@{UsesFoundationMath=$true;Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework','GameFramework','Asset');Sources=@('Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelStreamingContentCheck'}}
+        }
+        @{
+            Name='ContentValidationLevelStreamingContentCheck';Owner='ContentValidation';Platforms=@('Windows')
+            Common=@{UsesFoundationMath=$true;Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework','GameFramework','Asset');Sources=@('Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelStreamingContentCheck'}}
+        }
+        @{
             Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
                 TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h')
@@ -576,6 +590,10 @@
                     'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelLifecycleTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelVisibilityTests.cpp'
+                    'Framework/Source/GameFramework/Tests/LevelFailureTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelAccessTests.cpp'
                     'Engine/Tests/HeadlessHost.cpp'
                     'Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.cpp'
                     'Framework/Source/GameFramework/Tests/PlayWorldAccessTests.cpp'
@@ -593,6 +611,7 @@
         @{
             Name='GameFrameworkPublicContractCompile'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
+                ValidationRole='CompileContract'
                 PublicContractOnly=$true
                 SourceIncludes=@{
                     'Framework/Source/GameFramework/Tests/GameFrameworkPublicContractHost.cpp'=@(
@@ -809,6 +828,7 @@
                 'Sources' = @(
                     'Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -966,6 +986,7 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxGameInstance.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayApplication.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingApplication.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayGame.cpp'
                 )
                 'Type' = 'StaticLibrary'
@@ -1113,10 +1134,20 @@
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelStartupTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
                 'UsesFoundationMath' = $true
             }
@@ -1191,6 +1222,12 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/ObjectShutdownTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
                 'UsesFoundationMath' = $true
             }
@@ -1238,6 +1275,7 @@
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ContentPinTests.cpp'
+                    'Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
                 )
                 'UsesFoundationMath' = $true
@@ -1673,6 +1711,7 @@
                     'Engine/Source/Runtime/Asset/Tests/WorldLevelEnvelopeTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/LevelAssetScopeTests.cpp'
                 )
             }
             'Name' = 'AssetFormatTests'
@@ -1753,6 +1792,7 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationGameInstance.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayApplication.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingApplication.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
                 )
                 'Type' = 'StaticLibrary'

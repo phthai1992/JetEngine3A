@@ -60,6 +60,11 @@ public:
     AccessKey ObjectKey(const PlayObject&)const noexcept;
     bool Belongs(PlayObjectRef,PlayLevelRef)const noexcept;
     World::LevelId NativeLevel(PlayLevelRef)const noexcept;
+    Core::RuntimeResult DeclaredSlot(std::string_view,std::uint32_t&)const;
+    PlayContentResult RequestContent(std::string_view,EngineRuntime::LevelTarget);
+    Core::RuntimeResult ContentStatus(std::string_view,PlayLevelStatus&)const;
+    Core::RuntimeResult ContentStatus(PlayContentRequestId,PlayLevelStatus&)const;
+    Core::RuntimeResult DeclaredLevel(std::string_view,PlayLevel&)const;
 
     PlayInspectResult Inspect(PlayObjectRef,const ObjectRuntime::ClassInfo* requested=nullptr)const;
     Core::RuntimeResult ReadTransform(const PlayObject&,Math::Transform&)const;
@@ -74,6 +79,7 @@ public:
     Core::RuntimeResult SelectVisual(PlayObject&,PlayVisual);
     Core::RuntimeResult ReadVisualStatus(const PlayObject&,PlayVisualStatus&);
     Core::RuntimeResult StartupVisual(PlayVisual&)const;
+    Core::RuntimeResult AvailableVisuals(PlayVisualChoices&)const;
     Core::RuntimeResult SelectViewpoint(PlayViewpoint);
     Core::RuntimeResult ClearViewpoint();
     EngineRuntime::ViewpointDesc NativeViewpoint()const noexcept;
@@ -101,7 +107,7 @@ private:
     EngineRuntime::IGameDiagnosticSink* diagnostics_=nullptr;
     EngineRuntime::IGameVisualStatus* visualStatus_=nullptr;
     const Asset::ProjectContentDesc* content_=nullptr;
-    World::World* native_=nullptr;Asset::AssetAccess assets_{};
+    World::World* native_=nullptr;Asset::AssetAccess assets_{};std::array<Asset::AssetAccess,16> levelAssets_{};
     AccessKey key_{};EngineRuntime::RuntimeSessionGeneration session_=0;
     std::array<PlayVisual,64> tuples_{};std::uint32_t tupleCount_=0;
     PlayViewpoint viewpoint_{};
@@ -110,5 +116,7 @@ private:
     bool ready_=false,closing_=false,closingHookAttempted_=false;
     bool streaming_=false;
     std::array<AccessKey,16> levelKeys_{};
+    World::LevelId candidate_{};
+    std::array<std::uint32_t,16> closeRank_{};
 };
 }

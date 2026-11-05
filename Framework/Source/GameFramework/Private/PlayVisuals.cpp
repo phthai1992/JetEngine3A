@@ -14,11 +14,10 @@ Core::RuntimeResult PlayWorldState::CheckVisual(PlayVisual visual)const{
     }
     return mesh&&material?Core::RuntimeResult::Success():PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Visual.Selection");
 }
-Core::RuntimeResult PlayWorldState::ReserveTuple(PlayVisual visual,bool commit){
-    if(EmptyVisual(visual))return Core::RuntimeResult::Success();
-    for(std::uint32_t i=0;i<tupleCount_;++i)if(SameVisual(tuples_[i],visual))return Core::RuntimeResult::Success();
-    if(tupleCount_>=limits_.maxVisualTuples)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Visual.Tuples");
-    if(commit)tuples_[tupleCount_++]=visual;return Core::RuntimeResult::Success();
+Core::RuntimeResult PlayWorldState::ReserveTuple(PlayVisual visual,bool){
+    if(EmptyVisual(visual))return Core::RuntimeResult::Success();std::array<PlayVisual,64> live{};unsigned count=0;
+    for(std::uint32_t i=0;i<orderCount_;++i){const auto& r=records_[order_[i]];if(EmptyVisual(r.visual))continue;bool found=false;for(unsigned j=0;j<count;++j)found|=SameVisual(live[j],r.visual);if(!found){if(count==limits_.maxVisualTuples)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Visual.Tuples");live[count++]=r.visual;}}
+    for(unsigned i=0;i<count;++i)if(SameVisual(live[i],visual))return Core::RuntimeResult::Success();return count<limits_.maxVisualTuples?Core::RuntimeResult::Success():PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Visual.Tuples");
 }
 Core::RuntimeResult PlayWorldState::ApplyVisual(Record& record,PlayVisual visual,bool visible){
     if(!record.entity.IsValid())return Core::RuntimeResult::Success();
@@ -48,6 +47,7 @@ Core::RuntimeResult PlayWorldState::SelectVisual(PlayObject& object,PlayVisual v
     record->visualStatus.state=EmptyVisual(visual)?PlayVisualState::None:PlayVisualState::NotRequested;
     object.finalVisual_=record->visualStatus;return Core::RuntimeResult::Success();
 }
+Core::RuntimeResult PlayWorldState::AvailableVisuals(PlayVisualChoices& out)const{if(!content_)return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);PlayVisualChoices choices;for(const auto& f:content_->Files()){if(f.payload.kind==Asset::AssetKind::Mesh)choices.meshes[choices.meshCount++]=f.payload.id;if(f.payload.kind==Asset::AssetKind::Material)choices.materials[choices.materialCount++]=f.payload.id;}out=choices;return Core::RuntimeResult::Success();}
 Core::RuntimeResult PlayWorldState::StartupVisual(PlayVisual& out)const{
     if(!content_)return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound,"Play.StartupVisual");
     PlayVisual visual;
@@ -67,7 +67,7 @@ Core::RuntimeResult PlayWorldState::ReadVisualStatus(const PlayObject& object,Pl
     if(!visualStatus_)status.state=PlayVisualState::Unavailable;
     else{
         EngineRuntime::GameVisualQuery query;query.sessionGeneration=session_;query.world=World::WorldId{key_.world};query.worldGeneration=key_.worldGeneration;
-        query.sceneScope=assets_.Scope();query.mesh=record.visual.mesh;query.material=record.visual.material;
+        query.sceneScope=streaming_?levelAssets_[record.level.index].Scope():assets_.Scope();query.mesh=record.visual.mesh;query.material=record.visual.material;
         EngineRuntime::GameVisualObservation observed;auto result=visualStatus_->Query(query,observed);if(!result)return result;
         if(observed.sessionGeneration!=query.sessionGeneration||observed.world!=query.world||observed.worldGeneration!=query.worldGeneration||
            observed.sceneScope.domain!=query.sceneScope.domain||observed.sceneScope.index!=query.sceneScope.index||observed.sceneScope.generation!=query.sceneScope.generation||
@@ -109,7 +109,7 @@ EngineRuntime::ViewpointDesc PlayWorldState::NativeViewpoint()const noexcept{
     if(!arena_.OnOwnerThread())return {};
     if(!native_||closing_||!viewpoint_.object.IsValid())return {};
     auto* record=Locate(viewpoint_.object);
-    if(!record||record->phase!=RecordPhase::Ready||!native_->IsAlive(record->entity))return {};
+    if(!record||record->phase!=RecordPhase::Ready||!native_->IsAlive(record->entity)||(streaming_&&!native_->IsLevelPublished(record->level)))return {};
     return {record->entity,viewpoint_.verticalFovRadians,viewpoint_.nearPlane,viewpoint_.farPlane};
 }
 }

@@ -163,8 +163,8 @@ The same bounded arena supports parent-qualified Level slots, generation expiry,
 inherited invocation epochs, candidate/cleanup ceilings and terminal close reserves.
 Closing a parent clears children/provider pointers before reuse. Views allocate
 no state, pin no providers and never use TLS/global current-Level authority.
-Full selective managed dispatch/publication and public slot load/unload/status
-routing remain later tasks; the existing eager five-hook path stays compatible.
+Selective managed dispatch/publication and public declared-slot load/unload/status
+routing are implemented; the existing eager five-hook path stays compatible.
 
 The separate public Host surface owns optional content factory/session interfaces.
 The application source owns a 4 MiB plan/config/boot pool and creates a fresh idle
@@ -180,4 +180,75 @@ declare zero resource bytes. Decoder/config semantics still belong to SceneFrame
 
 The LevelStreaming source uses the public Host content provider and never calls the legacy StartupLevel/OnLevelSetup placement path. Configure registers explicit codec ClassInfo values; every required plan validates before native groups and managed scopes are reserved. Population is persistent first, then declared initial Levels and source object order. OnLevelInstanceSetup receives a candidate-only PlayLevel; all Prepare/Start calls and native settlement precede OnLevelInstanceReady. Ordinary lookup remains Pending without a borrow until the whole transaction commits. Hook-created children stay in their later cohort. Required failure closes every initial member with Stop before Release; failed revisions do not retry each frame.
 
-Plan/config storage is uniquely source-owned, and source/factory/provider metadata is checked against the existing Framework allowance. Existing eager profiles keep their behavior. New-profile name-only RequestLevel is Unsupported; additive and public recovery operations remain later work. Views and constructor configs are borrows, with no RC, global current Level or native apply capability.
+Plan/config storage is uniquely source-owned, and source/factory/provider metadata is checked against the existing Framework allowance. Existing eager profiles keep their behavior. New-profile name-only RequestLevel is Unsupported; public World recovery and the fault/cancellation matrix are implemented; preload is implemented with the minimum Loaded target. Views and constructor configs are borrows, with no RC, global current Level or native apply capability.
+
+## Feature012 additive lifecycle
+
+PlayWorld.LoadLevel/PreloadLevel/UnloadLevel queue declared-slot intent; LevelStatus and
+RequestStatus copy bounded observations, and GetLevel issues a generation-bound
+instance view. PlayWorld.Create still targets persistent/root; GetLevel().Create
+uses explicit membership. Persistent unload rejects without mutation.
+
+Later activation keeps the native World Playing. The candidate alone enters
+Prepare/Start/Ready, settles and publishes; ordinary candidate lookup remains
+Pending. Failure rolls back that candidate with LevelActivationFailed and keeps
+prior specific causes. Hook-created children retain the later-boundary rule.
+
+At WorldTransition, selective close expires only the affected normal Level views
+and clears its viewpoint before extraction. Cleanup has same-Level inspection/
+removal authority; reverse Stop completes before reverse Release. Native objects,
+entities, transforms and the CPU scope drain at DeferredRelease before the group
+and arena slot become reusable. Certified author errors report on the operation;
+uncertified cleanup retains ownership and blocks traversal/publication. Whole-World
+close orders reverse declarations with persistent last in each hook pass.
+
+See [US2 evidence](../../../specs/012-world-level-streaming/evidence/us2-additive.md).
+
+## Feature012 recovery and access
+
+PlayGame.OpenWorld(AssetId), StartupStatus and RequestStatus are session-scoped
+operations. Safe worldless Preparing/Failed still runs OnFrame with status,
+diagnostics and recovery authority. GetWorld issues no view there. Name-only
+RequestLevel remains Unsupported for saved content. Destination preflight retains
+the old published population; failed preflight restores its declarations.
+
+Candidate-origin World/Level intents reserve bounded tokens, wait for commit and
+run at a later WorldTransition; rollback cancels them. Candidate and cleanup
+ceilings reject other-Level mutation, mutable borrows and global viewpoint edits.
+Parent close invalidates saved Level views as well as the World view.
+
+Hook attempts and first ending causes latch before entry. Safe additive/cleanup
+errors have Recoverable severity and operation outcomes, while uncertified native
+cleanup blocks ordinary frames, publication, apply and replacement. The native
+owner explicitly calls RetryContentCleanup; already attempted hooks never replay.
+The application source must outlive sessions and providers. Destroying a leased
+source violates that contract; copied views never extend the root lifetime.
+
+## Resource inspection and explicit trim
+
+AvailableVisuals copies bounded catalog AssetIds through a checked World or Level
+view. Candidate access remains confined to its Level. PlayGame.ContentStatistics
+copies bounded plan/class-storage/metadata/CPU/GPU/claim/packet counters in a valid
+session invocation. TrimContentCache is restricted to ordinary GameFrame authority;
+candidate and cleanup invocations cannot globally trim resources. These operations
+expose no native graphics handle or apply/close capability.
+
+Visual status uses the object's live Level demand scope. Logical tuple admission
+counts current/retiring records instead of every historical selection. Native
+class-storage byte counters describe admitted C++ object storage (including type
+padding); game-owned nested allocations and platform heap/process overhead are
+separate categories. They are not a claim about total process heap size.
+
+## Prepared Levels and presentation
+
+PlayWorld.PreloadLevel queues a minimum Loaded target: Active returns
+AlreadyAtTarget, a pending Active load coalesces to its existing token, and
+pending/committed unload rejects InvalidTransition. Loaded contains no gameplay
+objects and GetLevel returns no instance view. LoadLevel activates its retained
+configuration; UnloadLevel cancels/discards it without lifecycle hooks.
+
+PlayLevel.SetVisible queues a render gate for the next WorldTransition. It uses
+the existing checked mutation permissions, including candidate confinement and
+cleanup/thread rejection. The gate combines with publication and member drawable
+flags; updates, transforms, viewpoint selection and lifecycle are unchanged.
+Resource readiness does not promise a visible capture of hidden content.

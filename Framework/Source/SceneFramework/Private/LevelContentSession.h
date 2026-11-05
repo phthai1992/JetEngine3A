@@ -7,10 +7,18 @@ public:
     LevelContentSession(GameFramework::PlayPlanStorage,const Asset::ProjectContentDesc&,const WorldTypeRegistry&,GameFramework::PlayLimits);
     Core::RuntimeResult Configure(GameFramework::PlayTypeRegistry&)override;
     Core::RuntimeResult PrepareStartup(Asset::AssetId,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    Core::RuntimeResult PrepareWorld(const GameFramework::PlayContentAttempt&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId,bool)override;
+    Core::RuntimeResult HoldLevel(std::uint32_t,Asset::AssetAccess)override;
+    void ReleaseResident(std::uint32_t)noexcept override;
+    EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{EngineRuntime::ContentMemoryStatistics s;s.planCurrent=pool_.UsedBytes();s.planPeak=pool_.PeakBytes();s.planReserved=4*1024*1024;for(unsigned i=0;i<4;++i)s.retainedOwners+=plans_[i]||attempts_[i].id.IsValid();return s;}
     std::string_view WorldName()const noexcept override{return {world_.name.data(),world_.nameBytes};}
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override;
     Core::RuntimeResult Populate(std::uint32_t,GameFramework::PlayLevel,GameFramework::PlayViewpoint&)override;
     void ReleaseStartup()noexcept override;
+    Core::RuntimeResult PrepareLevel(const GameFramework::PlayContentAttempt&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId)override;
+    Core::RuntimeResult PopulationRequirements(std::uint32_t,std::uint32_t&,std::size_t&)const override;
     EngineRuntime::GameCleanupResult CloseChecked()override;
 private:
     void ReleaseDemands()noexcept;
@@ -20,5 +28,11 @@ private:
     Asset::AssetDemand rootDemand_{};std::array<Asset::AssetDemand,4> demands_{};
     std::array<Core::Owned<PreparedLevel>,4> plans_{};std::array<std::uint32_t,4> slots_{};
     std::uint32_t required_=0;bool rootReady_=false,failed_=false,complete_=false;Core::RuntimeResult error_=Core::RuntimeResult::Success();
+    struct Attempt {EngineRuntime::ContentOperationId id{};Asset::AssetAccess access{};Asset::AssetDemand demand{};std::array<Asset::AssetDemand,64> dependencies{};};
+    std::array<Attempt,4> attempts_{};bool startupReleased_=false;
+    WorldDocument committedWorld_{};Asset::AssetId committedWorldId_{};
+    EngineRuntime::ContentOperationId startupAttempt_{};
+    struct Resident {Asset::AssetAccess access{};std::array<Asset::AssetDemand,65> demands{};};
+    std::array<Resident,16> resident_{};
 };
 }

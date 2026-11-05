@@ -59,6 +59,6 @@ using ApplicationSourceFactory = Core::RuntimeResult (*)(Core::Owned<EngineRunti
     return Core::RuntimeResult::Success();
 }
 [[nodiscard]] Core::RuntimeResult BuildLauncherProjectBootstrap(int argc,
-    const char* const* argv, LauncherProjectBootstrap& out);
+    const char* const* argv, LauncherProjectBootstrap& out,bool resourceProbe=false);
 
 } // namespace JetEngine::Launcher::Private

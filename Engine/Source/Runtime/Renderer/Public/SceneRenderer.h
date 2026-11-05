@@ -50,6 +50,10 @@ public:
     Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,RenderCore::ContentPin&,std::uint64_t frameNumber=0);
     // Owner-thread, unchanged output on invalid query; no Ensure/admission.
     Core::RuntimeResult QueryContent(const RenderCore::RenderContentQuery&,RenderCore::RenderContentObservation&)const;
+    Core::RuntimeResult Submitted(const RenderCore::ContentPin&,std::uint64_t serial);
+    void TrimContent()noexcept;
+    void CollectContent()noexcept{if(contentStore_)contentStore_->Collect();}
+    RenderCore::GpuContentStats ResidencyStats()const noexcept{return contentStore_?contentStore_->Stats():RenderCore::GpuContentStats{};}
     void Shutdown() noexcept;
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
     struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
@@ -63,7 +67,7 @@ public:
 private:
     struct Constants; // the CPU mirror of the shader constant block (private)
     struct ContentBatch final{GraphicsRHI::BufferHandle constants{};GraphicsRHI::BindingSetHandle bindings{};};
-    struct ContentGroup final{RenderCore::RenderContent content{};GraphicsRHI::PipelineHandle pipeline{};std::vector<ContentBatch> batches;};
+    struct ContentGroup final{RenderCore::RenderContent content{};GraphicsRHI::PipelineHandle pipeline{};std::vector<ContentBatch> batches;GraphicsRHI::BindingLayoutHandle layout{};};
     Core::RuntimeResult RenderContentScene(const RenderCore::RenderScene&,GraphicsRHI::FrameContext&);
     void CloseContent()noexcept;
     Core::RuntimeResult SelectContentScope(Asset::AssetScope,const RenderCore::ContentPin* pins=nullptr);
@@ -76,7 +80,7 @@ private:
     Asset::AssetSessionService* assets_=nullptr;
     std::unique_ptr<RenderCore::GpuContentStorePool> contentStores_;
     RenderCore::GpuContentStore* contentStore_=nullptr;
-    RenderCore::ContentPin selectedStorePin_;
+    const RenderCore::ContentPin* renderingPins_=nullptr;
     Asset::AssetScope contentScope_{};
     std::vector<ContentGroup> contentGroups_;
     GraphicsRHI::RenderSurfaceDesc contentSurface_{};

@@ -1,0 +1,20 @@
+function Assert-JetCookedClosure([string]$Directory){
+    $root=[IO.Path]::GetFullPath($Directory).TrimEnd('\','/')
+    $manifest=Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw|ConvertFrom-Json
+    if($manifest.SchemaVersion -ne 1 -or @($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2){throw '[Cooked.Closure] selected catalog/schema limit.'}
+    $ids=@{};$paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach($asset in $manifest.Assets){
+        if($asset.Id -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' -or $ids.ContainsKey($asset.Id) -or !$paths.Add([string]$asset.Path)){throw '[Cooked.Closure] duplicate ID or case-colliding package path.'}
+        if($asset.Path -notmatch '^[A-Za-z0-9_./-]+\.jec$' -or $asset.Path -match '(?:^|/)\.\.?(/|$)|^/|//' -or $asset.Key -cnotmatch '^[0-9a-f]{64}$' -or $asset.Digest -cnotmatch '^[0-9a-f]{64}$' -or $asset.Kind -lt 1 -or $asset.Kind -gt 5){throw '[Cooked.Closure] invalid portable catalog record.'}
+        $path=[IO.Path]::GetFullPath((Join-Path $root $asset.Path))
+        if(!$path.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $path -PathType Leaf)){throw '[Cooked.Closure] missing packaged asset.'}
+        if((Get-Item -LiteralPath $path).Length -ne [uint64]$asset.ByteSize -or (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -cne $asset.Digest){throw '[Cooked.Closure] stale asset size/digest.'}
+        $ids[$asset.Id]=$asset
+    }
+    foreach($asset in $manifest.Assets){foreach($dependency in @($asset.Dependencies)){if(!$ids.ContainsKey([string]$dependency)){throw '[Cooked.Closure] missing declared dependency.'}}}
+    foreach($world in @($manifest.WorldRoots)){if(!$ids.ContainsKey([string]$world) -or $ids[[string]$world].Kind -ne 4){throw '[Cooked.Closure] missing declared travel World.'}}
+    if($manifest.StartupWorld -and ($manifest.StartupWorld -notin @($manifest.WorldRoots))){throw '[Cooked.Closure] startup is not a package root.'}
+    $shaderKeys=@{}
+    foreach($shader in $manifest.Shaders){if($shaderKeys.ContainsKey($shader.Key) -or $shader.Key -cnotmatch '^[0-9a-f]{64}$' -or $shader.Variant -notin @(1,2) -or $shader.LayoutVersion -ne 1){throw '[Cooked.Closure] duplicate/invalid shader recipe.'};$shaderKeys[$shader.Key]=$true}
+    return $manifest
+}

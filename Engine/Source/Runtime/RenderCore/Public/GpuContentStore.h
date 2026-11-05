@@ -16,8 +16,9 @@ struct GpuContentView final {
     GraphicsRHI::BindingLayoutDesc shaderInterface{};
     const char* vertexShader=nullptr;const char* fragmentShader=nullptr;
 };
-// Scoped GPU cache over Asset CPU requests. Owner thread, one active World scope
-// for the same-frame renderer. Upload APIs copy CPU bytes before return; native
+struct GpuContentStats {std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,heldUnclaimed=0,fencedUnclaimed=0;std::uint64_t peakTuples=0;};
+// Scoped GPU residency over Asset CPU requests. Owner-thread typed resources
+// are shared by qualified Level claims and exact packet pins. Upload APIs copy CPU bytes before return; native
 // allocations/tickets have independent device/fence lifetimes.
 class GpuContentStore final {
 public:
@@ -28,6 +29,18 @@ public:
     Core::RuntimeResult Ensure(RenderContent,Asset::AssetAccess,GpuContentView&);
     // Owner-thread read of normal Ensure progress only; admits no IO/uploads.
     Core::RuntimeResult Observe(RenderContent,RenderResidencyObservation&)const;
+    Core::RuntimeResult Observe(RenderContent,Asset::AssetScope,RenderResidencyObservation&)const;
+    Core::RuntimeResult Pin(const RenderContent*,const Asset::AssetScope*,std::size_t,Asset::AssetScope,ContentPin&);
+    Core::RuntimeResult EnsurePinned(RenderContent,const ContentPin&,GpuContentView&);
+    Core::RuntimeResult Submitted(const ContentPin&,std::uint64_t);
+    Core::RuntimeResult Retain(const ContentPin&,ContentPin&);
+    void DropScope(Asset::AssetScope)noexcept;
+    void Collect()noexcept;
+    void Trim()noexcept;
+    void Reconcile(const RenderContent*,const Asset::AssetScope*,std::size_t)noexcept;
+    bool HasPins()const noexcept;
+    bool IsClosed()const noexcept;
+    GpuContentStats Stats()const noexcept;
     void Close()noexcept;
     std::size_t MetadataBytes()const noexcept;
 private:
@@ -36,27 +49,24 @@ private:
     Core::RuntimeResult EnsureInternal(RenderContent,Asset::AssetAccess,GpuContentView&);
     struct Impl;std::unique_ptr<Impl> impl_;
 };
-// Unique renderer-owned service. Four compatibility stores cover the three
-// bounded packet slots plus current demand. Root claims and packet obligations
-// are explicit; retirement never gives a packet ownership of this service.
+// One unique renderer-owned service shared across live scopes and packets.
+// Claims and packet obligations are explicit; pins never own this service.
 class GpuContentStorePool final {
 public:
     GpuContentStorePool(GraphicsRHI::IGraphicsDevice&,Asset::AssetSessionService&);
     ~GpuContentStorePool();
     Core::RuntimeResult Select(Asset::AssetScope,GpuContentStore*&);
     Core::RuntimeResult PinCurrent(ContentPin&);
-    Core::RuntimeResult Retain(const ContentPin& from,ContentPin& out){return ledger_.Duplicate(from,out);}
+    Core::RuntimeResult Retain(const ContentPin& from,ContentPin& out){return store_?store_->Retain(from,out):GraphicsRHI::ContentFailure(Core::RuntimeResultCode::Cancelled,"RenderCore.Pin");}
     GpuContentStore* Resolve(const ContentPin&)const noexcept;
     void DropScope(Asset::AssetScope)noexcept;
     bool Shutdown()noexcept;
-    bool HasPins()const noexcept{return ledger_.HasPins();}
+    bool HasPins()const noexcept{return store_&&store_->HasPins();}
     std::size_t MetadataBytes()const noexcept;
 private:
-    void Collect()noexcept;
     GraphicsRHI::IGraphicsDevice& device_;Asset::AssetSessionService& assets_;
-    std::size_t aggregateTuples_=0;
-    ContentPinLedger ledger_;std::array<std::unique_ptr<GpuContentStore>,4> stores_{};
-    std::uint32_t current_=UINT32_MAX;Asset::AssetScope scope_{};ContentClaim root_{};bool collecting_=false;
+    std::unique_ptr<GpuContentStore> store_;
+    Asset::AssetScope scope_{};
 };
 
 }

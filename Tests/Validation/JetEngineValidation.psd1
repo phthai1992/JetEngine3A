@@ -2,6 +2,9 @@
     SchemaVersion = 1
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        @{Id='LevelStreamingWindowsEvidence';Script='Tests/Integration/level-streaming-production-windows.ps1';Arguments=@('-RunSelfTests')}
+        @{Id='LevelStreamingAndroidEvidence';Script='Tests/Integration/level-streaming-production-android.ps1';Arguments=@('-RunSelfTests')}
+        @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows')}
         @{Id='WorldLevelStartup';Script='Tests/Integration/world-level-startup.ps1';Arguments=@();Platforms=@('Windows')}
         @{ Id='PlayWindowsProductionEvidence'; Script='Tests/Integration/playobject-production-windows.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='PlayAndroidProductionEvidence'; Script='Tests/Integration/playobject-production-android.ps1'; Arguments=@('-RunSelfTests') }
@@ -19,6 +22,8 @@
         @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
     )
     Suites = @(
+        @{Id='SandboxLevelStreamingContentCheck';Owner='Sandbox';Windows='SandboxLevelStreamingContentCheck';Kind='Tests';AndroidNotApplicable='Production codec checking is a Windows host program.'}
+        @{Id='ContentValidationLevelStreamingContentCheck';Owner='ContentValidation';Windows='ContentValidationLevelStreamingContentCheck';Kind='Tests';AndroidNotApplicable='Production codec checking is a Windows host program.'}
         @{Id='SceneFrameworkTests';Owner='SceneFramework';Windows='SceneFrameworkTests';Android='SceneFrameworkTests';Kind='Tests'}
         @{Id='WorldLevelToolTests';Owner='WorldLevelTool';Windows='WorldLevelToolTests';Kind='Tests';AndroidNotApplicable='Source authoring is host-only.'}
         @{Id='SandboxLevelPrototypeSetup';Owner='Sandbox';Windows='SandboxLevelPrototypeTests';Android='SandboxLevelPrototypeTests';Kind='Tests'}
@@ -26,7 +31,7 @@
         @{Id='ContentValidationLevelPrototypeSetup';Owner='ContentValidation';Windows='ContentValidationLevelPrototypeTests';Android='ContentValidationLevelPrototypeTests';Kind='Tests'}
         @{Id='ContentValidationPrototypeHostParser';Owner='ContentValidation';Windows='ContentValidationWorldLevelPrototypeHost';Kind='Tests';AndroidNotApplicable='Pinned source parser is a Windows host tool; Android consumes cooked data only.'}
         @{ Id='GameFrameworkTests'; Owner='GameFramework'; Windows='GameFrameworkTests'; Android='GameFrameworkTests'; Kind='Tests' }
-        @{ Id='GameFrameworkPublicContract'; Owner='GameFramework'; Windows='GameFrameworkPublicContractCompile'; Android='GameFrameworkPublicContractCompile'; Kind='Compile' }
+        @{ Id='GameFrameworkPublicContract'; Owner='GameFramework'; Windows='GameFrameworkPublicContractCompile'; Android='GameFrameworkPublicContractCompile'; Kind='Compile'; Oracles=@('V22','V26') }
         @{ Id='ObjectRuntimeTests'; Owner='ObjectRuntime'; Windows='ObjectRuntimeTests'; Android='ObjectRuntimeTests'; Kind='Tests' }
         @{ Id='WorldTests'; Owner='World'; Windows='WorldTests'; Android='JetEngineWorldTests'; Kind='Tests' }
         @{ Id='RenderCoreTests'; Owner='RenderCore'; Windows='RenderCoreTests'; Android='RenderCoreTests'; Kind='Tests' }

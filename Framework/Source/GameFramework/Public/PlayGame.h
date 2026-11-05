@@ -14,6 +14,12 @@ public:
     PlayGame& operator=(PlayGame&&)=delete;
     PlayWorld GetWorld() const noexcept;
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
+    // Session-only recovery is available in safe Preparing/Failed frames.
+    PlayContentResult OpenWorld(Asset::AssetId);
+    Core::RuntimeResult StartupStatus(PlayStartupStatus&)const;
+    Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
+    Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
+    Core::RuntimeResult TrimContentCache();
     Core::RuntimeResult RecordDiagnostic(const char* stage,const char* message);
 protected:
     PlayGame()=default;

@@ -309,6 +309,7 @@ Core::RuntimeResult AssetSessionService::Drain(){
         if(std::chrono::steady_clock::now()-begin>std::chrono::seconds(5))return Fail(Core::RuntimeResultCode::IoFailure);std::this_thread::yield();}
     return Core::RuntimeResult::Success();
 }
+Core::RuntimeResult AssetSessionService::TrimCache(){auto& self=*impl_;if(auto r=self.Thread();!r)return r;for(auto& node:self.data->nodes)if(!node.references&&!node.io.IsValid()&&(node.state==Impl::NodeState::Ready||node.state==Impl::NodeState::Failed))self.FreeNode(node);return Core::RuntimeResult::Success();}
 Core::RuntimeResult AssetSessionService::Shutdown(){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;if(!self.initialized)return Core::RuntimeResult::Success();self.stopping=true;
     for(std::uint32_t i=0;i<self.limits.scopes;++i){auto& scope=self.data->scopes[i];if(scope.state!=Impl::ScopeState::Free){auto closed=CloseScope({self.domain,i,scope.generation});if(!closed)return closed;}}
@@ -322,6 +323,10 @@ Core::RuntimeResult AssetSessionService::BeginShutdown(){
     return Core::RuntimeResult::Success();
 }
 AssetServiceStats AssetSessionService::Stats()const noexcept{return impl_->stats;}
+bool AssetSessionService::IsOpen(AssetScope scope)const noexcept{auto& self=*impl_;if(self.owner!=std::this_thread::get_id())return false;const auto* s=self.Find(scope);return s&&s->state==Impl::ScopeState::Open&&!self.stopping;}
+Core::RuntimeResult AssetSessionService::Descriptor(AssetScope scope,AssetId id,CookedPayloadDesc& out)const{auto& self=*impl_;if(auto r=self.Thread();!r)return r;if(!IsOpen(scope))return Fail(Core::RuntimeResultCode::Cancelled);for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==id){out=self.data->entries[i].descriptor;return Core::RuntimeResult::Success();}return Fail(Core::RuntimeResultCode::NotFound);}
+bool AssetAccess::IsOpen()const noexcept{return owner_&&owner_->IsOpen(scope_);}
+Core::RuntimeResult AssetAccess::Descriptor(AssetId id,CookedPayloadDesc& out)const{return owner_?owner_->Descriptor(scope_,id,out):Fail(Core::RuntimeResultCode::InvalidArgument);}
 Core::RuntimeResult AssetAccess::Request(AssetId asset,AssetDemand& output)const{return owner_?owner_->Request(scope_,asset,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult AssetAccess::Poll(AssetDemand demand,AssetRequestStatus& output)const{return owner_?owner_->Poll(scope_,demand,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult AssetAccess::Release(AssetDemand demand)const{return owner_?owner_->Release(scope_,demand):Fail(Core::RuntimeResultCode::InvalidTransition);}

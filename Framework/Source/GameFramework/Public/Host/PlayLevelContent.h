@@ -18,6 +18,16 @@ public:
     virtual EngineRuntime::InitialLevelSet InitialLevels()const noexcept{return {};}
     virtual Core::RuntimeResult Populate(std::uint32_t,PlayLevel,PlayViewpoint&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Populate","No saved population.",Core::RuntimeResultSeverity::Recoverable);}
     virtual void ReleaseStartup()noexcept{}
+    virtual Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){return PrepareStartup(a.world,access,status);}
+    virtual EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId,bool){ReleaseStartup();return {};}
+    virtual Core::RuntimeResult HoldLevel(std::uint32_t,Asset::AssetAccess){return Core::RuntimeResult::Success();}
+    virtual void ReleaseResident(std::uint32_t)noexcept{}
+    virtual EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept{return {};}
+    // Declared-slot attempt, scoped to one native preparation. Status/payloads
+    // are copied or call-borrowed; ReleaseLevel drops only that attempt's plan.
+    virtual Core::RuntimeResult PrepareLevel(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus&){return Prepare(a,access);}
+    virtual EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId id){auto r=Cancel(id);return {r,bool(r)};}
+    virtual Core::RuntimeResult PopulationRequirements(std::uint32_t,std::uint32_t& count,std::size_t& bytes)const{count=0;bytes=0;return Core::RuntimeResult::Success();}
     virtual Core::RuntimeResult Prepare(const PlayContentAttempt&,Asset::AssetAccess){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Prepare","No content preparation provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Cancel","No content attempt.",Core::RuntimeResultSeverity::Recoverable);}
     // Failed result and release safety are independent. False retains the

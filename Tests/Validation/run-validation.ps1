@@ -89,6 +89,10 @@ foreach($selectedPlatform in $platforms) {
             } else {
                 $active=@($inventory.Suites|Where-Object {$_[$selectedPlatform]})
                 if(@(Compare-Object @($active|ForEach-Object {$_[$selectedPlatform]}|Sort-Object) @($graph.NativeSuites|Sort-Object)).Count){throw '[Validation.Inventory] catalog and validation native inventories differ.'}
+                foreach($suite in $active){
+                    $ownedTarget=@($graph.Projects|Where-Object Name -eq $suite[$selectedPlatform])
+                    if($ownedTarget.Count -ne 1 -or $ownedTarget[0].Owner -ne $suite.Owner){throw "[Validation.Owner] suite/target owner mismatch: $($suite.Id)"}
+                }
                 $artifactRecords=@()
                 foreach($targetName in $graph.NativeSuites){
                     $target=@($graph.Projects|Where-Object Name -eq $targetName)[0]
