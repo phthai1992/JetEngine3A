@@ -43,7 +43,10 @@ foreach($selected in $platforms){
             'Engine/Source/Runtime/Asset/Public','Engine/Source/Runtime','Engine/Foundation/TheForge'
         )|ForEach-Object {Join-Path $repoRoot $_}
         if($GameplayOnly){$selectedFixtures=@();$headerCases=@{}}
-        foreach($name in @('positive-authoring.cpp','forbidden-authority.cpp','forbidden-control-recovery.cpp','forbidden-inherited-metadata.cpp')){
+        $contractCatalog=Import-PowerShellDataFile (Join-Path $repoRoot 'Tests/Validation/JetEngineValidation.psd1')
+        $managerContracts=$contractCatalog.GameFrameworkCompileContracts
+        $positiveGameplay=@('gameplay-positive-authoring.cpp')+@($managerContracts.Positive|ForEach-Object {'gameplay-'+$_})
+        foreach($name in (@('positive-authoring.cpp','forbidden-authority.cpp','forbidden-control-recovery.cpp','forbidden-inherited-metadata.cpp')+@($managerContracts.Positive)+@($managerContracts.ExpectedFailure))){
             $label='gameplay-'+$name
             $gameplayCases[$label]=@{Path=(Join-Path $gameplayRoot $name);Includes=$gameplayIncludes}
             $selectedFixtures+=$label
@@ -87,7 +90,7 @@ foreach($selected in $platforms){
             $output -match '[\\/](ObjectTable|World|EngineRuntime|IGraphicsDevice|SceneRenderer)\.h'){
             throw "[ObjectContracts.GameplayIncludes] $selected ordinary authoring included a native integration header: $output"
         }
-        if($fixture -in @('positive.cpp','baseline-unrestricted.cpp','gameplay-positive-authoring.cpp') -or $headerCases.ContainsKey($fixture)){
+        if($fixture -in @('positive.cpp','baseline-unrestricted.cpp') -or $fixture -in $positiveGameplay -or $headerCases.ContainsKey($fixture)){
             if($code -ne 0){throw "[ObjectContracts.Positive] $selected $fixture failed: $output"}
         }elseif($fixture -eq 'forbidden-source-signature.cpp'){
             if($code -eq 0 -or $output -notmatch 'C2440|incompatible|cannot initialize' -or $output -match 'file not found|cannot open include'){

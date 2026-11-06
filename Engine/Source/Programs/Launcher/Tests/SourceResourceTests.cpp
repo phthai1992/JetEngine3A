@@ -9,3 +9,12 @@ JET_TEST("Source plan reservation deducts four MiB without changing legacy allow
  auto prior=limits.maxCpuBytes;JET_CHECK(!Launcher::Private::ReserveSourceResources({5ULL*1024*1024},limits));JET_CHECK(limits.maxCpuBytes==prior);
  limits.maxCpuBytes=1;JET_CHECK(!Launcher::Private::ReserveSourceResources({4ULL*1024*1024},limits));JET_CHECK(limits.maxCpuBytes==1);
 }
+namespace {
+EngineRuntime::SourceBootOptions observedBoot;unsigned bootCalls=0;
+Core::RuntimeResult ObserveBoot(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>&){observedBoot=boot;++bootCalls;return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Test.Boot","Observed",Core::RuntimeResultSeverity::Recoverable);}
+}
+JET_TEST("Launcher forwards explicit Level boot identity and rejects mixed deferred roots before calling the factory") {
+    EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.rootKind=EngineRuntime::ContentRootKind::LevelDocument;boot.level.bytes[0]=7;Asset::ProjectContentDesc catalog;boot.catalog=&catalog;boot.resourceProbe=true;Core::Owned<EngineRuntime::IGameInstanceSource> output;bootCalls=0;
+    auto r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);JET_CHECK(r.Code()==Core::RuntimeResultCode::GameFailure&&bootCalls==1&&!output);JET_CHECK(observedBoot.rootKind==boot.rootKind&&observedBoot.level==boot.level&&!observedBoot.world.IsValid()&&observedBoot.catalog==&catalog&&observedBoot.resourceProbe);
+    boot.world=boot.level;r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);JET_CHECK(r.Code()==Core::RuntimeResultCode::InvalidArgument&&bootCalls==1&&!output);
+}

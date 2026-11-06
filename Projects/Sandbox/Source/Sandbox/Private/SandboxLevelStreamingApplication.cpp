@@ -26,6 +26,8 @@ Core::RuntimeResult RegisterSandboxContentTypes(SceneFramework::WorldTypeRegistr
     auto r=registry.RegisterSceneObject();return r?registry.Register(codec):r;
 }
 Core::RuntimeResult CreateSandboxLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    // Level-root boot never borrows an authored World identity.
+    if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("Sandbox immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
     return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:CreateSandboxLevelStreamingGame,{},*boot.catalog,boot,&codec,1,out);

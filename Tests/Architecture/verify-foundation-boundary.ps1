@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'LevelManagerBoundaryRules.ps1')
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $scanRoot = if ($FixtureRoot) { [System.IO.Path]::GetFullPath($FixtureRoot) } else { $repoRoot }
 $violations = [System.Collections.Generic.List[string]]::new()
@@ -35,7 +36,7 @@ $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
-    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges', 'valid-cooked-byte-source', 'valid-level-values')) {
+    foreach ($valid in @('valid', 'valid-math-gateway', 'valid-object-runtime-edges', 'valid-cooked-byte-source', 'valid-level-values','valid-checked-level-manager')) {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
             -FixtureRoot (Join-Path $fixtureBase $valid)
         if ($LASTEXITCODE -ne 0) { throw "The valid fixture '$valid' was rejected." }
@@ -53,7 +54,9 @@ if ($RunFixtureTests) {
         'invalid-cooked-write', 'invalid-cooked-role', 'invalid-asset-filesystem',
         'invalid-framework-filesystem', 'invalid-project-filesystem', 'invalid-public-stream',
         'invalid-render-level-symbol', 'invalid-render-level-include', 'invalid-gameplay-native',
-        'invalid-gameplay-parser', 'invalid-public-native-include'
+        'invalid-gameplay-parser', 'invalid-public-native-include','invalid-global-level-manager',
+        'invalid-manager-native-include','invalid-manager-parser-include',
+        'invalid-asset-private-level','invalid-renderer-private-level'
     )) {
         $savedErrorActionPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
@@ -75,6 +78,7 @@ foreach ($file in $files) {
     $content = Get-Content -Raw -LiteralPath $path
     $codeOnly = [Text.RegularExpressions.Regex]::Replace($content, '/\*.*?\*/', '', [Text.RegularExpressions.RegexOptions]::Singleline)
     $codeOnly = [Text.RegularExpressions.Regex]::Replace($codeOnly, '//.*$', '', [Text.RegularExpressions.RegexOptions]::Multiline)
+    foreach($reason in @(Get-JetAmbientLevelManagerViolations $content)){$violations.Add("Level manager boundary: $path ($reason)")}
     $isPrivateFoundationBoundary = $false
     foreach ($allowed in $allowedFoundation) {
         if ($path.StartsWith($allowed + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
@@ -143,6 +147,9 @@ foreach ($file in $files) {
     }
     if ($ordinaryGameplay -and $codeOnly -match '\btoml\s*::|#\s*include\s*[<"][^>"\r\n]*toml') {
         $violations.Add("Host parser leaked into an ordinary gameplay header: $path")
+    }
+    if($ordinaryGameplay -and $codeOnly -match '#\s*include\s*[<"](?:[^>"\r\n]*[/\\])?(?:EngineRuntime|IGameInstance|IGameInstanceSource|World|EntityId|LevelTransitionTypes|IGraphicsDevice|RenderScene|PlaySessionAdapter|PlayWorldState|SourceDocumentParser|StartupConfigParser)\.h[>"]'){
+        $violations.Add("Native integration or Private implementation include in ordinary gameplay: $path")
     }
     if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|jni\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
         $violations.Add("Native SDK include leaked into a public header: $path")

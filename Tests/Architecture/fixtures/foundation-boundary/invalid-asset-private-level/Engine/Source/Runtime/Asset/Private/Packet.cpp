@@ -1,0 +1,1 @@
+struct AssetPacket { LevelId worldOwnedLevel; };

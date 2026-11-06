@@ -17,7 +17,7 @@ bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDes
     if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument)return true;
     const auto& deps=view.chunks[1];for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;bool found=false;
         for(std::size_t j=0;j<count;++j)if(std::equal(entries[j].id.bytes.begin(),entries[j].id.bytes.end(),row)&&std::equal(entries[j].key.bytes.begin(),entries[j].key.bytes.end(),row+16)){
-            const auto kind=static_cast<std::uint32_t>(entries[j].kind);found=view.descriptor.kind==AssetKind::WorldDocument?kind==5:kind>=1&&kind<=3;break;}
+            const auto kind=static_cast<std::uint32_t>(entries[j].kind);found=view.descriptor.kind==AssetKind::WorldDocument?kind==5:((kind>=1&&kind<=3)||kind==5);break;}
         if(!found)return false;
     }return true;
 }

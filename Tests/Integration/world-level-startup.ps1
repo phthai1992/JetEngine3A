@@ -2,6 +2,7 @@
 param([string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+. (Join-Path $PSScriptRoot 'LegacyWorldFixture.ps1')
 if(!$OutputDirectory){$OutputDirectory=Join-Path $repoRoot ('Saved/Validation/world-level-startup-'+[guid]::NewGuid().ToString('N'))}
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$OutputDirectory.StartsWith((Join-Path $repoRoot 'Saved')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '[Startup.Output] Saved descendant required.'}
@@ -18,6 +19,7 @@ $observations=@()
 foreach($project in @('Sandbox','ContentValidation')){
     $root=Join-Path $OutputDirectory ($project+'-source');New-Item -ItemType Directory -Force $root|Out-Null
     foreach($name in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$name") -Destination $root -Recurse}
+    Set-LegacyWorldFixture $root
     $cooked=Join-Path $OutputDirectory ($project+'-cooked')
     & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot $root -RepositoryRoot $repoRoot -OutputDirectory $cooked|Out-Null
     # CLI fixtures own their technical inputs; production cook scratch is private
@@ -57,6 +59,7 @@ foreach($project in @('Sandbox','ContentValidation')){
 }
 $multiRoot=Join-Path $OutputDirectory 'multiple-sources';New-Item -ItemType Directory -Force $multiRoot|Out-Null
 foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/Sandbox/$part") -Destination $multiRoot -Recurse}
+Set-LegacyWorldFixture $multiRoot
 $extra=[IO.File]::ReadAllText((Join-Path $repoRoot 'Projects/ContentValidation/Content/Source/Scene.jetsrc'))
 foreach($index in @(1,2,3)){$extra=$extra.Replace(('4f649258-f969-451e-96b9-e7b7f310000'+$index),('b1a11e11-5ede-4f00-bb00-00000000000'+$index))}
 $extraPath=Join-Path $multiRoot 'Content/Source/Extra.jetsrc';[IO.File]::WriteAllText($extraPath,$extra)

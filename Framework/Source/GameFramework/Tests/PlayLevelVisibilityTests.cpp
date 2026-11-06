@@ -2,6 +2,7 @@
 #include "CookedFixtureSource.h"
 #include "RenderSceneBuilder.h"
 #include "TestFramework.h"
+#include "LevelManagerTestFixture.h"
 #include <thread>
 namespace {
 using namespace JetEngine;using namespace GameFramework;using namespace GameFramework::Tests;
@@ -26,5 +27,22 @@ JET_TEST("Level visibility commits later preserves member flags updates lifecycl
     JET_CHECK(visibilityLevel.SetVisible(false).Code()==Core::RuntimeResultCode::InvalidTransition);
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;std::thread other([&]{code=visibilityLevel.SetVisible(false).Code();});other.join();JET_CHECK(code==Core::RuntimeResultCode::ThreadViolation);
     JET_CHECK(fixture.Close());JET_CHECK(visibilityLevel.SetVisible(false).Code()==Core::RuntimeResultCode::Cancelled);
+}
+JET_TEST("AssetId manager gates a dynamic Level without rewriting member visibility or stopping either member") {
+    ManagerProbe probe;probe.visualPair=true;
+    probe.action=+[](PlayLevelManager levels,ManagerProbe& p,ManagerPhase stage,Asset::AssetId){
+        if(stage==ManagerPhase::Stop||stage==ManagerPhase::Release||stage==ManagerPhase::Closing){JET_CHECK(!levels.SetLevelVisible(ManagerAsset(5),true));return Core::RuntimeResult::Success();}
+        if(stage!=ManagerPhase::Frame)return Core::RuntimeResult::Success();
+        if(p.phase==0){auto r=levels.LoadStreamLevel(ManagerAsset(5));JET_CHECK(r);p.load=r.operation;++p.phase;}
+        else if(p.phase==2||p.phase==4){JET_CHECK(levels.SetLevelVisible(ManagerAsset(5),p.phase==4));p.retained=levels;++p.phase;}
+        return Core::RuntimeResult::Success();
+    };
+    ManagerFixture fixture;JET_CHECK(fixture.Open(probe));fixture.Ready();for(unsigned i=0;i<8&&!probe.visibleMember.IsValid();++i)JET_CHECK(fixture.Tick());JET_CHECK(probe.visibleMember.IsValid()&&probe.hiddenMember.IsValid());
+    auto* world=fixture.runtime->CurrentWorld();const auto identity=world->Id();
+    auto count=[&]{RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();world->ExtractRenderScene(builder);return scene.items.size();};
+    JET_CHECK(count()==1&&probe.populates[5]==1);probe.phase=2;JET_CHECK(fixture.Tick()&&probe.phase==3&&count()==1);JET_CHECK(fixture.Tick()&&count()==0);const auto updates=probe.updates[5];
+    for(unsigned i=0;i<12;++i)JET_CHECK(fixture.Tick());JET_CHECK(probe.updates[5]==updates+24&&count()==0&&probe.stops[5]==0&&probe.releases[5]==0);
+    JET_CHECK(probe.retained.SetLevelVisible(ManagerAsset(5),true).Code()==Core::RuntimeResultCode::Cancelled);probe.phase=4;JET_CHECK(fixture.Tick()&&probe.phase==5&&count()==0);JET_CHECK(fixture.Tick()&&count()==1);JET_CHECK(world->Id()==identity&&probe.populates[5]==1&&fixture.runtime->Objects().Resolve(probe.hiddenMember.Object()));
+    JET_CHECK(fixture.runtime->FinalizeShutdown());JET_CHECK(probe.stops[5]==2&&probe.releases[5]==2);
 }
 }

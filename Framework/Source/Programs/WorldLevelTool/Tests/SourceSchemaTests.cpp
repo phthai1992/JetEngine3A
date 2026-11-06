@@ -11,7 +11,23 @@ JET_TEST("Source schema accepts empty Level and rejects unknown fields before pu
     JET_CHECK(!Host::ParseSource(valid+"unexpected=1\n",Asset::AssetKind::LevelDocument,{},out));
     JET_CHECK(out.body==original);
     JET_CHECK(!Host::ParseSource(valid+"name='Duplicate'\n",Asset::AssetKind::LevelDocument,{},out));
-    JET_CHECK(!Host::ParseSource("format='jetlevel'\nversion=2\nname='X'\ndependencies=[]\nobjects=[]",Asset::AssetKind::LevelDocument,{},out));
+    JET_CHECK(!Host::ParseSource("format='jetlevel'\nversion=3\nname='X'\ndependencies=[]\nobjects=[]",Asset::AssetKind::LevelDocument,{},out));
+}
+JET_TEST("Level v2 resolves zero through three initial Levels and rejects v1 extensions and duplicate identities") {
+    Host::SourceDocument output;
+    const std::string base="format='jetlevel'\nversion=2\nname='Main'\ndependencies=[]\nobjects=[]\n";
+    auto resolve=[](std::string_view path,Asset::AssetId& id){id={};id.bytes[0]=1;id.bytes[15]=static_cast<std::uint8_t>(path[path.size()-10]);return Core::RuntimeResult::Success();};
+    for(unsigned count=0;count<=3;++count){std::string source=base+"initialStreamingLevels=[";for(unsigned i=0;i<count;++i){if(i)source+=',';source+="'Content/Levels/Room"+std::to_string(i)+".jetlevel'";}source+="]\n";JET_CHECK(Host::ParseSource(source,Asset::AssetKind::LevelDocument,resolve,output));}
+    const auto before=output.body;
+    for(const auto* paths:{"['Content/Levels/Room0.jetlevel','Content/Levels/Room0.jetlevel']","['Content/../Room0.jetlevel']","['Content/Levels/Room0.jetworld']","['Content/Levels/Room0.jetlevel','Content/Levels/Room1.jetlevel','Content/Levels/Room2.jetlevel','Content/Levels/Room3.jetlevel']"}){
+        JET_CHECK(!Host::ParseSource(base+"initialStreamingLevels="+paths,Asset::AssetKind::LevelDocument,resolve,output));JET_CHECK(output.body==before);
+    }
+    auto v1=base;v1.replace(v1.find("version=2"),9,"version=1");JET_CHECK(!Host::ParseSource(v1+"initialStreamingLevels=[]",Asset::AssetKind::LevelDocument,resolve,output));
+}
+JET_TEST("Level startup INI has exact separate keys and rejects mixed modes without changing output") {
+    Host::StartupConfig output;
+    JET_CHECK(Host::ParseStartupConfig("[Levels]\nGameDefaultLevel=Content/Levels/Main.jetlevel\nEditorStartupLevel=Content/Levels/Editor.jetlevel\n",output));
+    for(const auto* text:{"[Levels]\nGameDefaultWorld=Content/A.jetworld","[Worlds]\nGameDefaultLevel=Content/A.jetlevel","[Levels]\nGameDefaultLevel=Content/A.jetlevel\n[Worlds]\nGameDefaultWorld=Content/A.jetworld","[Levels]\nGameDefaultLevel=Content/A.jetlevel\nGameDefaultLevel=Content/B.jetlevel","[Levels]\nGameDefaultLevel=Content/A.jetworld","[Levels]\nEditorStartupLevel=Content/A.jetlevel"})JET_CHECK(!Host::ParseStartupConfig(text,output));
 }
 JET_TEST("Startup INI rejects duplicate unknown missing and nonportable selections") {
     Host::StartupConfig config;
@@ -55,4 +71,20 @@ JET_TEST("Packaging roots are data-only top-level literals with comments quoted 
     JET_CHECK(roots.size()==2&&roots[1]=="Content/Worlds/It's.jetworld"&&length>0);
     JET_CHECK(!Host::ParseAdditionalWorldRoots("@{AdditionalWorldRoots=@($env:ROOT)}",roots,at,length));
     JET_CHECK(!Host::ParseAdditionalWorldRoots("@{AdditionalWorldRoots=@('Content/A.jetworld');additionalworldroots=@()}",roots,at,length));
+}
+JET_TEST("Project schema 3 roots reject mode conflicts and preserve independent editor selection") {
+    std::vector<std::string> roots;
+    JET_CHECK(Host::ParseProjectRoots("@{SchemaVersion=3;AdditionalLevelRoots=@('Content/Levels/Manual.jetlevel')}",true,roots));JET_CHECK(roots.size()==1);
+    for(const auto* text:{"@{SchemaVersion=2;AdditionalLevelRoots=@()}","@{SchemaVersion=3;AdditionalWorldRoots=@()}","@{SchemaVersion=3;AdditionalLevelRoots=@('Content/A.jetworld')}","@{SchemaVersion=3;SchemaVersion=3}","@{SchemaVersion=3;AdditionalLevelRoots=@($env:ROOT)}"})JET_CHECK(!Host::ParseProjectRoots(text,true,roots));
+    JET_CHECK(!Host::ParseProjectRoots("@{SchemaVersion=3}",false,roots));
+}
+JET_TEST("Level local viewpoint rejects cross-Level unknown missing nonfinite and singular placements") {
+    Host::SourceDocument out;
+    const std::string head="format='jetlevel'\nversion=2\nname='Main'\ndependencies=[]\n";
+    const std::string object="[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90001'\ntype='jet.scene.object'\ndataVersion=1\nname='Camera'\nupdateEnabled=false\nvisible=false\n[objects.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n";
+    const std::string vp="[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90001'\nverticalFovRadians=1.0\nnearPlane=0.1\nfarPlane=1000.0\n";
+    JET_CHECK(Host::ParseSource(head+object+vp,Asset::AssetKind::LevelDocument,{},out));const auto before=out.body;
+    for(auto text:{head+object+vp+"level='persistent'\n",head+"objects=[]\n"+vp,head+object+vp+"unknown=true\n"}){JET_CHECK(!Host::ParseSource(text,Asset::AssetKind::LevelDocument,{},out));JET_CHECK(out.body==before);}
+    auto singular=object;singular.replace(singular.find("scale=[1,1,1]"),13,"scale=[0,1,1]");JET_CHECK(!Host::ParseSource(head+singular+vp,Asset::AssetKind::LevelDocument,{},out));
+    auto nan=vp;nan.replace(nan.find("nearPlane=0.1"),13,"nearPlane=nan");JET_CHECK(!Host::ParseSource(head+object+nan,Asset::AssetKind::LevelDocument,{},out));
 }

@@ -61,6 +61,8 @@
         'NativeLibraryName' = 'ForgeGame'
     }
     'Outputs' = @{
+        'SandboxLevelEntryTests'=@{Debug='Binaries/Android/arm64-v8a/Debug/SandboxLevelEntryTests';Release='Binaries/Android/arm64-v8a/Release/SandboxLevelEntryTests'}
+        'ContentValidationLevelEntryTests'=@{Debug='Binaries/Android/arm64-v8a/Debug/ContentValidationLevelEntryTests';Release='Binaries/Android/arm64-v8a/Release/ContentValidationLevelEntryTests'}
         'SceneFrameworkTests'=@{Debug='Binaries/Android/arm64-v8a/Debug/SceneFrameworkTests';Release='Binaries/Android/arm64-v8a/Release/SceneFrameworkTests'}
         'SandboxLevelPrototypeTests' = @{Debug='Binaries/Android/arm64-v8a/Debug/SandboxLevelPrototypeTests';Release='Binaries/Android/arm64-v8a/Release/SandboxLevelPrototypeTests'}
         'ContentValidationLevelPrototypeTests' = @{Debug='Binaries/Android/arm64-v8a/Debug/ContentValidationLevelPrototypeTests';Release='Binaries/Android/arm64-v8a/Release/ContentValidationLevelPrototypeTests'}

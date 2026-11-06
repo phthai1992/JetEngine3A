@@ -47,3 +47,41 @@ JET_TEST("Sandbox real codec rejects bad constructor configuration before any in
 }
 
 }
+
+JET_TEST("Sandbox direct main Level startup uses saved selection empty roots and no World identity") {
+    for(const auto* flavor:{"LevelRoot","LevelRootAlternate","LevelRootEmpty"}){
+        Tests::FixtureLevelRecords content("Sandbox","Main",flavor);Core::Owned<EngineRuntime::IGameInstanceSource> source;
+        JET_CHECK(content.boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&!content.boot.world.IsValid());
+        for(const auto& file:content.descriptor.Files())JET_CHECK(file.payload.kind!=Asset::AssetKind::WorldDocument);
+        JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;
+        EngineRuntime::EngineRuntime runtime(graphics,*source,23600,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld());
+        for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));
+        const auto status=runtime.GetStartupStatus();JET_CHECK(status.state==EngineRuntime::StartupState::Ready&&status.level==content.boot.level&&!status.world.IsValid());JET_CHECK(runtime.CurrentWorld());
+        // Each real game explicitly creates its own nonvisual player in setup.
+        // Empty saved content adds no population or fabricated camera.
+        const bool empty=std::string(flavor)=="LevelRootEmpty";JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==(empty?1u:3u));
+        GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==(empty?0u:1u));
+        JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.Objects().AliveCount()==0);
+    }
+}
+JET_TEST("Sandbox Level root excluded defaults and invalid required codec leave a safe worldless session") {
+    for(unsigned mode=0;mode<2;++mode){Tests::FixtureLevelRecords content("Sandbox","Main",mode?"LevelRootInvalidConfig":"LevelRoot");if(!mode)content.boot.level.bytes[0]^=0x80;
+        Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;
+        EngineRuntime::EngineRuntime runtime(graphics,*source,23601+mode,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));
+        for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));
+        JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed&&!runtime.CurrentWorld()&&runtime.Objects().AliveCount()==0);
+        for(unsigned i=0;i<3;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.FinalizeShutdown());
+    }
+}
+
+JET_TEST("Sandbox direct root travel same-main restart and initial-additive-as-main preserve the real session") {
+    Tests::FixtureLevelRecords content("Sandbox","Main","LevelRoot");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;
+    EngineRuntime::EngineRuntime runtime(graphics,*source,24020,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld());auto old=runtime.CurrentWorld()->Id();auto domain=runtime.SessionGeneration();
+    for(unsigned mode=0;mode<2;++mode){auto target=content.boot.level;if(mode){for(const auto& file:content.descriptor.Files())if(file.payload.kind==Asset::AssetKind::LevelDocument&&file.payload.id!=content.boot.level){target=file.payload.id;break;}}EngineRuntime::LevelRequestReceipt receipt;JET_CHECK(runtime.RequestOpenLevel(target,receipt));for(unsigned i=0;i<128;++i){JET_CHECK(runtime.Tick(0,{}));EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(receipt.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;}JET_CHECK(runtime.CurrentWorld()&&runtime.CurrentWorld()->Id()!=old&&runtime.GetStartupStatus().level==target);JET_CHECK(runtime.SessionGeneration()==domain);old=runtime.CurrentWorld()->Id();}
+    JET_CHECK(runtime.FinalizeShutdown()&&runtime.Objects().AliveCount()==0);
+}
+JET_TEST("Sandbox documented starter opens its sole Level with no World wrapper or extra Common asset") {
+    Tests::FixtureLevelRecords content("Sandbox","Main","LevelRootStarter");unsigned levels=0,worlds=0;for(const auto& f:content.descriptor.Files()){levels+=f.payload.kind==Asset::AssetKind::LevelDocument;worlds+=f.payload.kind==Asset::AssetKind::WorldDocument;}JET_CHECK(levels==1&&worlds==0);
+    Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,24400,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready&&runtime.Objects().AliveCount()==3);
+    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface)&&runtime.RenderFrame()&&runtime.LastExtractedItemCount()==1);JET_CHECK(runtime.FinalizeShutdown());
+}

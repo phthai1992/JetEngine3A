@@ -17,15 +17,19 @@ enum class PlayRequestDisposition : std::uint8_t { Accepted, AlreadyEnding };
 enum class PlayLevelState : std::uint8_t {Unloaded,Loading,Loaded,Activating,Active,Unloading,Failed};
 enum class PlayContentDisposition : std::uint8_t {Accepted,Coalesced,AlreadyAtTarget};
 enum class PlayContentState : std::uint8_t {Queued,Running,Succeeded,Failed,Cancelled};
+enum class PlayContentRootKind : std::uint8_t {WorldDocument,LevelDocument};
+enum class PlayContentOperationKind : std::uint8_t {Unknown,OpenWorld,OpenLevel,LoadStreamLevel,PreloadStreamLevel,UnloadStreamLevel};
 struct PlayContentRequestId {std::uint64_t domain=0,world=0,attempt=0;std::uint32_t slot=UINT32_MAX,generation=0;bool IsValid()const noexcept{return domain&&attempt&&generation;}};
 enum class PlayStartupState : std::uint8_t {Preparing,Ready,Failed};
-struct PlayStartupStatus {PlayStartupState state=PlayStartupState::Preparing;Asset::AssetId world{};Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;};
+struct PlayStartupStatus {PlayStartupState state=PlayStartupState::Preparing;Asset::AssetId world{};Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;Asset::AssetId level{};PlayContentRootKind rootKind=PlayContentRootKind::WorldDocument;};
 struct PlayVisualChoices {std::array<Asset::AssetId,64> meshes{},materials{};std::uint32_t meshCount=0,materialCount=0;};
 struct PlayContentStatistics {std::uint64_t planCurrent=0,planPeak=0,planReserved=0,nativeRequested=0,nativeReserved=0,frameworkMetadata=0,cpuAllocated=0,gpuAllocated=0,gpuRetiring=0,submitted=0,completed=0;std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,scopes=0,demands=0,requests=0,pending=0,heldPackets=0;};
 struct PlayContentResult {Core::RuntimeResult result=Core::RuntimeResult::Success();PlayContentRequestId operation{};PlayContentDisposition disposition=PlayContentDisposition::Accepted;explicit operator bool()const noexcept{return result.Succeeded();}};
-struct PlayLevelStatus {PlayContentRequestId operation{};PlayLevelState actual=PlayLevelState::Unloaded,target=PlayLevelState::Unloaded;PlayContentState state=PlayContentState::Queued;Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;};
+struct PlayLevelStatus {PlayContentRequestId operation{};PlayLevelState actual=PlayLevelState::Unloaded,target=PlayLevelState::Unloaded;PlayContentState state=PlayContentState::Queued;Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;PlayContentOperationKind kind=PlayContentOperationKind::Unknown;Asset::AssetId asset{};};
 struct PlayLevelRef final {std::uint64_t world=0,worldGeneration=0;std::uint32_t index=UINT32_MAX,generation=0;bool IsValid()const noexcept{return world&&worldGeneration&&index<16&&generation;}};
-struct PlayLevelInstanceInfo final {Asset::AssetId worldAsset{},levelAsset{};std::array<char,65> key{};PlayLevelRef instance{};};
+// Stable content observations, never live native World identity. World fields
+// remain authored World assets in legacy mode and invalid in Level-root mode.
+struct PlayLevelInstanceInfo final {Asset::AssetId worldAsset{},levelAsset{};std::array<char,65> key{};PlayLevelRef instance{};Asset::AssetId mainLevelAsset{};};
 // Inert identity data. It neither resolves globally nor keeps a scope alive.
 class PlayObjectRef final {
 public:

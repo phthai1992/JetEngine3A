@@ -6,6 +6,7 @@
 #include <string>
 #include <cstring>
 #include <algorithm>
+#include "LevelManagerTestFixture.h"
 using namespace JetEngine;using namespace GameFramework;
 namespace {
 struct LifecycleProbe {
@@ -66,7 +67,7 @@ Core::Owned<PlayGame> LifecycleGameFactory(){return std::make_unique<LifecycleGa
 }
 JET_TEST("Selective Level unload ends authored and pending dynamic members and preserves World Common and other Level views") {
     LifecycleProbe p;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19100);p.runtime=&runtime;
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19100);p.runtime=&runtime;
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(.01,{}));auto* world=runtime.CurrentWorld();JET_CHECK(world);auto common=p.refs[0];
     p.action=1;JET_CHECK(runtime.Tick(.01,{}));for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.ready==3&&runtime.CurrentWorld()==world&&p.refs[0]==common);
     auto old=p.levels[1].Reference();p.action=2;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(runtime.Tick(.01,{}));p.action=3;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.updates[0]>5&&p.updates[2]>0);
@@ -78,8 +79,31 @@ JET_TEST("Selective Level unload ends authored and pending dynamic members and p
 }
 JET_TEST("Additive Ready failure rolls back only candidate and does not retry constructors each frame") {
     LifecycleProbe p;p.failReady=true;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto* world=runtime.CurrentWorld();p.action=1;JET_CHECK(runtime.Tick(0,{}));for(int i=0;i<8;++i)JET_CHECK(runtime.Tick(.01,{}));
     JET_CHECK(runtime.CurrentWorld()==world&&p.ready==3&&p.prepared==2&&runtime.Objects().AliveCount()==2);p.action=5;JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(std::count(p.events.begin(),p.events.end(),"T2:9")==1&&std::count(p.events.begin(),p.events.end(),"E2")==1);JET_CHECK(std::count(p.events.begin(),p.events.end(),"P8")==0);JET_CHECK(runtime.FinalizeShutdown());
+}
+namespace {
+struct DynamicLifecycleWitness {PlayLevel old{},persistent{},peer{};PlayObjectRef pending{};};DynamicLifecycleWitness* dynamicLifecycle=nullptr;
+}
+JET_TEST("AssetId selective unload expires only the target including a pending child and preserves peer views and World time") {
+    using namespace GameFramework::Tests;ManagerProbe p;p.initialRequired=3;DynamicLifecycleWitness witness;dynamicLifecycle=&witness;
+    p.action=+[](PlayLevelManager levels,ManagerProbe& p,ManagerPhase stage,Asset::AssetId){if(stage!=ManagerPhase::Frame||p.finished)return Core::RuntimeResult::Success();auto& w=*dynamicLifecycle;PlayLevelStatus status;
+        if(!p.phase){JET_CHECK(levels.GetPersistentLevel(w.persistent)&&levels.GetLevel(ManagerAsset(2),w.peer));auto r=levels.LoadStreamLevel(ManagerAsset(5));JET_CHECK(r);p.load=r.operation;++p.phase;}
+        else if(p.phase==1){JET_CHECK(levels.RequestStatus(p.load,status));if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();JET_CHECK(levels.GetLevel(ManagerAsset(5),w.old));auto child=w.old.Create<ManagerActor>({},ManagerAsset(5));JET_CHECK(child);w.pending=child.object;auto r=levels.UnloadStreamLevel(ManagerAsset(5));JET_CHECK(r);p.unload=r.operation;JET_CHECK(w.old.IsOpen());++p.phase;}
+        else{JET_CHECK(levels.RequestStatus(p.unload,status));if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();JET_CHECK(w.old.Inspect(w.pending).result.Code()==Core::RuntimeResultCode::Cancelled);JET_CHECK(w.persistent.IsOpen()&&w.peer.IsOpen());PlayLevel peer;JET_CHECK(levels.GetLevel(ManagerAsset(2),peer)&&peer.Reference().generation==w.peer.Reference().generation);JET_CHECK(p.stops[5]==1&&p.releases[5]==1);JET_CHECK(levels.LevelStatus(ManagerAsset(5),status)&&status.actual==PlayLevelState::Unloaded);p.finished=true;}return Core::RuntimeResult::Success();};
+    ManagerFixture fixture;JET_CHECK(fixture.Open(p));fixture.Ready();const auto world=fixture.runtime->CurrentWorld()->Id();for(unsigned i=0;i<12&&!p.finished;++i)JET_CHECK(fixture.Tick());JET_CHECK(p.finished&&fixture.runtime->CurrentWorld()->Id()==world&&fixture.runtime->CurrentWorld()->TimeSeconds()>.02);
+}
+namespace {
+struct AdmissionEndingWitness {unsigned cycles=0;std::vector<unsigned> stops,releases;bool releaseStarted=false;};AdmissionEndingWitness* admissionEnding=nullptr;
+}
+JET_TEST("Reused dynamic native indices close by admission order beyond sixteen ranks with persistent last and Stop before Release") {
+    using namespace GameFramework::Tests;ManagerProbe p;p.initialRequired=3;AdmissionEndingWitness witness;admissionEnding=&witness;
+    p.action=+[](PlayLevelManager levels,ManagerProbe& p,ManagerPhase stage,Asset::AssetId asset){auto& w=*admissionEnding;if(stage==ManagerPhase::Stop){JET_CHECK(!w.releaseStarted);w.stops.push_back(asset.bytes[0]);}if(stage==ManagerPhase::Release){w.releaseStarted=true;w.releases.push_back(asset.bytes[0]);}if(stage!=ManagerPhase::Frame||p.finished)return Core::RuntimeResult::Success();PlayLevelStatus status;
+        if(!p.phase){auto r=levels.LoadStreamLevel(ManagerAsset(5));JET_CHECK(r);p.load=r.operation;p.phase=1;}
+        else if(p.phase==1){JET_CHECK(levels.RequestStatus(p.load,status));if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();w.releaseStarted=false;auto r=levels.UnloadStreamLevel(ManagerAsset(2));JET_CHECK(r);p.unload=r.operation;p.phase=2;}
+        else if(p.phase==2){JET_CHECK(levels.RequestStatus(p.unload,status));if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();auto r=levels.LoadStreamLevel(ManagerAsset(2));JET_CHECK(r);p.load=r.operation;p.phase=3;}
+        else{JET_CHECK(levels.RequestStatus(p.load,status));if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();if(++w.cycles==20)p.finished=true;else p.phase=1;}return Core::RuntimeResult::Success();};
+    ManagerFixture fixture;JET_CHECK(fixture.Open(p));fixture.Ready();for(unsigned i=0;i<100&&!p.finished;++i)JET_CHECK(fixture.Tick());JET_CHECK(p.finished);witness.stops.clear();witness.releases.clear();witness.releaseStarted=false;JET_CHECK(fixture.runtime->FinalizeShutdown());JET_CHECK((witness.stops==std::vector<unsigned>{2,5,3,1}));JET_CHECK(witness.releases==witness.stops);
 }

@@ -88,25 +88,53 @@ See [Feature012 tasks](../../specs/012-world-level-streaming/tasks.md) and the
 [accepted ADR](../../Docs/Architecture/Decisions/0025-authored-worlds-and-additive-levels.md).
 
 
-## Saved startup with LevelStreaming
+## Level-root startup with LevelStreaming
 
-Schema-2 Project.psd1 preserves the Legacy/PlayObjects factories and selects a separate checked LevelStreaming application. Config/DefaultEngine.ini is the startup authority. Default loads persistent Common plus RoomA, with RoomB declared and unloaded; AdditionalWorldRoots includes Alternate and Resources. Alternate starts Common plus authored RoomB. All three Worlds and every declared Level/technical dependency are cooked into the counted catalog. Edit INI and regenerate/package to change startup; no C++ placement change is required.
+Project.psd1 schema 3 keeps the Legacy/PlayObjects factories and selects this
+project's independent checked LevelStreaming application. `[Levels]` in
+Config/DefaultEngine.ini selects GameDefaultLevel. DefaultEntry opens its own
+population plus RoomA; AlternateEntry has a distinct AssetId and starts RoomB.
+AdditionalLevelRoots includes AlternateEntry, ResourcesEntry, RoomA and RoomB,
+including manually selectable content that starts unloaded. The package contains
+five Level assets, twenty-seven technical assets and two shader recipes, with
+zero WorldDocument records. Edit the INI and rebuild/cook to change startup.
 
-WorldLevelTool validates source/sidecar/config pairs; create-starter refuses the populated sample. The new profile uses an explicit project codec with constructor configuration. Existing gameplay classes and profiles remain independent. Run `Tests/Validation/run-validation.ps1 -Platform Windows -Configuration All -Scope Native -CompositionProfile LevelStreaming -Project Sandbox` for native/header evidence. Android uses Debug/Release with `-DeviceKind MuMu -DeviceSerial 127.0.0.1:16768 -AdbServerPort 5061` on the selected emulator. Additive load/unload, recovery, preload/visibility and resource probes are implemented; physical/OS-window-loss observations remain separate.
+Original World/Common/leaf source files and identities remain preserved migration
+inputs. Explicit host-only plans, real-codec validation receipts and guarded
+per-file journals precede apply; there is no implicit source conversion/deletion.
+An old World-root path remains explicit compatibility coverage in isolated fixtures.
+Legacy and PlayObjects retain their eager factories and original field meanings.
 
-## LevelStreaming resource checks
+Gameplay obtains `GetLevelManager()` inside each supported game/object callback.
+OpenLevel replaces all old populations in a fresh World, including same-main
+restart. LoadStreamLevel adds an included AssetId to the current World. Preload,
+unload/discard, lookup/status and queued visibility use that same manager. Retain
+request tokens and copied observations across frames, then reacquire the manager.
+Session score/cycle data survives main opens; population references are rebound
+after publication. A full session reset creates a new game and expires old access.
 
-The opt-in profile packages nine namespaced technical sets plus the included
-Resources World. Default/Alternate selection remains in Config/DefaultEngine.ini.
-The project-owned LevelStreamingContentCheck target registers production codecs
-and validates binary configuration/closure without constructing gameplay.
+Run `Tests/Validation/run-validation.ps1 -Platform Windows -Configuration All
+-Scope Native -CompositionProfile LevelStreaming -Project Sandbox`. Android
+uses Debug/Release on the selected MuMu, with `-DeviceKind MuMu -DeviceSerial
+127.0.0.1:16768 -AdbServerPort 5061`. See the
+[executable quickstart](../../specs/013-level-centric-management/quickstart.md).
 
-The diagnostic resource probe is enabled only by the native host's
-JETENGINE_LEVEL_STREAMING_PROBE / debug.jetengine.level_probe flag. It exercises
-the actual saved game, keeps Common alive across 120 cycles/81 combinations and
-trims to the declared Common resource set. Production scripts own flag setup/
-restoration and record actual GPU/fence/surface evidence. Ordinary play keeps the
-probe disabled; no profile budget is increased.
+## LevelStreaming resource and lifecycle checks
+
+The project-owned LevelStreamingContentCheck registers real codecs and validates
+the immutable binary package/configuration/closure without gameplay construction.
+The opt-in host probe runs the actual game: data-only preload/discard/activation,
+hidden-but-updating members, 120 mixed cycles over two main/two additive targets,
+81 visual combinations and exact final-main resource trim. Its private marker
+type is registered only in probe mode; normal play retains its existing population.
+
+The production scripts manage probe flags, build/source/package receipts and
+actual packet/fence/upload observations. Their `-Lifecycle` option additionally
+holds real pending preparation while the Foundation surface reloads, performs a
+native session reset in the same process and requests checked shutdown. Root-owned
+diagnostics certify old manager/token rejection. Surface recreation preserves
+gameplay; session reset creates fresh World/player/session state. Neither mechanism
+claims OS TERM/INIT or physical-device behavior. Existing budgets remain unchanged.
 
 ## Preload and visibility controls (LevelStreaming)
 

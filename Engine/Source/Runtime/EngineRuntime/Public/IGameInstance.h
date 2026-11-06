@@ -150,6 +150,12 @@ public:
     virtual SourceBootOptions StartupContent()const noexcept{return {};}
     virtual InitialLevelSet InitialLevels()const noexcept{return {};}
     virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,Asset::AssetAccess,LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelPrepare","No Level preparation adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    // Opening borrows are owner-thread calls at WorldTransition, before old close.
+    // World-root defaults delegate legacy seats; Level roots explicitly opt in.
+    virtual Core::RuntimeResult AdvanceOpeningPreparation(const ContentOpeningRequest& request,Asset::AssetAccess access,LevelOperationStatus& status){
+        if(request.rootKind!=ContentRootKind::WorldDocument)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.RootPrepare","No Level-root opening adapter.",Core::RuntimeResultSeverity::Recoverable);
+        return AdvanceLevelPreparation({request.operation,request.world,{},LevelTarget::Active},access,status);
+    }
     virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,LevelOperationStatus&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Game.LevelStatus","No matching operation.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult OnLevelOpening(World::World&,World::LevelId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelOpening","No Level adapter.",Core::RuntimeResultSeverity::Recoverable);}
     // Additive seats are call borrows at WorldTransition. No BeginPlay/World
@@ -161,6 +167,9 @@ public:
     // World preflight owns no simulation. Cancellation/commit drains its plan
     // storage separately from the active World's population and declarations.
     virtual GameCleanupResult FinishWorldPreparation(ContentOperationId id,bool committed){return committed?GameCleanupResult{}:CancelLevelPreparation(id);}
+    // Preserve the exact root/attempt through commit, cancellation and cleanup retry.
+    // False releaseReady retains provider storage and blocks reuse/native progress.
+    virtual GameCleanupResult FinishOpeningPreparation(const ContentOpeningRequest& request,bool committed){return request.rootKind==ContentRootKind::WorldDocument?FinishWorldPreparation(request.operation,committed):CancelLevelPreparation(request.operation);}
     virtual GameCleanupResult OnLevelReleaseChecked(World::World&,World::LevelId){return {};}
     virtual GameCleanupResult OnLevelClosingChecked(World::World& w,World::LevelId id,bool){return OnLevelClosingChecked(w,id);}
     virtual Core::RuntimeResult OnInitialLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}

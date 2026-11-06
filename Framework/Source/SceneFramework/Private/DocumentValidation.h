@@ -19,5 +19,5 @@ inline bool CustomDepth(WorldValue v,unsigned depth=0)noexcept{if(depth>8)return
 inline Core::RuntimeResult CheckedPayload(const Asset::CookedPayloadView& candidate,Asset::AssetKind kind,Asset::CookedPayloadView& out){
     if(candidate.descriptor.kind!=kind)return DocumentError("Document envelope kind");Asset::CookedValidationLimits limits;limits.maxPayloadBytes=1024*1024;return Asset::ValidateCookedPayload(candidate.bytes,candidate.descriptor,limits,out);
 }
-Core::RuntimeResult ExactDependencies(const Asset::CookedPayloadView&,const Asset::ProjectContentDesc&,const Asset::AssetId*,std::size_t,Asset::AssetKind);
+Core::RuntimeResult ExactDependencies(const Asset::CookedPayloadView&,const Asset::ProjectContentDesc&,const Asset::AssetId*,std::size_t,Asset::AssetKind,bool includeOpening=false);
 }

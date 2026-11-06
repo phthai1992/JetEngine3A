@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$RepositoryRoot,[ValidateSet('AssetCooker','WorldLevelTool')][string]$Target='AssetCooker')
+param([string]$RepositoryRoot,[ValidateSet('AssetCooker','WorldLevelTool','SandboxLevelStreamingContentCheck','ContentValidationLevelStreamingContentCheck')][string]$Target='AssetCooker')
 $ErrorActionPreference='Stop'
 if(!$RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
 $graph=& (Join-Path $PSScriptRoot 'ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Windows

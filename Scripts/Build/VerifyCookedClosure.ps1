@@ -1,7 +1,16 @@
 function Assert-JetCookedClosure([string]$Directory){
     $root=[IO.Path]::GetFullPath($Directory).TrimEnd('\','/')
     $manifest=Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw|ConvertFrom-Json
-    if($manifest.SchemaVersion -ne 1 -or @($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2){throw '[Cooked.Closure] selected catalog/schema limit.'}
+    if($manifest.SchemaVersion -notin @(1,2) -or @($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2){throw '[Cooked.Closure] selected catalog/schema limit.'}
+    $levelRoot=$manifest.SchemaVersion -eq 2
+    $properties=@($manifest.PSObject.Properties.Name)
+    if($levelRoot){
+        if('WorldRoots' -in $properties -or 'StartupWorld' -in $properties -or 'LevelRoots' -notin $properties -or 'StartupLevel' -notin $properties -or !$manifest.StartupLevel){throw '[Cooked.Closure] schema 2 requires only explicit Level roots/startup.'}
+        $roots=@($manifest.LevelRoots);$startup=$manifest.StartupLevel;$rootKind=5
+    }else{
+        if('LevelRoots' -in $properties -or 'StartupLevel' -in $properties){throw '[Cooked.Closure] schema 1 cannot contain Level-root fields.'}
+        $roots=@($manifest.WorldRoots);$startup=$manifest.StartupWorld;$rootKind=4
+    }
     $ids=@{};$paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($asset in $manifest.Assets){
         if($asset.Id -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' -or $ids.ContainsKey($asset.Id) -or !$paths.Add([string]$asset.Path)){throw '[Cooked.Closure] duplicate ID or case-colliding package path.'}
@@ -12,8 +21,8 @@ function Assert-JetCookedClosure([string]$Directory){
         $ids[$asset.Id]=$asset
     }
     foreach($asset in $manifest.Assets){foreach($dependency in @($asset.Dependencies)){if(!$ids.ContainsKey([string]$dependency)){throw '[Cooked.Closure] missing declared dependency.'}}}
-    foreach($world in @($manifest.WorldRoots)){if(!$ids.ContainsKey([string]$world) -or $ids[[string]$world].Kind -ne 4){throw '[Cooked.Closure] missing declared travel World.'}}
-    if($manifest.StartupWorld -and ($manifest.StartupWorld -notin @($manifest.WorldRoots))){throw '[Cooked.Closure] startup is not a package root.'}
+    foreach($identity in $roots){if(!$ids.ContainsKey([string]$identity) -or $ids[[string]$identity].Kind -ne $rootKind){throw '[Cooked.Closure] missing declared root or wrong root kind.'}}
+    if($startup -and ($startup -notin $roots)){throw '[Cooked.Closure] startup is not a package root.'}
     $shaderKeys=@{}
     foreach($shader in $manifest.Shaders){if($shaderKeys.ContainsKey($shader.Key) -or $shader.Key -cnotmatch '^[0-9a-f]{64}$' -or $shader.Variant -notin @(1,2) -or $shader.LayoutVersion -ne 1){throw '[Cooked.Closure] duplicate/invalid shader recipe.'};$shaderKeys[$shader.Key]=$true}
     return $manifest

@@ -10,4 +10,13 @@ Core::RuntimeResult Duplicate(const std::filesystem::path&,std::string_view sour
 Core::RuntimeResult Move(const std::filesystem::path&,std::string_view source,std::string_view destination);
 Core::RuntimeResult ValidateProject(const std::filesystem::path&,std::vector<SourceEntry>* entries=nullptr,StartupConfig* config=nullptr);
 Core::RuntimeResult ReadSource(const std::filesystem::path&,std::string_view path,SourceDocument&);
+struct MigrationMapping {std::string source,destination;};
+// Host-only structural planning; no project codec dependency or source writes.
+Core::RuntimeResult PlanMigration(const std::filesystem::path&,const std::vector<MigrationMapping>&,bool project,std::string& json);
+Core::RuntimeResult ReadMigrationMapping(std::string_view,std::vector<MigrationMapping>&);
+Core::RuntimeResult SaveMigrationPlan(const std::filesystem::path& root,const std::filesystem::path& output,std::string_view);
+// Apply requires independently checked staged bytes. stopAfter is a deterministic
+// host-test interruption seat; ordinary CLI callers retain the unlimited default.
+Core::RuntimeResult ApplyMigration(const std::filesystem::path&,std::string_view plan,std::string_view validation,const std::filesystem::path& journal,std::size_t stopAfter=SIZE_MAX);
+Core::RuntimeResult RecoverMigration(const std::filesystem::path&,const std::filesystem::path& journal,bool rollback);
 }

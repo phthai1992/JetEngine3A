@@ -4,3 +4,4 @@
 #include "../GameFrameworkPublicContractCompile.cpp"
 
 static_assert(std::is_trivially_copyable<JetEngine::GameFramework::PlayLevel>::value,"Level copies never allocate or retain native owners.");
+static_assert(std::is_trivially_copyable<JetEngine::GameFramework::PlayLevelManager>::value,"Invocation-bound managers never allocate or retain native owners.");

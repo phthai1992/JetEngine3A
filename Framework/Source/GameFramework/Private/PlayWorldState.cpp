@@ -136,6 +136,7 @@ PlayLevel Detail::PlayWorldState::ActorLevel(const PlayObject& object)const noex
 }
 Core::RuntimeResult Detail::PlayWorldState::DeclaredSlot(std::string_view name,std::uint32_t& out)const{
     if(!streaming_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported);
+    if(adapter_->boot_.rootKind==EngineRuntime::ContentRootKind::LevelDocument)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.LegacySlot");
     if(name.empty()||name.size()>64)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
     auto set=adapter_->activeDeclarations_;for(std::uint32_t i=0;i<set.count;++i)if(name==set.levels[i].key.data()){out=i;return Core::RuntimeResult::Success();}
     return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);
@@ -146,10 +147,12 @@ PlayContentResult Detail::PlayWorldState::RequestContent(std::string_view name,E
     const auto id=receipt.operation;return {r,{id.domain,id.world,id.attempt,id.slot,id.generation},static_cast<PlayContentDisposition>(receipt.disposition)};
 }
 namespace {
-PlayLevelStatus CopyStatus(const EngineRuntime::LevelOperationStatus& status){auto id=status.operation;PlayLevelStatus out;out.operation={id.domain,id.world,id.attempt,id.slot,id.generation};out.actual=static_cast<PlayLevelState>(status.actual);out.target=status.target==EngineRuntime::LevelTarget::Active?PlayLevelState::Active:status.target==EngineRuntime::LevelTarget::Loaded?PlayLevelState::Loaded:PlayLevelState::Unloaded;out.state=static_cast<PlayContentState>(status.state);out.code=status.code;return out;}
+PlayLevelStatus CopyStatus(const EngineRuntime::LevelOperationStatus& status){auto id=status.operation;PlayLevelStatus out;out.operation={id.domain,id.world,id.attempt,id.slot,id.generation};out.actual=static_cast<PlayLevelState>(status.actual);out.target=status.target==EngineRuntime::LevelTarget::Active?PlayLevelState::Active:status.target==EngineRuntime::LevelTarget::Loaded?PlayLevelState::Loaded:PlayLevelState::Unloaded;out.state=static_cast<PlayContentState>(status.state);out.code=status.code;out.kind=static_cast<PlayContentOperationKind>(status.kind);out.asset=status.asset;return out;}
 }
 Core::RuntimeResult Detail::PlayWorldState::ContentStatus(std::string_view name,PlayLevelStatus& out)const{std::uint32_t slot=0;auto r=DeclaredSlot(name,slot);if(!r)return r;EngineRuntime::LevelOperationStatus native;r=engine_->LevelStatus(slot,native);if(r)out=CopyStatus(native);return r;}
+Core::RuntimeResult Detail::PlayWorldState::ContentStatus(std::uint32_t slot,PlayLevelStatus& out)const{EngineRuntime::LevelOperationStatus native;auto r=engine_->LevelStatus(slot,native);if(r)out=CopyStatus(native);return r;}
 Core::RuntimeResult Detail::PlayWorldState::ContentStatus(PlayContentRequestId id,PlayLevelStatus& out)const{EngineRuntime::LevelOperationStatus native;auto r=engine_->LevelStatus({id.domain,id.world,id.attempt,id.slot,id.generation},native);if(r)out=CopyStatus(native);return r;}
+Core::RuntimeResult Detail::PlayWorldState::AssetContentStatus(Asset::AssetId asset,PlayLevelStatus& out)const{EngineRuntime::LevelOperationStatus native;auto r=engine_->StreamLevelStatus(asset,native);if(r)out=CopyStatus(native);return r;}
 Core::RuntimeResult Detail::PlayWorldState::DeclaredLevel(std::string_view name,PlayLevel& out)const{
     std::uint32_t slot=0;auto r=DeclaredSlot(name,slot);if(!r)return r;const auto id=NativeLevel(adapter_->levelInfo_[slot].instance);
     if(!id.IsValid()||!native_->IsLevelOpen(id))return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);out=LevelView(id);return Core::RuntimeResult::Success();

@@ -2,6 +2,7 @@
 param([string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+. (Join-Path $PSScriptRoot 'LegacyWorldFixture.ps1')
 if(!$OutputDirectory){$OutputDirectory=Join-Path $repo ('Saved/Validation/world-level-cooker-'+[guid]::NewGuid().ToString('N'))}
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
@@ -10,6 +11,7 @@ foreach($project in @('Sandbox','ContentValidation')){
     $source=Join-Path $OutputDirectory ($project+'-source')
     New-Item -ItemType Directory -Force $source|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repo "Projects/$project/$part") -Destination $source -Recurse -Force}
+    Set-LegacyWorldFixture $source
     $output=Join-Path $OutputDirectory ($project+'-cooked')
     function Cook {& (Join-Path $repo 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -RepositoryRoot $repo -ProjectRoot $source -OutputDirectory $output|Out-Null}
     Cook

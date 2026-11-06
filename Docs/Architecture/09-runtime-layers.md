@@ -192,6 +192,37 @@ keep their current root-Level compatibility path; generic extraction requires
 both concrete project proofs. Logical close is WorldTransition; native release
 is DeferredRelease; GPU retirement stays in L3 until real obligations drain.
 
+### Implemented Feature013 placement extension
+
+[ADR-0026](Decisions/0026-level-centric-management.md), accepted by the repository
+owner for all affected scopes on 2026-11-05, changes Level-root authoring, facade
+and admission policy. Feature012 remains the implemented baseline;
+[Feature013 tasks](../../specs/013-level-centric-management/tasks.md) track delivery.
+
+Phases 1-8 implement and verify native root seats, leased Host forwarding, shared
+session history, the checked manager, Level-v2 formats/provider, dynamic admission,
+guarded production migration and retained preload/presentation on Windows/MuMu.
+[Foundation evidence](../../specs/013-level-centric-management/foundation-validation.md)
+records the earlier proof/extraction gate; [Phase 8 evidence](../../specs/013-level-centric-management/evidence/us5-preload-presentation.md)
+records its later scope. [Final closure](../../specs/013-level-centric-management/closure.md)
+now records same-source production/lifecycle acceptance under this placement.
+
+L6 GameFramework owns the single non-owning PlayLevelManager and identical getters,
+exact callback epoch/outer issuer/candidate ceilings and managed lifecycle; L6
+SceneFramework owns Level main-only opening semantics/codecs/charged preparation.
+L4 owns generic tagged root callbacks, fresh-World sequencing, reusable AssetId
+admission and the existing one 64-record session history separate from World-table
+reset. L5 keeps technical groups and extraction; L3 keeps generic edge validation,
+bytes/claims/packets/fences and no native Level handle. Core/identity/Forge roles and
+compile directions are unchanged, including the existing L4-to-L5 owner edge.
+
+Operational native callbacks and exact factory/lease forwarding precede independent
+Sandbox/ContentValidation v1 proof providers with bounded in-memory entries. No
+shared semantic provider/facade/tool extraction precedes both actual proofs. Fixed
+proof entries are not themselves full dynamic-admission acceptance. Production
+root/version and manager source now implement those later contracts. Sixteen admitted slots, four retained
+owners, the existing unique 4 MiB pool and all other aggregate bounds are retained.
+
 ### General placement procedure
 
 Ask, in order:
@@ -376,3 +407,75 @@ Level visibility. L5 owns the additional extraction gate, committed at the
 existing WorldTransition. Member flags, updates and viewpoint selection remain
 independent. This implements accepted ADR-0025 without a new layer, allocator
 allowance, parser dependency or native graphics capability.
+
+## Feature013 Phase 3-4 source checkpoint (2026-11-06)
+
+Phase 3 direct-Level v2 startup/tool/boot/closure/provider behavior is verified in
+[US1 evidence](../../specs/013-level-centric-management/evidence/us1-startup.md).
+Phase 4 implements the L6 invocation-bound manager and identical game/object
+getters, verified across the final compiler/platform checkpoint in
+[US2 evidence](../../specs/013-level-centric-management/evidence/us2-manager.md).
+The accepted target paragraphs above include later work: full replacement/fault
+acceptance, dynamic AssetId admission, source migration and final production
+resource/lifecycle acceptance remain subsequent tasks. Older foundation-checkpoint
+paragraphs are historical and do not override this later source checkpoint.
+
+The manager adds no owner, pool, native public include, Core responsibility or
+upward edge. One application arena records the exact outer callback/object issuer;
+manager values capture its epoch/qualification/permission ceiling without allocating
+validation slots. Candidate intents reuse native staging/history; lookup and
+visibility remain restricted to that candidate. Copied Level status reports an
+included unadmitted asset as Unloaded without admitting a slot. Dynamic load/preload
+of such assets is still a later increment. Existing eager/World-root paths retain
+their original identities and semantics; no production content migration is implied.
+
+## Feature013 Phase 5-6 source checkpoint (2026-11-06)
+
+Direct replacement is verified in [US3 evidence](../../specs/013-level-centric-management/evidence/us3-open-level.md).
+Dynamic admission/selective-close source and its final verification status are
+recorded in [US4 evidence](../../specs/013-level-centric-management/evidence/us4-stream-level.md).
+This supersedes the earlier Phase 3-4 delivery limits above; production migration,
+P2 preparation/presentation acceptance and final resource workloads remain later.
+
+L4 reuses its sixteen-record membership table and one 64-record session history.
+Included AssetIds receive nonwrapping admission rank/generation; native LevelIds
+remain separate stored mappings for L6 membership and L3 scope/extraction routing.
+Terminal association reclamation waits for native/member/CPU/preparation and staged
+intent drain, preserves terminal token outcomes and never retries content itself.
+L6 prepares only the requested population/technical demands for streams. World
+replacement keeps the session game, closes in reverse admission order with persistent
+last and all Stop before Release, and distinguishes safe preflight preservation
+from worldless post-close recovery and retained unsafe cleanup. Same-main candidate
+opens reserve independent commit/rollback tokens. No new owner, pool, Core/Forge
+role, public manager dependency or layer edge is introduced. Native World/Level handles
+remain in L4/L6; L3 packets receive only existing technical scope/resource values.
+## Feature013 Phase 7 source migration (2026-11-06)
+
+Both project consumers now select Level-root data and use the checked manager for
+Level-centric operations, with explicit old World-root compatibility confined to
+legacy fixture paths. Session-owned score/cycle data survives fresh main opens;
+population references are rebound after each publication. Original authored
+World/Common/leaf files and identities are preserved. Host-only migration plans,
+real-codec receipts and per-file journals gate source publication and recovery.
+This adds no Runtime parser, Core/Forge capability, new pool or dependency edge.
+Windows production workloads now observe 120 stream cycles, 12 Worlds and 81
+historical visual tuples per project with real packet/fence/upload and exact trim
+witnesses. [Migration](../../specs/013-level-centric-management/evidence/migration.md)
+and [resource/package evidence](../../specs/013-level-centric-management/evidence/us6-resources-packaging.md)
+record current platform status; full P2/final acceptance remains separate.
+
+## Current Feature013 source placement (2026-11-06)
+
+The preceding phase checkpoints are historical; all nine phases now implement and
+verify the accepted Level-centric contracts, with [final traceability](../../specs/013-level-centric-management/evidence/traceability.md).
+L6 owns retained-config semantics, manager permissions and
+managed lifecycle; L4 keeps sequencing and one World; L5 keeps technical groups and
+extraction; L3 retains byte/resource/fence ownership independently of logical close.
+
+Final diagnostic probes preserve these owners. FoundationHost alone interprets
+debug host controls and invokes actual surface reload/reset/shutdown. The L6
+application arena may retain inert expired borrows for negative session-reset
+checks in opt-in probe mode, never as an ambient manager. Its existing metadata
+reservation accounts for those fields. Projects own their probe-only updating
+member and workload state. No Core manager, global current World, L3 Level handle,
+parser/native ordinary header, new module/pool or additional upward edge is added.

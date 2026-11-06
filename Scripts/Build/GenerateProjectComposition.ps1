@@ -7,7 +7,7 @@ if($Project -notmatch '^[A-Za-z][A-Za-z0-9_]*$'){throw 'Invalid project identifi
 $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(-not $OutputDirectory.StartsWith((Join-Path $RepositoryRoot 'Intermediate')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Composition output must be under Intermediate.'}
 $descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
-if($descriptor.SchemaVersion -notin @(1,2) -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
+if($descriptor.SchemaVersion -notin @(1,2,3) -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
 if($CompositionProfile -eq 'LevelStreaming'){return & (Join-Path $PSScriptRoot 'GenerateLevelStreamingComposition.ps1') -Project $Project -OutputDirectory $OutputDirectory -RepositoryRoot $RepositoryRoot -Platform $Platform}
 $selectedHeader=$descriptor.Header;$gameBody='return '+$descriptor.Factory+'();';$applicationBody='return nullptr;'
 if($CompositionProfile -eq 'PlayObjects'){

@@ -65,6 +65,9 @@ public:
     // request recorded before the pending one is applied replaces it.
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
     Core::RuntimeResult RequestOpenWorld(Asset::AssetId,LevelRequestReceipt&);
+    // Explicit deferred Level-root opt-in; restarts even the current main asset.
+    // Only the sequencer creates/closes Worlds. No Framework schema is decoded.
+    Core::RuntimeResult RequestOpenLevel(Asset::AssetId,LevelRequestReceipt&);
     // Explicit owner-thread drain after uncertified content cleanup. Ordinary
     // Tick/Render remain blocked until this certifies all retained ownership.
     Core::RuntimeResult RetryContentCleanup();
@@ -74,6 +77,11 @@ public:
     Core::RuntimeResult RequestLevel(std::uint32_t,LevelTarget,LevelRequestReceipt&);
     Core::RuntimeResult LevelStatus(std::uint32_t,LevelOperationStatus&)const;
     Core::RuntimeResult LevelStatus(ContentOperationId,LevelOperationStatus&)const;
+    // Owner-thread Level-root seats. AssetIds admit bounded slots; descriptors
+    // and ranks are copied observations without native apply authority.
+    Core::RuntimeResult RequestStreamLevel(Asset::AssetId,LevelTarget,LevelRequestReceipt&);
+    Core::RuntimeResult StreamLevelStatus(Asset::AssetId,LevelOperationStatus&)const;
+    Core::RuntimeResult LevelDescriptor(std::uint32_t,InitialLevelDesc&,std::uint64_t& rank)const;
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
     // Copied owner-thread startup observation. Initialize success in Deferred

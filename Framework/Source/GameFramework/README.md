@@ -14,6 +14,38 @@ No global provider, reflection, GC or simulation container is added.
 
 ## Module contract
 
+### Implemented Level-centric contract (ADR-0026)
+
+[ADR-0026](../../../Docs/Architecture/Decisions/0026-level-centric-management.md)
+was accepted for all affected scopes on 2026-11-05. Feature012 remains the source
+baseline; [Feature013 tasks](../../../specs/013-level-centric-management/tasks.md)
+track delivery. Phase 3 implements direct-root startup; Phase 4 implements one
+PlayLevelManager value, issued by the same
+GetLevelManager getter on PlayGame/PlayObject, for open/load/preload/unload,
+lookup/status, visibility and statistics/trim. It owns no World/provider/queue.
+
+Phases 5-6 add full direct replacement and bounded dynamic AssetId admission over
+that facade; the implementation and remaining production acceptance are described
+below and in the phase evidence.
+
+Manager access borrows this application arena for the exact issuing outer invocation;
+reacquire each callback and retain only inert tokens/copied observations. Both
+getters inherit outer object/candidate origin and the narrowest ceiling, including
+after object self-removal. No global/TLS manager or silent replacement-World rebind.
+Safe worldless game frames permit open/status/statistics; Configure/construction/
+cleanup/outside-invocation access grants no usable manager. Candidate lookup and
+visibility are own-only, intents are staged and global trim is denied.
+
+The existing Host factory/provider seam must forward tagged root/attempt arguments
+and releaseReady unchanged through ContentSessionLease. A real factory-through-lease
+test precedes two independent project-owned v1-Level providers; no shared semantic
+provider/manager extraction occurs before both observed proofs. Root Level IDs use
+new explicit fields, never legacy World identities. Compatibility declarations
+remain for explicit World-root/eager consumers; Level-centric examples use the
+manager exclusively. Both production projects have migrated; limits do not multiply.
+
+### Existing authoring contracts (implemented)
+
 The [gameplay API](../../../specs/011-playobject-lifecycle/contracts/gameplay-api.md)
 and [integration contract](../../../specs/011-playobject-lifecycle/contracts/runtime-integration.md)
 define the callable surface. Ordinary headers consume Core/Application/ObjectRuntime/Asset;
@@ -150,6 +182,20 @@ Capacity errors occur before constructor admission and leave outputs unchanged.
 Failure summaries retain bounded provenance; production probes separately check
 callback census, input correlation, visual stamps and complete scene submission.
 
+## Feature013 implemented technical seats
+
+Accepted ADR-0026's tagged Host opening/finish and stream root/target values now
+cross the real factory/ContentSessionLease/private adapter without losing cleanup
+releaseReady. Copied status adds explicit Level/main-Level/root/kind/asset values;
+legacy World fields keep authored World meanings and remain invalid for Level roots.
+The existing one session history survives native World replacement; it owns no plans.
+Two independent real project v1 proofs exist without World wrappers. These are
+the earlier technical foundation checkpoint. Level-v2 startup and the checked
+manager, dynamic admission and source migration are described below. [Feature013 progress](../../../specs/013-level-centric-management/tasks.md)
+and [foundation evidence](../../../specs/013-level-centric-management/foundation-validation.md)
+distinguish implemented seats from full acceptance. Existing invocation checks are
+not relabelled as the manager's future exact-epoch/outer-issuer implementation.
+
 ## Feature012 Level/provider foundations
 
 PlayLevel and PlayLevelRef are checked application-root borrows/inert identities.
@@ -252,3 +298,84 @@ the existing checked mutation permissions, including candidate confinement and
 cleanup/thread rejection. The gate combines with publication and member drawable
 flags; updates, transforms, viewpoint selection and lifecycle are unchanged.
 Resource readiness does not promise a visible capture of hidden content.
+
+## Unified Level manager (Feature013 Phases 3-8)
+
+Include `PlayLevelManager.h` for the complete management surface. PlayGame and
+PlayObject expose the same `GetLevelManager() const noexcept` getter. Use it in
+supported setup/Prepare/Start/Ready, frame or update callbacks:
+
+```cpp
+auto levels = GetLevelManager();
+auto requested = levels.LoadStreamLevel(includedLevelAsset);
+if (!requested) return requested.result;
+requestToken_ = requested.operation; // inert data may survive this invocation
+```
+
+The surface offers OpenLevel, LoadStreamLevel, PreloadStreamLevel,
+UnloadStreamLevel, LevelStatus, RequestStatus, StartupStatus, GetLevel,
+GetPersistentLevel, SetLevelVisible, ContentStatistics and TrimContentCache.
+An accepted receipt means queued intent; observe its outcome on later callbacks.
+RequestStatus uses the existing shared bounded session history across travel.
+Failed calls leave caller-owned observation/view outputs unchanged.
+
+Reacquire the manager on every callback. Its exact arena epoch, session/World
+qualification and outer object issuer expire independently of a retained request
+ID or copied status. Both getters inherit the outer issuer and current candidate
+ceiling; calling a retained game reference after object self-removal does not
+restore authority. Nested visitors preserve that issuer. A value captured in a
+constructor/binder retains its denied ceiling after the nested stage returns.
+
+Candidate lookup/visibility can address only its own generation-qualified group;
+content intents are staged for a later boundary or cancelled on rollback. Global
+trim rejects during activation. Safe worldless game frames allow OpenLevel,
+StartupStatus, RequestStatus and ContentStatistics; other World operations reject.
+Configure/cleanup/shutdown/outside-invocation calls grant no fresh authority.
+Terminal hook failures and copied cleanup diagnostics keep their existing seats.
+
+OpenLevel replaces every population in a fresh World, including same-main reopen.
+Safe preflight failure preserves the old World; safe activation failure permits
+worldless recovery. Candidate same-main opens reserve their own token and wait
+for publication before becoming eligible at a later boundary.
+
+LoadStreamLevel accepts any included Level AssetId. The native owner maintains
+sixteen bounded admission associations including persistent slot zero. Drained
+unloaded/failed/cancelled associations can be reused; their terminal tokens remain
+in the existing 64-record session history until eviction. Neither history eviction
+nor metadata reclamation releases a preparation or schedules a retry. Lookup,
+membership and Asset scope routing follow stored native handles, independent of
+admission indices. Whole-World teardown uses reverse admission rank with persistent
+last and all Stop callbacks before any Release callback.
+
+Included unadmitted assets report Unloaded; unloading them is AlreadyAtTarget
+without admission. Loading the persistent asset does not duplicate it; selective
+persistent unload rejects. String-slot adapters are supported only in explicit old
+World-root mode and return Unsupported in Level-root mode. Eager and old World-root
+meanings remain compatible; OpenLevel never reinterprets a World AssetId. Both
+production projects have migrated. The four-owner/4 MiB preparation reservation
+and all aggregate caps remain. [Final closure](../../../specs/013-level-centric-management/closure.md)
+records Phase 9 whole-feature acceptance.
+
+PreloadStreamLevel targets minimum Loaded data, without a live Level view, native
+population or gameplay hooks. An Active target is AlreadyAtTarget; pending Active
+coalesces to its stronger token. Pending/committed unload rejects preload rather
+than reversing discard. UnloadStreamLevel also discards Loaded data. A later
+LoadStreamLevel constructs from the retained configuration without decoding again.
+Terminal history eviction cannot release that configuration or its charges.
+
+SetLevelVisible queues the qualified group's existing extraction gate for a later
+WorldTransition. Hide/show preserves each member's visible/update flags, viewpoint
+selection and lifecycle. Hidden members keep updating. Reacquire the manager for
+each callback; neither presentation nor preparation grants cleanup authority.
+
+The [Phase 4 checkpoint](../../../specs/013-level-centric-management/evidence/us2-manager.md)
+verifies both compiler graphs, all supported native configurations, actual includes
+and selected MuMu execution; production migration/full cross-story acceptance is
+explicitly separate.
+
+The [Phase 8 checkpoint](../../../specs/013-level-centric-management/evidence/us5-preload-presentation.md)
+verifies data-only preparation/discard/retained activation and independent
+presentation through both real games, with current native/header/profile/package
+regressions. [Final traceability](../../../specs/013-level-centric-management/evidence/traceability.md)
+now reconciles all six manager activities, both issuers, terminal history after
+travel and actual production/lifecycle acceptance on Windows/MuMu.

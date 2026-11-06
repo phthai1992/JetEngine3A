@@ -16,8 +16,8 @@ try {
         $back=if($case -eq 'cycle'){"@('A')"}else{'@()'}
         $targets=if($case -eq 'empty graph'){'@()'}else{"@(@{Name='Suite';Owner='A';Platforms=@('Windows');Common=@{Type='Application';Sources=@('A/Private/Main.cpp');Includes=@('B/Public')};Platform=@{Windows=@{}}})"}
         if($case -eq 'missing native target') { $targets=$targets.Replace("Name='Suite'","Name='Other'") }
-        if($case -in @('public per-source root','private per-source root','uncompiled source roots')){
-            $root=if($case -eq 'private per-source root'){'B/Private'}else{'B/Public'}
+        if($case -in @('public per-source root','private per-source root','uncompiled source roots','manager private per-source root')){
+            $root=if($case -in @('private per-source root','manager private per-source root')){'B/Private'}else{'B/Public'}
             $sourceKey=if($case -eq 'uncompiled source roots'){'A/Private/Unknown.cpp'}else{'A/Private/Main.cpp'}
             $targets=$targets.Replace("Includes=@('B/Public')","Includes=@('B/Public');SourceIncludes=@{'$sourceKey'=@('$root')}")
         }
@@ -52,6 +52,12 @@ try {
             default {'#include "ValueB.h"'}
         }
         Write-FixtureFile 'A/Private/Main.cpp' $source
+        if($case -in @('checked level manager','ambient level manager','static level manager','manager public private include','manager private per-source root')){
+            $header=if($case -eq 'manager public private include'){'#include "../../B/Private/Secret.h"'}else{'struct PlayLevelManager {};'}
+            Write-FixtureFile 'A/Public/PlayLevelManager.h' $header
+            $body=if($case -eq 'ambient level manager'){'PlayLevelManager current;'}elseif($case -eq 'static level manager'){'void Author(){static PlayLevelManager current;}'}else{'static constexpr unsigned limit=16; void Author(){PlayLevelManager local;}'}
+            Write-FixtureFile 'A/Private/Main.cpp' ('#include "../Public/PlayLevelManager.h"'+"`n"+$body)
+        }
         if($case -in @('missing managed header','missing managed factory')){
             $catalogPath=Join-Path $temp 'Scripts/Build/JetEngineModules.psd1'
             $catalogText=[IO.File]::ReadAllText($catalogPath).Replace("Type='Application'","Type='Application';Project='Sandbox'")
@@ -78,7 +84,7 @@ try {
         if(Test-Path -LiteralPath $unbuilt) { Remove-Item -LiteralPath $unbuilt -Force }
         $unknown=Join-Path $temp 'Engine/Source/Runtime/Unlisted/Public/Value.h'
         if(Test-Path -LiteralPath $unknown) { Remove-Item -LiteralPath $unknown -Force }
-        foreach($extra in @('A/Tests/Fixture.h','Engine/Tests/ProbeSupport.h','A/Private/Shipping.cpp')){
+        foreach($extra in @('A/Tests/Fixture.h','Engine/Tests/ProbeSupport.h','A/Private/Shipping.cpp','A/Public/PlayLevelManager.h')){
             $extraPath=Join-Path $temp $extra
             if(Test-Path -LiteralPath $extraPath){Remove-Item -LiteralPath $extraPath -Force}
         }

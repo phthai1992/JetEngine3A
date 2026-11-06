@@ -35,6 +35,7 @@ inline Core::RuntimeResult ReserveSourceResources(EngineRuntime::SourceResourceR
 using BootApplicationSourceFactory=Core::RuntimeResult(*)(const EngineRuntime::SourceBootOptions&,Core::Owned<EngineRuntime::IGameInstanceSource>&);
 inline Core::RuntimeResult CreateLauncherApplicationSource(BootApplicationSourceFactory factory,const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
     if(!factory)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Source","Boot factory is absent.");
+    if(boot.policy==EngineRuntime::WorldStartupPolicy::Deferred&&!boot.HasValidRoot())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Root","Deferred boot requires exactly one explicitly tagged content root.");
     Core::Owned<EngineRuntime::IGameInstanceSource> next;
     try{auto result=factory(boot,next);if(!result)return result;if(!next)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InitializationFailed,"Bootstrap.Source","Boot factory returned null.");out=std::move(next);return Core::RuntimeResult::Success();}
     catch(...){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Bootstrap.Source","Boot factory threw.");}

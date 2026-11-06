@@ -1,26 +1,31 @@
 #include "LevelContentSession.h"
+#include <cstring>
 namespace JetEngine::SceneFramework::Detail {
 LevelContentSession::LevelContentSession(GameFramework::PlayPlanStorage storage,const Asset::ProjectContentDesc& catalog,const WorldTypeRegistry& registry,GameFramework::PlayLimits limits):catalog_(catalog),registry_(registry),pool_(storage),limits_(limits){}
 Core::RuntimeResult LevelContentSession::Configure(GameFramework::PlayTypeRegistry& types){for(std::uint32_t i=0;i<registry_.Count();++i){auto r=types.RegisterClass(*registry_.At(i).type);if(!r)return r;}return Core::RuntimeResult::Success();}
+Core::RuntimeResult LevelContentSession::PrepareOpening(const EngineRuntime::ContentOpeningRequest& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
+    if(!request.IsValid())return DocumentError("Invalid tagged opening root",Core::RuntimeResultCode::InvalidArgument);
+    GameFramework::PlayContentAttempt attempt;attempt.rootKind=request.rootKind;attempt.world=request.world;attempt.level=request.level;attempt.operation=request.operation;return PrepareWorld(attempt,access,status);
+}
 Core::RuntimeResult LevelContentSession::PrepareWorld(const GameFramework::PlayContentAttempt& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
     if(request.operation!=startupAttempt_){
         for(const auto& a:attempts_)if(a.id.IsValid())return DocumentError("World preflight still owns Level attempts",Core::RuntimeResultCode::InvalidTransition);
-        ReleaseStartup();world_={};worldId_={};access_={};rootReady_=failed_=complete_=startupReleased_=false;error_=Core::RuntimeResult::Success();startupAttempt_=request.operation;
+        ReleaseStartup();world_={};worldId_={};access_={};rootReady_=failed_=complete_=startupReleased_=false;error_=Core::RuntimeResult::Success();startupAttempt_=request.operation;rootKind_=request.rootKind;
     }
-    return PrepareStartup(request.world,access,status);
+    return PrepareStartup(rootKind_==EngineRuntime::ContentRootKind::LevelDocument?request.level:request.world,access,status);
 }
 EngineRuntime::GameCleanupResult LevelContentSession::FinishWorld(EngineRuntime::ContentOperationId id,bool committed){
     if(id!=startupAttempt_)return {};
-    if(committed){committedWorld_=world_;committedWorldId_=worldId_;}
+    if(committed){committedWorld_=world_;committedWorldId_=worldId_;committedRootKind_=rootKind_;latest_={};}
     ReleaseStartup();startupAttempt_={};
-    if(!committed){world_=committedWorld_;worldId_=committedWorldId_;complete_=worldId_.IsValid();failed_=false;error_=Core::RuntimeResult::Success();}
+    if(!committed){world_=committedWorld_;worldId_=committedWorldId_;rootKind_=committedRootKind_;complete_=worldId_.IsValid();failed_=false;error_=Core::RuntimeResult::Success();}
     return {};
 }
 Core::RuntimeResult LevelContentSession::HoldLevel(std::uint32_t slot,Asset::AssetAccess access){
-    if(slot>=world_.count||!access.IsOpen())return DocumentError("Resident Level scope",Core::RuntimeResultCode::InvalidArgument);
-    const PreparedLevel* plan=nullptr;for(unsigned i=0;i<4;++i)if(plans_[i]&&slots_[i]==slot){plan=plans_[i].get();break;}
+    if(slot>=16||!access.IsOpen())return DocumentError("Resident Level scope",Core::RuntimeResultCode::InvalidArgument);
+    const PreparedLevel* plan=nullptr;Asset::AssetId asset;for(unsigned i=0;i<4;++i)if(plans_[i]&&slots_[i]==slot){plan=plans_[i].get();asset=attempts_[i].id.IsValid()?attempts_[i].asset:slot<world_.count?world_.levels[slot].asset:Asset::AssetId{};break;}
     if(!plan)return DocumentError("Resident Level plan missing",Core::RuntimeResultCode::InvalidTransition);
-    ReleaseResident(slot);auto& owner=resident_[slot];owner.access=access;auto r=access.Request(world_.levels[slot].asset,owner.demands[0]);
+    ReleaseResident(slot);auto& owner=resident_[slot];owner.access=access;auto r=access.Request(asset,owner.demands[0]);
     const auto& doc=plan->Document();for(unsigned i=0;r&&i<doc.dependencyCount;++i)r=access.Request(doc.dependencies[i],owner.demands[i+1]);if(!r)ReleaseResident(slot);return r;
 }
 void LevelContentSession::ReleaseResident(std::uint32_t slot)noexcept{if(slot>=16)return;auto& owner=resident_[slot];for(auto& demand:owner.demands)if(demand.IsValid()){(void)owner.access.Release(demand);demand={};}owner={};}
@@ -33,7 +38,16 @@ Core::RuntimeResult LevelContentSession::PrepareStartup(Asset::AssetId id,Asset:
     auto work=[&]()->Core::RuntimeResult{
         if(!id.IsValid()||!access.IsValid())return DocumentError("Startup World/catalog Asset access");if(worldId_.IsValid()&&worldId_!=id)return DocumentError("Startup World attempt mismatch");worldId_=id;access_=access;status.actual=EngineRuntime::LevelActualState::Loading;
         if(!rootReady_){if(!rootDemand_.IsValid()){auto r=access.Request(id,rootDemand_);if(!r)return r;}Asset::AssetRequestStatus polled;auto r=access.Poll(rootDemand_,polled);if(!r)return r;if(polled.state==Asset::AssetRequestState::Pending)return Core::RuntimeResult::Success();if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Startup World bytes unavailable"):polled.result;
-            r=DecodeCookedWorld(*polled.payload,catalog_,world_);if(!r)return r;for(std::uint32_t i=0;i<world_.count;++i)if(world_.levels[i].initial){if(required_==4)return DocumentError("Required plans >4",Core::RuntimeResultCode::CapacityExceeded);slots_[required_++]=i;}rootReady_=true;(void)access.Release(rootDemand_);rootDemand_={};}
+            if(rootKind_==EngineRuntime::ContentRootKind::WorldDocument){r=DecodeCookedWorld(*polled.payload,catalog_,world_);if(!r)return r;}
+            else{
+                LevelDocument main;r=DecodeCookedLevel(*polled.payload,catalog_,main);if(!r)return r;
+                // Runtime-only opening descriptor, never an authored/cooked World identity.
+                world_={};world_.name=main.name;world_.nameBytes=main.nameBytes;world_.count=1+main.initialStreamingCount;world_.levels[0].asset=id;world_.levels[0].initial=true;std::strcpy(world_.levels[0].key.data(),"persistent");
+                for(unsigned i=0;i<main.initialStreamingCount;++i){auto& entry=world_.levels[i+1];entry.asset=main.initialStreamingLevels[i];entry.initial=true;const auto key="initial_"+std::to_string(i+1);std::memcpy(entry.key.data(),key.data(),key.size());}
+                world_.viewpoint.present=main.viewpoint.present;world_.viewpoint.slot=0;world_.viewpoint.object=main.viewpoint.object;world_.viewpoint.verticalFovRadians=main.viewpoint.verticalFovRadians;world_.viewpoint.nearPlane=main.viewpoint.nearPlane;world_.viewpoint.farPlane=main.viewpoint.farPlane;
+                auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;plans_[0]=std::move(plan);
+            }
+            for(std::uint32_t i=0;i<world_.count;++i)if(world_.levels[i].initial){if(required_==4)return DocumentError("Required plans >4",Core::RuntimeResultCode::CapacityExceeded);slots_[required_++]=i;}rootReady_=true;(void)access.Release(rootDemand_);rootDemand_={};}
         bool pending=false;std::uint32_t total=0;
         for(std::uint32_t i=0;i<required_;++i){if(plans_[i]){total+=plans_[i]->ObjectCount();continue;}if(!demands_[i].IsValid()){auto r=access.Request(world_.levels[slots_[i]].asset,demands_[i]);if(!r)return r;}Asset::AssetRequestStatus polled;auto r=access.Poll(demands_[i],polled);if(!r)return r;if(polled.state==Asset::AssetRequestState::Pending){pending=true;continue;}if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Required Level bytes unavailable"):polled.result;
             auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;total+=plan->ObjectCount();plans_[i]=std::move(plan);(void)access.Release(demands_[i]);demands_[i]={};}
@@ -53,10 +67,15 @@ bool SameAttempt(EngineRuntime::ContentOperationId a,EngineRuntime::ContentOpera
 }
 Core::RuntimeResult LevelContentSession::PrepareLevel(const GameFramework::PlayContentAttempt& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
     auto id=request.operation;
-    if(!startupReleased_||!complete_||!id.IsValid()||!id.world||!id.slot||id.slot>=world_.count||request.world!=worldId_||request.level!=world_.levels[id.slot].asset||!access.IsValid())return DocumentError("Declared Level asset/attempt mismatch",Core::RuntimeResultCode::InvalidArgument);
+    if(!startupReleased_||!complete_||!id.IsValid()||!id.world||!id.slot||id.slot>=16||request.rootKind!=rootKind_||!request.level.IsValid()||!access.IsOpen())return DocumentError("Level asset/attempt mismatch",Core::RuntimeResultCode::InvalidArgument);
+    if(rootKind_==EngineRuntime::ContentRootKind::WorldDocument){if(request.world!=worldId_||id.slot>=world_.count||request.level!=world_.levels[id.slot].asset)return DocumentError("Declared Level asset/attempt mismatch",Core::RuntimeResultCode::InvalidArgument);}
+    else{if(request.world.IsValid())return DocumentError("Level root has no World asset",Core::RuntimeResultCode::InvalidArgument);bool included=false;for(const auto& file:catalog_.Files())if(file.payload.id==request.level&&file.payload.kind==Asset::AssetKind::LevelDocument)included=true;if(!included)return DocumentError("Included Level required",Core::RuntimeResultCode::NotFound);}
+    const auto previous=latest_[id.slot];if(previous.IsValid()&&previous.domain==id.domain&&previous.world==id.world&&(id.generation<previous.generation||(id.generation==previous.generation&&id!=previous)))return DocumentError("Stale slot attempt",Core::RuntimeResultCode::Cancelled);
     std::uint32_t index=4;for(std::uint32_t i=0;i<4;++i)if(SameAttempt(attempts_[i].id,id)){index=i;break;}
-    if(index==4){for(std::uint32_t i=0;i<4;++i)if(!attempts_[i].id.IsValid()){index=i;break;}if(index==4)return DocumentError("Retained plan owner limit",Core::RuntimeResultCode::CapacityExceeded);
-        attempts_[index].id=id;attempts_[index].access=access;slots_[index]=id.slot;}
+    if(index==4){if(previous==id)return DocumentError("Released attempt cannot restart",Core::RuntimeResultCode::Cancelled);for(const auto& attempt:attempts_)if(attempt.id.IsValid()&&attempt.id.domain==id.domain&&attempt.id.world==id.world&&attempt.id.slot==id.slot)return DocumentError("Slot attempt still retained",Core::RuntimeResultCode::InvalidTransition);
+        for(std::uint32_t i=0;i<4;++i)if(!attempts_[i].id.IsValid()){index=i;break;}if(index==4)return DocumentError("Retained plan owner limit",Core::RuntimeResultCode::CapacityExceeded);
+        attempts_[index].id=id;attempts_[index].asset=request.level;attempts_[index].access=access;slots_[index]=id.slot;latest_[id.slot]=id;}
+    if(attempts_[index].asset!=request.level)return DocumentError("Attempt asset mismatch",Core::RuntimeResultCode::InvalidArgument);
     auto& attempt=attempts_[index];const auto old=attempt.access.Scope(),fresh=access.Scope();
     if(old.domain!=fresh.domain||old.index!=fresh.index||old.generation!=fresh.generation)return DocumentError("Attempt CPU scope mismatch",Core::RuntimeResultCode::InvalidArgument);
     attempt.access=access;status.operation=id;status.actual=EngineRuntime::LevelActualState::Loading;

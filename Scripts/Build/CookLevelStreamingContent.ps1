@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 if(!$ProjectRoot){$ProjectRoot=Join-Path $RepositoryRoot "Projects/$Project"}
 $projectRoot=[IO.Path]::GetFullPath($ProjectRoot)
 $descriptor=Import-PowerShellDataFile (Join-Path $projectRoot 'Project.psd1')
-if($descriptor.SchemaVersion -ne 2 -or -not @($descriptor.LevelStreamingCookSources).Count){throw '[Cooker.LevelStreaming] schema 2 and explicit technical inputs required.'}
+if($descriptor.SchemaVersion -notin @(2,3) -or -not @($descriptor.LevelStreamingCookSources).Count){throw '[Cooker.LevelStreaming] schema 2/3 and explicit technical inputs required.'}
 $assetTool=& (Join-Path $PSScriptRoot 'BuildAssetCooker.ps1') -RepositoryRoot $RepositoryRoot
 $worldTool=& (Join-Path $PSScriptRoot 'BuildWorldLevelTool.ps1') -RepositoryRoot $RepositoryRoot
 $requestedOutput=[IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\','/')

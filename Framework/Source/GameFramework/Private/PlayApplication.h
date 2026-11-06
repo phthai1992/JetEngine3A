@@ -27,8 +27,10 @@ struct ScopeSlot final {
     bool active=false,retireOnRelease=false;
     std::uint32_t visitorDepth=0;
 };
+struct CallbackOrigin final {AccessKey key{};ObjectRuntime::ObjectId issuer{};};
 // One application-owned allocation; values borrow it, never retain providers.
 class PlayAccessArena final {
+    friend class PlaySessionAdapter;
 public:
     explicit PlayAccessArena(const PlayLimits& limits):owner_(std::this_thread::get_id()),limits_(limits){}
     bool OnOwnerThread()const noexcept{return owner_==std::this_thread::get_id();}
@@ -40,6 +42,9 @@ public:
     std::uint64_t CurrentEpoch(const AccessKey&)const noexcept;
     void Release(const AccessKey&) noexcept;
     Core::RuntimeResultCode CheckCode(const AccessKey&,Operation,ScopeSlot** out=nullptr)const noexcept;
+    Core::RuntimeResultCode CheckManagerEpoch(const AccessKey&,ScopeSlot** out=nullptr)const noexcept;
+    CallbackOrigin Origin()const noexcept{return OnOwnerThread()?origin_:CallbackOrigin{};}
+    void SetOrigin(CallbackOrigin origin)noexcept{if(OnOwnerThread())origin_=origin;}
     bool IsOpen(const AccessKey&)const noexcept;
     Core::RuntimeResult Enter(const AccessKey&,Stage,const Application::InputSnapshot*,bool terminal=false);
     void Leave(const AccessKey&)noexcept;
@@ -49,6 +54,10 @@ private:
     const std::thread::id owner_;
     const PlayLimits limits_;
     mutable std::array<ScopeSlot,64> slots_{};
+    CallbackOrigin origin_{};
+    // Root-owned diagnostic borrows survive storage-wise, never as authority.
+    PlayLevelManager resetManager_{};PlayContentRequestId resetRequest_{};
+    std::uint64_t resetSession_=0;
 };
 static_assert(sizeof(PlayAccessArena)<=64*1024,"Application validation storage is bounded.");
 
@@ -56,10 +65,18 @@ class Invocation final {
 public:
     Invocation(PlayAccessArena& arena,const AccessKey& key,Stage stage,
         const Application::InputSnapshot* input=nullptr,bool terminal=false)
-        :arena_(arena),key_(key),result_(arena.Enter(key,stage,input,terminal)),entered_(result_.Succeeded()){}
-    ~Invocation(){if(entered_)arena_.Leave(key_);}
+        :arena_(arena),key_(key),result_(arena.Enter(key,stage,input,terminal)),entered_(result_.Succeeded()){
+        if(entered_){previous_=arena_.Origin();auto issued=key_;issued.epoch=arena_.CurrentEpoch(key_);arena_.SetOrigin({issued,{}});}}
+    ~Invocation(){if(entered_){arena_.SetOrigin(previous_);arena_.Leave(key_);}}
     const Core::RuntimeResult& Result()const noexcept{return result_;}
-private:PlayAccessArena& arena_;AccessKey key_;Core::RuntimeResult result_;bool entered_;
+private:PlayAccessArena& arena_;AccessKey key_;Core::RuntimeResult result_;bool entered_;CallbackOrigin previous_{};
+};
+// The outer object remains the issuer through nested visitors and game getters.
+class CallbackIssuer final {
+public:
+    CallbackIssuer(PlayAccessArena& arena,ObjectRuntime::ObjectId object):arena_(arena),previous_(arena.Origin()){auto current=previous_;current.issuer=object;arena_.SetOrigin(current);}
+    ~CallbackIssuer(){arena_.SetOrigin(previous_);}
+private:PlayAccessArena& arena_;CallbackOrigin previous_{};
 };
 // Constructor/binder/visitor guards inherit the current epoch. They never
 // create lifecycle authority and restore the enclosing stage on every exit.

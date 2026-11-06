@@ -257,7 +257,7 @@ $manifest.GraphProvenance = @{
 if($CompositionProfile -ne 'Legacy'){
     foreach($name in @($projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
         $path=Join-Path $RepositoryRoot "Projects/$name/Project.psd1";$definition=Import-PowerShellDataFile $path
-        if($CompositionProfile -eq 'LevelStreaming'){if($definition.SchemaVersion -ne 2){throw '[Graph.Composition] schema 2 is required.'};$definition.ApplicationHeader=$definition.LevelStreamingApplicationHeader;$definition.ApplicationFactory=$definition.LevelStreamingApplicationFactory}
+        if($CompositionProfile -eq 'LevelStreaming'){if($definition.SchemaVersion -notin @(2,3)){throw '[Graph.Composition] schema 2/3 is required.'};$definition.ApplicationHeader=$definition.LevelStreamingApplicationHeader;$definition.ApplicationFactory=$definition.LevelStreamingApplicationFactory}
         if($definition.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or
             $definition.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
             -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($definition.PublicRoot)/$($definition.ApplicationHeader)"))){
@@ -283,7 +283,7 @@ if($CompositionProfile -ne 'Legacy'){
 if($Platform -eq 'Android'){
     $descriptorPath=Join-Path $RepositoryRoot "Projects/$SelectedProject/Project.psd1"
     $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
-    if($descriptor.SchemaVersion -notin @(1,2) -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
+    if($descriptor.SchemaVersion -notin @(1,2,3) -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
     $manifest.SelectedProject=$descriptor;$manifest.Target.Name=$descriptor.Target;$manifest.Identity.ApplicationId=$descriptor.ApplicationId
     if($CompositionProfile -ne 'Legacy'){$manifest.Identity.ApplicationId+='.'+$CompositionProfile.ToLowerInvariant()}
     $manifest.Outputs.ApkName=$descriptor.Target+'.apk'

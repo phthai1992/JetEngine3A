@@ -20,8 +20,8 @@ bool Encode(const toml::node& value,std::vector<std::uint8_t>& out,unsigned dept
     return out.size()<=1024*1024;
 }
 bool Normalize(toml::table& table,Asset::AssetKind kind){
-    if(kind==Asset::AssetKind::WorldDocument){if(auto* vp=table["viewpoint"].as_table())for(auto key:{"verticalFovRadians","nearPlane","farPlane"}){auto v=(*vp)[key].value<double>();if(!v||!std::isfinite(*v)||!std::isfinite(static_cast<float>(*v)))return false;vp->insert_or_assign(key,double(static_cast<float>(*v)));}}
-    else if(auto* objects=table["objects"].as_array())for(auto& object:*objects){auto* t=object.as_table();if(!t)return false;auto* transform=(*t)["transform"].as_table();if(!transform)return false;for(auto key:{"translation","rotation","scale"}){auto* values=(*transform)[key].as_array();if(!values)return false;toml::array normalized;for(auto& value:*values){auto v=value.value<double>();if(!v||!std::isfinite(*v)||!std::isfinite(static_cast<float>(*v)))return false;normalized.push_back(double(static_cast<float>(*v)));}transform->insert_or_assign(key,std::move(normalized));}}
+    if(auto* vp=table["viewpoint"].as_table())for(auto key:{"verticalFovRadians","nearPlane","farPlane"}){auto v=(*vp)[key].value<double>();if(!v||!std::isfinite(*v)||!std::isfinite(static_cast<float>(*v)))return false;vp->insert_or_assign(key,double(static_cast<float>(*v)));}
+    if(kind==Asset::AssetKind::LevelDocument)if(auto* objects=table["objects"].as_array())for(auto& object:*objects){auto* t=object.as_table();if(!t)return false;auto* transform=(*t)["transform"].as_table();if(!transform)return false;for(auto key:{"translation","rotation","scale"}){auto* values=(*transform)[key].as_array();if(!values)return false;toml::array normalized;for(auto& value:*values){auto v=value.value<double>();if(!v||!std::isfinite(*v)||!std::isfinite(static_cast<float>(*v)))return false;normalized.push_back(double(static_cast<float>(*v)));}transform->insert_or_assign(key,std::move(normalized));}}
     return true;
 }
 Core::RuntimeResult ResolvePath(toml::table& table,std::string_view key,const ResolveSource& resolve){
@@ -35,6 +35,10 @@ Core::RuntimeResult ParseSource(std::string_view text,Asset::AssetKind kind,cons
     auto table=std::move(parsed).table();if(kind!=Asset::AssetKind::WorldDocument&&kind!=Asset::AssetKind::LevelDocument)return DocumentError("Source kind");if(!Normalize(table,kind))return DocumentError("Source finite float32 transform/projection");
     SourceDocument next;next.kind=kind;std::ostringstream source;source<<toml::toml_formatter{table}<<'\n';next.canonical=source.str();
     if(kind==Asset::AssetKind::WorldDocument){auto result=ResolvePath(table,"persistentLevel",resolve);if(!result)return result;if(auto* slots=table["levels"].as_array())for(auto& slot:*slots){auto* entry=slot.as_table();if(!entry)return DocumentError("World levels entry");result=ResolvePath(*entry,"asset",resolve);if(!result)return result;}}
+    else if(auto* initial=table["initialStreamingLevels"].as_array()){
+        if(table["version"].value<std::int64_t>()!=2||initial->size()>3)return DocumentError("Level initial streams require v2 and <=3 entries");
+        toml::array ids;for(auto& entry:*initial){auto path=entry.value<std::string>();if(!path||!PortableSourcePath(*path)||path->size()<9||path->substr(path->size()-9)!=".jetlevel"||!resolve)return DocumentError("Level initial stream path/resolver");Asset::AssetId id;auto r=resolve(*path,id);if(!r)return r;if(!id.IsValid())return DocumentError("Level initial stream sidecar");ids.push_back(Asset::ToString(id));}table.insert_or_assign("initialStreamingLevels",std::move(ids));
+    }
     if(!Encode(table,next.body))return DocumentError("Source custom value type/UTF-8/size/depth");WorldValue value;auto result=DecodeWorldValue({next.body.data(),next.body.size()},value);if(!result)return result;
     if(kind==Asset::AssetKind::WorldDocument){WorldDocument doc;result=DecodeWorldDocument(value,doc);}else{LevelDocument doc;result=DecodeLevelDocument(value,doc);}if(!result)return result;out=std::move(next);return Core::RuntimeResult::Success();
 }

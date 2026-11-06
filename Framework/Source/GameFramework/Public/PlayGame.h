@@ -1,5 +1,6 @@
 #pragma once
 #include "PlayWorld.h"
+#include "PlayLevelManager.h"
 #include "PlayTypeRegistry.h"
 namespace JetEngine::GameFramework {
 // Session-owned high-level game. The private adapter supplies operation scopes;
@@ -13,6 +14,7 @@ public:
     PlayGame(PlayGame&&)=delete;
     PlayGame& operator=(PlayGame&&)=delete;
     PlayWorld GetWorld() const noexcept;
+    PlayLevelManager GetLevelManager()const noexcept;
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
     // Session-only recovery is available in safe Preparing/Failed frames.
     PlayContentResult OpenWorld(Asset::AssetId);

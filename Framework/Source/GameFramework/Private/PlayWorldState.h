@@ -38,6 +38,7 @@ struct Record final {
 struct Command final {std::uint32_t record=UINT32_MAX;};
 class PlayWorldState final {
     friend class PlayDispatcher;friend class PlaySessionAdapter;friend class PlayAdmission;
+    friend class ::JetEngine::GameFramework::PlayLevelManager;
 public:
     PlayWorldState(PlayAccessArena&,const PlayLimits&);
     static std::size_t ArrayBytes(const PlayLimits&)noexcept;
@@ -54,6 +55,7 @@ public:
     PlayObjectRef Reference(const Record&)const noexcept;
     PlayWorld ActorView(const PlayObject&)const noexcept;
     PlayLevel ActorLevel(const PlayObject&)const noexcept;
+    PlayLevelManager ActorManager(const PlayObject&)const noexcept;
     PlayLevel RootLevel(const AccessKey&)const noexcept;
     PlayLevel LevelView(World::LevelId)const noexcept;
     Core::RuntimeResult AddLevelScope(World::LevelId);
@@ -63,7 +65,9 @@ public:
     Core::RuntimeResult DeclaredSlot(std::string_view,std::uint32_t&)const;
     PlayContentResult RequestContent(std::string_view,EngineRuntime::LevelTarget);
     Core::RuntimeResult ContentStatus(std::string_view,PlayLevelStatus&)const;
+    Core::RuntimeResult ContentStatus(std::uint32_t,PlayLevelStatus&)const;
     Core::RuntimeResult ContentStatus(PlayContentRequestId,PlayLevelStatus&)const;
+    Core::RuntimeResult AssetContentStatus(Asset::AssetId,PlayLevelStatus&)const;
     Core::RuntimeResult DeclaredLevel(std::string_view,PlayLevel&)const;
 
     PlayInspectResult Inspect(PlayObjectRef,const ObjectRuntime::ClassInfo* requested=nullptr)const;
@@ -117,6 +121,6 @@ private:
     bool streaming_=false;
     std::array<AccessKey,16> levelKeys_{};
     World::LevelId candidate_{};
-    std::array<std::uint32_t,16> closeRank_{};
+    std::array<std::uint64_t,16> closeRank_{};
 };
 }

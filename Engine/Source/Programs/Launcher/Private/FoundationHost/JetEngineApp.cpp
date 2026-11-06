@@ -203,6 +203,7 @@ public:
 #endif
         presentationPending_ = false;
         gpuProbeComplete_=false;
+        preparationHoldFrames_=0;
         shutdownLifecycleRecorded_ = false;
         worldCloseLifecycleRecorded_ = false;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
@@ -439,6 +440,8 @@ public:
         (void)__system_property_get("debug.jetengine.lifecycle_action",action);
 #else
         if(const char* requested=std::getenv("JETENGINE_LIFECYCLE_ACTION"))(void)std::snprintf(action,sizeof(action),"%s",requested);
+        // Explicit debug host control only; never a runtime/content file API.
+        if(const char* control=std::getenv("JETENGINE_LIFECYCLE_CONTROL")){std::ifstream file(control);file.getline(action,sizeof(action));}
 #endif
         if(action[0]&&std::strcmp(action,lastLifecycleAction_)!=0){
             (void)std::snprintf(lastLifecycleAction_,sizeof(lastLifecycleAction_),"%s",action);
@@ -454,7 +457,16 @@ public:
             }else if(std::strncmp(action,"reset:",6)==0){
                 RAW_LOGF(eINFO,"JetEngineLifecycleAction action=reset;outcome=Requested\n");
                 ResetDesc reset{};reset.mType=RESET_TYPE_API_SWITCH;requestReset(&reset);
+            }else if(std::strncmp(action,"quit:",5)==0){
+                RAW_LOGF(eINFO,"JetEngineLifecycleAction action=quit;outcome=Requested\n");requestShutdown();
             }
+        }
+#endif
+#if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
+        if(InputDiagnosticFlag("JETENGINE_LEVEL_LIFECYCLE_PROBE","debug.jetengine.level_lifecycle")&&runtime_->GetStartupStatus().state==EngineRuntime::StartupState::Preparing&&preparationHoldFrames_<90){
+            // Retain real pending owners while the platform recreates its surface.
+            if(++preparationHoldFrames_==6){RAW_LOGF(eINFO,"JetEngineLifecyclePreparing session=%llu;world=%llu;surface=Requested\n",(unsigned long long)runtime_->SessionGeneration(),(unsigned long long)runtime_->GameWorldId());ReloadDesc reload{RELOAD_TYPE_RENDERTARGET};requestReload(&reload);}
+            if(preparationHoldFrames_>1)return;
         }
 #endif
         auto reading=SampleDevice(); // Drain even when this host skips presentation/update.
@@ -719,7 +731,7 @@ private:
     }
 
     void RecordLifecycle(const char* stage, const char* reason, const char* outcome) const {
-#if defined(ANDROID) && defined(JETENGINE_DEBUG)
+#if defined(ANDROID) && defined(JETENGINE_DEBUG) || !defined(ANDROID) && JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         const std::string safeStage = JsonEscape(stage ? stage : "session.shutdown");
         const std::string safeReason = JsonEscape(reason ? reason : "");
         const std::string safeOutcome = JsonEscape(outcome ? outcome : "failure");
@@ -947,6 +959,7 @@ private:
     std::size_t lastDrainedEvents_=0;
     bool inputTrace_=false,inputDrop_=false;
     bool gpuProbeComplete_=false;
+    unsigned preparationHoldFrames_=0;
     std::uint64_t resourceSample_=0;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
     char lastLifecycleAction_[128]={};

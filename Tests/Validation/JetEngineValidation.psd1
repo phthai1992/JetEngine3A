@@ -1,7 +1,16 @@
 @{
     SchemaVersion = 1
+    # Compiled separately by the ordinary-header checker; never shipping sources.
+    GameFrameworkCompileContracts = @{
+        Positive=@('level-manager-authoring.cpp')
+        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp')
+    }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        @{Id='LevelMigration';Script='Tests/Integration/level-migration.ps1';Arguments=@();Platforms=@('Windows')}
+        @{Id='LevelCentricProductionFixtures';Script='Tests/Integration/level-centric-production-fixtures.ps1';Arguments=@()}
+        @{Id='LevelCentricCooker';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@();Platforms=@('Windows')}
+        @{Id='LevelCentricCookerAndroid';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android')}
         @{Id='LevelStreamingWindowsEvidence';Script='Tests/Integration/level-streaming-production-windows.ps1';Arguments=@('-RunSelfTests')}
         @{Id='LevelStreamingAndroidEvidence';Script='Tests/Integration/level-streaming-production-android.ps1';Arguments=@('-RunSelfTests')}
         @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows')}
@@ -22,6 +31,10 @@
         @{ Id='AndroidPackage'; Script='Tests/Integration/android-package-validation.ps1'; Arguments=@('-RunSelfTests'); Platforms=@('Android') }
     )
     Suites = @(
+        @{Id='SandboxLevelEntry';Owner='Sandbox';Windows='SandboxLevelEntryTests';Android='SandboxLevelEntryTests';Kind='Tests'}
+        @{Id='ContentValidationLevelEntry';Owner='ContentValidation';Windows='ContentValidationLevelEntryTests';Android='ContentValidationLevelEntryTests';Kind='Tests'}
+        @{Id='SandboxLevelEntryHost';Owner='Sandbox';Windows='SandboxLevelEntryHost';Kind='Tests';AndroidNotApplicable='Level-entry fixture preparation is a Windows host tool.'}
+        @{Id='ContentValidationLevelEntryHost';Owner='ContentValidation';Windows='ContentValidationLevelEntryHost';Kind='Tests';AndroidNotApplicable='Level-entry fixture preparation is a Windows host tool.'}
         @{Id='SandboxLevelStreamingContentCheck';Owner='Sandbox';Windows='SandboxLevelStreamingContentCheck';Kind='Tests';AndroidNotApplicable='Production codec checking is a Windows host program.'}
         @{Id='ContentValidationLevelStreamingContentCheck';Owner='ContentValidation';Windows='ContentValidationLevelStreamingContentCheck';Kind='Tests';AndroidNotApplicable='Production codec checking is a Windows host program.'}
         @{Id='SceneFrameworkTests';Owner='SceneFramework';Windows='SceneFrameworkTests';Android='SceneFrameworkTests';Kind='Tests'}

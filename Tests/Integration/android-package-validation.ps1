@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$ApkPath,
+    # Narrow ZIP-assessor fixture mode; does not certify a shipping APK.
+    [string]$CookedArchiveOnly,
     [string]$AaptPath,
     [string]$BadgingText,
     [string]$ManifestText,
@@ -229,7 +231,7 @@ function Assert-CookedFixtures([string]$Path) {
 
         $streaming=$manifest.Profile -ceq 'LevelStreaming-Android'
         Assert-True (($CompositionProfile -eq 'LevelStreaming' -and $streaming) -or ($CompositionProfile -ne 'LevelStreaming' -and $manifest.Profile -ceq 'cooker-v1-Android') -or ($RunSelfTests -and $manifest.Profile -ceq 'fixture-portable-v1')) 'Cooked content has the wrong target-platform profile.'
-        Assert-True ($manifest.SchemaVersion -eq 1 -and $(if($streaming){@($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64 -and @($manifest.Shaders).Count -le 2}else{@($manifest.Assets).Count -eq 6})) 'Invalid cooked catalog count/schema.'
+        Assert-True ($(if($streaming){$manifest.SchemaVersion -in @(1,2) -and @($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64 -and @($manifest.Shaders).Count -le 2}else{$manifest.SchemaVersion -eq 1 -and @($manifest.Assets).Count -eq 6})) 'Invalid cooked catalog count/schema.'
         $methods=Get-ApkCompressionMethods $Path;$ids=@{};$names=@{}
         foreach($asset in $manifest.Assets){
             if($streaming){$technical='^'+[regex]::Escape($Project)+'/[a-z][a-z0-9_]{0,63}/(mesh|texture|material)\.jec$';$definition='^Definitions/'+[regex]::Escape($asset.Id)+'\.jec$';Assert-True (($asset.Kind -in @(1,2,3) -and $asset.Path -cmatch $technical) -or ($asset.Kind -in @(4,5) -and $asset.Path -cmatch $definition)) 'Invalid LevelStreaming catalog kind/path.'}
@@ -252,8 +254,11 @@ function Assert-CookedFixtures([string]$Path) {
         }
         if($streaming){
             foreach($asset in $manifest.Assets){foreach($dependency in $asset.Dependencies){Assert-True ($ids.ContainsKey($dependency)) "Missing declared package dependency: $dependency"}}
-            Assert-True (@($manifest.WorldRoots).Count -gt 0 -and $manifest.StartupWorld -cin $manifest.WorldRoots) 'Missing packaged startup World/root closure.'
-            foreach($root in $manifest.WorldRoots){Assert-True (@($manifest.Assets|Where-Object {$_.Id -ceq $root -and $_.Kind -eq 4}).Count -eq 1) 'World root is not a unique WorldDocument.'}
+            $properties=@($manifest.PSObject.Properties.Name)
+            if($manifest.SchemaVersion -eq 2){Assert-True ('WorldRoots' -notin $properties -and 'StartupWorld' -notin $properties) 'Mixed root fields.';$roots=@($manifest.LevelRoots);$startup=$manifest.StartupLevel;$kind=5}
+            else{Assert-True ('LevelRoots' -notin $properties -and 'StartupLevel' -notin $properties) 'Mixed root fields.';$roots=@($manifest.WorldRoots);$startup=$manifest.StartupWorld;$kind=4}
+            Assert-True ($roots.Count -gt 0 -and $startup -cin $roots) 'Missing packaged startup/root closure.'
+            foreach($root in $roots){Assert-True (@($manifest.Assets|Where-Object {$_.Id -ceq $root -and $_.Kind -eq $kind}).Count -eq 1) 'Root has incorrect catalog identity/kind.'}
         }
     } finally {$archive.Dispose()}
 }
@@ -597,6 +602,7 @@ if ($RunSelfTests) {
     Invoke-SelfTests
     return
 }
+if($CookedArchiveOnly){Assert-CookedFixtures $CookedArchiveOnly;Write-Host 'Cooked archive fixture inspection passed.';return}
 
 Assert-AndroidSourceComposition
 if (-not $ApkPath) {

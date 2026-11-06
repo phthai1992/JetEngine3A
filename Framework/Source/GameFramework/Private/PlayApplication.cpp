@@ -111,6 +111,17 @@ Core::RuntimeResultCode PlayAccessArena::CheckCode(const AccessKey& key,Operatio
     if(out)*out=slot.kind==ScopeKind::Level&&!slot.active?invocation:&slot;
     return Code::Success;
 }
+Core::RuntimeResultCode PlayAccessArena::CheckManagerEpoch(const AccessKey& key,ScopeSlot** out)const noexcept{
+    using Code=Core::RuntimeResultCode;
+    if(key.arena!=this||key.slot==UINT32_MAX||!key.domain||!key.generation||!key.epoch)return Code::InvalidArgument;
+    if(!OnOwnerThread())return Code::ThreadViolation;
+    if(key.slot>=limits_.maxScopeSlots)return Code::Cancelled;
+    auto& slot=slots_[key.slot];
+    if(slot.generation!=key.generation||slot.domain!=key.domain||slot.world!=key.world||slot.worldGeneration!=key.worldGeneration||slot.state==ScopeState::Free||slot.state==ScopeState::Retired||!slot.active||slot.epoch!=key.epoch)return Code::Cancelled;
+    const auto& active=origin_.key;
+    if(active.arena!=this||active.slot!=key.slot||active.generation!=key.generation||active.domain!=key.domain||active.epoch!=key.epoch)return Code::Cancelled;
+    if(out)*out=&slot;return Code::Success;
+}
 bool PlayAccessArena::IsOpen(const AccessKey& key)const noexcept{
     if(key.arena!=this||!OnOwnerThread()||key.slot>=limits_.maxScopeSlots)return false;
     const auto& slot=slots_[key.slot];
@@ -155,6 +166,8 @@ public:
     void ReleaseStartup()noexcept override{inner_->ReleaseStartup();}
     Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareWorld(a,access,s);}
     EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId id,bool committed)override{return inner_->FinishWorld(id,committed);}
+    Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& r,Asset::AssetAccess a,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareOpening(r,a,s);}
+    EngineRuntime::GameCleanupResult FinishOpening(const EngineRuntime::ContentOpeningRequest& r,bool committed)override{return inner_->FinishOpening(r,committed);}
     Core::RuntimeResult HoldLevel(std::uint32_t slot,Asset::AssetAccess a)override{return inner_->HoldLevel(slot,a);}
     void ReleaseResident(std::uint32_t slot)noexcept override{inner_->ReleaseResident(slot);}
     EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{return inner_->ContentMemory();}
@@ -208,7 +221,7 @@ namespace JetEngine::GameFramework {
 Core::RuntimeResult CreatePlayApplication(PlayGameFactory factory,const PlayLimits& limits,Core::Owned<IPlayLevelContentFactory> content,EngineRuntime::SourceBootOptions boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
     // Reuse the canonical limits gate before allocating the larger source pool.
     Core::Owned<EngineRuntime::IGameInstanceSource> checked;auto result=CreatePlayApplication(factory,limits,checked);if(!result)return result;
-    if(!content||!boot.world.IsValid())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.ContentFactory");
+    if(!content||!boot.HasValidRoot())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.ContentFactory");
     try{auto next=std::make_unique<Detail::PlayApplication>(factory,limits,std::move(content),boot);out=std::move(next);return Core::RuntimeResult::Success();}
     catch(const std::bad_alloc&){return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.ContentPool");}
 }

@@ -8,6 +8,36 @@
 
 ## Allowed direction
 
+### Implemented Feature013 boundaries (ADR-0026)
+
+[ADR-0026](Decisions/0026-level-centric-management.md), accepted 2026-11-05 for all
+affected scopes, changes root/admission/facade policy, not compile directions.
+GameFramework's ordinary PlayLevelManager uses only existing public Core/Application/
+ObjectRuntime/Asset roots. Native routing stays in its private adapter through
+EngineRuntime/World public contracts; no Private include, global/TLS resolver or
+Engine-to-Framework edge is allowed. Both getters inherit the active outer issuer,
+exact epoch and narrowest permission ceiling; a retained game reference cannot
+elevate candidate/object authority or follow a replacement World.
+
+L4 owns generic graphics-free tagged root/open/preparation values and callback
+sequencing; L6 implements them through the public Host seam, including exact
+factory/ContentSessionLease forwarding of arguments and cleanup releaseReady.
+Independent project proof targets consume public v1 codecs/real registrations and
+fixed bounded entries without required World wrappers or shipping test linkage.
+Both observed proofs must precede new shared semantic provider/tool extraction.
+
+L3 validates generic Level dependency edges without parsing main-screen settings;
+L5 remains technical membership/extraction. Host parsers/migration and generated
+boot dispatch stay in their existing owners. Eager and explicit legacy World-root
+callers retain their defaults/field meanings until migration. Existing identity,
+Foundation/math, no-RC, packet/fence and native apply boundaries are unchanged.
+
+[Final Feature013 traceability](../../specs/013-level-centric-management/evidence/traceability.md)
+records both actual compiler/include graphs, the complete profile matrix and paired
+boundary fixtures under these unchanged directions.
+See [Feature013 tasks](../../specs/013-level-centric-management/tasks.md) for source
+and native verification gates; acceptance alone is not evidence of implementation.
+
 ### Accepted Feature012 edges (ADR-0025)
 
 Accepted on 2026-11-03; source migration is tracked in
@@ -332,3 +362,24 @@ RUN_APPLICATION_MAIN. The Forge still owns the window, loop, queue consumption
 and host lifecycle. Detach callbacks before session teardown; no native types or
 IDs enter Application/Runtime/game contracts. The upstream pin is unmodified.
 This is platform adaptation at L4, not a new Core or Runtime dependency.
+
+## Feature013 Phase 3-4 source checkpoint (2026-11-06)
+
+Phase 3 direct-Level v2 startup/tool/boot/closure/provider behavior is verified in
+[US1 evidence](../../specs/013-level-centric-management/evidence/us1-startup.md).
+Phase 4 implements the L6 invocation-bound manager and identical game/object
+getters, verified across the final compiler/platform checkpoint in
+[US2 evidence](../../specs/013-level-centric-management/evidence/us2-manager.md).
+The accepted target paragraphs above include later work: full replacement/fault
+acceptance, dynamic AssetId admission, source migration and final production
+resource/lifecycle acceptance remain subsequent tasks. Older foundation-checkpoint
+paragraphs are historical and do not override this later source checkpoint.
+
+The manager adds no owner, pool, native public include, Core responsibility or
+upward edge. One application arena records the exact outer callback/object issuer;
+manager values capture its epoch/qualification/permission ceiling without allocating
+validation slots. Candidate intents reuse native staging/history; lookup and
+visibility remain restricted to that candidate. Copied Level status reports an
+included unadmitted asset as Unloaded without admitting a slot. Dynamic load/preload
+of such assets is still a later increment. Existing eager/World-root paths retain
+their original identities and semantics; no production content migration is implied.

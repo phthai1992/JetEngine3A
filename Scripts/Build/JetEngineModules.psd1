@@ -13,6 +13,8 @@
     }
     'ExpectedNativeSuites' = @{
         'Android' = @(
+            'SandboxLevelEntryTests'
+            'ContentValidationLevelEntryTests'
             'SceneFrameworkTests'
             'SandboxLevelPrototypeTests'
             'ContentValidationLevelPrototypeTests'
@@ -32,6 +34,10 @@
             'ForgeRetirementTests'
         )
         'Windows' = @(
+            'SandboxLevelEntryTests'
+            'ContentValidationLevelEntryTests'
+            'SandboxLevelEntryHost'
+            'ContentValidationLevelEntryHost'
             'SceneFrameworkTests'
             'WorldLevelToolTests'
             'SandboxLevelStreamingContentCheck'
@@ -58,6 +64,8 @@
     }
     'ExpectedTargets' = @{
         'Android' = @(
+            'SandboxLevelEntryTests'
+            'ContentValidationLevelEntryTests'
             'SceneFrameworkTests'
             'SceneFramework'
             'SandboxLevelPrototypeTests'
@@ -93,6 +101,10 @@
             'JetEngineContentValidation'
         )
         'Windows' = @(
+            'SandboxLevelEntryTests'
+            'ContentValidationLevelEntryTests'
+            'SandboxLevelEntryHost'
+            'ContentValidationLevelEntryHost'
             'WorldLevelTool'
             'SceneFrameworkTests'
             'SceneFramework'
@@ -493,6 +505,26 @@
     'SchemaVersion' = 1
     'Targets' = @(
         @{
+            Name='SandboxLevelEntryHost';Owner='Sandbox';Platforms=@('Windows')
+            Common=@{Type='Application';ValidationRole='HostTool';OutputName='SandboxLevelEntryHost';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework');Sources=@('Projects/Sandbox/Tools/LevelEntryPrototype.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='ContentValidationLevelEntryHost';Owner='ContentValidation';Platforms=@('Windows')
+            Common=@{Type='Application';ValidationRole='HostTool';OutputName='ContentValidationLevelEntryHost';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework');Sources=@('Projects/ContentValidation/Tools/LevelEntryPrototype.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='SandboxLevelEntryTests';Owner='Sandbox';Platforms=@('Windows','Android')
+            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='SandboxLevelEntryTests';StableOutputKey='SandboxLevelEntryTests';AllowedReferences=@('Sandbox','SceneFramework','JetEngineRuntime')}}
+        }
+        @{
+            Name='ContentValidationLevelEntryTests';Owner='ContentValidation';Platforms=@('Windows','Android')
+            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp')}
+            Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelEntryTests';StableOutputKey='ContentValidationLevelEntryTests';AllowedReferences=@('ContentValidation','SceneFramework','JetEngineRuntime')}}
+        }
+        @{
             Name='WorldLevelTool';Owner='WorldLevelTool';Platforms=@('Windows')
             Common=@{Type='Application';OutputName='WorldLevelTool';UsesFoundationMath=$true;ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private');References=@('SceneFramework')
@@ -559,6 +591,7 @@
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Private')
                 Sources=@(
                     'Framework/Source/GameFramework/Private/PlayWorldState.cpp'
+                    'Framework/Source/GameFramework/Private/PlayLevelManager.cpp'
                     'Framework/Source/GameFramework/Private/PlayApplication.cpp'
                     'Framework/Source/GameFramework/Private/PlayAdmission.cpp'
                     'Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp'
@@ -581,7 +614,7 @@
         @{
             Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
-                TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h')
+                TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h','Framework/Source/GameFramework/Tests/LevelManagerTestFixture.h')
                 UsesFoundationMath=$true
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Tests','Engine/Tests')
                 References=@('GameFramework')
@@ -589,11 +622,15 @@
                     'Engine/Tests/TestMain.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
+                    'Framework/Source/GameFramework/Tests/LevelRootProviderContractTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelLifecycleTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelVisibilityTests.cpp'
                     'Framework/Source/GameFramework/Tests/LevelFailureTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelAccessTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelManagerAccessTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelManagerContractTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayLevelOpenFailureTests.cpp'
                     'Engine/Tests/HeadlessHost.cpp'
                     'Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.cpp'
                     'Framework/Source/GameFramework/Tests/PlayWorldAccessTests.cpp'
@@ -1142,6 +1179,10 @@
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelOpenTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/DynamicLevelAdmissionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelRootContractTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ContentOperationHistoryTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'
@@ -1222,6 +1263,10 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/ObjectShutdownTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelOpenTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/DynamicLevelAdmissionTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/LevelRootContractTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ContentOperationHistoryTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'

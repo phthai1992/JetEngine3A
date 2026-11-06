@@ -8,7 +8,7 @@ namespace JetEngine::GameFramework {
 // close. All plan/config/scratch blocks and their overhead fit this reservation.
 // No worker may retain this borrow after provider drain; owner thread only.
 struct PlayPlanStorage {std::uint8_t* data=nullptr;std::size_t size=0;};
-struct PlayContentAttempt {Asset::AssetId world{},level{};EngineRuntime::ContentOperationId operation{};};
+struct PlayContentAttempt {Asset::AssetId world{},level{};EngineRuntime::ContentOperationId operation{};EngineRuntime::ContentRootKind rootKind=EngineRuntime::ContentRootKind::WorldDocument;EngineRuntime::LevelTarget target=EngineRuntime::LevelTarget::Active;};
 class IPlayLevelContentSession {
 public:
     virtual ~IPlayLevelContentSession()=default;
@@ -20,6 +20,14 @@ public:
     virtual void ReleaseStartup()noexcept{}
     virtual Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){return PrepareStartup(a.world,access,status);}
     virtual EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId,bool){ReleaseStartup();return {};}
+    // Owner-thread call borrows at the native opening boundary. Legacy defaults
+    // preserve World semantics; Level-root providers explicitly implement prepare
+    // and finish, retaining charged storage until releaseReady acknowledgement.
+    virtual Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& r,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
+        if(r.rootKind!=EngineRuntime::ContentRootKind::WorldDocument)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Root","No Level-root provider.",Core::RuntimeResultSeverity::Recoverable);
+        return PrepareWorld({r.world,{},r.operation},access,status);
+    }
+    virtual EngineRuntime::GameCleanupResult FinishOpening(const EngineRuntime::ContentOpeningRequest& r,bool committed){if(r.rootKind==EngineRuntime::ContentRootKind::WorldDocument)return FinishWorld(r.operation,committed);ReleaseStartup();return {};}
     virtual Core::RuntimeResult HoldLevel(std::uint32_t,Asset::AssetAccess){return Core::RuntimeResult::Success();}
     virtual void ReleaseResident(std::uint32_t)noexcept{}
     virtual EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept{return {};}

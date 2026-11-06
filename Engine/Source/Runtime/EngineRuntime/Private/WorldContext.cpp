@@ -34,6 +34,20 @@ Core::RuntimeResult WorldContext::RequestOpenWorld(World::WorldDesc desc) {
     return Core::RuntimeResult::Success();
 }
 
+Core::RuntimeResult WorldContext::ValidatePreparedOpening(IGameInstance& game,const ContentOpeningRequest& request)const{
+    if(request.rootKind==ContentRootKind::WorldDocument)return Core::RuntimeResult::Success();
+    const auto set=game.InitialLevels();
+    auto invalid=[](){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Startup.LevelRoot","Invalid qualified main/initial Level set.",Core::RuntimeResultSeverity::Recoverable);};
+    if(!request.IsValid()||!set.count||set.count>16||!set.levels[0].required||set.levels[0].asset!=request.level)return invalid();
+    unsigned required=0;
+    for(std::uint32_t i=0;i<set.count;++i){
+        if(!set.levels[i].asset.IsValid())return invalid();
+        if(set.levels[i].required&&++required>4)return invalid();
+        for(std::uint32_t j=0;j<i;++j)if(set.levels[i].asset==set.levels[j].asset)return invalid();
+    }
+    return Core::RuntimeResult::Success();
+}
+
 Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInstance,
                                                        ObjectRuntime::ObjectControl objects) {
     if (closing_) return Rejected("WorldTransition", "Protected closing ownership is retained.");
@@ -43,7 +57,9 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
     lastCloseFailure_ = Core::RuntimeResult::Success();
 
     // Steps 1-3: end play on the current world, notify closing, destroy it.
+    const bool hadWorld=bool(world_);
     auto closed = CloseCurrentWorld(gameInstance, objects, WorldCloseReason::Replaced);
+    if(hadWorld&&closed.releaseReady&&openingOperation_.IsValid())levels_.Checkpoint(openingOperation_,"World.OldClosed");
     if (!closed.result) return closed.result;
     if (!closed.releaseReady) return Rejected("World.Close", "Backing ownership is not release-ready.");
 
@@ -66,7 +82,7 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
                 opened=world_->CreateLevel({},groups[i]);if(!opened){world_.reset();return opened;}
             }
         }
-        levels_.Reset(operationDomain_,world_->Id().Value(),levels,groups);candidate_=true;
+        levels_.Reset(operationDomain_,world_->Id().Value(),levels,groups,contentRootKind_==ContentRootKind::LevelDocument);candidate_=true;
         if (assets_) {
             opened = assets_->OpenScope(assetScope_);
             if (!opened) { world_.reset(); return opened; }
@@ -183,6 +199,15 @@ Core::RuntimeResult WorldContext::RequestLevel(std::uint32_t slot,LevelTarget ta
     if(!CurrentWorld())return Rejected("Level.Request","No published World request seat.");
     return levels_.Request(slot,target,out);
 }
+Core::RuntimeResult WorldContext::RequestStreamLevel(Asset::AssetId asset,LevelTarget target,LevelRequestReceipt& out){
+    if(candidate_&&!unsafeLevel_)return levels_.RequestAsset(asset,target,out,true);
+    if(travel_||pendingRequest_||unsafeLevel_||!CurrentWorld())return Rejected("Level.Request","No published World request seat.");
+    return levels_.RequestAsset(asset,target,out);
+}
+Core::RuntimeResult WorldContext::LevelDescriptor(std::uint32_t slot,InitialLevelDesc& out,std::uint64_t& rank)const{
+    if(slot>=levels_.declarations.count||!levels_.declarations.levels[slot].asset.IsValid())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Level.Descriptor","No admitted Level.",Core::RuntimeResultSeverity::Recoverable);
+    out=levels_.declarations.levels[slot];rank=levels_.slots[slot].rank;return Core::RuntimeResult::Success();
+}
 Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game)try{
     if(unsafeLevel_)return Rejected("Level.Cleanup","Uncertified Level cleanup retains ownership.");
     if(!CurrentWorld()||pendingRequest_)return Core::RuntimeResult::Success();
@@ -217,7 +242,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game)try{
             }
             s.running=s.desired;operation.state=ContentOperationState::Running;
         }
-        LevelPreparationRequest request;request.operation=s.preparation;request.world=contentWorld_.IsValid()?contentWorld_:game.StartupContent().world;request.level=levels_.declarations.levels[index].asset;request.target=operation.target;
+        LevelPreparationRequest request;request.operation=s.preparation;request.rootKind=contentRootKind_;request.world=contentRootKind_==ContentRootKind::LevelDocument?Asset::AssetId{}:(contentWorld_.IsValid()?contentWorld_:game.StartupContent().world);request.level=levels_.declarations.levels[index].asset;request.target=operation.target;
         LevelOperationStatus status;status.operation=request.operation;status.actual=s.actual;Core::RuntimeResult prepared=Core::RuntimeResult::Success();
         try{if(s.actual!=LevelActualState::Loaded)prepared=game.AdvanceLevelPreparation(request,assets_?assets_->Access(s.scope):Asset::AssetAccess{},status);}catch(...){prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Level.Prepare","Preparation threw.",Core::RuntimeResultSeverity::Recoverable);}
         if(prepared&&(status.operation!=request.operation||(status.actual!=LevelActualState::Loading&&status.actual!=LevelActualState::Loaded)))prepared=Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Level.Prepare","Mismatched operation or preparation state.",Core::RuntimeResultSeverity::Recoverable);
@@ -251,7 +276,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game)try{
         s.actual=LevelActualState::Active;levels_.Finish(s.running,ContentOperationState::Succeeded);s.running=-1;++candidateCommits_;levels_.CommitStaged();
         break; // cursor already points beyond the committed slot
     }
-    return Core::RuntimeResult::Success();
+    levels_.ReclaimDrained();return Core::RuntimeResult::Success();
 }catch(...){candidate_=false;levels_.DiscardStaged();unsafeLevel_=true;return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Level.Transition","Uncertified native/provider exception retains ownership.");
 }
 Core::RuntimeResult WorldContext::ReleaseLevels(IGameInstance& game)try{
@@ -264,7 +289,7 @@ Core::RuntimeResult WorldContext::ReleaseLevels(IGameInstance& game)try{
         levels_.Finish(s.running,s.failure==Core::RuntimeResultCode::Success?ContentOperationState::Succeeded:ContentOperationState::Failed,s.failure);
         s.instance={};s.closing=s.cleanupReady=s.scopeClosing=false;s.running=-1;s.failure=Core::RuntimeResultCode::Success;
     }
-    return Core::RuntimeResult::Success();
+    levels_.ReclaimDrained();return Core::RuntimeResult::Success();
 }catch(...){unsafeLevel_=true;return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Level.Release","Native/provider release threw; ownership is retained.");
 }
 

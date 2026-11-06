@@ -64,6 +64,7 @@ Core::RuntimeResult PlayDispatcher::Invoke(PlayWorldState& world,Record& record,
     else if(hook==Hook::Stop)stage=Stage::Stop;else if(hook==Hook::Release)stage=Stage::Release;
     Invocation invocation(world.arena_,world.key_,stage,&EngineRuntime::SessionInput(*world.engine_),hook==Hook::Stop||hook==Hook::Release);
     if(!invocation.Result())return invocation.Result();
+    CallbackIssuer issuer(world.arena_,record.id);
     LevelCeiling ceiling(world.arena_,world.key_,world.levelKeys_[record.level.index],world.streaming_&&(!world.native_->IsLevelPublished(record.level)||hook==Hook::Stop||hook==Hook::Release));
     const unsigned counter=hook==Hook::Prepare?0:hook==Hook::Start?1:hook==Hook::Update?2:hook==Hook::Stop?3:4;
     if(world.hookAttempts_[counter]!=UINT64_MAX)++world.hookAttempts_[counter];
@@ -177,14 +178,18 @@ Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world,Record& record)
 Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId only){
     if(!world.native_)return Core::RuntimeResult::Success();
     auto* slot=world.arena_.OwnedSlot(world.key_);if(!slot||slot->active)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Drain");
+    std::array<unsigned,16> ending{};for(unsigned i=0;i<16;++i)ending[i]=i;
+    const bool grouped=world.streaming_&&world.closing_;
+    if(grouped)std::sort(ending.begin(),ending.end(),[&](unsigned a,unsigned b){return world.closeRank_[a]>world.closeRank_[b];});
+    const auto groups=grouped?16u:1u;
     // Stop cascades can only consume the finite admitted set. All stops finish
     // before releases; attempts are latched by Invoke before author entry.
     for(std::uint32_t pass=0;pass<world.orderCount_+1;++pass){
         bool pending=false;
-        for(int rank=world.streaming_&&world.closing_?15:0;rank>=0;--rank){
+        for(unsigned group=0;group<groups;++group){
         for(std::uint32_t i=world.orderCount_;i>0;--i){
             auto& record=world.records_[world.order_[i-1]];
-            if(world.streaming_&&world.closing_&&world.closeRank_[record.level.index]!=std::uint32_t(rank))continue;
+            if(grouped&&record.level.index!=ending[group])continue;
             if(only.IsValid()&&record.level!=only)continue;
             if(record.phase!=RecordPhase::Ending||!record.started||record.stopAttempted)continue;
             auto result=Invoke(world,record,Hook::Stop);Remember(world,result,Hook::Stop,&record);
@@ -193,10 +198,10 @@ Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId o
         }
         if(!pending)break;
     }
-    for(int rank=world.streaming_&&world.closing_?15:0;rank>=0;--rank){
+    for(unsigned group=0;group<groups;++group){
     for(std::uint32_t i=world.orderCount_;i>0;--i){
         auto& record=world.records_[world.order_[i-1]];if(record.phase!=RecordPhase::Ending)continue;
-        if(world.streaming_&&world.closing_&&world.closeRank_[record.level.index]!=std::uint32_t(rank))continue;
+        if(grouped&&record.level.index!=ending[group])continue;
         if(only.IsValid()&&record.level!=only)continue;
         if(record.prepareEntered&&!record.releaseAttempted){
             auto result=Invoke(world,record,Hook::Release);Remember(world,result,Hook::Release,&record);

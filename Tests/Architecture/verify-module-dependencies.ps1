@@ -10,6 +10,7 @@ param(
     [switch]$RunFixtureTests
 )
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'LevelManagerBoundaryRules.ps1')
 $toolRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if (-not $RepositoryRoot) { $RepositoryRoot=$toolRoot }
 $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot)
@@ -89,6 +90,7 @@ foreach ($file in $scanFiles) {
     # a compiler or to a source/header without an exclusive host consumer.
     foreach($cap in $hostCapabilities.Values){$roots+=@(Full $cap.IncludeRoot)}
     $text=[IO.File]::ReadAllText($file.FullName)
+    foreach($reason in @(Get-JetAmbientLevelManagerViolations $text)){$violations.Add("[Dependencies.Manager] $($file.FullName): $reason")}
     # Strip comments but keep newlines/quoted strings, so commented includes
     # cannot supply fake edges and traversal in a real directive is resolved.
     $text=[regex]::Replace($text,'(?s)/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''', {

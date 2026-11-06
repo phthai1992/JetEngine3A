@@ -1,0 +1,17 @@
+{
+  "SchemaVersion": 1,
+  "Worlds": [
+    {
+      "Source": "Content/Worlds/Default.jetworld",
+      "Destination": "Content/Levels/DefaultEntry.jetlevel"
+    },
+    {
+      "Source": "Content/Worlds/Alternate.jetworld",
+      "Destination": "Content/Levels/AlternateEntry.jetlevel"
+    },
+    {
+      "Source": "Content/Worlds/Resources.jetworld",
+      "Destination": "Content/Levels/ResourcesEntry.jetlevel"
+    }
+  ]
+}

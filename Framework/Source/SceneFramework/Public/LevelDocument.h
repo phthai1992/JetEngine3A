@@ -11,7 +11,11 @@ struct LevelObject final {
 // Data and object view borrow the validated canonical body, owned by a plan.
 struct LevelDocument final {
     std::array<char,129> name{};std::uint32_t nameBytes=0;WorldValue objects{};
+    std::uint32_t semanticVersion=1;
+    // Population dependencies only. Opening references never become resident demands.
     std::array<Asset::AssetId,64> dependencies{};std::uint32_t dependencyCount=0;
+    std::array<Asset::AssetId,3> initialStreamingLevels{};std::uint32_t initialStreamingCount=0;
+    struct Viewpoint final {bool present=false;Asset::AssetId object{};float verticalFovRadians=0,nearPlane=0,farPlane=0;} viewpoint{};
 };
 Core::RuntimeResult DecodeLevelObject(WorldValue,LevelObject&);
 Core::RuntimeResult DecodeLevelDocument(WorldValue,LevelDocument&);

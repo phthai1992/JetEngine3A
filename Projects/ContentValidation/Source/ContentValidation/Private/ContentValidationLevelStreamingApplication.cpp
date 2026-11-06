@@ -24,6 +24,8 @@ Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldT
     auto r=registry.RegisterSceneObject();return r?registry.Register(codec):r;
 }
 Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    // Level-root boot never borrows an authored World identity.
+    if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
     return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame,{},*boot.catalog,boot,&codec,1,out);

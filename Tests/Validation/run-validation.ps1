@@ -108,6 +108,8 @@ foreach($selectedPlatform in $platforms) {
                     $fixtureDirectory=Join-Path $runDirectory 'cooked-fixtures'
                     $fixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1'),'-OutputDirectory',$fixtureDirectory,'-IncludeWorldLevelPrototypes','-IncludeLevelStartup','-StartupPlatform',$selectedPlatform) (Join-Path $runDirectory 'generate-cooked-fixtures.log')
                     if($fixtures.ExitCode -ne 0){throw '[Validation.Content] fixture generation failed.'}
+                    $entryFixtures=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Integration/prepare-level-entry-prototypes.ps1'),'-FixtureDirectory',$fixtureDirectory,'-OutputDirectory',$fixtureDirectory,'-EvidenceDirectory',(Join-Path $runDirectory 'entry-preparation')) (Join-Path $runDirectory 'entry-preparation.log')
+                    if($entryFixtures.ExitCode -ne 0){throw '[Validation.LevelEntry] independent real-codec Level-entry preparation failed.'}
                     if($selectedPlatform -eq 'Windows'){
                         $generate=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1'),'-CompositionProfile',$CompositionProfile) (Join-Path $runDirectory 'generate.log')
                         if($generate.ExitCode -ne 0){throw '[Validation.Build] Windows generation failed.'}

@@ -1,14 +1,18 @@
 [CmdletBinding()]
-param([string]$Project,[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows')
+param([string]$Project,[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot)
 $ErrorActionPreference='Stop'
-$descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
-if($descriptor.SchemaVersion -ne 2 -or $descriptor.LevelStreamingApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.LevelStreamingApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$'){throw '[Composition.LevelStreaming] explicit checked factory required; fallback is forbidden.'}
+if(!$ProjectRoot){$ProjectRoot=Join-Path $RepositoryRoot "Projects/$Project"}
+$descriptor=Import-PowerShellDataFile (Join-Path $ProjectRoot 'Project.psd1')
+if($descriptor.SchemaVersion -notin @(2,3) -or $descriptor.LevelStreamingApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.LevelStreamingApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$'){throw '[Composition.LevelStreaming] explicit checked factory required; fallback is forbidden.'}
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $cooked=Join-Path $OutputDirectory 'cooked'
-& (Join-Path $PSScriptRoot 'CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -CompositionProfile LevelStreaming -Project $Project|Out-Null
+& (Join-Path $PSScriptRoot 'CookLevelStreamingContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -Project $Project -ProjectRoot $ProjectRoot|Out-Null
 . (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
 $manifest=Assert-JetCookedClosure $cooked
-if(@($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2 -or $manifest.StartupWorld -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
+$levelRoot=$manifest.SchemaVersion -eq 2
+$startup=if($levelRoot){$manifest.StartupLevel}else{$manifest.StartupWorld}
+if(($descriptor.SchemaVersion -eq 3) -ne $levelRoot){throw '[Composition.LevelStreaming] project/manifest root mode disagreement.'}
+if(@($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2 -or $startup -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
 function Bytes([string]$Hex){(@(for($i=0;$i -lt $Hex.Length;$i+=2){'0x'+$Hex.Substring($i,2)}) -join ',')}
 $records=@(foreach($asset in $manifest.Assets){
     $id=Bytes $asset.Id.Replace('-','');$key=Bytes $asset.Key;$digest=Bytes $asset.Digest
@@ -17,8 +21,11 @@ $records=@(foreach($asset in $manifest.Assets){
 $shaders=@(foreach($shader in $manifest.Shaders){
     '{{{'+(Bytes $shader.Key)+'}},'+[string]$shader.LayoutKey+'ULL,'+[string]$shader.LayoutVersion+','+[string]$shader.Variant+',"'+$shader.Vertex+'","'+$shader.Fragment+'"}'
 })
+$shaderStorage=[Math]::Max(1,$shaders.Count)
 $profileHash=(Get-FileHash (Join-Path $RepositoryRoot 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
-$boot=Bytes $manifest.StartupWorld.Replace('-','')
+$boot=Bytes $startup.Replace('-','')
+$rootKind=if($levelRoot){'LevelDocument'}else{'WorldDocument'}
+$rootField=if($levelRoot){'level'}else{'world'}
 $header=@"
 // Generated from schema-2 project inputs and the complete cooked closure.
 #pragma once
@@ -34,10 +41,10 @@ inline SelectedBootApplicationFactory SelectedProjectBootApplicationFactory(){re
 inline const char* SelectedCompositionProfile(){return "LevelStreaming";}
 inline const Asset::ProjectContentDesc& SelectedProjectContent(){
     static const Asset::CookedFileDesc files[]={ $($records -join ",`n") };
-    static const Asset::CookedShaderVariant shaders[]={ $($shaders -join ",`n") };
+    static const Asset::CookedShaderVariant shaders[$shaderStorage]={ $($shaders -join ",`n") };
     static const Asset::ProjectContentDesc value=[] {Asset::ProjectContentDesc data;data.counted=true;data.countedFiles={files,$($records.Count)};data.countedShaders={shaders,$($shaders.Count)};return data;}();return value;
 }
-inline EngineRuntime::SourceBootOptions SelectedProjectBootOptions(){return {{{$boot}},EngineRuntime::WorldStartupPolicy::Deferred,&SelectedProjectContent()};}
+inline EngineRuntime::SourceBootOptions SelectedProjectBootOptions(){EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.catalog=&SelectedProjectContent();boot.rootKind=EngineRuntime::ContentRootKind::$rootKind;boot.$rootField={{{$boot}}};return boot;}
 inline const char* SelectedProjectTitle(){return "$($descriptor.Title)";}
 inline const char* SelectedResourceProfileHash(){return "$profileHash";}
 }

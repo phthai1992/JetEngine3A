@@ -24,19 +24,22 @@ function Publish-Cooked {
 try{
     $locked=$mutex.WaitOne([TimeSpan]::FromSeconds(30));if(-not $locked){throw 'Cooked fixture staging is busy.'}
 if($CompositionProfile -eq 'LevelStreaming'){
-    $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$worldRoots=@()
+    $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$roots=@();$rootSchema=0;$firstStartup=$null
     foreach($name in $selections){
         $projectOutput=Join-Path $source $name
         & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $projectOutput -CompositionProfile LevelStreaming -Project $name|Out-Null
         . (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
         $manifest=Assert-JetCookedClosure $projectOutput
+        if($rootSchema -and $rootSchema -ne $manifest.SchemaVersion){throw '[Stage.Cooked] combined selections require the same explicit root mode.'}
+        $rootSchema=$manifest.SchemaVersion
+        if($rootSchema -eq 2){$roots+=@($manifest.LevelRoots);if(!$firstStartup){$firstStartup=$manifest.StartupLevel}}else{$roots+=@($manifest.WorldRoots)}
         foreach($asset in $manifest.Assets){$from=Join-Path $projectOutput $asset.Path;$to=Join-Path $Destination ('Cooked/'+$asset.Path);New-Item -ItemType Directory -Force (Split-Path -Parent $to)|Out-Null;Copy-Item -LiteralPath $from -Destination $to -Force}
         $catalogPath=Join-Path $Destination ('Cooked/Catalogs/'+$name+'.json')
         New-Item -ItemType Directory -Force (Split-Path -Parent $catalogPath)|Out-Null
         Copy-Item -LiteralPath (Join-Path $projectOutput 'manifest.json') -Destination $catalogPath -Force
-        $allAssets+=@($manifest.Assets);$allShaders+=@($manifest.Shaders);$worldRoots+=@($manifest.WorldRoots)
+        $allAssets+=@($manifest.Assets);$allShaders+=@($manifest.Shaders)
     }
-    if($selections.Count -eq 1){$published=$manifest}else{$published=@{SchemaVersion=1;Profile="LevelStreaming-$Platform";WorldRoots=$worldRoots;Assets=$allAssets;Shaders=$allShaders}}
+    if($selections.Count -eq 1){$published=$manifest}else{$published=@{SchemaVersion=$rootSchema;Profile="LevelStreaming-$Platform";Assets=$allAssets;Shaders=$allShaders};if($rootSchema -eq 2){$published.LevelRoots=$roots;$published.StartupLevel=$firstStartup}else{$published.WorldRoots=$roots}}
     [IO.File]::WriteAllText((Join-Path $Destination 'Cooked/manifest.json'),($published|ConvertTo-Json -Depth 10))
     Publish-Cooked
     return

@@ -5,6 +5,7 @@
 namespace JetEngine::GameFramework::Detail {
 class PlaySessionAdapter final : public EngineRuntime::IGameInstance {
     friend class PlayWorldState;
+    friend class ::JetEngine::GameFramework::PlayLevelManager;
 public:
     PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&,Core::Owned<IPlayLevelContentSession> content={},EngineRuntime::SourceBootOptions boot={},std::size_t contentMetadata=0);
     ~PlaySessionAdapter() override;
@@ -14,6 +15,8 @@ public:
     EngineRuntime::SourceBootOptions StartupContent()const noexcept override{return boot_;}
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return arena_.OnOwnerThread()&&content_?content_->InitialLevels():EngineRuntime::InitialLevelSet{};}
     Core::RuntimeResult AdvanceLevelPreparation(const EngineRuntime::LevelPreparationRequest&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    Core::RuntimeResult AdvanceOpeningPreparation(const EngineRuntime::ContentOpeningRequest&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    EngineRuntime::GameCleanupResult FinishOpeningPreparation(const EngineRuntime::ContentOpeningRequest&,bool)override;
     Core::RuntimeResult OnInitialLevelOpening(World::World&,World::LevelId,std::uint32_t)override;
     Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&)override;
     Core::RuntimeResult OnInitialPopulationPrepared(World::World&)override;
@@ -34,6 +37,7 @@ public:
     EngineRuntime::GameCleanupResult OnShutdownChecked()override;
     EngineRuntime::ViewpointDesc CurrentViewpoint()const override{return world_.NativeViewpoint();}
     PlayWorld IssuedWorld()const noexcept{return world_.IssuedView();}
+    PlayLevelManager IssuedManager(ObjectRuntime::ObjectId extra={})const noexcept;
     Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo& info){return world_.RegisterType(info);}
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
     PlayContentResult OpenWorld(Asset::AssetId);
@@ -69,5 +73,6 @@ private:
     PlayViewpoint startupViewpoint_{};
     EngineRuntime::InitialLevelSet activeDeclarations_{};
     Asset::AssetId preparingWorld_{},activeWorldAsset_{};
+    EngineRuntime::ContentOpeningRequest preparingOpening_{},activeOpening_{};
 };
 }

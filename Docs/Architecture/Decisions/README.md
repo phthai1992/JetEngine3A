@@ -29,7 +29,8 @@ Architecture Decision Records capture choices that materially affect module boun
 
 | [0020](0020-acquire-native-physical-keyboard-input.md) | Accepted | Exclusively acquire physical keyboard raw input without replacing another collection owner |
 | [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 | Add the thin Framework PlayObject/PlayWorld gameplay layer and checked Engine integration |
-| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted | Author World compositions and independently owned additive Levels with config-based startup |
+| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 | Author World compositions and independently owned additive Levels with config-based startup |
+| [0026](0026-level-centric-management.md) | Accepted | Open Level assets into engine-managed Worlds through one checked Level manager; partially replaces 0025 authoring/admission rules |
 
 ADR0019 was explicitly accepted by the repository owner in this implementation
 chat. It replaces only 0014's IInput-only/revision gate and the Android entry
@@ -97,6 +98,22 @@ ADR0016's named format/catalog/World-only demand restrictions. Predecessor
 decision bodies remain historical; identity, apply, fence, packet and Foundation
 guarantees survive. Acceptance and architecture synchronization are distinct from
 feature source, two-project proof and native/device acceptance.
+
+## Feature013 acceptance record (2026-11-05)
+
+[ADR-0026](0026-level-centric-management.md) was explicitly accepted by the
+repository owner / task requester for all affected scopes: `duyệt`, responding
+to the question asking acceptance of the actual ADR for all affected scopes and
+continuation of T002-T020. Its acceptance record contains the question/evidence.
+Do not request approval again. The [Level-centric plan](../../../specs/013-level-centric-management/plan.md)
+distinguishes the accepted target from source and platform evidence still pending.
+
+Lineage: 0026 partially supersedes 0025 D2 authored-World roots, D3 declared-slot/
+split-management commands and D6's sixteen-declared-slot interpretation. It retains
+one native World, downward dependencies, identity layouts, apply/publication/cleanup
+safety, shared preparation/request/resource bounds, packet/fence and Foundation
+guarantees. ADR-0025's accepted decision body is not rewritten. Baselines and both
+new concrete project proofs remain required before dependent shared extraction.
 
 ## Numbering
 

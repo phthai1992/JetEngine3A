@@ -1,6 +1,6 @@
 # EngineRuntime
 
-- Status: implemented through the render scene boundary milestone (006-render-scene-boundary)
+- Status: implemented through Feature013 Level-centric management, including final Windows/MuMu verification (2026-11-06); see [closure](../../../../specs/013-level-centric-management/closure.md)
 - Layer: Engine (L4 -- see [09-runtime-layers.md](../../../../Docs/Architecture/09-runtime-layers.md))
 - Owns: engine session lifecycle, the World slot (`WorldContext`), the nine named frame phases, session/surface state, diagnostics, the `IGameInstance` play-session contract, and the session's single `RenderScene` snapshot buffer
 - Allowed dependencies: `Core`, `Application`, `World`, `GraphicsRHI`, `RenderCore`, `Renderer`
@@ -179,6 +179,30 @@ slow consumer thread through1000 packets with forced saturation, out-of-order
 lease return and exact immutable item/frame/surface oracles. Thread joins precede
 final storage/pin assertions. This does not enable a production render thread.
 
+## Feature013 technical extension (ADR-0026)
+
+The accepted [Level-centric decision](../../../../Docs/Architecture/Decisions/0026-level-centric-management.md)
+adds default-compatible ContentRootKind/ContentOpeningRequest values and owner-thread
+AdvanceOpeningPreparation/FinishOpeningPreparation callback borrows. Explicit Level
+roots carry .level and an invalid authored .world; old World/eager fields and callback
+delegation keep their meanings. The operational native RequestOpenLevel seat creates
+a fresh World, including same-main reopen, and decodes no Framework schema.
+
+The existing single 64-record ledger now belongs to the session independently of
+World membership reset. Pending records cannot be evicted; terminal kind/asset/
+outcome snapshots survive travel until bounded eviction. History owns no preparation
+and cannot release its charges. Generic root finish/cancel preserves exact attempt
+qualification; releaseReady and reported errors are independent. A fully published
+World can remain playable after certified plan release reports an error, but the
+operation/startup code retains that error rather than fabricating success.
+
+Both actual project-owned v1 provider proofs precede this shared history increment.
+They use fixed bounded entries and existing groups; full AssetId admission, Level-v2
+schemas, the ordinary manager and production migration remain later Feature013 tasks.
+See [foundation evidence](../../../../specs/013-level-centric-management/foundation-validation.md)
+for incremental versus final native/platform verification. Identity, scope/packet/
+fence ownership, aggregate caps and the one native World remain unchanged.
+
 ## Feature012 foundation seats and publication ownership
 
 Default-compatible LevelTransitionTypes and optional IGameInstance preparation,
@@ -243,7 +267,7 @@ ContentResources copies current/peak/reserved pool and bounded service counters;
 TrimContentCache explicitly trims renderer and unreferenced Asset cache storage.
 The diagnostic-only boot resource probe retains two real frame leases using the
 existing three packet slots. Both actual project games use that mode to exercise
-120 cycles/81 combinations and an exact Common final set; ordinary sources keep
+120 cycles/81 combinations and an exact final-main retained set; ordinary sources keep
 it disabled. The flag does not introduce a worker, render thread, new loop, budget
 increase or gameplay lifetime authority.
 
@@ -262,17 +286,29 @@ WorldTransition also commits queued native Level visibility before simulation
 and extraction. The World-owned gate does not alter per-entity flags, transforms,
 update permission or selected viewpoint.
 
-## Minimum Loaded target
+## Feature013 startup and manager integration checkpoint
 
-Preload completes at Loaded without native groups, population callbacks or draws.
-A separate preparation token owns retained storage independently of evictable
-terminal operation history. Loaded owners, loading work and cancellation share
-the same four preparation seats until actual release. Explicit Active requests
-reuse a validated Loaded plan. Active/pending Active preload never downgrades
-intent; pending/committed unload rejects minimum preparation. Failure remains
-latched until a fresh explicit request. World travel and shutdown drain Loaded
-owners as well as running attempts.
+The production L6 provider now consumes standalone Level-v2 roots and prepares a
+bounded direct initial set. The existing generic L4 opening driver supplies fresh
+World/persistent-slot sequencing and atomic startup publication, without decoding
+Framework schemas. GameFramework's checked manager forwards to these existing
+native open/status/staging/history seats. EngineRuntime never owns or exposes the
+gameplay manager. Checked direct replacement and dynamic included-AssetId admission,
+guarded migration, retained preload and final production/resource acceptance are
+complete; [traceability](../../../../specs/013-level-centric-management/evidence/traceability.md)
+records actual native/compiler/package/GPU/lifecycle observations.
 
-WorldTransition also commits queued native Level visibility before simulation
-and extraction. The World-owned gate does not alter per-entity flags, transforms,
-update permission or selected viewpoint.
+Deferred initialization rollback can release the game before any opening exists.
+Final shutdown therefore calls the opening-finish callback only while that game
+owner is retained. Failed-return/throwing initialization and repeated finalization
+are owning-module regressions; live retained preparation still drains normally.
+
+RequestStreamLevel/StreamLevelStatus validate counted-catalog Level identities and
+route to the same sixteen-record World table and 64-record session history. The
+owner alone reclaims an association after native membership, preparation/cancellation,
+CPU scope and pending/staged intents drain. Slot generations and admission ranks
+never wrap. LevelDescriptor copies the logical declaration/rank for the private L6
+adapter; the stored native LevelId remains the source for scopes/extraction. Failed
+and cancelled token observations survive association reuse without retaining assets
+or triggering retries. Publication is fair and permits one activation batch per
+WorldTransition; selective native/CPU release remains at DeferredRelease.

@@ -1,6 +1,7 @@
 #pragma once
 #include "ClassInfo.h"
 #include "PlayWorld.h"
+#include "PlayLevelManager.h"
 #include "PlayInput.h"
 
 namespace JetEngine::GameFramework {
@@ -11,6 +12,7 @@ public:
     ~PlayObject() override=default; // native destruction never dispatches lifecycle
     PlayWorld GetWorld() const noexcept;
     PlayLevel GetLevel()const noexcept;
+    PlayLevelManager GetLevelManager()const noexcept;
     PlayRequestResult RequestDestroy();
     Core::RuntimeResult SetUpdateEnabled(bool);
     Core::RuntimeResult SetVisible(bool);

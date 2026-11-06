@@ -1,18 +1,20 @@
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
+#include "CookedFixtureSource.h"
 #include "TestFramework.h"
 using namespace JetEngine;
 namespace {
-struct RecoveryProbe {int prepares=0,frames=0,cancels=0,closes=0,created=0,destroyed=0,initialized=0;bool fail=true,hold=false,loading=false,holdClose=false,blockFirst=false,throwPrepare=false;EngineRuntime::ContentOperationId last{};};RecoveryProbe* recovery=nullptr;
+struct RecoveryProbe {int prepares=0,frames=0,cancels=0,closes=0,created=0,destroyed=0,initialized=0;bool fail=true,hold=false,loading=false,holdClose=false,blockFirst=false,throwPrepare=false,levelRoot=false;Asset::AssetId selected{};EngineRuntime::ContentOperationId last{};};RecoveryProbe* recovery=nullptr;
 class RecoveryGame final:public EngineRuntime::IGameInstance {
 public:RecoveryGame(){++recovery->created;}~RecoveryGame()override{++recovery->destroyed;}
 private:
  Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&)override{++recovery->initialized;return Core::RuntimeResult::Success();}
  EngineRuntime::WorldStartupPolicy StartupPolicy()const noexcept override{return EngineRuntime::WorldStartupPolicy::Deferred;}
- EngineRuntime::SourceBootOptions StartupContent()const noexcept override{EngineRuntime::SourceBootOptions b;b.world.bytes[0]=1;return b;}
+ EngineRuntime::SourceBootOptions StartupContent()const noexcept override{EngineRuntime::SourceBootOptions b;if(recovery->levelRoot){b.rootKind=EngineRuntime::ContentRootKind::LevelDocument;b.level.bytes[0]=1;}else b.world.bytes[0]=1;return b;}
  World::WorldDesc StartupWorld()const override{World::WorldDesc d;d.name="Recovery";return d;}
  Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override{return Core::RuntimeResult::Success();}
- EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{EngineRuntime::InitialLevelSet s;s.count=3;s.levels[0].required=true;return s;}
+ EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{EngineRuntime::InitialLevelSet s;s.count=3;s.levels[0].required=true;if(recovery->levelRoot){s.levels[0].asset=recovery->selected;for(unsigned i=1;i<3;++i)s.levels[i].asset.bytes[0]=static_cast<std::uint8_t>(i+1);}return s;}
+ Core::RuntimeResult AdvanceOpeningPreparation(const EngineRuntime::ContentOpeningRequest& r,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& s)override{if(!recovery->levelRoot)return EngineRuntime::IGameInstance::AdvanceOpeningPreparation(r,access,s);recovery->selected=r.level;return AdvanceLevelPreparation({r.operation,{},r.level,EngineRuntime::LevelTarget::Active,r.rootKind},access,s);}
  Core::RuntimeResult OnInitialLevelOpening(World::World&,World::LevelId,std::uint32_t)override{return Core::RuntimeResult::Success();}
  Core::RuntimeResult OnAdditiveLevelOpening(World::World&,World::LevelId,std::uint32_t)override{return Core::RuntimeResult::Success();}
  EngineRuntime::GameCleanupResult OnLevelClosingChecked(World::World&,World::LevelId,bool)override{++recovery->closes;return {Core::RuntimeResult::Success(),!recovery->holdClose};}
@@ -27,6 +29,9 @@ public:explicit RecoverySource(int mode):mode_(mode){}
  EngineRuntime::SourceBootOptions BootOptions()const noexcept override{EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;return boot;}
 private:int mode_;
 };
+}
+JET_TEST("Excluded Level default fails before provider reads with latched safe worldless frames and no World fallback") {
+ RecoveryProbe p;p.levelRoot=true;p.fail=false;recovery=&p;Tests::NullGraphicsDevice graphics;Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(nullptr,0,nullptr,0,catalog));Tests::CookedFixtureSource bytes;EngineRuntime::EngineRuntime runtime(graphics,MakeRecovery,23800,EngineRuntime::RuntimeFailureInjection{},&bytes,&catalog);JET_CHECK(runtime.Initialize({}));for(unsigned i=0;i<4;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.CurrentWorld()&&p.prepares==0&&p.frames==4&&runtime.Objects().AliveCount()==0);auto status=runtime.GetStartupStatus();JET_CHECK(status.state==EngineRuntime::StartupState::Failed&&status.code==Core::RuntimeResultCode::NotFound&&!status.world.IsValid()&&status.level.bytes[0]==1);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Deferred source null failed provisional and thrown provisional outputs unwind before initialization") {
  for(int mode=0;mode<3;++mode){RecoveryProbe p;recovery=&p;RecoverySource source(mode);Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,source,19606);JET_CHECK(!runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld()&&p.initialized==0&&p.created==p.destroyed);JET_CHECK(runtime.Objects().AliveCount()==0);JET_CHECK(runtime.FinalizeShutdown());}
@@ -61,4 +66,9 @@ JET_TEST("A blocked earlier Level cannot starve a later eligible declaration") {
 }
 JET_TEST("Retained failed startup cleanup blocks ordinary frames until explicit certified drain without automatic preflight replay") {
  RecoveryProbe p;p.hold=true;recovery=&p;Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,MakeRecovery,19605);JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.Tick(0,{}));JET_CHECK(!runtime.CanTick()&&p.frames==0);JET_CHECK(!runtime.Tick(0,{}));p.hold=false;JET_CHECK(runtime.RetryContentCleanup());JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.prepares==1&&p.frames==1&&runtime.GetStartupStatus().code==Core::RuntimeResultCode::DataInvalid);JET_CHECK(runtime.FinalizeShutdown());
+}
+JET_TEST("Direct replacement waits for streamed cancellation and surface reload preserves the World while session reset expires old tokens") {
+ RecoveryProbe p;p.fail=false;p.levelRoot=true;recovery=&p;Tests::NullGraphicsDevice graphics;EngineRuntime::ContentOperationId oldToken{};World::WorldId oldWorld{};
+ {EngineRuntime::EngineRuntime runtime(graphics,MakeRecovery,24200);JET_CHECK(runtime.Initialize({})&&runtime.Tick(0,{}));oldWorld=runtime.CurrentWorld()->Id();GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));p.loading=true;EngineRuntime::LevelRequestReceipt stream;JET_CHECK(runtime.RequestLevel(1,EngineRuntime::LevelTarget::Active,stream)&&runtime.Tick(0,{}));oldToken=stream.operation;p.hold=true;Asset::AssetId destination;destination.bytes[0]=4;EngineRuntime::LevelRequestReceipt travel;JET_CHECK(runtime.RequestOpenLevel(destination,travel)&&runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()->Id()==oldWorld);JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::RenderTargetChange));surface.generation=2;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::RenderTargetChange,surface));JET_CHECK(runtime.CurrentWorld()->Id()==oldWorld);p.hold=false;p.loading=false;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()->Id()!=oldWorld);EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(oldToken,status)&&status.state==EngineRuntime::ContentOperationState::Cancelled);auto memory=runtime.ContentResources().memory;JET_CHECK(EngineRuntime::ValidateContentMemory(memory));JET_CHECK(runtime.FinalizeShutdown());}
+ {EngineRuntime::EngineRuntime runtime(graphics,MakeRecovery,24201);JET_CHECK(runtime.Initialize({})&&runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()->Id()!=oldWorld);EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(oldToken,status).Code()==Core::RuntimeResultCode::NotFound);JET_CHECK(runtime.FinalizeShutdown());}
 }

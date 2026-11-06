@@ -30,7 +30,29 @@ spans five layers; being "in Engine" does not decide placement.
 
 ## Framework modules
 
-### Accepted Feature012 ownership additions (source pending)
+### Implemented Feature013 ownership (ADR-0026)
+
+[ADR-0026](Decisions/0026-level-centric-management.md) was accepted for all affected
+scopes on 2026-11-05. [Closure](../../specs/013-level-centric-management/closure.md)
+records completed T001-T110 and final same-source Windows/MuMu verification.
+
+| Owner | Accepted Level-centric responsibility / unchanged boundary |
+|---|---|
+| EngineRuntime (L4) | Tagged generic Level-root callbacks, fresh-World opening, dynamic AssetId-to-slot/attempt mapping and the existing single 64-record session history across World resets; no Framework schema. |
+| World (L5) | Existing technical groups/membership/generations/extraction gate; no authored main-screen policy or new identity layout. |
+| GameFramework (L6) | One checked non-owning PlayLevelManager from PlayGame/PlayObject, exact invocation epoch/outer issuer/permission ceiling, managed lifecycle and public Host provider seam with complete ContentSessionLease forwarding. |
+| SceneFramework (L6) | Versioned Level population/main-only opening semantics, codecs and charged plans through public contracts; no native apply authority or second World. |
+| Asset / RenderCore / Renderer (L3) | Generic catalog/envelope/Level-to-Level edge integrity and existing byte/claim/packet/fence lifetimes; no gameplay interpretation or native World/Level handles. |
+| Framework WorldLevelTool / Launcher / Projects | Host-only versioned source/config/manifest/migration policy, tagged boot composition and project-owned independent proofs/content/registrations. Runtime never imports source. |
+
+Sixteen concurrently admitted populations include persistent slot zero; drained
+associations can be reused without a historical asset quota. Four preparation owners,
+the unique 4 MiB source pool and all aggregate limits remain. Finite independent v1
+proofs passed before shared extraction; dynamic admission, the ordinary public
+manager, Level-v2 migration and preload/presentation are implemented. No new module
+or compile edge was added.
+
+### Accepted Feature012 ownership additions (partial delivery)
 
 [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), accepted
 2026-11-03, extends the existing owners without changing identity layouts or
@@ -215,3 +237,24 @@ only. ForgeBackend owns native allocation, binding translation, upload/fence
 completion and physical retirement. No built-in project geometry/shader path
 remains. Full P1 acceptance still requires the artifact/device-matched ledger;
 this checkpoint does not open P2 storage, jobs or retention work.
+
+## Feature013 Phase 3-4 source checkpoint (2026-11-06)
+
+Phase 3 direct-Level v2 startup/tool/boot/closure/provider behavior is verified in
+[US1 evidence](../../specs/013-level-centric-management/evidence/us1-startup.md).
+Phase 4 implements the L6 invocation-bound manager and identical game/object
+getters, verified across the final compiler/platform checkpoint in
+[US2 evidence](../../specs/013-level-centric-management/evidence/us2-manager.md).
+The accepted target paragraphs above include later work: full replacement/fault
+acceptance, dynamic AssetId admission, source migration and final production
+resource/lifecycle acceptance remain subsequent tasks. Older foundation-checkpoint
+paragraphs are historical and do not override this later source checkpoint.
+
+The manager adds no owner, pool, native public include, Core responsibility or
+upward edge. One application arena records the exact outer callback/object issuer;
+manager values capture its epoch/qualification/permission ceiling without allocating
+validation slots. Candidate intents reuse native staging/history; lookup and
+visibility remain restricted to that candidate. Copied Level status reports an
+included unadmitted asset as Unloaded without admitting a slot. Dynamic load/preload
+of such assets is still a later increment. Existing eager/World-root paths retain
+their original identities and semantics; no production content migration is implied.

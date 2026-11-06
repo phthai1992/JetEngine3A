@@ -9,6 +9,8 @@ public:
     Core::RuntimeResult PrepareStartup(Asset::AssetId,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
     Core::RuntimeResult PrepareWorld(const GameFramework::PlayContentAttempt&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
     EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId,bool)override;
+    Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
+    EngineRuntime::GameCleanupResult FinishOpening(const EngineRuntime::ContentOpeningRequest& r,bool committed)override{return FinishWorld(r.operation,committed);}
     Core::RuntimeResult HoldLevel(std::uint32_t,Asset::AssetAccess)override;
     void ReleaseResident(std::uint32_t)noexcept override;
     EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{EngineRuntime::ContentMemoryStatistics s;s.planCurrent=pool_.UsedBytes();s.planPeak=pool_.PeakBytes();s.planReserved=4*1024*1024;for(unsigned i=0;i<4;++i)s.retainedOwners+=plans_[i]||attempts_[i].id.IsValid();return s;}
@@ -28,10 +30,13 @@ private:
     Asset::AssetDemand rootDemand_{};std::array<Asset::AssetDemand,4> demands_{};
     std::array<Core::Owned<PreparedLevel>,4> plans_{};std::array<std::uint32_t,4> slots_{};
     std::uint32_t required_=0;bool rootReady_=false,failed_=false,complete_=false;Core::RuntimeResult error_=Core::RuntimeResult::Success();
-    struct Attempt {EngineRuntime::ContentOperationId id{};Asset::AssetAccess access{};Asset::AssetDemand demand{};std::array<Asset::AssetDemand,64> dependencies{};};
+    struct Attempt {EngineRuntime::ContentOperationId id{};Asset::AssetId asset{};Asset::AssetAccess access{};Asset::AssetDemand demand{};std::array<Asset::AssetDemand,64> dependencies{};};
+    // Per-slot qualification only; never an asset tombstone or retained owner.
+    std::array<EngineRuntime::ContentOperationId,16> latest_{};
     std::array<Attempt,4> attempts_{};bool startupReleased_=false;
     WorldDocument committedWorld_{};Asset::AssetId committedWorldId_{};
     EngineRuntime::ContentOperationId startupAttempt_{};
+    EngineRuntime::ContentRootKind rootKind_=EngineRuntime::ContentRootKind::WorldDocument,committedRootKind_=EngineRuntime::ContentRootKind::WorldDocument;
     struct Resident {Asset::AssetAccess access{};std::array<Asset::AssetDemand,65> demands{};};
     std::array<Resident,16> resident_{};
 };

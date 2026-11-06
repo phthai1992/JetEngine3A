@@ -93,7 +93,8 @@ def inspect(root):
         check(end == len(body), "complete canonical body")
         edges = raw[deps[2]:]
         check(len(edges) == deps[3], "no trailing bytes")
-        prefix = component(b"JetWorldLevelCook/1") + struct.pack("<II", kind, 1)
+        check(parsed["version"] in ((1,) if kind == 4 else (1, 2)), "semantic version")
+        prefix = component(b"JetWorldLevelCook/1") + struct.pack("<II", kind, parsed["version"])
         canonical = prefix + component(manifest["Profile"].encode("utf-8")) + component(body)
         canonical += struct.pack("<I", deps[1]) + component(edges)
         check(hashlib.sha256(canonical).hexdigest() == entry["Key"], "independent C4 key recipe")
@@ -102,6 +103,11 @@ def inspect(root):
             check(all(entries[identity]["Kind"] == 5 for identity in direct), "World Level kinds")
         else:
             direct = set(parsed["dependencies"])
+            initial = parsed.get("initialStreamingLevels", [])
+            check(len(initial) <= 3 and len(set(initial)) == len(initial) and identity not in initial, "bounded distinct initial references")
+            check(parsed["version"] == 2 or not initial, "v1 has no opening references")
+            check(all(entries[item]["Kind"] == 5 for item in initial), "initial Level kind")
+            direct |= set(initial)
             for obj in parsed["objects"]:
                 for values in obj["transform"].values():
                     check(all(isinstance(v, float) and struct.unpack("<f", struct.pack("<f", v))[0] == v for v in values), "normalized common float32 values")
@@ -126,14 +132,25 @@ def inspect(root):
         for dependency in entries[identity]["Dependencies"]:
             visit(dependency, active | {identity})
         selected.add(identity)
-    for identity in manifest["WorldRoots"]:
+    schema = manifest["SchemaVersion"]
+    check(schema in (1, 2), "manifest schema")
+    root_key, startup_key = ("WorldRoots", "StartupWorld") if schema == 1 else ("LevelRoots", "StartupLevel")
+    for identity in manifest[root_key]:
+        check(entries[identity]["Kind"] == (4 if schema == 1 else 5), "root kind")
         visit(identity, set())
     check(selected == set(entries), "complete, exact root closure")
-    check(manifest["StartupWorld"] in manifest["WorldRoots"], "configured default is packaged")
+    check(manifest[startup_key] in manifest[root_key], "configured default is packaged")
     print("wire oracle passed: {} definitions, {} catalog entries, {} shaders".format(documents, len(entries), len(shaders)))
 
 
 if __name__ == "__main__":
+    # Same body/profile/edges: the semantic component alone distinguishes keys.
+    for semantic, expected in ((1, "becc0afddd60e1a57b4d03a3c9fc8af065ca1b21e699594c75a1afdc65c1f225"),
+                               (2, "c931dfa3a3d7f3ef4a0c0d63ae53779c8edec309f86c6f3c2fd5a6311dc2bfe0")):
+        canonical = component(b"JetWorldLevelCook/1") + struct.pack("<II", 5, semantic)
+        canonical += component(b"LevelStreaming-Windows") + component(bytes.fromhex("0600000000"))
+        canonical += struct.pack("<I", 0) + component(b"")
+        check(hashlib.sha256(canonical).hexdigest() == expected, "semantic-schema key golden vector")
     vectors = [("0100", False), ("0101", True), ("020100000000000000", 1),
                ("040100000041", "A"), ("0500000000", []), ("0600000000", {}),
                ("06010000000700000076657273696f6e020100000000000000", {"version": 1})]
