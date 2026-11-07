@@ -49,13 +49,39 @@ EntityId remains 12 bytes and public reads copy out. Captured work is move-only,
 over live rows and bounded to 4 MiB; no ECS or World:Object stage 3 is introduced.
 Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
 
-## Accepted component support target (implementation pending)
+## Checked technical reparent (T048–T050)
+
+`TryReparent(child,parent,ReparentRule)` is a synchronous owner-thread operation
+authorized by ADR-0027. An exactly empty parent detaches. KeepLocal preserves the
+exact local TRS. KeepWorld settles current placement through the existing bounded
+capture/prepare/apply path before computing inverse(parent world) * child world.
+Unexpected outstanding capture rejects InvalidTransition; capture admission or
+allocation failure reports CapacityExceeded before changing logical placement.
+
+KeepWorld uses binary64 partial-pivot inversion and the linear infinity-norm
+reciprocal condition > 2^-17, excluding translation. Nonzero column pairs require
+absolute normalized dot <= 2^-16; only exactly zero lengths are missing axes.
+Reflection goes on the largest scale axis (X/Y/Z ties); missing axes use a
+deterministic least-aligned coordinate basis. Quaternions are normalized with
+canonical sign. Local and final binary32 world reconstruction must each satisfy
+the per-element relative/absolute 2^-16 tolerance. Nonfinite/unrepresentable
+results, singular/ill-conditioned parents and non-TRS shear reject InvalidArgument
+unchanged; exactly zero child scale axes remain supported.
+
+Stale/closing/pending-destroy participants cancel; same-Level, distinct and
+acyclic participants are required. Every rejection preserves parent/local values;
+settlement can refresh derived caches. Legacy SetParent/ClearParent remain
+local-preserving and still accept alive pending-destroy participants.
+The [native tests](Tests/EntityReparentTests.cpp) cover both policies, numerical
+boundaries, deterministic degenerate axes and atomic rejection. Scoped results
+and pending Framework graph tests are in the
+[T048–T050 record](../../../../specs/014-playobject-components/evidence/reparent-foundation.md).
+
+## Accepted component support target (Framework integration pending)
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
-keeps components above World. A checked owner-thread technical reparent operation
-will preserve local TRS for KeepLocal; KeepWorld uses settled apply-time matrices
-and rejects invalid/ill-conditioned parents or nonrepresentable shear unchanged.
-Existing SetParent behavior remains. The owner fences captured work; unexpected
-outstanding capture rejects. @root borrows an existing Entity, ordinary scene
+keeps components above World. The technical checked reparent operation above is
+implemented; component attachment/apply and copied operation outcomes remain
+T051–T058 work. The owner fences captured work. @root borrows an existing Entity, ordinary scene
 members own Entities, behavior members need none. EntityId/layout, capture budget
 and extraction ownership remain; no Framework dependency or World:Object stage 3.

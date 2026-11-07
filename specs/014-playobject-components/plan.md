@@ -6,7 +6,7 @@
 
 **Input**: specs/014-playobject-components/spec.md.
 
-**Status**: G0 and T001–T047 are complete within their stated scope. Actual
+**Status**: G0 and T001–T050 are complete within their stated scope. Actual
 ADR-0027 approval is recorded on 2026-11-07. Baseline/G1 receipts remain in
 [baseline](evidence/baseline.md) and [layout accounting](evidence/layout-accounting.md).
 Registration/admission/lookup retain their [original scoped record](evidence/admission-lookup.md).
@@ -18,7 +18,10 @@ adds frozen ordinary-add cohorts and retained component/owner access.
 flags, certified key/native reaping and executed mutation/access/rollback controls.
 [T038–T047](evidence/lifecycle.md) completes lifecycle failure containment,
 global Stop-before-Release, certified retry and scoped surface/replacement tests.
-Checked scene operations, adapters, Level-v3 and production/device acceptance remain later work;
+T048–T050 add native checked World reparent and scene graph test authoring; see
+[reparent foundation](evidence/reparent-foundation.md). Four public topology
+oracles remain pending T051–T054 APIs and are not passing runtime evidence.
+Framework scene operations, adapters, Level-v3 and production/device acceptance remain later work;
 no complete component runtime or feature closure is claimed.
 
 ## Summary

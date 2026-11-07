@@ -36,6 +36,9 @@ enum class WorldPhase : std::uint8_t {
     Destroyed,
 };
 
+// Technical placement policy; ownership and gameplay attachment stay above World.
+enum class ReparentRule : std::uint8_t { KeepLocal, KeepWorld };
+
 // Engine-owned object. Created and destroyed only by WorldContext, only in the
 // engine's transition frame phase. Owns identity, lifecycle phase, accumulated
 // time, object storage, and the deferred-release queue. Owns no game mode,
@@ -111,6 +114,18 @@ public:
     // `out` is the invalid identity when the entity is a root, and is left
     // untouched when the entity itself is rejected.
     [[nodiscard]] bool GetParent(EntityId child, EntityId& out) const;
+
+    // Synchronous owner-thread checked alternative to SetParent/ClearParent.
+    // An exactly empty parent detaches. Participants must be live, open, in the
+    // same Level and not pending destruction. No ownership/lifetime transfers.
+    // KeepLocal preserves the exact local TRS; KeepWorld settles current placement
+    // through the bounded capture path, then computes a representable local TRS.
+    // Nonfinite, singular/ill-conditioned or sheared results reject InvalidArgument;
+    // stale/closing participants cancel. Outstanding capture is InvalidTransition;
+    // capture/allocation exhaustion is CapacityExceeded. Every failure preserves
+    // parent/local values (settlement may refresh derived caches). No author hooks.
+    // Legacy SetParent/ClearParent retain their more permissive semantics.
+    Core::RuntimeResult TryReparent(EntityId child, EntityId parent, ReparentRule);
 
     // Drawable record -----------------------------------------------------
     // The second built-in record, alongside the transform (ADR-0009). This is

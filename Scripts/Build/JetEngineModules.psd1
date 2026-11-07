@@ -633,6 +633,7 @@
                     'Framework/Source/GameFramework/Tests/PlayComponentLookupTests.cpp'
                     # US2 removal/access oracles execute unconditionally on both native graphs.
                     'Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp'
+                    'Framework/Source/GameFramework/Tests/SceneComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentInitialTests.cpp'
@@ -839,6 +840,7 @@
                 )
                 'Sources' = @(
                     'Engine/Source/Runtime/World/Private/World.cpp'
+                    'Engine/Source/Runtime/World/Private/PlacementReparent.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -1442,6 +1444,7 @@
                         'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp'
                         'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
                     )
                     'Type' = 'Application'
@@ -1716,6 +1719,7 @@
                         'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp'
                         'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp'
+                        'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp'
                         'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
                     )
                     'StableOutputKey' = 'WorldTests'
