@@ -1,5 +1,7 @@
-# Framework Source
+# Framework source
 
-Status: planned; no source implementation.
+Scope: area navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-Framework begins conceptually as one cohesive gameplay layer. The listed folders are ownership boundaries and should become separate compiled modules only when their contracts are stable.
+GameFramework owns authoring/access and its private native adapter. SceneFramework owns semantic documents/codecs/plans; Programs/WorldLevelTool is a host tool. Ordinary headers exclude native integration/parser roots.
+
+Read the [documentation index](../../Docs/README.md) for contracts, build and validation commands.

@@ -4,6 +4,7 @@
 
 - Status: Planned | Active | Deprecated
 - Owner: <team or person>
+- Scope: <module, public surface, and consumers>
 - Layer: Engine | Framework | Project | Program
 - Last reviewed: YYYY-MM-DD
 - Related architecture: <links>
@@ -13,7 +14,7 @@
 
 One paragraph describing why the module exists.
 
-## Owns
+## Module ownership
 
 - <responsibility>
 - <data or lifecycle>
@@ -23,7 +24,7 @@ One paragraph describing why the module exists.
 - <neighboring responsibility>
 - <implementation detail belonging elsewhere>
 
-## Public contract
+## Module contract
 
 Describe concepts other modules may rely on. Do not list private helpers.
 
@@ -49,7 +50,7 @@ Describe startup, update/reload, and shutdown ordering.
 
 State owning thread and thread-safety guarantees.
 
-## Failure behavior
+## Module errors
 
 Describe errors, fallback, cleanup, and diagnostics.
 
@@ -65,3 +66,7 @@ Describe unit tests, contract tests, integration consumers, and required failure
 ## Open questions
 
 - [ ] <question and owner>
+
+## Module compatibility
+
+Link the accepted decision and describe preserved formats, callers and migration.

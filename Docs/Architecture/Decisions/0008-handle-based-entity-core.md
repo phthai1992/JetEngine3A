@@ -308,8 +308,8 @@ decision it records.
   deferred-release seam, and the gameplay-free `World` boundary)
 - [Core Lifecycle Design](../08-core-lifecycle-design.md) (the deferred
   object-model seat this ADR fills)
-- [Core Engine Roadmap](../07-core-engine-roadmap.md) (Sequence 2, items
-  003.06-003.14)
+- [Implementation sequencing rules](../07-implementation-sequencing.md) (current ordering rules;
+  the former roadmap Sequence 2, items 003.06-003.14, is historical)
 - Unreal Engine architecture (external reference only): `UWorld` ownership of
   actors, `AActor`/`UActorComponent` layering, and `APawn`/`AController`
   separation — consulted for layering and vocabulary, explicitly not for

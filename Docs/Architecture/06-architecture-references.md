@@ -1,5 +1,10 @@
 # Architecture References
 
+Scope: external design references. Owner: repository maintainer. Reviewed: 2026-11-07.
+
+Unreal is a design reference, never a porting target. Borrow layering/vocabulary;
+never import UObject, reflection, codegen or GC machinery (ADR-0008).
+
 JetEngine is not intended to clone another engine. The following references provide patterns that informed the initial organization.
 
 ## Unreal Engine

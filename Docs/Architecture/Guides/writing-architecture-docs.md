@@ -1,5 +1,7 @@
 # Writing Architecture Documentation
 
+Scope: architecture writing procedure. Owner: repository maintainer. Reviewed: 2026-11-07.
+
 ## Purpose
 
 Architecture documentation should make important boundaries and decisions understandable without requiring readers to reconstruct them from source code. It describes why the system has a shape, who owns each responsibility, and what dependencies are permitted.
@@ -41,8 +43,8 @@ Do not use `Current` or `Latest` as a substitute for a review date.
 6. Describe important interfaces semantically, without inventing premature APIs.
 7. Document lifecycle, data ownership, failure behavior, and threading when applicable.
 8. Link related ADRs and reference documents.
-9. Review the document against the checklist below.
-10. Update the change history when meaning changes.
+9. Review the complete edition against current source and accepted decisions.
+10. Replace stale paragraphs; keep checkpoint/approval narratives in historical records.
 
 ## Architecture versus implementation detail
 

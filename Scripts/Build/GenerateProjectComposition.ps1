@@ -21,7 +21,7 @@ $fixtureDirectory=Join-Path $OutputDirectory 'cooked'
 $manifest=Get-Content -Raw (Join-Path $fixtureDirectory 'manifest.json')|ConvertFrom-Json
 function Bytes([string]$Hex){(@(for($index=0;$index -lt $Hex.Length;$index+=2){'0x'+$Hex.Substring($index,2)}) -join ',')}
 $records=@()
-$resourceProfileHash=(Get-FileHash (Join-Path $RepositoryRoot 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$resourceProfileHash=(Get-FileHash (Join-Path $RepositoryRoot 'Docs/Validation/resource-budgets.md')).Hash
 foreach($kind in @('mesh','texture','material')){
     $asset=@($manifest.Assets|Where-Object Path -ceq "$Project/$kind.jec")
     if($asset.Count -ne 1){throw 'Selected project content record missing.'};$asset=$asset[0]

@@ -1,66 +1,25 @@
-# Game Project Layout
+# Game project layout
 
-## Status
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-- Maturity: required initial convention
-- Scope: directories under `Projects`
-- Last reviewed: 2026-08-02
+Status: maintained under the [accepted decisions](Decisions/README.md).
 
-## Standard layout
+Each `Projects/<Name>` owns Project.psd1, Source, Content, Config and Tests.
+Public/Private source boundaries apply inside its game module. Content is authored
+input with versioned identity sidecars; Config stores portable versioned defaults.
+Binaries, Intermediate, DerivedData and Saved remain generated/ignored, including
+cooked payloads, shaders, receipts and migration journals.
 
-```text
-Projects/<ProjectName>/
-├─ README.md
-├─ Source/
-│  └─ <ProjectName>/
-│     ├─ Public/
-│     ├─ Private/
-│     └─ Tests/
-├─ Content/
-│  ├─ Scenes/
-│  ├─ Models/
-│  ├─ Materials/
-│  ├─ Textures/
-│  ├─ Animations/
-│  ├─ Audio/
-│  ├─ Shaders/
-│  └─ Scripts/
-├─ Config/
-├─ Tests/
-├─ Binaries/       Generated and ignored
-├─ Intermediate/   Generated and ignored
-├─ DerivedData/    Generated and ignored
-└─ Saved/          Generated and ignored
-```
+Sandbox and ContentValidation independently exercise Legacy, PlayObjects and
+LevelStreaming. Both production LevelStreaming descriptors use schema 3 and direct
+Level roots. Concrete type/codec registration and behavior remain project-owned.
+Shared code moves only after two implemented consumers prove independence.
 
-## Directory ownership
+Game source consumes public Framework/Engine contracts, never ForgeBackend or
+native headers. Logical content paths are project-relative, never machine paths.
+Source World/Common/leaf identities remain preserved when new entry Levels are
+created. Project removal must not delete another project's inputs.
 
-- `Source` contains game-owned native source only.
-- `Content` contains source assets and authored scene data.
-- `Config` contains versioned defaults, not machine-local settings.
-- module-local `Tests` target source-level behavior.
-- root project `Tests` target content validation, launch, packaging, and integration.
-- `Binaries`, `Intermediate`, `DerivedData`, and `Saved` are generated and disposable.
-
-## Game source rules
-
-- Start with one primary game module.
-- Game source may depend on Framework and approved Engine public contracts.
-- Game source must not include The Forge or `ForgeBackend`.
-- Reusable code moves to Framework only after it is proven independent of the game.
-- Project-specific abstractions must remain in the project even if their names sound generic.
-- Content paths use project-relative logical identifiers rather than absolute filesystem paths.
-
-## Content rules
-
-- `Content` stores authoring inputs, not cooked platform output.
-- Imported metadata must be deterministic and versioned when it affects runtime results.
-- Generated textures, meshes, shaders, and caches belong in `DerivedData`.
-- Engine-shared content belongs in `Engine`, and framework-shared content belongs in `Framework`.
-- A project must be removable without deleting data required by another project.
-
-## Sandbox
-
-`Projects/Sandbox` is the first integration project. It exists to exercise public Engine and Framework APIs as a real consumer. It is not a dumping ground for engine implementation or isolated graphics experiments.
-
-Graphics-only experiments should remain associated with The Forge samples or a dedicated engine test program. Reusable gameplay experiments belong in Framework tests.
+See [authoring and migration](../Guides/level-authoring-and-migration.md),
+[Windows](../Build/Windows.md), [Android](../Build/Android.md) and the
+[project index](../../Projects/README.md) for operating procedures.

@@ -1,36 +1,23 @@
-# JetEngine Architecture Documentation
+# Architecture
 
-This directory is the authoritative architectural description of JetEngine. The documents describe ownership, dependency direction, runtime concepts, and project conventions before implementation begins.
+Scope: architecture navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-## Reading order
+The constitution governs policy; accepted ADRs govern decisions. The constitution's
+authority order remains unchanged. Runtime layers answer placement, ownership and
+dependency pages define module edges, and module READMEs define supported contracts.
+History explains intent/evidence without overriding accepted policy.
 
-1. [Architecture Overview](01-architecture-overview.md)
-2. [Module Map](02-module-map.md)
-3. [Dependency Rules](03-dependency-rules.md)
-4. [Runtime Lifecycle](04-runtime-lifecycle.md)
-5. [Game Project Layout](05-game-project-layout.md)
-6. [Architecture References](06-architecture-references.md)
-7. [Implementation Sequencing](07-implementation-sequencing.md)
-8. [Core Lifecycle Design](08-core-lifecycle-design.md)
-9. [Runtime Layers](09-runtime-layers.md)
-10. [Writing Architecture Docs](Guides/writing-architecture-docs.md)
-11. [Architecture Decision Records](Decisions/README.md)
+| Need | Read |
+| --- | --- |
+| Product/capability overview | [Overview](01-architecture-overview.md) |
+| Place a responsibility | [Runtime layers](09-runtime-layers.md) |
+| Find owner/allowed edges | [Module map](02-module-map.md), [dependency rules](03-dependency-rules.md) |
+| Understand ordering/lifetime | [Lifecycle](04-runtime-lifecycle.md), [contracts](Contracts/README.md) |
+| Select binding decisions | [ADR index](Decisions/README.md) |
+| Author source/content | [Project layout](05-game-project-layout.md) |
+| Scope new implementation | [Sequencing](07-implementation-sequencing.md) |
+| Write architecture | [Writing guide](Guides/writing-architecture-docs.md), [templates](Templates/README.md) |
+| Consult engine references | [References](06-architecture-references.md) |
+| Audit old design | [Historical lifecycle design](08-core-lifecycle-design.md), [features](../../specs/README.md) |
 
-## Document authority
-
-When documents disagree, use this priority:
-
-1. Accepted Architecture Decision Records.
-2. [Runtime Layers](09-runtime-layers.md) — which layer a responsibility belongs to.
-3. Dependency rules and module ownership documents.
-4. Module-level `README.md` files.
-5. Implementation notes and sequencing documents.
-
-An implementation must not silently override an accepted architectural decision. Update the decision or create a superseding ADR first.
-
-## Templates
-
-- [System Architecture Document](Templates/system-architecture-template.md)
-- [Module Architecture Document](Templates/module-architecture-template.md)
-- [Architecture Decision Record](Templates/adr-template.md)
-- [Game Project README](Templates/game-project-readme-template.md)
+Select the relevant topic; routine tasks do not require reading this entire corpus.

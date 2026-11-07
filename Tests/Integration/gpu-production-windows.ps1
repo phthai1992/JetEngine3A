@@ -23,6 +23,6 @@ $transfer=[regex]::Match($text,'JetEngineGpuUploadProbe outcome=Success;epoch=(\
 if(!$transfer.Success -or [uint64]$transfer.Groups[2].Value -le [uint64]$transfer.Groups[4].Value -or [uint64]$transfer.Groups[3].Value -gt [uint64]$transfer.Groups[4].Value){throw '[GpuProduction.Upload] Real split upload/final-fence witness missing.'}
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
 @{Status='Passed';Source=Get-JetSourceIdentity $root;Configuration='Automation';Api='D3D12';ArtifactHash=(Get-FileHash $executable).Hash;
-    ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash;Witness=$match.Value;UploadWitness=$transfer.Value;Log=$stdout;LogHash=(Get-FileHash $stdout).Hash}|
+    ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash;Witness=$match.Value;UploadWitness=$transfer.Value;Log=$stdout;LogHash=(Get-FileHash $stdout).Hash}|
     ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $directory 'report.json')
 Write-Host "Actual native D3D12 pending-fence retention and acquired-image discard passed: $directory"

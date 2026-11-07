@@ -139,5 +139,5 @@ foreach($drop in @($false,$true)){
     }
 }
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
-@{Status='Passed';Configuration=$Configuration;Source=Get-JetSourceIdentity $root;ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash;Cases=$cases}|ConvertTo-Json -Depth 7|Set-Content -Encoding UTF8 (Join-Path $directory 'report.json')
+@{Status='Passed';Configuration=$Configuration;Source=Get-JetSourceIdentity $root;ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash;Cases=$cases}|ConvertTo-Json -Depth 7|Set-Content -Encoding UTF8 (Join-Path $directory 'report.json')
 Write-Host "Actual Windows source/translation/commitment/consumer and disconnected control passed: $directory"

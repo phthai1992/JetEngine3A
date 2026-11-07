@@ -1,5 +1,7 @@
 # Platform
 
+Scope: directory responsibility. Owner: repository maintainer. Reviewed: 2026-11-07.
+
 - Status: planned
 - Layer: Engine
 - Owns: OS, filesystem, time, thread, process, and platform capability abstractions

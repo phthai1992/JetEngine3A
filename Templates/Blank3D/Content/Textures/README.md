@@ -1,3 +1,5 @@
 # Textures
 
+Scope: directory responsibility. Owner: repository maintainer. Reviewed: 2026-11-07.
+
 Project texture source data belongs here.

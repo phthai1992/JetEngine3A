@@ -1,0 +1,19 @@
+# Context search only; complete audits use git ls-files.
+/specs/001-engine-entry-lifecycle/
+/specs/002-android-build-support/
+/specs/003-forge-math-foundation/
+/specs/004-core-lifecycle-architecture/
+/specs/005-world-entity-transform/
+/specs/006-render-scene-boundary/
+/specs/007-depth-reverse-z/
+/specs/008-object-runtime-core/
+/specs/009-input-path/
+/specs/010-architecture-remediation/
+/specs/011-playobject-lifecycle/
+/specs/012-world-level-streaming/
+/specs/013-level-centric-management/
+/Docs/Architecture/08-core-lifecycle-design.md
+/Docs/Architecture/Reviews/
+
+# Completed maintenance record; explicit lookup remains available.
+/Docs/Plans/documentation-cleanup-and-speckit-upgrade.md

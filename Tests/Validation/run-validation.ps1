@@ -178,7 +178,7 @@ foreach($selectedPlatform in $platforms) {
                 $extraction=Run-Command powershell.exe @('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $repoRoot 'Tests/Validation/export-compiler-includes.ps1'),'-Platform',$selectedPlatform,'-Configuration',$config,'-CompositionProfile',$CompositionProfile,'-Project',$Project,'-OutputPath',$includesPath) (Join-Path $runDirectory 'compiler-includes.log')
                 if($extraction.ExitCode -ne 0){throw '[Validation.Extraction] required compiler includes unavailable or incomplete.'}
                 $report.CompilerIncludes=@{Status='Passed';Artifact=$includesPath;Hash=(Get-FileHash -LiteralPath $includesPath -Algorithm SHA256).Hash}
-                $profile=Join-Path $repoRoot 'specs/010-architecture-remediation/p1-resource-budgets.md'
+                $profile=Join-Path $repoRoot 'Docs/Validation/resource-budgets.md'
                 $report.Profile=@{Id='010-initial-20261031';Hash=(Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash}
                 if($selectedPlatform -eq 'Android'){
                     if(-not $DeviceSerial){throw '[Validation.Device] explicit authorized device serial required for Android execution.'}

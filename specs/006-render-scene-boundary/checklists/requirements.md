@@ -41,7 +41,7 @@
 - **Zero clarification markers is a deliberate result, not an omission.** The
   scope questions that would otherwise have needed answers — where a viewpoint
   record lives, who performs extraction, what crosses the render boundary — were
-  each decided by [ADR-0009](../../Docs/Architecture/Decisions/0009-render-scene-boundary.md)
+  each decided by [ADR-0009](../../../Docs/Architecture/Decisions/0009-render-scene-boundary.md)
   before this spec was written. Two genuinely open questions remain, and both are
   scheduled as spikes in the Assumptions section rather than left as markers,
   because neither changes scope: which projection coordinate convention each

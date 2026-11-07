@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $directory=Join-Path $root ('Saved/Validation/p2-live-controls-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $directory|Out-Null
-$profile=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profile=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
 $fields='cpuAllocated','gpuAllocated','gpuResident','gpuUploading','gpuRetiring','gpuPeak','uploadFrame','pendingUploads','demands','cacheHits','cpuAssetPeak','cpuIoPeak','cpuUploadPeak','gpuRetiringPeak','submitted','completed','ioPending','ioPeak','assetPending'
 $resources="JetEngineResources profile=$profile;"+(($fields|ForEach-Object {$_+'=0'}) -join ';')
 $report=@{SchemaVersion=1;Status='Inconclusive';Platform='Windows';DurationSeconds=1800;Resident129Plus=$true;Samples=@(@{Pid=1;ElapsedSeconds=0;RssBytes=100},@{Pid=1;ElapsedSeconds=1799;RssBytes=100});Synthetic=$true}

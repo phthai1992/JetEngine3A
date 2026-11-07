@@ -19,6 +19,9 @@ function Get-JetDirtyPaths([string]$Root){
     foreach($path in $paths){$path}
 }
 function Get-JetSourceIdentity([string]$Root) {
+    if(!(Test-Path -LiteralPath (Join-Path $Root 'Docs/Validation/resource-budgets.md') -PathType Leaf)){
+        throw '[Evidence.Profile] maintained resource profile is missing.'
+    }
     $revision=(& git -C $Root rev-parse HEAD | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw '[Evidence.Source] git revision unavailable.' }
     $paths=@(Get-JetDirtyPaths $Root)
@@ -49,7 +52,7 @@ function Get-JetSourceIdentity([string]$Root) {
         # after a run without pretending its binaries were rebuilt.
         $buildRecords=@($records|Where-Object {
             ($_ -match '^(?:Engine|Framework|Projects|Scripts|Tests)/' -and $_ -notmatch '(?i)\.md=') -or
-            $_ -match '^specs/[^/]+/[^/]*resource-budgets\.md=' -or $_ -match '^\.(?:gitmodules|gitattributes)='
+            $_ -match '^Docs/Validation/resource-budgets\.md=' -or $_ -match '^\.(?:gitmodules|gitattributes)='
         })
         $buildFingerprint=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(('NativeBuildInputsV1'+"`n"+($buildRecords -join "`n")))))).Replace('-','')
     }
@@ -129,7 +132,7 @@ function Assert-JetMilestoneEvidence([string]$Path,[string]$Root,[string[]]$Requ
     if($bundle.SourceScope -and $bundle.SourceScope -notin @('Authored','BuildInputs')){throw '[Evidence.Milestone] unknown source scope.'}
     $sourceFields=if($bundle.SourceScope -eq 'BuildInputs'){@('Revision','BuildFingerprint')}else{@('Revision','DirtyFingerprint')}
     foreach($field in $sourceFields){if(!$bundle.Source[$field] -or $bundle.Source[$field] -cne $source[$field]){throw '[Evidence.Milestone] stale source binding.'}}
-    $profile=(Get-FileHash (Join-Path $Root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+    $profile=(Get-FileHash (Join-Path $Root 'Docs/Validation/resource-budgets.md')).Hash
     if($bundle.ProfileHash -cne $profile){throw '[Evidence.Milestone] wrong resource profile.'}
     # Supporting raw artifacts may themselves describe a historical failure.
     # They never replace required Passed leg reports, but their bytes must stay

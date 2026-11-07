@@ -1,5 +1,7 @@
 # Architecture Document Templates
 
+Scope: authored documentation templates. Owner: repository maintainer. Reviewed: 2026-11-07.
+
 Choose the smallest template that captures the decision or boundary:
 
 - `system-architecture-template.md` for a subsystem spanning multiple modules.

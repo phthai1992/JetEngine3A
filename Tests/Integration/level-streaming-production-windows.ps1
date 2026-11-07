@@ -25,7 +25,7 @@ $previous=@{};foreach($key in @('JETENGINE_LEVEL_STREAMING_PROBE','JETENGINE_GPU
 foreach($key in @('JETENGINE_LEVEL_LIFECYCLE_PROBE','JETENGINE_LIFECYCLE_CONTROL','JETENGINE_LIFECYCLE_ACTION')){$previous[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
 [Environment]::SetEnvironmentVariable('JETENGINE_LEVEL_LIFECYCLE_PROBE',$(if($Lifecycle){'1'}else{'0'}),'Process')
 [Environment]::SetEnvironmentVariable('JETENGINE_LIFECYCLE_ACTION','','Process')
-$profile=(Get-FileHash -LiteralPath (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profile=(Get-FileHash -LiteralPath (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
 $cases=@()
 try{
     foreach($project in @('Sandbox','ContentValidation')){

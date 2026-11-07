@@ -39,7 +39,7 @@ try{
 }
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
 $source=Get-JetSourceIdentity $root
-@{SchemaVersion=1;Status='PassedSelection';Profile='010-initial-20261031';ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+@{SchemaVersion=1;Status='PassedSelection';Profile='010-initial-20261031';ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
     Source=$source;DeviceKind='MuMu';DeviceSerial=$DeviceSerial;PcMemory=$pcMemory;PcGpu=$pcGpu;AndroidMemory=$deviceMemory;NativeGpuReservation=$probe
     Artifact=$binary;ArtifactHash=(Get-FileHash $binary).Hash;Utc=[DateTime]::UtcNow.ToString('o')}|
     ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $directory 'profile.json')

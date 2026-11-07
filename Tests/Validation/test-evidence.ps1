@@ -56,7 +56,7 @@ $directory=Join-Path $root ('Saved/Validation/milestone-fixture-'+[guid]::NewGui
 $proof=Join-Path $directory 'observed.json';$bundlePath=Join-Path $directory 'bundle.json'
 $source=Get-JetSourceIdentity $root
 function Write-Proof([string]$Visual='Passed'){@{Status='Passed';Source=$source;VisualStatus=$Visual}|ConvertTo-Json -Depth 5|Set-Content $proof}
-function New-Bundle {@{SchemaVersion=1;Status='Passed';Source=$source;ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash;Legs=@(@{Id='Observed';Status='Passed';Evidence=@(@{Path=$proof;Hash=(Get-FileHash $proof).Hash})})}}
+function New-Bundle {@{SchemaVersion=1;Status='Passed';Source=$source;ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash;Legs=@(@{Id='Observed';Status='Passed';Evidence=@(@{Path=$proof;Hash=(Get-FileHash $proof).Hash})})}}
 Write-Proof;(New-Bundle)|ConvertTo-Json -Depth 8|Set-Content $bundlePath
 [void](Assert-JetMilestoneEvidence $bundlePath $root @('Observed'))
 $buildBundle=New-Bundle;$buildBundle.SourceScope='BuildInputs';$buildBundle.Source=$source.Clone();$buildBundle.Source.DirtyFingerprint='documentation changed after execution'

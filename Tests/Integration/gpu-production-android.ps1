@@ -42,6 +42,6 @@ try{
 }
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
 @{Status='Passed';Source=Get-JetSourceIdentity $root;Configuration='Debug';Api='Vulkan';Device=$facts;ArtifactHash=(Get-FileHash $apk).Hash;
-    ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash;Witness=$match.Value;UploadWitness=$transfer.Value;Log=$log;LogHash=(Get-FileHash $log).Hash}|
+    ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash;Witness=$match.Value;UploadWitness=$transfer.Value;Log=$log;LogHash=(Get-FileHash $log).Hash}|
     ConvertTo-Json -Depth 6|Set-Content -Encoding UTF8 (Join-Path $directory 'report.json')
 Write-Host "Actual native Vulkan pending-fence retention and acquired-image discard passed: $directory"

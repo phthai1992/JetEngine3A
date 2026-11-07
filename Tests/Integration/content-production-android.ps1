@@ -62,7 +62,7 @@ try{
     $remote='/data/local/tmp/jetengine-content-'+[guid]::NewGuid().ToString('N')+'.png'
     try{[void](Adb @('shell','screencap','-p','-d',$captureDisplay,$remote));[void](Adb @('pull',$remote,$capture))}finally{if($remote -notmatch '^/data/local/tmp/jetengine-content-[a-f0-9]{32}\.png$'){throw 'Invalid capture path'};[void](Adb @('shell','rm',$remote))}
     $final=Adb @('logcat','-d','--pid',$nativeProcess);[IO.File]::WriteAllText((Join-Path $directory 'native.log'),$final)
-    $profile=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+    $profile=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
     if($final -notmatch ('JetEngineResources profile='+$profile)){throw '[Content.Budget] Artifact-profile counters missing.'}
     . (Join-Path $PSScriptRoot 'ContentBudgetEvidence.ps1')
     $budget=Get-ContentBudgetEvidence $final Android $profile

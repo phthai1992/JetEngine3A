@@ -22,7 +22,7 @@ $shaders=@(foreach($shader in $manifest.Shaders){
     '{{{'+(Bytes $shader.Key)+'}},'+[string]$shader.LayoutKey+'ULL,'+[string]$shader.LayoutVersion+','+[string]$shader.Variant+',"'+$shader.Vertex+'","'+$shader.Fragment+'"}'
 })
 $shaderStorage=[Math]::Max(1,$shaders.Count)
-$profileHash=(Get-FileHash (Join-Path $RepositoryRoot 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profileHash=(Get-FileHash (Join-Path $RepositoryRoot 'Docs/Validation/resource-budgets.md')).Hash
 $boot=Bytes $startup.Replace('-','')
 $rootKind=if($levelRoot){'LevelDocument'}else{'WorldDocument'}
 $rootField=if($levelRoot){'level'}else{'world'}

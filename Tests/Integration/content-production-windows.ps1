@@ -24,7 +24,7 @@ Add-Type -AssemblyName System.Drawing
 function Log([string]$Path){if(!(Test-Path $Path)){return ''};$stream=[IO.File]::Open($Path,'Open','Read','ReadWrite');$reader=[IO.StreamReader]::new($stream);try{$reader.ReadToEnd()}finally{$reader.Dispose()}}
 $oldTrace=$env:JETENGINE_INPUT_TRACE;$cases=@()
 . (Join-Path $PSScriptRoot 'ContentBudgetEvidence.ps1')
-$profile=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profile=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
 try{
  $env:JETENGINE_INPUT_TRACE='1'
  foreach($project in @('Sandbox','ContentValidation')){

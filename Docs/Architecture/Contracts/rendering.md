@@ -1,0 +1,36 @@
+# Rendering contract
+
+Scope: extracted values through actual GPU retirement. Owner: World/EngineRuntime/RenderCore/Renderer/GraphicsRHI.
+Reviewed: 2026-11-07. Authority: ADR-0009, 0010, 0015, 0018 and 0022 in the [index](../Decisions/README.md).
+
+World owns drawable records and read-only extraction into a RenderCore builder.
+EngineRuntime owns phase order, snapshot storage and leased publication. RenderCore
+owns technical render data and typed mesh/material residency; Renderer consumes
+complete values and declared pipelines/bindings. Neither service traverses World
+or gameplay. GraphicsRHI owns engine descriptors; ForgeBackend privately translates
+them. Viewpoint selection belongs above World.
+
+[ViewProjection](../../../Engine/Source/Runtime/RenderCore/Public)
+construction is checked: finite, valid projection and invertible placement are
+required. Invalid views skip submission with explicit failure; identity fallback
+does not mask errors. The exact Core math gateway supplies the pinned conventions.
+Reverse-Z uses the device-owned depth buffer; clear/comparison/projection conventions
+must agree across both native graphs. No API-specific clip quirk leaks into gameplay.
+
+Extraction observes settled transforms from the same Tick. Publication captures
+immutable scene values and explicit resource pins, without World/Level pointers or
+entity-storage borrows. A logical close does not invalidate an already leased
+packet. Bounded slots and leases apply backpressure; no silent population clipping.
+Current rendering consumes on the owner thread; no render-thread guarantee is implied.
+
+FrameContext and command lists are borrowed for one render callback and expire on
+submit/discard. CPU handle destruction is separate from native allocation release.
+Generation-qualified resource/packet pins and actual submission serial/fence
+completion govern retirement; surface unload retains resources on failed waits.
+Do not free in-use memory, force steady-state WaitIdle or infer completion from time.
+
+Visibility requires published Level, committed group visibility and member drawable
+state. Hide/show affects extraction independently of updates, individual flags and
+viewpoint selection. CPU Ready is insufficient for display Ready, which also
+requires compatible scope/device/surface/pipeline residency. See
+[resource limits](../../Validation/resource-budgets.md) and [module contracts](../02-module-map.md).

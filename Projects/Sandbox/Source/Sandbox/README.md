@@ -1,14 +1,5 @@
 # Sandbox
 
-Implemented first project module. It implements `IGameInstance`
-(`SandboxGameInstance`), the play-session contract hosted by `EngineRuntime`,
-and owns the Sandbox World's startup/open/close gameplay hooks.
+Scope: authored project inputs. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-Sandbox has no graphics, frame, command-recording, or presentation-surface
-dependency (US6, 004-core-lifecycle-architecture): `IGameInstance` is a
-graphics-free contract, so Sandbox contains no GraphicsRHI or The Forge type
-or include. Drawing is engine-owned (`Renderer::SceneRenderer`,
-006-render-scene-boundary); Sandbox contributes only game rules -- it marks
-its two sample entities drawable and reports which entity the world is seen
-through (`CurrentViewpoint`). The triangle shaders under `Content/Shaders`
-are project content and stay here.
+Sandbox owns concrete game/session behavior, class/codec registrations and input interpretation. See the project README and current GameFramework contract for checked Level management. Renderer owns drawing; no private native dependency belongs here.

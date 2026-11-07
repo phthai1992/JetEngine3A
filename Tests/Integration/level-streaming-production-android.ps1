@@ -22,7 +22,7 @@ $package=$graph.Identity.ApplicationId+$graph.Identity.DebugApplicationIdSuffix
 $component=$package+'/'+$graph.Identity.ActivityClass
 $previous=@{}
 foreach($name in @('debug.jetengine.level_probe','debug.jetengine.gpu_probe','debug.jetengine.input_trace','debug.jetengine.input_drop','debug.jetengine.lifecycle_action','debug.jetengine.level_lifecycle')){$previous[$name]=Adb @('shell','getprop',$name);if($previous[$name] -notmatch '^[A-Za-z0-9_.:-]*$'){throw '[LevelProduction.Property] unexpected previous property.'}}
-$profile=(Get-FileHash -LiteralPath (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profile=(Get-FileHash -LiteralPath (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
 $log=Join-Path $OutputDirectory ($Project+'.log');$logcat=$null;$observed=$null;$commands=0;$duringPreparing=$false
 $reset=$false;$firstText=$null;$lifecycleResult=$null
 try{

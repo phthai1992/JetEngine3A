@@ -1,10 +1,7 @@
-# Engine Programs
+# Engine programs
 
-Status: planned; no tools are implemented.
+Scope: area navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-Standalone engine tools live here. Programs may depend on Runtime modules; Runtime modules must never depend on Programs.
+Launcher is the production entry; AssetCooker is the implemented technical host cooker. ProjectTool and ShaderCompiler remain planned; shader generation currently uses foundation tooling.
 
-- `ProjectTool`: create, discover, and validate projects.
-- `AssetCooker`: convert source content into runtime data.
-- `ShaderCompiler`: coordinate Forge Shading Language compilation.
-- `Launcher`: initialize EngineRuntime for a selected project.
+Read the [documentation index](../../../Docs/README.md) for contracts, build and validation commands.

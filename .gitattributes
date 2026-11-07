@@ -12,3 +12,26 @@
 # Preserve exact reviewed third-party bytes and upstream notices.
 /Framework/ThirdParty/tomlplusplus/v3.4.0/include/toml++/toml.hpp -text
 /Framework/ThirdParty/tomlplusplus/v3.4.0/LICENSE -text
+
+# Preserve official Spec Kit generation and manifest byte hashes.
+/.specify/scripts/** text eol=lf
+/.specify/templates/** text eol=lf
+/.specify/integrations/** text eol=lf
+/.specify/integration.json text eol=lf
+/.specify/init-options.json text eol=lf
+/.specify/workflows/** text eol=lf
+/.specify/extensions/** text eol=lf
+/.specify/extensions.yml text eol=lf
+/.specify/.gitignore text eol=lf
+/.agents/skills/speckit-*/** text eol=lf
+/.claude/skills/speckit-*/** text eol=lf
+# The Windows CLI emits state/registration JSON and extension skills as CRLF.
+/.specify/integrations/*.manifest.json text eol=crlf
+/.specify/integration.json text eol=crlf
+/.specify/init-options.json text eol=crlf
+/.specify/workflows/workflow-registry.json text eol=crlf
+/.specify/extensions/.registry text eol=crlf
+/.specify/extensions.yml text eol=crlf
+/.agents/skills/speckit-github-taskstoissues/** text eol=crlf
+/.claude/skills/speckit-github-taskstoissues/** text eol=crlf
+/Docs/Validation/resource-budgets.md text eol=lf

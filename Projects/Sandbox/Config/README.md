@@ -1,3 +1,5 @@
-# Sandbox Configuration
+# Config
 
-Reserved for versioned game defaults such as startup scene, input mapping, renderer settings, and project module selection. No configuration format has been selected yet.
+Scope: authored project inputs. Owner: repository maintainer. Reviewed: 2026-11-07.
+
+Versioned DefaultEngine.ini selects direct Level startup under [Levels]. Project.psd1 selects factories and packaging roots. Use the maintained authoring guide; machine paths/settings remain local.

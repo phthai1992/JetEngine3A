@@ -78,6 +78,6 @@ try{
     [void](Adb @('shell','rm',$remote))
 }
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
-@{Status='Passed';Configuration='Debug';PresentMode='raw diagnostic';Source=Get-JetSourceIdentity $root;ApkHash=(Get-FileHash $apk).Hash;InjectorHash=(Get-FileHash $injector).Hash;ProfileHash=(Get-FileHash (Join-Path $root 'specs/010-architecture-remediation/p1-resource-budgets.md')).Hash;Cases=$cases}|
+@{Status='Passed';Configuration='Debug';PresentMode='raw diagnostic';Source=Get-JetSourceIdentity $root;ApkHash=(Get-FileHash $apk).Hash;InjectorHash=(Get-FileHash $injector).Hash;ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash;Cases=$cases}|
     ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $directory 'report.json')
 Write-Host "Actual Android production source/translation/commitment/consumer and disconnected control passed: $directory"

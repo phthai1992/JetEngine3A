@@ -91,7 +91,7 @@ Trước mắt từ chối object đã có registration còn hiệu lực, bất
 
 **Loại: lỗi và nghĩa vụ nghiệm thu đã ghi nhận, chưa đóng.**
 
-[ForgeInputSource.h](../../../Engine/Source/Programs/Launcher/Private/FoundationHost/ForgeInputSource.h), dòng 201 trở đi, có `hasPointer` luôn true. [Closure 009](../../../specs/009-input-path/closure.md) ghi press/release ngắn giữa hai poll không đến được production path, và key-up lúc mất focus có thể bị bỏ lỡ.
+`ForgeInputSource.h` (historical source; retrieve with `git show 324a936935b03d261d096c9eeebfad4785a353cf:Engine/Source/Programs/Launcher/Private/FoundationHost/ForgeInputSource.h`), dòng 201 trở đi, có `hasPointer` luôn true. [Closure 009](../../../specs/009-input-path/closure.md) ghi press/release ngắn giữa hai poll không đến được production path, và key-up lúc mất focus có thể bị bỏ lỡ.
 
 **Đính chính khi lập kế hoạch cùng ngày:** nhận định ban đầu của review/closure rằng touch không cấp `MOUSE_1` là sai với pin hiện tại. `AndroidInput.cpp`, dòng 477, xử lý `touchscreen || mouse` và có gán `MOUSE_1` trên DOWN/UP. Đây là bằng chứng source, chưa phải bằng chứng chạy thiết bị. Vì `hasPointer` vẫn luôn true và interface hiện dùng không cung cấp contact/event stream đầy đủ, các yêu cầu contact lifetime, Cancel và delta khi chạm mới vẫn cần xử lý; không được dùng tiền đề sai để thiết kế adapter.
 

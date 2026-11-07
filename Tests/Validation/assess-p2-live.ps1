@@ -26,7 +26,7 @@ foreach($line in @(if(Test-Path (Join-Path $EvidenceDirectory 'gpu-windows.log')
 }
 if($invalid){$gpu.Status='Inconclusive';$gpu.InvalidWindows=$invalid}
 . (Join-Path $PSScriptRoot '../Integration/ContentBudgetEvidence.ps1')
-$profile=(Get-FileHash (Join-Path $PSScriptRoot '../../specs/010-architecture-remediation/p1-resource-budgets.md')).Hash
+$profile=(Get-FileHash (Join-Path $PSScriptRoot '../../Docs/Validation/resource-budgets.md')).Hash
 try{$resources=Get-ContentBudgetEvidence ([IO.File]::ReadAllText((Join-Path $EvidenceDirectory 'last-native.log'))) $report.Platform $profile}catch{$resources=@{Status=$(if($_.Exception.Message -match 'cap exceeded|invariant failed|subset'){'Failed'}else{'Inconclusive'});Reason=$_.Exception.Message}}
 $results=@($cadence.Status,$cpu.Status,$gpu.Status,$duration,$memory,$coverage,$resources.Status)
 $status=if($report.Status -eq 'Failed' -or 'Failed' -in $results){'Failed'}elseif('Inconclusive' -in $results){'Inconclusive'}else{'Passed'}

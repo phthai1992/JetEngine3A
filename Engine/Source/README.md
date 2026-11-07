@@ -1,8 +1,7 @@
-# Engine Source Structure
+# Engine source
 
-Status: planned; no source implementation.
+Scope: area navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-- `Runtime` contains libraries used by shipped game runtimes.
-- `Programs` contains standalone tools that consume Runtime libraries.
+Runtime holds supported technical modules; Programs holds production composition and host tools. Public/Private boundaries are enforced; runtime never depends on programs/tests.
 
-Runtime code must never depend on Programs. Every future compiled module will contain `Public`, `Private`, `Tests`, and a module `README.md` as described in the [Module Map](../../Docs/Architecture/02-module-map.md).
+Read the [documentation index](../../Docs/README.md) for contracts, build and validation commands.
