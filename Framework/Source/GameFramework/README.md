@@ -114,19 +114,47 @@ copy keys/settings and return Pending refs without author hooks. Root,
 ReferenceByKey and SetScenePlacement configure the finite same-owner initial
 graph; reserved-root edits, duplicates and cycles reject. Ordinary gameplay
 operations remain forbidden in Compose. PlayObject AddComponent also returns
-Pending. Initial component Prepare/Start/update dispatch is T022 work, so these
-admitted user components remain Pending in this slice.
+Pending. Initial compositions now run component Prepare/Start parent-first,
+then the corresponding owner hook. Prepared remains Pending; owner Start can
+borrow its already-started defaults before publication. Positive-delta updates
+run owner first, then independently enabled components in creation order.
+Zero-delta boundaries apply requested update-flag changes without updates.
+Ordinary additions to an already prepared owner still await US2 dispatch.
 
 Owner and sibling facades support InspectComponent, typed FindComponent,
 FindComponentByKey and bounded FindComponents. Lists include @root and Ending
 records in creation order, with unchanged output on insufficient capacity.
 Borrow Use revalidates exact component/owner identity, invocation, thread and
-captured/current issuers. The initial Start Ready predicate has isolated private
-state tests; these do not establish executed component lifecycle. Unprepared
-members drain with their owner; no component hook is synthesized at destruction.
+captured/current issuers. Initial hook execution and same-owner Ready borrowing
+now have real dispatch tests, alongside the earlier isolated phase controls.
+Initial close stops owners then their components, completes Stop passes before
+Release, and releases components child-first/root last before the owner.
+Runtime mutation, complete failure containment/retry and scene operations remain
+later US2/US3/US4 work; RequestRemove explicitly returns Unsupported in this slice.
 
-T015 diagnostic test sources are catalogued; their cases use the explicit
-JETENGINE_COMPONENT_DIAGNOSTIC_CONTRACTS test-first guard until T021 supplies
-the emitter/query/bridge and real-emitter driver. Their Release/travel/loss results are
-not runtime acceptance. See the scoped
-[implementation evidence](../../../specs/014-playobject-components/evidence/admission-lookup.md).
+## Component diagnostics and authoring checkpoint (T021–T025)
+
+GetComponentDiagnostic copies same-owner identity/key/type, compact last failure
+stage/code, first ending cause and available shared-detail identity. Ending members
+can be inspected until reaped; no native instance pointer is returned. Only the
+existing two World first-failure/cleanup summaries retain detail, extended with
+World-owned component witnesses; member records remain at most 160 bytes.
+An absent authored codec key is an empty copied key. A later error that no longer
+has shared detail reports detailRetained=false and failureSerial=0.
+
+Component failures emit critical groups with at most 16 parts, UTF-8 payloads at
+most 48 bytes, and the unchanged 31/95-byte Core stage/message limits. Every part
+carries g=<registry-domain-hex>:<session-serial-hex>;p=<index>/<count>;.
+Concatenate payloads by index: the v=1 header records stage/code/reason and byte
+lengths k/t/l/m, followed by owner/component identities and key/type/stage/message.
+The session adapter owns the nonwrapping serial across World travel. Invalid UTF-8,
+capacity or serial exhaustion emits Component.Loss; missing/conflicting parts and
+sink retention/export loss invalidate observations. Returned/copied failures stay
+available independently; detailRetained never certifies external export retention.
+
+The ordinary-header checker compiles component-authoring.cpp and rejects
+invalid-component-inherited-metadata.cpp, invalid-component-native.cpp and
+invalid-component-unbound.cpp. They verify concrete metadata declarations, absence
+of native gameplay access and private binding authority. Both project samples use
+these public APIs without engine type switches. Scoped execution and remaining
+limits are recorded in [US1 evidence](../../../specs/014-playobject-components/evidence/us1.md).

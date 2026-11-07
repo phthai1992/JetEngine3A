@@ -5,6 +5,7 @@
 namespace JetEngine::GameFramework::Detail {
 class PlaySessionAdapter final : public EngineRuntime::IGameInstance {
     friend class PlayWorldState;
+    friend struct ComponentDiagnosticTestAccess;
     friend class ::JetEngine::GameFramework::PlayLevelManager;
 public:
     PlaySessionAdapter(PlayAccessArena&,AccessKey,Core::Owned<PlayGame>,const PlayLimits&,Core::Owned<IPlayLevelContentSession> content={},EngineRuntime::SourceBootOptions boot={},std::size_t contentMetadata=0);
@@ -69,6 +70,8 @@ private:
     std::optional<PlayLevelDesc> pendingLevel_;
     std::uint64_t levelOriginWorld_=0,levelOriginGeneration_=0;
     bool committed_=false;
+    // Session-owned: never reset by World Bind/Unbind/travel.
+    std::uint64_t nextComponentFailureSerial_=1;
     EngineRuntime::SourceBootOptions boot_{};std::size_t baseMetadata_=0;
     std::array<PlayLevelInstanceInfo,16> levelInfo_{};
     std::array<bool,16> setupEntered_{},levelReadyAttempted_{},levelCloseAttempted_{};

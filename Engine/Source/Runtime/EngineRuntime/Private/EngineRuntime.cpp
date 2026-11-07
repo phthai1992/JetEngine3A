@@ -722,15 +722,15 @@ public:
     // context as an engine-authored event -- a game cannot claim a phase it
     // did not run in -- but flagged game-authored so consumers never mistake
     // it for an engine lifecycle stage.
-    void RecordGameDiagnostic(const char* stage, const char* message) noexcept {
-        if(diagnosticObserver_)diagnosticObserver_->Record(stage,message);
+    void RecordGameDiagnostic(const char* stage, const char* message,bool critical=false) noexcept {
+        if(diagnosticObserver_){if(critical)diagnosticObserver_->RecordCritical(stage,message);else diagnosticObserver_->Record(stage,message);}
 
         diagnostics_.Record(stage != nullptr ? stage : "Game.Diagnostic",
                             Core::DiagnosticOutcome::Success, sessionGeneration_,
                             surfaceGeneration_, message,
                             currentPhase_ ? FramePhaseName(*currentPhase_) : "",
                             worldContext_.Generation(), /*gameAuthored=*/true,
-                            currentPhase_&&*currentPhase_==FramePhase::WorldTransition?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Automatic);
+                            critical||(currentPhase_&&*currentPhase_==FramePhase::WorldTransition)?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Automatic);
 
     }
 
@@ -743,6 +743,7 @@ public:
         void Record(const char* stage, const char* message) noexcept override {
             impl_.RecordGameDiagnostic(stage, message);
         }
+        void RecordCritical(const char* stage,const char* message) noexcept override { impl_.RecordGameDiagnostic(stage,message,true); }
 
     private:
         Impl& impl_;

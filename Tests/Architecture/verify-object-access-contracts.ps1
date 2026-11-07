@@ -109,7 +109,7 @@ foreach($selected in $platforms){
         # ClassInfo/Object and ObjectTable share one ObjectRuntime public root.
         # Check actual dependencies rather than falsely requiring that sibling
         # header to be undiscoverable through its owning module's public root.
-        if($fixture -eq 'gameplay-positive-authoring.cpp' -and
+        if($fixture -in $positiveGameplay -and
             $output -match '[\\/](ObjectTable|World|EngineRuntime|IGraphicsDevice|SceneRenderer)\.h'){
             throw "[ObjectContracts.GameplayIncludes] $selected ordinary authoring included a native integration header: $output"
         }
@@ -119,7 +119,7 @@ foreach($selected in $platforms){
             if($code -eq 0 -or $output -notmatch 'C2440|incompatible|cannot initialize' -or $output -match 'file not found|cannot open include'){
                 throw "[ObjectContracts.SourceSignature] $selected wrong application signature compiled or failed for the wrong reason: $output"
             }
-        }elseif($fixture -eq 'gameplay-forbidden-inherited-metadata.cpp'){
+        }elseif($fixture -in @('gameplay-forbidden-inherited-metadata.cpp','gameplay-invalid-component-inherited-metadata.cpp')){
             if($code -eq 0 -or $output -notmatch 'needs its own JET_OBJECT_BODY' -or $output -notmatch 'C2338|static assertion failed|static_assert failed'){
                 throw "[ObjectContracts.Metadata] $selected inherited metadata compiled or failed for the wrong reason: $output"
             }

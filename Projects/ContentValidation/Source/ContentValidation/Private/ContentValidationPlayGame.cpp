@@ -1,3 +1,4 @@
+#include "ContentValidationComponents.h"
 #include "ContentValidationPlayGame.h"
 #include "PlayInput.h"
 #include <cmath>
@@ -91,6 +92,7 @@ Core::RuntimeResult ContentValidationPlayManager::Step(PlayGame& game) {
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult ContentValidationPlayGame::OnConfigure(PlayTypeRegistry& types) {
+    auto registration=RegisterValidationComponents(types);if(!registration)return registration;
     auto result=types.Register<ContentValidationStill>();if(!result)return result;
     result=types.Register<ContentValidationInputMover>();if(!result)return result;
     return types.Register<ContentValidationTimeTarget>();

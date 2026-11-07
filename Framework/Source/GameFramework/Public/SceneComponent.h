@@ -13,6 +13,7 @@ public:
     Core::RuntimeResult OperationStatus(ComponentOperationToken,ComponentOperationStatus&)const;
     bool IsRoot()const noexcept{return root_;}
 private:
+    friend class Detail::PlayComponentDispatcher;
     friend class Detail::PlayComponentState;friend class Detail::PlayWorldState;
     Math::Transform local_=Math::Transform::identity();
     Math::Mat4 finalWorld_=Math::Mat4::identity();

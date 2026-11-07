@@ -70,8 +70,8 @@ WorldId survives and EntityId is still 12 bytes. ADR-0027 now authorizes the L6
 component feature from the explicit product requirement, superseding only
 ADR-0008's component deferral. Components and Level-v3 are accepted targets,
 with registration/admission/composition/lookup implemented as a limited slice in
-[GameFramework](../../Framework/Source/GameFramework/README.md); full component
-dispatch and Level-v3 remain pending. The general two-implemented-consumer gate for other
+[GameFramework](../../Framework/Source/GameFramework/README.md); initial component Prepare/Start and independent updates are implemented by T022;
+runtime mutation, full lifecycle failure containment and Level-v3 remain pending. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

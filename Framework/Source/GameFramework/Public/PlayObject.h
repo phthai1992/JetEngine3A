@@ -45,6 +45,8 @@ public:
         static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
         return ListComponentsErased(T::StaticClass(),out,capacity);
     }
+    // Copied same-owner inspection, including Ending; no instance borrow.
+    Core::RuntimeResult GetComponentDiagnostic(PlayComponentRef,ComponentDiagnosticStatus&)const;
     PlayComponentRef GetRootComponent()const noexcept;
 protected:
     PlayObject()=default;

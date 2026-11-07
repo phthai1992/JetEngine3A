@@ -8,15 +8,16 @@ description: "Dependency-ordered implementation tasks for extensible PlayObject 
 [data model](data-model.md), [contracts](contracts/component-api.md),
 [quickstart](quickstart.md).
 
-**Status**: T001–T020 complete within their stated scope. Full-scope ADR-0027
-acceptance is recorded on 2026-11-07; G0/baseline and G1 compile/layout evidence
-remain in [layout accounting](evidence/layout-accounting.md). T013–T020 provide
-registration, owner/root admission, composition and checked lookup, verified in
-[admission/lookup evidence](evidence/admission-lookup.md). T015 authors five
-diagnostic cases behind the explicit test-first guard pending T021 production
-APIs and its real-emitter driver; these cases are not counted as executed.
-Component lifecycle dispatch, diagnostic execution and device acceptance remain
-later story work; no full component runtime, US1 or feature closure is claimed.
+**Status**: T001–T025 complete within their stated scope. Full-scope ADR-0027
+acceptance is recorded on 2026-11-07; G0/baseline and G1 evidence remain in
+[layout accounting](evidence/layout-accounting.md). T013–T020 registration,
+admission/composition and lookup retain their [original evidence](evidence/admission-lookup.md).
+T021–T025 add copied/correlated diagnostics, initial component Prepare/Start and
+independent update flags, two project-owned reusable component types and ordinary
+header controls; see [US1 checkpoint evidence](evidence/us1.md). T015's five
+previously guarded diagnostic cases now execute through the real emitter/bridge.
+Runtime mutation/removal, complete failure containment, adapters, Level-v3 and
+production/device acceptance remain later story work; no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
@@ -79,11 +80,11 @@ claimed to exist yet.
 - [X] T018 [US1] Extend Framework/Source/GameFramework/Private/PlayAdmission.cpp for sequential owner-plus-root admission, no nested binder creation and no public owner until both bind; keep failed provisional native owners/charges until safe reap. Constraints: "root key is @root; its Entity is borrowed from owner and cannot be independently removed"; "owner-local keys remain reserved until certified native reaping". Depends on T017.
 - [X] T019 [US1] Implement OnCompose, builder Add/Root/ReferenceByKey and limited default admission in Framework/Source/GameFramework/Private/PlayComponentState.cpp, Public/ComponentBuilder.h and PlayObject.h; validate the finite graph before Prepare and reject implicit overrides or ordinary Pending-object borrowing. Depends on T018.
 - [X] T020 [US1] Implement Add/Inspect/FindByRef/FindByKey/FindComponents and borrow Use in Framework/Source/GameFramework/Private/PlayComponentState.cpp, PlayComponentBorrow.cpp and Public/PlayObject.h plus Public/PlayComponent.h scoped sibling facades; include counted root/Ending enumeration and exact compatible initial-Start exception. Constraints: "component phases are Pending, Prepared, Ready, Ending, Retiring; Prepared maps to public Pending"; "component identity is native ObjectId plus qualified owner ref; record hints are not authority"; "borrowed access expires with its callback and validates both captured issuer and current outer issuer". Depends on T019.
-- [ ] T021 [US1] Implement compact failure stage/code, shared detail and copied GetComponentDiagnostic plus correlated critical emission in Framework/Source/GameFramework/Private/PlayComponentDiagnostics.cpp, Public/PlayComponentTypes.h, Engine/Source/Runtime/EngineRuntime/Public/IGameInstance.h and Private/EngineRuntime.cpp; preserve failure/ending meanings and reject incomplete observation groups and retain the failure serial in Framework/Source/GameFramework/Private/PlaySessionAdapter.h. Constraints: "diagnostic stage/message caps remain 31/95 UTF-8 bytes; complete component errors use bounded correlated parts"; "diagnostic group key is registry domain plus session-monotonic failure serial; it never resets on World travel or wraps". Depends on T020, T015.
-- [ ] T022 [US1] Integrate minimum initial component Prepare/Start and independent update flags in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlayDispatcher.cpp; owner Start can coordinate with started components before publication, ordinary observers cannot. Depends on T021.
-- [ ] T023 [P] [US1] Add SandboxHealthComponent plus SandboxPlayer/SandboxDestructible default compositions in Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.h and SandboxComponents.cpp; maximum health is integer 1..10000, current defaults to maximum, damage clamps to 0..maximum, and no engine type switch recognizes it. Depends on T022.
-- [ ] T024 [P] [US1] Add ValidationLifetimeComponent plus ValidationMarker/ValidationProbe in Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.h and ContentValidationComponents.cpp; duration is finite 0<seconds<=60 and update is explicit; define expiry through RequestRemove for US2, while this reuse checkpoint does not require expiry before mutation support. Depends on T022.
-- [ ] T025 [US1] Register story sources/tests and ordinary-header controls through Scripts/Build/JetEngineModules.psd1 and Tests/Validation/JetEngineValidation.psd1; create Framework/Source/GameFramework/Tests/Contracts/component-authoring.cpp and Framework/Source/GameFramework/Tests/Contracts/invalid-component-inherited-metadata.cpp plus the documented native/unbound controls; run focused receipts under Saved/Validation/014/us1. Depends on T023, T024.
+- [X] T021 [US1] Implement compact failure stage/code, shared detail and copied GetComponentDiagnostic plus correlated critical emission in Framework/Source/GameFramework/Private/PlayComponentDiagnostics.cpp, Public/PlayComponentTypes.h, Engine/Source/Runtime/EngineRuntime/Public/IGameInstance.h and Private/EngineRuntime.cpp; preserve failure/ending meanings and reject incomplete observation groups and retain the failure serial in Framework/Source/GameFramework/Private/PlaySessionAdapter.h. Constraints: "diagnostic stage/message caps remain 31/95 UTF-8 bytes; complete component errors use bounded correlated parts"; "diagnostic group key is registry domain plus session-monotonic failure serial; it never resets on World travel or wraps". Depends on T020, T015.
+- [X] T022 [US1] Integrate minimum initial component Prepare/Start and independent update flags in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlayDispatcher.cpp; owner Start can coordinate with started components before publication, ordinary observers cannot. Depends on T021.
+- [X] T023 [P] [US1] Add SandboxHealthComponent plus SandboxPlayer/SandboxDestructible default compositions in Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.h and SandboxComponents.cpp; maximum health is integer 1..10000, current defaults to maximum, damage clamps to 0..maximum, and no engine type switch recognizes it. Depends on T022.
+- [X] T024 [P] [US1] Add ValidationLifetimeComponent plus ValidationMarker/ValidationProbe in Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.h and ContentValidationComponents.cpp; duration is finite 0<seconds<=60 and update is explicit; define expiry through RequestRemove for US2, while this reuse checkpoint does not require expiry before mutation support. Depends on T022.
+- [X] T025 [US1] Register story sources/tests and ordinary-header controls through Scripts/Build/JetEngineModules.psd1 and Tests/Validation/JetEngineValidation.psd1; create Framework/Source/GameFramework/Tests/Contracts/component-authoring.cpp and Framework/Source/GameFramework/Tests/Contracts/invalid-component-inherited-metadata.cpp plus the documented native/unbound controls; run focused receipts under Saved/Validation/014/us1. Depends on T023, T024.
 
 ## Phase 4: User Story 2 — Safe runtime mutation (P1)
 

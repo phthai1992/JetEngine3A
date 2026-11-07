@@ -50,11 +50,23 @@ It builds against the same generic engine sources as Sandbox and keeps project
 content/types outside Renderer, backend and generic Launcher implementation. Authority:
 [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
 
-## Accepted component consumer target (implementation pending)
+## Component consumer scope
 
 [ADR-0027](../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 assigns ValidationLifetimeComponent reused by ValidationMarker/ValidationProbe to
 this independent project. Explicit registration/codecs, callback-safe expiry/removal
 and opt-in production probes use generic public contracts. No engine type switch
 or copied dispatcher. Consumers/v3 fixtures/native/visual/resource observations
-remain future work; existing content and Windows/MuMu evidence keep their scope.
+remain later work beyond the initial sample below; existing content and
+Windows/MuMu evidence keep their scope.
+
+## Initial component sample (T024)
+
+ContentValidationComponents.h/.cpp now provide ValidationLifetimeComponent,
+ValidationMarker (5 seconds) and ValidationProbe (10 seconds), registered through
+public GameFramework APIs. Duration must be finite and in (0,60]. Both default
+compositions explicitly enable component updates independently of owner flags.
+Elapsed time saturates at duration; expiry requests RequestRemove. That seat
+explicitly returns Unsupported until US2, so this checkpoint tests reuse and
+progress before expiry and does not claim working timed removal. Existing
+production scenes are unchanged; codecs and opt-in probes remain later work.

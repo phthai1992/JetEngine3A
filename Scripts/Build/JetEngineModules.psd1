@@ -596,6 +596,8 @@
                     'Framework/Source/GameFramework/Private/PlayComponentState.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentBorrow.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponentDiagnostics.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp'
                     'Framework/Source/GameFramework/Private/PlayLevelManager.cpp'
                     'Framework/Source/GameFramework/Private/PlayApplication.cpp'
                     'Framework/Source/GameFramework/Private/PlayAdmission.cpp'
@@ -630,6 +632,7 @@
                     'Framework/Source/GameFramework/Tests/PlayComponentAdmissionTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentLookupTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentInitialTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Framework/Source/GameFramework/Tests/LevelRootProviderContractTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'
@@ -1034,6 +1037,7 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingApplication.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayGame.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -1179,10 +1183,12 @@
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxContentTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelStartupTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
@@ -1849,6 +1855,7 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingApplication.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true

@@ -71,6 +71,7 @@ bool TerminalInvocationReserve(std::uint64_t objects,std::uint64_t components,st
 // commands and creation/boundary counters belong to PlayWorldState, not this pool.
 class PlayComponentState final {
     friend class PlayWorldState;
+    friend class PlayComponentDispatcher;
 public:
     explicit PlayComponentState(const PlayLimits&);
     static void Account(MetadataLayout&,const PlayLimits&)noexcept;

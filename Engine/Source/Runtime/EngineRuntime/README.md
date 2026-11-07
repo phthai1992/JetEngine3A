@@ -45,3 +45,10 @@ compatible RecordCritical sink bridge will retain bounded correlated component
 failures without enlarging Core buffers. An opt-in component probe value passes
 through composition and rejects simultaneous resource/component probes. These
 additions/evidence remain Feature 014 work; unsafe cleanup still blocks progress.
+
+## Game diagnostic retention
+
+IGameDiagnosticSink::RecordCritical defaults to Record for old implementations.
+The runtime override classifies required component witness parts as Critical,
+including Release builds, and forwards the critical seat to an optional observer.
+Core text/ring capacities and ordinary Record sampling remain unchanged.

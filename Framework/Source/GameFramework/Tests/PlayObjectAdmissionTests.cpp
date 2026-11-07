@@ -123,7 +123,7 @@ JET_TEST("US5 scope capacity and saturated generations retire safely without reb
 }
 JET_TEST("US5 terminal epoch reserve completes startup cleanup when normal Start issuance exhausts"){
     using namespace GameFramework::Tests;
-    ScriptScenario s;PlayLimits limits;limits.maxObjects=2;limits.maxComponents=2;limits.maxLevels=0;limits.maxInvocationEpoch=22;GameFrameworkFixture fixture;
+    ScriptScenario s;PlayLimits limits;limits.maxObjects=2;limits.maxComponents=2;limits.maxLevels=0;limits.maxInvocationEpoch=25;GameFrameworkFixture fixture; // Includes two root Prepare and first root Start.
     auto result=OpenScript(fixture,s,limits);JET_CHECK(!result&&result.Code()==Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(s.counters[0].starts==1&&s.counters[0].stops==1&&s.counters[1].starts==0&&s.counters[1].stops==0);
     JET_CHECK(s.counters[0].releases==1&&s.counters[1].releases==1&&s.gameShutdowns==1&&!s.world.IsOpen());JET_CHECK(fixture.Close());

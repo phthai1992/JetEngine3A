@@ -1,5 +1,4 @@
-// T015 test-first contracts. Link/register with T021, after its private failure
-// emitter and public copied query exist. These are not passing runtime evidence.
+// T015 contracts activated through the real T021 emitter/query.
 #include "PlayComponentTestFixture.h"
 #include "../Private/PlaySessionAdapter.h"
 #include "RuntimeDiagnostic.h"
@@ -8,16 +7,13 @@
 #include <cstdio>
 #include <thread>
 #include <vector>
-// Explicit test-first gate: T021 removes this guard when the diagnostic seats
-// and real-emitter driver are linked. No gated case is counted as executed.
-#if defined(JETENGINE_COMPONENT_DIAGNOSTIC_CONTRACTS)
 using namespace JetEngine;using namespace GameFramework;using namespace GameFramework::Tests;using namespace GameFramework::Detail;
 namespace JetEngine::GameFramework::Detail {
-// T021 supplies these private test seats alongside the real emitter. The
-// driver must call production code, never synthesize emitted diagnostic parts.
+// Private driver calls production emission; it never synthesizes parts.
 struct ComponentDiagnosticTestAccess {
-    static void Fail(PlayWorldState&,PlayComponentRef,ComponentFailureStage,const Core::RuntimeResult&);
-    static void SetNextSerial(PlayWorldState&,std::uint64_t);
+    static void Fail(PlayWorldState& w,PlayComponentRef c,ComponentFailureStage s,const Core::RuntimeResult& r){w.RememberComponent(c,s,r);}
+    static ComponentKey FirstKey(const PlayWorldState& w){return w.componentFailure_.key;}
+    static void SetNextSerial(PlayWorldState& w,std::uint64_t n){w.adapter_->nextComponentFailureSerial_=n;}
 };
 }
 namespace {
@@ -60,8 +56,9 @@ JET_TEST("Component diagnostics copied query covers every category Ending reaped
         }
         A::Member(w,s.a).phase=ComponentPhase::Ending;JET_CHECK(s.receiver->GetComponentDiagnostic(s.a,out));
         const auto count=f.diagnostics.count;auto code=Core::RuntimeResultCode::Success;std::thread worker([&]{code=s.receiver->GetComponentDiagnostic(s.a,out).Code();});worker.join();JET_CHECK(code==Core::RuntimeResultCode::ThreadViolation&&f.diagnostics.count==count);
-        auto& record=A::Member(w,s.a);const auto id=record.id;record.id.generation++;JET_CHECK(s.receiver->GetComponentDiagnostic(s.a,out).Code()==Core::RuntimeResultCode::NotFound);record.id=id;
-    }JET_CHECK(f.Close());
+        auto& record=A::Member(w,s.a);const auto id=record.id;record.id.generation++;JET_CHECK(s.receiver->GetComponentDiagnostic(s.a,out).Code()==Core::RuntimeResultCode::NotFound);
+        const auto liveKey=record.key;record.key={};JET_CHECK(D::FirstKey(w).View()=="diagnostic");record.key=liveKey;record.id=id;
+    }auto closed=f.Close();JET_CHECK(!closed&&closed.Code()==Core::RuntimeResultCode::GameFailure&&s.destroyed==1);
 }
 JET_TEST("Component diagnostics UTF8 chunks are complete bounded correlated and every loss invalidates observation"){
     ComponentScenario s;ComposeDiagnostic(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
@@ -69,6 +66,8 @@ JET_TEST("Component diagnostics UTF8 chunks are complete bounded correlated and 
         std::string detail;for(unsigned i=0;i<40;++i)detail+="a\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80";
         D::Fail(w,s.a,ComponentFailureStage::Update,Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Utf8.Control",detail));
         bool loss=false;auto parts=ReadParts(f.diagnostics,loss);JET_CHECK(Complete(parts,loss));
+        std::string complete;for(const auto& p:parts)complete+=p.payload;
+        JET_CHECK(complete.size()>=detail.size()&&complete.substr(complete.size()-detail.size())==detail);
         for(unsigned i=0;i<f.diagnostics.count;++i){JET_CHECK(std::strlen(f.diagnostics.entries[i].stage.data())<=31&&std::strlen(f.diagnostics.entries[i].message.data())<=95);}
         auto missing=parts;missing.pop_back();JET_CHECK(!Complete(missing,false)&&!Complete(parts,true));
         auto conflict=parts;conflict.push_back(parts.front());conflict.back().payload+="x";JET_CHECK(!Complete(conflict,false));
@@ -76,14 +75,14 @@ JET_TEST("Component diagnostics UTF8 chunks are complete bounded correlated and 
         auto foreign=parts;foreign.back().domain++;JET_CHECK(!Complete(foreign,false));foreign=parts;foreign.back().serial++;JET_CHECK(!Complete(foreign,false));
         f.diagnostics.count=0;D::Fail(w,s.a,ComponentFailureStage::Access,Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Utf8.Invalid",std::string("\xc0\xaf",2)));
         bool invalidLost=false;auto invalid=ReadParts(f.diagnostics,invalidLost);JET_CHECK(!Complete(invalid,invalidLost));
+        f.diagnostics.count=0;D::Fail(w,s.a,ComponentFailureStage::Update,Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Detail.Capacity",std::string(1024,'x')));
+        bool capacityLost=false;auto oversized=ReadParts(f.diagnostics,capacityLost);JET_CHECK(capacityLost&&!Complete(oversized,capacityLost));
     }JET_CHECK(f.Close());
 }
 JET_TEST("Component diagnostic group serial survives World travel and cannot wrap across registry domains"){
     ComponentScenario s;ComposeDiagnostic(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));ComponentDiagnosticStatus first,next;
     auto inject=[&](ComponentDiagnosticStatus& out){auto& w=A::State(*s.receiver);Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);D::Fail(w,s.a,ComponentFailureStage::Update,Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Serial.Control","injected"));JET_CHECK(s.receiver->GetComponentDiagnostic(s.a,out));};
-    inject(first);JET_CHECK(f.Host().RequestOpenWorld({}));JET_CHECK(f.Host().Tick(0));inject(next);JET_CHECK(first.registryDomain==next.registryDomain&&next.failureSerial>first.failureSerial);
+    inject(first);JET_CHECK(f.Host().RequestOpenWorld({"ComponentDiagnosticTravel"}));JET_CHECK(f.Host().Tick(0));inject(next);JET_CHECK(first.registryDomain==next.registryDomain&&next.failureSerial>first.failureSerial);
     {auto& w=A::State(*s.receiver);Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);D::SetNextSerial(w,UINT64_MAX);D::Fail(w,s.a,ComponentFailureStage::Update,Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Serial.Exhausted","still observable"));ComponentDiagnosticStatus out;JET_CHECK(s.receiver->GetComponentDiagnostic(s.a,out)&&out.code==Core::RuntimeResultCode::GameFailure&&!out.detailRetained);bool loss=false;auto parts=ReadParts(f.diagnostics,loss);JET_CHECK(!Complete(parts,loss));}
     JET_CHECK(f.Close());JET_CHECK(f.Reset());inject(next);JET_CHECK(next.registryDomain!=first.registryDomain);JET_CHECK(f.Close());
 }
-
-#endif

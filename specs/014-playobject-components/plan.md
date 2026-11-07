@@ -6,15 +6,15 @@
 
 **Input**: specs/014-playobject-components/spec.md.
 
-**Status**: G0 complete (T001–T002). The repository owner explicitly accepted
-ADR-0027 for all listed scopes on 2026-11-07 and maintained target contracts are
-synchronized. T003 records the [scoped baseline](evidence/baseline.md).
-T004–T012/G1 now provide declarations, fixed storage, accounted shared work and
-issuer/terminal primitives, with [actual native layouts](evidence/layout-accounting.md).
-T013–T020 now add registration, owner/root admission, composition and checked
-lookup; see [scoped evidence](evidence/admission-lookup.md). T015 is test authoring
-pending T021 APIs/driver and is not diagnostic execution. Component dispatch and
-device acceptance remain later story work; no complete component runtime is claimed.
+**Status**: G0 and T001–T025 are complete within their stated scope. Actual
+ADR-0027 approval is recorded on 2026-11-07. Baseline/G1 receipts remain in
+[baseline](evidence/baseline.md) and [layout accounting](evidence/layout-accounting.md).
+Registration/admission/lookup retain their [original scoped record](evidence/admission-lookup.md).
+The [US1 checkpoint](evidence/us1.md) records diagnostics, initial Prepare/Start,
+independent updates, two project-owned component samples, Windows Debug/Release
+execution and Android compilation. Runtime mutation/removal, full failure/close
+integration, adapters, Level-v3 and production/device acceptance remain later work;
+no complete component runtime or feature closure is claimed.
 
 ## Summary
 

@@ -1,3 +1,4 @@
+#include "SandboxComponents.h"
 #include "SandboxPlayGame.h"
 #include "PlayInput.h"
 #include <cmath>
@@ -91,6 +92,7 @@ Core::RuntimeResult SandboxPlayManager::Step(PlayGame& game) {
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult SandboxPlayGame::OnConfigure(PlayTypeRegistry& types) {
+    auto registration=RegisterSandboxComponents(types);if(!registration)return registration;
     auto result=types.Register<SandboxStill>();if(!result)return result;
     result=types.Register<SandboxInputMover>();if(!result)return result;
     return types.Register<SandboxTimeTarget>();

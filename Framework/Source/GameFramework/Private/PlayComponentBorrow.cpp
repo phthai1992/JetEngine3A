@@ -33,6 +33,11 @@ PlayComponentListResult PlayObject::ListComponentsErased(const ObjectRuntime::Cl
     auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(owner_?owner_->OwnerComponentKey(*this):Detail::AccessKey{},Detail::Operation::Inspect,r);
     return w?w->ListComponents(GetRootComponent().Owner(),type,out,cap):PlayComponentListResult{r};
 }
+Core::RuntimeResult PlayObject::GetComponentDiagnostic(PlayComponentRef ref,ComponentDiagnosticStatus& out)const{
+    if(owner_&&!owner_->OnOwnerThread())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(owner_?owner_->OwnerComponentKey(*this):Detail::AccessKey{},Detail::Operation::Diagnostic,r);
+    return w?w->ComponentDiagnostic(GetRootComponent().Owner(),ref,out):r;
+}
 PlayComponentRef PlayObject::GetRootComponent()const noexcept{
     return owner_&&owner_->OnOwnerThread()?owner_->RootComponentFor(*this):PlayComponentRef{};
 }

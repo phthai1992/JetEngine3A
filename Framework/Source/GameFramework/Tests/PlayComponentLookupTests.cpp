@@ -7,6 +7,7 @@ void Pair(ComponentScenario& s){s.compose=+[](ComponentBuilder& b,ComponentScena
 }
 JET_TEST("Components lookup Pending typed keys creation order root Ending and unchanged insufficient output"){
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
+    A::Member(w,s.a).phase=ComponentPhase::Pending;A::Member(w,s.b).phase=ComponentPhase::Pending;
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(call.Result());auto& o=*s.receiver;
         auto a=o.FindComponent<TestComponent>(s.a);JET_CHECK(a&&a.state==PlayReferenceState::Pending&&!a.borrow);
         JET_CHECK(!o.FindComponent<SceneComponent>(s.a));JET_CHECK(o.FindComponentByKey<TestComponent>("first").component==s.a);
@@ -20,7 +21,7 @@ JET_TEST("Components lookup Pending typed keys creation order root Ending and un
     }JET_CHECK(f.Close());
 }
 JET_TEST("Components initial Start Ready exception requires exact owner or later same owner component and expires borrows"){
-    ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);A::Pending(w,s.owner);A::Ready(w,s.a);PlayComponentBorrow<TestComponent> saved;
+    ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);A::Pending(w,s.owner);A::Ready(w,s.a);A::Member(w,s.b).phase=ComponentPhase::Prepared;A::Member(w,s.b).flags&=static_cast<std::uint16_t>(~ComponentStarted);PlayComponentBorrow<TestComponent> saved;
     {Invocation call(A::Arena(w),A::Key(w),Stage::Start);CallbackIssuer issuer(A::Arena(w),s.owner.Object());auto a=s.receiver->FindComponent<TestComponent>(s.a);JET_CHECK(a&&a.borrow);JET_CHECK(a.borrow.Use([](TestComponent& c){JET_CHECK(c.value==17);return Core::RuntimeResult::Success();}));saved=std::move(a.borrow);}
     JET_CHECK(saved.Use([](TestComponent&){return Core::RuntimeResult::Success();}).Code()==Core::RuntimeResultCode::Cancelled);
     {Invocation call(A::Arena(w),A::Key(w),Stage::Start);CallbackIssuer issuer(A::Arena(w),A::Issuer(w,s.b));auto* peer=A::Member(w,s.b).object;

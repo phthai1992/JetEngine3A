@@ -1,11 +1,8 @@
-// T015 test-first. Register/link with the T021 default-compatible sink bridge.
+// Real T021 default-compatible sink bridge controls.
 #include "HeadlessHost.h"
 #include "IGameInstance.h"
 #include "TestFramework.h"
 #include <cstring>
-// Explicit test-first gate: T021 removes this guard when the diagnostic seats
-// and real-emitter driver are linked. No gated case is counted as executed.
-#if defined(JETENGINE_COMPONENT_DIAGNOSTIC_CONTRACTS)
 using namespace JetEngine;
 namespace {
 class OldSink final:public EngineRuntime::IGameDiagnosticSink {
@@ -14,6 +11,8 @@ public:unsigned calls=0;void Record(const char* stage,const char* message)noexce
 class CriticalGame final:public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& c)override{sink=c.diagnostics;return Core::RuntimeResult::Success();}
+    World::WorldDesc StartupWorld()const override{return {"CriticalBridge"};}
+    Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override{return Core::RuntimeResult::Success();}
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&)override{
         for(unsigned i=0;i<64;++i)sink->RecordCritical("Component.Part","bounded correlated witness");return Core::RuntimeResult::Success();
     }
@@ -30,5 +29,3 @@ JET_TEST("Component critical bridge retains every required part under Release sa
     JET_CHECK(count==64&&!host.Runtime().Diagnostics().Retention().Inconclusive());JET_CHECK(host.Shutdown());
     static_assert(sizeof(Core::DiagnosticText<32>)==32&&sizeof(Core::DiagnosticText<96>)==96,"Do not widen Core text for component errors.");
 }
-
-#endif

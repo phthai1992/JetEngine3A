@@ -11,6 +11,13 @@
 namespace JetEngine::GameFramework::Detail {
 class PlayDispatcher;
 class PlayAdmission;
+class PlayComponentDispatcher;
+// Only the two World witnesses retain component detail; never copied per member.
+struct ComponentFailureWitness final {
+    PlayComponentRef component{};std::uint64_t serial=0;ComponentFailureStage stage=ComponentFailureStage::None;
+    bool current=false,emitted=false;
+    ComponentKey key{}; // Owned first-detail key survives native reaping.
+};
 enum class RecordPhase : std::uint8_t { Pending, Prepared, Ready, Ending, Retiring };
 enum class Hook : std::uint8_t { Configure, Setup, Prepare, Start, Frame, Update, Closing, Stop, Release, Shutdown };
 struct FailureSummary final {
@@ -45,6 +52,8 @@ class PlayWorldState final {
     friend class PlayDispatcher;friend class PlaySessionAdapter;friend class PlayAdmission;
     friend class ::JetEngine::GameFramework::PlayLevelManager;
     friend struct PlayComponentTestAccess;
+    friend struct ComponentDiagnosticTestAccess;
+    friend class PlayComponentDispatcher;
 public:
     PlayWorldState(PlayAccessArena&,const PlayLimits&);
     static std::size_t ArrayBytes(const PlayLimits&)noexcept;
@@ -68,7 +77,10 @@ public:
     PlayComponentInspectResult FindComponent(PlayObjectRef,PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,PlayComponentBorrowAccess&);
     PlayComponentListResult ListComponents(PlayObjectRef,const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
     Core::RuntimeResult VisitComponent(PlayComponentRef,const ObjectRuntime::ClassInfo&,Core::RuntimeResult (*)(ObjectRuntime::Object&,void*),void*);
+    Core::RuntimeResult SetComponentUpdate(PlayComponent&,bool);
     Core::RuntimeResult Compose(Record&);
+    void RememberComponent(PlayComponentRef,ComponentFailureStage,const Core::RuntimeResult&);
+    Core::RuntimeResult ComponentDiagnostic(PlayObjectRef,PlayComponentRef,ComponentDiagnosticStatus&)const;
     Core::RuntimeResult InitialPlacement(PlayObjectRef,PlayComponentRef,const ScenePlacementDesc&);
     Core::RuntimeResult ReferenceByKey(PlayObjectRef,std::string_view,PlayComponentRef&)const;
     Core::RuntimeResult DetachComponents(Record&);
@@ -145,6 +157,7 @@ private:
     PlayViewpoint viewpoint_{};
     FailureSummary failure_{};
     FailureSummary cleanupFailure_{};
+    ComponentFailureWitness componentFailure_{},componentCleanupFailure_{};
     bool ready_=false,closing_=false,closingHookAttempted_=false;
     bool streaming_=false;
     std::array<AccessKey,16> levelKeys_{};

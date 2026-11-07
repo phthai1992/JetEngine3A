@@ -97,6 +97,8 @@ public:
     IGameDiagnosticSink& operator=(const IGameDiagnosticSink&) = delete;
 
     virtual void Record(const char* stage, const char* message) noexcept = 0;
+    // Required bounded witness groups bypass automatic Release sampling.
+    virtual void RecordCritical(const char* stage, const char* message) noexcept { Record(stage,message); }
 
 protected:
     IGameDiagnosticSink() = default;

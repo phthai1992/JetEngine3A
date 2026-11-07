@@ -127,14 +127,18 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
         while(current!=root){auto* n=LocateComponent(current);if(!n||!ObjectRuntime::ClassDescendsFrom(n->type,SceneComponent::StaticClass())||++depth>=links->count)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Compose.Graph");current=static_cast<SceneComponent&>(*n->object).parent_;}
     }return Core::RuntimeResult::Success();
 }
-// Admission/lookup do not enter component hooks yet (T022). This drain covers
-// those unprepared native members and refuses to certify an entered lifecycle.
+// Native detach follows managed Release. Unprepared members need no Release;
+// an entered lifecycle must never be certified without its Release attempt.
 Core::RuntimeResult PlayWorldState::DetachComponents(Record& owner){
     auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));
     for(auto i=links->first;i!=UINT32_MAX;i=components_.records_[i].nextOwner){auto& c=components_.records_[i];
         if(c.phase==ComponentPhase::Retiring)continue;
         if((c.flags&ComponentPrepareEntered)&&!(c.flags&ComponentReleaseAttempted))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Unreleased");
         c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=owner.reason;
+        if(!(c.flags&ComponentRoot)&&c.entity.IsValid()&&native_->IsAlive(c.entity)){
+            if(!native_->DestroyEntity(c.entity))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach.Entity");
+        }
+        c.entity={};
         if(c.object){c.object->nativeReleaseReady_=true;c.object->ending_=c.reason;}
         if(!objects_->Destroy(c.id))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach");
         c.phase=ComponentPhase::Retiring;c.object->world_=nullptr;c.object=nullptr;
@@ -156,6 +160,12 @@ Core::RuntimeResult PlayWorldState::CloseComponents(ObjectRuntime::ObjectCloseAc
         if(c.phase!=ComponentPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Close");
         if(objects_->Resolve(c.id)&&!access.DestroyImmediate(c.id))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Close");
     }ReapComponents();return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::SetComponentUpdate(PlayComponent& component,bool enabled){
+    auto key=ComponentKeyFor(component);auto code=arena_.CheckCode(key,Operation::Mutate);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    auto* c=components_.At(component.record_);if(!c||c->object!=&component||c->phase==ComponentPhase::Ending||c->phase==ComponentPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    if(!ReserveComponentCommand(component.record_))return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded);
+    if(enabled)c->flags|=ComponentDesiredUpdate;else c->flags&=static_cast<std::uint16_t>(~ComponentDesiredUpdate);return Core::RuntimeResult::Success();
 }
 bool PlayComponentState::KeyReserved(std::uint32_t owner,std::uint32_t generation,const ComponentKey& key)const noexcept{
     // Ending and Retiring deliberately retain their reservation. Only certified

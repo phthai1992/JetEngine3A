@@ -2,8 +2,8 @@
     SchemaVersion = 1
     # Compiled separately by the ordinary-header checker; never shipping sources.
     GameFrameworkCompileContracts = @{
-        Positive=@('level-manager-authoring.cpp')
-        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp')
+        Positive=@('level-manager-authoring.cpp','component-authoring.cpp')
+        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp','invalid-component-inherited-metadata.cpp','invalid-component-native.cpp','invalid-component-unbound.cpp')
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(

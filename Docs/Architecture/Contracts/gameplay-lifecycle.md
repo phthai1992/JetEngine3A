@@ -51,16 +51,19 @@ and [error conventions](errors-and-numerics.md).
 Feature 014 T013–T020 adds shared-family registration, counted sequential
 owner/root admission, OnCompose with a restricted builder, initial graph
 validation and checked owner/sibling lookup. Adds construct synchronously and
-return Pending without dispatching component hooks. Component Prepare/Start and
-updates remain T022 work. Unprepared native members drain with their owner and
+return Pending without dispatching component hooks. Initial component Prepare/Start and independently enabled updates are now
+implemented by T022. Unprepared native members drain with their owner and
 retain charges until certified reaping. Native object census now includes roots;
 owner population and technical Entity counts keep their existing meanings.
 
-The Start-only Ready predicate has isolated private-state tests with a Pending
-owner; it does not publish a Level or prove component lifecycle execution. The
+The Start-only Ready predicate has both isolated private-state controls and
+executed initial-hook tests; it does not publish a Level early. The
 full target below and the
 [scoped evidence](../../../specs/014-playobject-components/evidence/admission-lookup.md)
-distinguish implementation from later dispatch/diagnostic/removal acceptance.
+distinguish the earlier slice from [US1 execution](../../../specs/014-playobject-components/evidence/us1.md).
+Compact component failures now emit bounded correlated critical parts with a
+session-owned serial; copied diagnostic inspection includes Ending members.
+Runtime mutation, complete lifecycle failure containment and removal remain later work.
 
 ## Accepted complete component target (ADR-0027; integration pending)
 

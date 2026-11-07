@@ -39,7 +39,9 @@ Accepted ADR-0027 adds future L6 components to GameFramework and Level-v3 semant
 to SceneFramework/WorldLevelTool, using the existing edges above. World retains
 technical storage/extraction, ObjectRuntime identity and EngineRuntime sequencing;
 Renderer receives no component graph. These are accepted targets pending Feature
-014 implementation/layout evidence, not new modules or implemented catalog sources.
+014 story-specific implementation/evidence, with no new module edge. GameFramework
+now implements initial component dispatch/diagnostics; runtime mutation, adapters
+and Level-v3 remain later work.
 
 ## Exact foundation surface
 

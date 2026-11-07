@@ -1,4 +1,5 @@
 #include "PlayDispatcher.h"
+#include "PlayComponentDispatcher.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -44,6 +45,7 @@ void PlayDispatcher::End(PlayWorldState& world,Record& record,PlayEndReason reas
     if(record.phase==RecordPhase::Retiring)return;
     if(record.reason==PlayEndReason::None){record.reason=reason;if(record.object)record.object->ending_=reason;}
     record.phase=RecordPhase::Ending;
+    PlayComponentDispatcher::End(world,record,record.reason);
     if(record.pendingPreparation){record.pendingPreparation=false;--world.pendingCount_;}
 }
 void PlayDispatcher::Census(const PlayWorldState& world,const char* event)noexcept{
@@ -107,6 +109,7 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial,W
             if(result)result=world.ApplyVisual(record,record.visual,record.visible);
         }catch(...){result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Prepare.Entity");}
         if(result)result=world.Compose(record);
+        if(result)result=PlayComponentDispatcher::Prepare(world,record);
         if(result)result=Invoke(world,record,Hook::Prepare);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::PrepareFailed);Remember(world,result,Hook::Prepare,&record);
@@ -121,7 +124,8 @@ Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial,Wor
         auto& record=world.records_[world.order_[i]];
         if(only.IsValid()&&record.level!=only)continue;
         if(record.phase!=RecordPhase::Prepared||record.sequence>world.cohort_||record.due>world.boundary_||record.startAttempted)continue;
-        auto result=Invoke(world,record,Hook::Start);
+        auto result=PlayComponentDispatcher::Start(world,record);
+        if(result)result=Invoke(world,record,Hook::Start);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::StartFailed);Remember(world,result,Hook::Start,&record);
             if(initial)return result;
@@ -140,8 +144,9 @@ Core::RuntimeResult PlayDispatcher::BeginFrame(PlayWorldState& world){
     for(std::uint32_t i=0;i<count;++i){
         if(world.commands_[i].kind==WorkKind::Component){
             auto* record=world.components_.At(world.commands_[i].record);
-            if(record)record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
-            continue; // component apply/dispatch is introduced by US1/US2
+            if(record){record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
+                if(record->flags&ComponentDesiredUpdate)record->flags|=ComponentUpdate;else record->flags&=static_cast<std::uint16_t>(~ComponentUpdate);}
+            continue; // Ordinary component preparation/topology is US2 work.
         }
         auto& record=world.records_[world.commands_[i].record];record.commandQueued=false;
         if(record.occupied&&record.phase!=RecordPhase::Ending&&record.phase!=RecordPhase::Retiring)record.update=record.desiredUpdate;
@@ -153,11 +158,12 @@ Core::RuntimeResult PlayDispatcher::Update(PlayWorldState& world,float delta){
     const auto count=world.orderCount_;
     for(std::uint32_t i=0;i<count;++i){
         auto& record=world.records_[world.order_[i]];
-        if(record.phase!=RecordPhase::Ready||!record.update||record.sequence>world.cohort_||(world.streaming_&&!world.native_->IsLevelPublished(record.level)))continue;
-        auto result=Invoke(world,record,Hook::Update,delta);
+        if(record.phase!=RecordPhase::Ready||record.sequence>world.cohort_||(world.streaming_&&!world.native_->IsLevelPublished(record.level)))continue;
+        auto result=record.update?Invoke(world,record,Hook::Update,delta):Core::RuntimeResult::Success();
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::UpdateFailed);Remember(world,result,Hook::Update,&record);
         }
+        result=PlayComponentDispatcher::Update(world,record,delta);if(!result)return result;
     }
     return Core::RuntimeResult::Success();
 }
@@ -199,9 +205,12 @@ Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId o
             auto& record=world.records_[world.order_[i-1]];
             if(grouped&&record.level.index!=ending[group])continue;
             if(only.IsValid()&&record.level!=only)continue;
-            if(record.phase!=RecordPhase::Ending||!record.started||record.stopAttempted)continue;
-            auto result=Invoke(world,record,Hook::Stop);Remember(world,result,Hook::Stop,&record);
-            if(!record.stopAttempted)return result;pending=true;
+            if(record.phase!=RecordPhase::Ending)continue;
+            if(record.started&&!record.stopAttempted){
+                auto result=Invoke(world,record,Hook::Stop);Remember(world,result,Hook::Stop,&record);
+                if(!record.stopAttempted)return result;pending=true;
+            }
+            auto components=PlayComponentDispatcher::Stop(world,record);if(!components)return components;
         }
         }
         if(!pending)break;
@@ -211,6 +220,7 @@ Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId o
         auto& record=world.records_[world.order_[i-1]];if(record.phase!=RecordPhase::Ending)continue;
         if(grouped&&record.level.index!=ending[group])continue;
         if(only.IsValid()&&record.level!=only)continue;
+        auto components=PlayComponentDispatcher::Release(world,record);if(!components)return components;
         if(record.prepareEntered&&!record.releaseAttempted){
             auto result=Invoke(world,record,Hook::Release);Remember(world,result,Hook::Release,&record);
             if(!record.releaseAttempted)return result;

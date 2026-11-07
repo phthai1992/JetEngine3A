@@ -28,8 +28,11 @@ struct ComponentScenario {
     PlayObjectRef owner{},other{};PlayComponentRef a{},b{},root{};
     PlayObject* receiver=nullptr;PlayWorld world;
     unsigned constructors=0,destroyed=0,composes=0;
+    Core::RuntimeResult (*configure)(PlayTypeRegistry&)=nullptr;
     Core::RuntimeResult (*compose)(ComponentBuilder&,ComponentScenario&)=nullptr;
     Core::RuntimeResult (*prepare)(PlayObject&,ComponentScenario&)=nullptr;
+    Core::RuntimeResult (*start)(PlayObject&,ComponentScenario&)=nullptr;
+    Core::RuntimeResult (*componentHook)(PlayComponent&,ComponentScenario&,unsigned,float)=nullptr;
 };
 class TestComponent : public PlayComponent {
     JET_OBJECT_BODY(TestComponent,PlayComponent)
@@ -37,6 +40,13 @@ public:
     explicit TestComponent(ComponentScenario& s):s_(s){++s.constructors;}
     ~TestComponent()override{++s_.destroyed;}
     int value=17;
+protected:
+    Core::RuntimeResult OnPrepare()override{return Call(0);}
+    Core::RuntimeResult OnStart()override{return Call(1);}
+    Core::RuntimeResult OnUpdate(float d)override{return Call(2,d);}
+    Core::RuntimeResult OnStop(PlayEndReason)override{return Call(3);}
+    Core::RuntimeResult OnRelease()override{return Call(4);}
+    Core::RuntimeResult Call(unsigned h,float d=0){return s_.componentHook?s_.componentHook(*this,s_,h,d):Core::RuntimeResult::Success();}
 private:ComponentScenario& s_;
 };
 class OtherTestComponent final:public PlayComponent {JET_OBJECT_BODY(OtherTestComponent,PlayComponent)};
@@ -46,6 +56,7 @@ public:explicit ComponentOwner(ComponentScenario& s):s_(s){s.receiver=this;}
 protected:
     Core::RuntimeResult OnCompose(ComponentBuilder& b)override{++s_.composes;return s_.compose?s_.compose(b,s_):Core::RuntimeResult::Success();}
     Core::RuntimeResult OnPrepare()override{return s_.prepare?s_.prepare(*this,s_):Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnStart()override{return s_.start?s_.start(*this,s_):Core::RuntimeResult::Success();}
 private:ComponentScenario& s_;
 };
 inline JET_OBJECT_IMPL_NO_FACTORY(TestComponent,PlayComponent)
@@ -56,7 +67,7 @@ class ComponentGame final:public PlayGame {
 public:explicit ComponentGame(ComponentScenario& s):s_(s){}
 protected:
     Core::RuntimeResult OnConfigure(PlayTypeRegistry& t)override{
-        auto r=t.Register<ComponentOwner>();if(r)r=t.RegisterComponent<TestComponent>();if(r)r=t.RegisterComponent<SceneComponent>();return r;
+        auto r=t.Register<ComponentOwner>();if(r)r=t.RegisterComponent<TestComponent>();if(r)r=t.RegisterComponent<SceneComponent>();if(r&&s_.configure)r=s_.configure(t);return r;
     }
     Core::RuntimeResult OnLevelSetup(PlayWorld w)override{
         s_.world=w;auto made=w.Create<ComponentOwner>({},s_);if(made)s_.owner=made.object;return made.result;

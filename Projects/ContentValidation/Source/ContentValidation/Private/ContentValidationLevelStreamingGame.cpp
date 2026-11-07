@@ -1,3 +1,4 @@
+#include "ContentValidationComponents.h"
 #include "PlayLevelManager.h"
 #include "PlayGame.h"
 #include "WorldTypeRegistry.h"
@@ -44,7 +45,7 @@ JET_OBJECT_IMPL_NO_FACTORY(StreamingPlayer,GameFramework::PlayObject)
 class SavedGame final:public GameFramework::PlayGame {
 public:explicit SavedGame(bool probe=false):probe_(probe){player_.resourceProbe=probe;}
 private:
-    Core::RuntimeResult OnConfigure(GameFramework::PlayTypeRegistry& types)override{auto r=types.Register<StreamingPlayer>();return r&&probe_?types.Register<StreamProbeMember>():r;}
+    Core::RuntimeResult OnConfigure(GameFramework::PlayTypeRegistry& types)override{auto registration=RegisterValidationComponents(types);if(!registration)return registration;auto r=types.Register<StreamingPlayer>();return r&&probe_?types.Register<StreamProbeMember>():r;}
     Core::RuntimeResult OnLevelInstanceSetup(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo& info)override{
         if(!level.IsOpen()||!info.instance.IsValid())return SceneFramework::DocumentError("ContentValidation Level scope");
         if(probe_){auto r=level.AvailableVisuals(choices_);if(!r)return r;if(choices_.meshCount!=9||choices_.materialCount!=9)return SceneFramework::DocumentError("Probe requires packaged 9 by 9 resources");}
