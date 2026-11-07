@@ -46,7 +46,9 @@ AccessKey PlayWorldState::OwnerComponentKey(const PlayObject& o)const noexcept{
 AccessKey PlayWorldState::ComponentKeyFor(const PlayComponent& c)const noexcept{
     if(!arena_.OnOwnerThread())return {};auto* r=components_.At(c.record_);
     if(!r||!(r->flags&ComponentOccupied)||r->object!=&c||r->id!=c.Id()||r->owner>=limits_.maxObjects)return {};
-    auto key=ObjectKey(*records_[r->owner].object);key.epoch=arena_.CurrentEpoch(key);
+    const auto& owner=records_[r->owner];
+    if(!owner.occupied||!owner.object||owner.id.generation!=r->ownerGeneration||Reference(owner)!=c.owner_)return {};
+    auto key=ObjectKey(*owner.object);key.epoch=arena_.CurrentEpoch(key);
     // The receiver and current outer issuer are separate validation inputs.
     // A nested B facade must retain B even when the outer callback belongs to A.
     key.issuer.kind=IssuerKind::Component;key.issuer.owner=c.owner_.Object();key.issuer.component=c.Id();key.issuer.ownerHint=r->owner;key.issuer.componentHint=c.record_;

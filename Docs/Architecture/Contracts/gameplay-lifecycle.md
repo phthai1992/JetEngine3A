@@ -63,7 +63,14 @@ full target below and the
 distinguish the earlier slice from [US1 execution](../../../specs/014-playobject-components/evidence/us1.md).
 Compact component failures now emit bounded correlated critical parts with a
 session-owned serial; copied diagnostic inspection includes Ending members.
-Runtime mutation, complete lifecycle failure containment and removal remain later work.
+Ordinary runtime additions now advance through frozen managed OnTick cohorts
+before game OnFrame, including zero-delta ticks. Reference/GetOwnerRef/GetKey
+copy immutable identity/settings; FindOwner remains Ready-only. Component World,
+Level, input and manager facades retain their receiver identity and callback
+epoch. Nested borrow visitors intersect every active captured issuer with the
+outer callback, including owner/game getters. Removal/reaping and complete
+lifecycle failure containment remain later work; see the
+[T026–T031 checkpoint](../../../specs/014-playobject-components/evidence/runtime-add-access.md).
 
 ## Accepted complete component target (ADR-0027; integration pending)
 

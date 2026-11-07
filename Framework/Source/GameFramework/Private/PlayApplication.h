@@ -28,9 +28,11 @@ struct ScopeSlot final {
     std::uint32_t visitorDepth=0;
 };
 struct CallbackOrigin final {AccessKey key{};IssuerIdentity issuer{};};
+class BorrowedIssuer;
 // One application-owned allocation; values borrow it, never retain providers.
 class PlayAccessArena final {
     friend class PlaySessionAdapter;
+    friend class BorrowedIssuer;
 public:
     explicit PlayAccessArena(const PlayLimits& limits):owner_(std::this_thread::get_id()),limits_(limits){}
     bool OnOwnerThread()const noexcept{return owner_==std::this_thread::get_id();}
@@ -57,11 +59,25 @@ private:
     const PlayLimits limits_;
     mutable std::array<ScopeSlot,64> slots_{};
     CallbackOrigin origin_{};
+    const BorrowedIssuer* borrowed_=nullptr; // call-stack nodes; no retained provider or allocation
     // Root-owned diagnostic borrows survive storage-wise, never as authority.
     PlayLevelManager resetManager_{};PlayContentRequestId resetRequest_{};
     std::uint64_t resetSession_=0;
 };
 static_assert(sizeof(PlayAccessArena)<=64*1024,"Application validation storage is bounded.");
+
+// A saved borrow can name B while the outer callback belongs to A. Keep every
+// active captured issuer in the intersection through nested owner/game getters.
+class BorrowedIssuer final {
+    friend class PlayAccessArena;
+public:
+    BorrowedIssuer(PlayAccessArena& arena,const AccessKey& key):arena_(arena),key_(key),previous_(arena.borrowed_){arena.borrowed_=this;}
+    ~BorrowedIssuer(){arena_.borrowed_=previous_;}
+    BorrowedIssuer(const BorrowedIssuer&)=delete;
+    BorrowedIssuer& operator=(const BorrowedIssuer&)=delete;
+private:
+    PlayAccessArena& arena_;AccessKey key_;const BorrowedIssuer* previous_;
+};
 
 class Invocation final {
 public:

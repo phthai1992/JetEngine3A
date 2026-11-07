@@ -42,7 +42,7 @@ Detail::PlaySessionAdapter* PlayLevelManager::Resolve(Core::RuntimeResult& resul
     Detail::ScopeSlot* scope=nullptr;auto code=key_.arena->CheckManagerEpoch(key_,&scope);if(code!=Code::Success){result=Fail(code);return nullptr;}
     auto* adapter=scope->session;if(!adapter){result=Fail(Code::Cancelled);return nullptr;}auto& world=adapter->world_;
     auto live=[&](ObjectRuntime::ObjectId id){if(!id.IsValid())return true;if(!world.native_||world.key_.world!=key_.world||world.key_.worldGeneration!=key_.worldGeneration)return false;
-        for(std::uint32_t i=0;i<world.limits_.maxObjects;++i){const auto& record=world.records_[i];if(record.occupied&&record.id==id)return record.object&&record.phase!=Detail::RecordPhase::Ending&&record.phase!=Detail::RecordPhase::Retiring&&world.native_->IsLevelOpen(record.level);}return false;};
+        Detail::IssuerIdentity owner;owner.kind=Detail::IssuerKind::Owner;owner.owner=id;return world.ValidateIssuer(owner);};
     if(!live(issuer_)||!live(getter_)||(ceiling_.IsValid()&&(!world.native_||!world.native_->IsLevelOpen(world.NativeLevel(ceiling_))))){result=Fail(Code::Cancelled);return nullptr;}
     if(denied_){result=Fail(Code::InvalidTransition);return nullptr;}
     code=key_.arena->CheckCode(key_,Detail::Operation::RequestLevel);if(code!=Code::Success){result=Fail(code);return nullptr;}
@@ -81,12 +81,12 @@ Core::RuntimeResult PlayLevelManager::StartupStatus(PlayStartupStatus& out)const
 Core::RuntimeResult PlayLevelManager::ContentStatistics(PlayContentStatistics& out)const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r);return adapter?adapter->ContentStatistics(out):r;}
 Core::RuntimeResult PlayLevelManager::GetLevel(Asset::AssetId asset,PlayLevel& out)const{
     auto result=Core::RuntimeResult::Success();auto* adapter=Resolve(result,true);if(!adapter)return result;if(!AllowsTarget(*adapter,asset))return Fail(Code::InvalidTransition);result=ValidateAsset(*adapter,asset);if(!result)return result;std::uint32_t slot=0;result=FindSlot(*adapter,asset,slot);if(!result)return result;
-    auto& world=adapter->world_;auto id=world.NativeLevel(adapter->levelInfo_[slot].instance);if(!id.IsValid()||!world.native_->IsLevelOpen(id))return Fail(Code::NotFound);out=world.LevelView(id);return Core::RuntimeResult::Success();
+    auto& world=adapter->world_;auto id=world.NativeLevel(adapter->levelInfo_[slot].instance);if(!id.IsValid()||!world.native_->IsLevelOpen(id))return Fail(Code::NotFound);out=world.LevelView(id,key_);return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayLevelManager::GetPersistentLevel(PlayLevel& out)const{
     auto result=Core::RuntimeResult::Success();auto* adapter=Resolve(result,true);if(!adapter)return result;auto& world=adapter->world_;auto id=world.native_->PersistentLevel();PlayLevelRef ref{world.key_.world,world.key_.worldGeneration,id.index,id.generation};
     for(const auto ceiling:{ceiling_,CurrentCeiling(*adapter)})if(ceiling.IsValid()&&!SameLevel(ceiling,ref))return Fail(Code::InvalidTransition);
-    if(!id.IsValid()||!world.native_->IsLevelOpen(id))return Fail(Code::NotFound);out=world.LevelView(id);return Core::RuntimeResult::Success();
+    if(!id.IsValid()||!world.native_->IsLevelOpen(id))return Fail(Code::NotFound);out=world.LevelView(id,key_);return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayLevelManager::SetLevelVisible(Asset::AssetId asset,bool visible)const{PlayLevel level;auto r=GetLevel(asset,level);return r?level.SetVisible(visible):r;}
 Core::RuntimeResult PlayLevelManager::TrimContentCache()const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r,true,true);return adapter?adapter->world_.engine_->TrimContentCache():r;}

@@ -11,7 +11,8 @@ Detail::PlayWorldState* ResolveComponent(const Detail::AccessKey& key,Detail::Op
 }
 Core::RuntimeResult Detail::PlayComponentBorrowAccess::UseErased(Visitor visitor,void* data)const{
     if(!visitor||!requested_||!component_.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Component.Borrow");
-    auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(key_,Operation::Borrow,r);return w?w->VisitComponent(component_,*requested_,visitor,data):r;
+    auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(key_,Operation::Borrow,r);if(!w)return r;
+    BorrowedIssuer issuer(*key_.arena,key_);return w->VisitComponent(component_,*requested_,visitor,data);
 }
 PlayComponentCreateResult PlayObject::AddComponentErased(const ObjectRuntime::ClassInfo& type,std::size_t bytes,const ComponentSpawnDesc& d,ComponentFactory f,void* p){
     if(owner_&&!owner_->OnOwnerThread())return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation)};

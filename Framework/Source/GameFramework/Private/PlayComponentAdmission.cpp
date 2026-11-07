@@ -39,7 +39,8 @@ PlayComponentCreateResult PlayWorldState::CreateComponent(PlayObjectRef owner,co
     c.sequence=nextSequence_++;c.due=deferred?boundary_+delay:actor->due;
     nativeBytes_+=bytes;
     const auto commandsBefore=commandCount_;
-    if(deferred){c.flags|=ComponentPendingPreparation;(void)ReserveComponentCommand(ci);}
+    if(deferred){c.flags|=ComponentPendingPreparation;
+        if(!ReserveComponentCommand(ci)){nativeBytes_-=bytes;c={};return fail(C::CapacityExceeded);}}
     ObjectRuntime::ObjectId id;Binding b{this,ci};Core::RuntimeResult result=Core::RuntimeResult::Success();
     {StageOverride construction(arena_,key_,Stage::NativeConstruction);result=objects_->CreateInitialized(factory,data,&BindNativeComponent,&b,id);}
     if(!result){commandCount_=commandsBefore;nativeBytes_-=bytes;c={};return {result};}

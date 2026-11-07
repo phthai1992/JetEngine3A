@@ -6,6 +6,7 @@ namespace JetEngine::GameFramework {
 // Copies allocate/pin nothing. Use after application-root destruction is unsupported.
 class PlayLevelManager final {
     friend class Detail::PlaySessionAdapter;
+    friend class Detail::PlayWorldState;
 public:
     PlayLevelManager()=default;
     PlayContentResult OpenLevel(Asset::AssetId)const;

@@ -144,9 +144,15 @@ Core::RuntimeResult PlayDispatcher::BeginFrame(PlayWorldState& world){
     for(std::uint32_t i=0;i<count;++i){
         if(world.commands_[i].kind==WorkKind::Component){
             auto* record=world.components_.At(world.commands_[i].record);
-            if(record){record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
+            if(record&&(record->flags&ComponentOccupied)){
+                const auto& owner=world.records_[record->owner];
+                if((record->flags&ComponentPendingPreparation)&&record->phase==ComponentPhase::Pending&&
+                    (record->due>world.boundary_||(world.streaming_&&!world.native_->IsLevelPublished(owner.level)))){
+                    world.commands_[world.commandCount_++]=world.commands_[i];continue;
+                }
+                record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
                 if(record->flags&ComponentDesiredUpdate)record->flags|=ComponentUpdate;else record->flags&=static_cast<std::uint16_t>(~ComponentUpdate);}
-            continue; // Ordinary component preparation/topology is US2 work.
+            continue;
         }
         auto& record=world.records_[world.commands_[i].record];record.commandQueued=false;
         if(record.occupied&&record.phase!=RecordPhase::Ending&&record.phase!=RecordPhase::Retiring)record.update=record.desiredUpdate;

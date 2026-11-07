@@ -77,7 +77,11 @@ PlayContentResult PlayWorld::PreloadLevel(std::string_view key)const{auto r=Core
 PlayContentResult PlayWorld::UnloadLevel(std::string_view key)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::RequestLevel,r);return w?w->RequestContent(key,EngineRuntime::LevelTarget::Unloaded):PlayContentResult{r};}
 Core::RuntimeResult PlayWorld::LevelStatus(std::string_view key,PlayLevelStatus& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->ContentStatus(key,out):r;}
 Core::RuntimeResult PlayWorld::RequestStatus(PlayContentRequestId id,PlayLevelStatus& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->ContentStatus(id,out):r;}
-Core::RuntimeResult PlayWorld::GetLevel(std::string_view key,PlayLevel& out)const{auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);return w?w->DeclaredLevel(key,out):r;}
+Core::RuntimeResult PlayWorld::GetLevel(std::string_view key,PlayLevel& out)const{
+    auto r=Core::RuntimeResult::Success();auto* w=Resolve(key_,Detail::Operation::Inspect,r);if(!w)return r;
+    r=w->DeclaredLevel(key,out);
+    if(r&&key_.issuer.kind==Detail::IssuerKind::Component){out.key_.issuer=key_.issuer;out.key_.epoch=key_.epoch;}return r;
+}
 PlayCreateResult PlayWorld::CreateErased(const ObjectRuntime::ClassInfo& info,std::size_t size,const PlaySpawnDesc& desc,Factory factory,void* state) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Create,result);
     return world?world->Create(info,size,desc,factory,state):PlayCreateResult{result};
@@ -92,7 +96,9 @@ PlayInspectResult PlayWorld::Inspect(PlayObjectRef ref) const {
 }
 PlayInspectResult PlayWorld::FindErased(PlayObjectRef ref,const ObjectRuntime::ClassInfo& requested,Detail::PlayBorrowAccess& access) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Find,result);
-    return world?world->Find(ref,requested,access):PlayInspectResult{result};
+    if(!world)return {result};
+    auto found=world->Find(ref,requested,access);
+    if(found&&found.state==PlayReferenceState::Ready){access.key_=key_.arena->Capture(key_);access.key_.epoch=key_.arena->CurrentEpoch(key_);}return found;
 }
 PlayRequestResult PlayWorld::RequestDestroy(PlayObjectRef ref) const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Destroy,result);
@@ -124,7 +130,7 @@ Core::RuntimeResult Detail::PlayBorrowAccess::UseErased(Visitor visitor,void* st
     ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Operation::Borrow,&slot);
     if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code,"Play.Borrow");
     if(!slot->provider)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Borrow");
-    return slot->provider->Visit(object_,*requested_,visitor,state);
+    BorrowedIssuer issuer(*key_.arena,key_);return slot->provider->Visit(object_,*requested_,visitor,state);
 }
 Core::RuntimeResult PlayTypeRegistry::RegisterErased(const ObjectRuntime::ClassInfo& info) {
     if(!key_.arena)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
@@ -155,7 +161,7 @@ PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object)const noexc
 }
 
 PlayLevel Detail::PlayWorldState::RootLevel(const AccessKey& key)const noexcept{
-    PlayLevel out;if(!arena_.OnOwnerThread()||!native_)return out;auto id=native_->PersistentLevel();out.key_=arena_.Capture(streaming_?levelKeys_[id.index]:key);out.ref_={key.world,key.worldGeneration,id.index,id.generation};return out;
+    if(!arena_.OnOwnerThread()||!native_)return {};return LevelView(native_->PersistentLevel(),key);
 }
 PlayLevel Detail::PlayWorldState::ActorLevel(const PlayObject& object)const noexcept{
     auto world=ActorView(object);if(!world.key_.arena)return {};const auto& record=records_[object.record_];return LevelView(record.level);
@@ -190,8 +196,10 @@ World::LevelId Detail::PlayWorldState::NativeLevel(PlayLevelRef ref)const noexce
 Core::RuntimeResult Detail::PlayWorldState::AddLevelScope(World::LevelId id){
     AccessKey key;auto result=arena_.AcquireLevel(key_,id.index,id.generation,key);if(result)levelKeys_[id.index]=key;return result;
 }
-PlayLevel Detail::PlayWorldState::LevelView(World::LevelId id)const noexcept{
+PlayLevel Detail::PlayWorldState::LevelView(World::LevelId id,AccessKey issued)const noexcept{
+    if(!arena_.OnOwnerThread())return {};
     PlayLevel out;if(!native_||!id.IsValid())return out;out.key_=arena_.Capture(streaming_?levelKeys_[id.index]:key_);out.ref_={key_.world,key_.worldGeneration,id.index,id.generation};
+    if(issued.issuer.kind==IssuerKind::Component){out.key_.issuer=issued.issuer;out.key_.epoch=issued.epoch;}
     if(auto* slot=arena_.OwnedSlot(key_);slot&&(slot->stage==Stage::GameClosing||slot->stage==Stage::Stop)){out.key_.cleanup=true;out.key_.epoch=slot->epoch;}return out;
 }
 Detail::AccessKey Detail::PlayWorldState::ObjectKey(const PlayObject& object)const noexcept{

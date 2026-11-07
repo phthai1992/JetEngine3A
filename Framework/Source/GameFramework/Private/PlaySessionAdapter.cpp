@@ -1,5 +1,6 @@
 #include "PlaySessionAdapter.h"
 #include "PlayDispatcher.h"
+#include "PlayComponentDispatcher.h"
 #include "ClassRegistry.h"
 #include "SceneComponent.h"
 #include "EngineRuntime.h"
@@ -205,7 +206,12 @@ Core::RuntimeResult PlaySessionAdapter::OnTick(const EngineRuntime::GameUpdateCo
     }
     if(world_.native_&&context.world!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     if(world_.native_&&context.world==world_.native_)committed_=true;
-    if(world_.native_){auto result=PlayDispatcher::BeginFrame(world_);if(!result)return FailStep(result);result=PlayDispatcher::Prepare(world_,false);if(!result)return FailStep(result);result=PlayDispatcher::Start(world_,false);if(!result)return FailStep(result);}
+    if(world_.native_){
+        auto result=PlayDispatcher::BeginFrame(world_);if(!result)return FailStep(result);
+        result=PlayDispatcher::Prepare(world_,false);if(!result)return FailStep(result);
+        result=PlayDispatcher::Start(world_,false);if(!result)return FailStep(result);
+        result=PlayComponentDispatcher::Dynamic(world_);if(!result)return FailStep(result);
+    }
     auto result=Invoke(world_.native_?world_.key_:sessionKey_,Stage::GameFrame,[&]{
         if(boot_.resourceProbe){
             auto manager=game_->GetLevelManager();

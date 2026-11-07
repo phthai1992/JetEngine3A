@@ -9,7 +9,7 @@
 
 namespace JetEngine::GameFramework {
 namespace Detail { class PlayAccessArena; class PlayWorldState; class PlaySessionAdapter; }
-class PlayWorld;class PlayLevel;class PlayObject;
+class PlayWorld;class PlayLevel;class PlayObject;class PlayComponent;
 
 enum class PlayEndReason : std::uint8_t { None, Removed, LevelChanged, SessionEnded, StartupFailed, PrepareFailed, StartFailed, UpdateFailed, LevelUnloaded, LevelActivationFailed };
 enum class PlayReferenceState : std::uint8_t { Pending, Ready, Ending, Expired };

@@ -34,16 +34,55 @@ Core::RuntimeResult PlayComponentDispatcher::Invoke(PlayWorldState& w,ComponentR
 Core::RuntimeResult PlayComponentDispatcher::Prepare(PlayWorldState& w,Record& owner){
     std::array<std::uint32_t,64> order{};const auto count=Ordered(w,owner,order);
     for(std::size_t j=0;j<count;++j){auto& c=w.components_.records_[order[j]];
-        if(c.phase!=ComponentPhase::Pending||c.due>owner.due)continue;
-        if(!(c.flags&ComponentRoot)&&ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass())){
-            auto& s=static_cast<SceneComponent&>(*c.object);auto* parent=w.LocateComponent(s.parent_);
-            c.entity=w.native_->CreateEntity(owner.level);
-            if(!parent||!c.entity.IsValid()||!w.native_->SetParent(c.entity,parent->entity)||!w.native_->SetLocalTransform(c.entity,s.local_)){
-                auto r=PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.Component.Entity");w.RememberComponent(w.ComponentReference(order[j]),ComponentFailureStage::Prepare,r);return r;}
-        }
-        auto result=Invoke(w,c,ComponentFailureStage::Prepare);if(!result)return result;
-        if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Prepared;
+        if(c.phase!=ComponentPhase::Pending||(c.flags&ComponentPendingPreparation)||c.due>owner.due)continue;
+        auto result=PrepareOne(w,c);if(!result)return result;
     }return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayComponentDispatcher::PrepareOne(PlayWorldState& w,ComponentRecord& c){
+    if(!(c.flags&ComponentRoot)&&ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass())){
+        auto& s=static_cast<SceneComponent&>(*c.object);auto* parent=w.LocateComponent(s.parent_);
+        auto result=Core::RuntimeResult::Success();
+        try{
+            if(!parent||!parent->entity.IsValid()||parent->phase==ComponentPhase::Ending||parent->phase==ComponentPhase::Retiring)
+                result=PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Parent");
+            else{
+                c.entity=w.native_->CreateEntity(w.records_[c.owner].level);
+                if(!c.entity.IsValid()||!w.native_->SetParent(c.entity,parent->entity)||!w.native_->SetLocalTransform(c.entity,s.local_))
+                    result=PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.Component.Entity");
+            }
+        }catch(...){result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Component.Entity");}
+        if(!result){w.RememberComponent(w.ComponentReference(static_cast<std::uint32_t>(&c-w.components_.records_.get())),ComponentFailureStage::Prepare,result);return result;}
+    }
+    auto result=Invoke(w,c,ComponentFailureStage::Prepare);if(!result)return result;
+    c.flags&=static_cast<std::uint16_t>(~ComponentPendingPreparation);
+    if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Prepared;
+    return result;
+}
+Core::RuntimeResult PlayComponentDispatcher::Dynamic(PlayWorldState& w){
+    const auto cohort=w.components_.Cohort();
+    const auto owners=w.orderCount_;
+    // Owner callbacks and this pass may append work. Only members already in
+    // the boundary snapshot can Prepare/Start, including on a zero-delta tick.
+    for(std::uint32_t i=0;i<owners;++i){auto& owner=w.records_[w.order_[i]];
+        if(owner.phase!=RecordPhase::Ready||(w.streaming_&&!w.native_->IsLevelPublished(owner.level)))continue;
+        std::array<std::uint32_t,64> order{};const auto count=Ordered(w,owner,order);
+        for(std::size_t j=0;j<count;++j){auto& c=w.components_.records_[order[j]];
+            if(owner.phase!=RecordPhase::Ready)break;
+            if(c.phase!=ComponentPhase::Pending||c.sequence>cohort.sequence||c.due>cohort.boundary||!(c.flags&ComponentPendingPreparation))continue;
+            auto result=PrepareOne(w,c);
+            if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
+                c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=PlayEndReason::PrepareFailed;c.object->ending_=c.reason;}
+        }
+        for(std::size_t j=0;j<count;++j){auto& c=w.components_.records_[order[j]];
+            if(owner.phase!=RecordPhase::Ready)break;
+            if(c.phase!=ComponentPhase::Prepared||c.sequence>cohort.sequence||c.due>cohort.boundary||(c.flags&ComponentStartAttempted))continue;
+            auto result=Invoke(w,c,ComponentFailureStage::Start);
+            if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
+                c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=PlayEndReason::StartFailed;c.object->ending_=c.reason;
+            }else{c.flags|=ComponentStarted;if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Ready;}
+        }
+    }
+    return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayComponentDispatcher::Start(PlayWorldState& w,Record& owner){
     std::array<std::uint32_t,64> order{};const auto count=Ordered(w,owner,order);

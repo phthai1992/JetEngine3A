@@ -8,7 +8,7 @@ description: "Dependency-ordered implementation tasks for extensible PlayObject 
 [data model](data-model.md), [contracts](contracts/component-api.md),
 [quickstart](quickstart.md).
 
-**Status**: T001–T025 complete within their stated scope. Full-scope ADR-0027
+**Status**: T001–T031 complete within their stated scope. Full-scope ADR-0027
 acceptance is recorded on 2026-11-07; G0/baseline and G1 evidence remain in
 [layout accounting](evidence/layout-accounting.md). T013–T020 registration,
 admission/composition and lookup retain their [original evidence](evidence/admission-lookup.md).
@@ -16,7 +16,11 @@ T021–T025 add copied/correlated diagnostics, initial component Prepare/Start a
 independent update flags, two project-owned reusable component types and ordinary
 header controls; see [US1 checkpoint evidence](evidence/us1.md). T015's five
 previously guarded diagnostic cases now execute through the real emitter/bridge.
-Runtime mutation/removal, complete failure containment, adapters, Level-v3 and
+T026–T031 add mutation/access test oracles, frozen ordinary-add cohorts before
+OnFrame and retained component/owner authority through nested/derived facades;
+see [runtime-add/access evidence](evidence/runtime-add-access.md). Three authored
+removal/key-reuse/100-cycle cases await T032–T036 activation and are not counted
+as executed. Runtime removal, complete failure containment, adapters, Level-v3 and
 production/device acceptance remain later story work; no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
@@ -25,8 +29,8 @@ behavior; preserve expected failures until the implementation makes them pass.
 
 **Organization**: setup/foundation, one phase per prioritized user story, then
 cross-cutting closure. Every task has an exact target path and prerequisite.
-Source paths denote future files where explicitly new; no component runtime is
-claimed to exist yet.
+Source paths denote future files where explicitly new; implemented behavior is
+limited to the completed tasks and their scoped evidence.
 
 ## Format and execution rules
 
@@ -92,12 +96,12 @@ claimed to exist yet.
 
 **Independent test / checkpoint**: 100 add/Ready/use/remove cycles, self/peer removal, key reuse, expired/thread misuse and no owner restart pass.
 
-- [ ] T026 [P] [US2] Write callback-created cohort, self/peer removal, zero-constructor-on-reject, key retention/reuse and 100-cycle tests in Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp. Depends on T025.
-- [ ] T027 [P] [US2] Write self-removal followed by saved World/Level/input/owner/game-manager getters, nested visitor and wrong-thread tests in Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp. Depends on T025.
-- [ ] T028 [US2] Implement ordinary AddComponent admission/due boundary and bounded operation buffering in Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp and PlayComponentState.cpp; new additions cannot join the current cohort. Constraints: "creation, boundary and operation sequences never wrap; exhaustion rejects before publication"; "4096 commands, 4 MiB Framework metadata, 8 MiB requested native bytes and 64 KiB per native object remain aggregate caps". Depends on T026, T027.
-- [ ] T029 [US2] Integrate component BeginFrame/Prepare/Start before game OnFrame at the existing managed OnTick boundary in Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp and PlayComponentDispatcher.cpp; do not add EngineRuntime phases. Depends on T028.
-- [ ] T030 [US2] Implement Reference/GetOwnerRef/GetKey/FindOwner/GetWorld/GetLevel/GetLevelManager/Input in Framework/Source/GameFramework/Private/PlayComponent.cpp; owner borrow remains Ready-only and getters retain effective component issuer. Depends on T029.
-- [ ] T031 [US2] Apply tagged issuer validation through Framework/Source/GameFramework/Private/PlayLevelManager.cpp, PlayWorldState.cpp and PlayApplication.cpp; validate both component and owner on every saved/reacquired facade. Constraints: "borrowed access expires with its callback and validates both captured issuer and current outer issuer". Depends on T030.
+- [X] T026 [P] [US2] Write callback-created cohort, self/peer removal, zero-constructor-on-reject, key retention/reuse and 100-cycle tests in Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp. Depends on T025.
+- [X] T027 [P] [US2] Write self-removal followed by saved World/Level/input/owner/game-manager getters, nested visitor and wrong-thread tests in Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp. Depends on T025.
+- [X] T028 [US2] Implement ordinary AddComponent admission/due boundary and bounded operation buffering in Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp and PlayComponentState.cpp; new additions cannot join the current cohort. Constraints: "creation, boundary and operation sequences never wrap; exhaustion rejects before publication"; "4096 commands, 4 MiB Framework metadata, 8 MiB requested native bytes and 64 KiB per native object remain aggregate caps". Depends on T026, T027.
+- [X] T029 [US2] Integrate component BeginFrame/Prepare/Start before game OnFrame at the existing managed OnTick boundary in Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp and PlayComponentDispatcher.cpp; do not add EngineRuntime phases. Depends on T028.
+- [X] T030 [US2] Implement Reference/GetOwnerRef/GetKey/FindOwner/GetWorld/GetLevel/GetLevelManager/Input in Framework/Source/GameFramework/Private/PlayComponent.cpp; owner borrow remains Ready-only and getters retain effective component issuer. Depends on T029.
+- [X] T031 [US2] Apply tagged issuer validation through Framework/Source/GameFramework/Private/PlayLevelManager.cpp, PlayWorldState.cpp and PlayApplication.cpp; validate both component and owner on every saved/reacquired facade. Constraints: "borrowed access expires with its callback and validates both captured issuer and current outer issuer". Depends on T030.
 - [ ] T032 [US2] Implement RequestRemoveComponent/RequestRemove, pre-reserved Ending, idempotent cause and safe pending cancellation in Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp and PlayComponentDispatcher.cpp. Constraints: "owner-local keys remain reserved until certified native reaping". Depends on T031.
 - [ ] T033 [US2] Implement desired/actual component update flags and frozen creation-order traversal in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp; owner updateEnabled only gates owner, removed peers are skipped. Constraints: "updateEnabled defaults to false"; "component phases are Pending, Prepared, Ready, Ending, Retiring; Prepared maps to public Pending". Depends on T032.
 - [ ] T034 [US2] Implement certified retiring/reaping and generation-qualified key release in Framework/Source/GameFramework/Private/PlayComponentState.cpp; repeated same-key add during Ending rejects and stale refs never bind the replacement. Depends on T033.

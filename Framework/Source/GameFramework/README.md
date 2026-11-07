@@ -68,8 +68,9 @@ Existing metadata/native/command/type/resource budgets include roots in aggregat
 Windows/Android layout fit gates adoption. Current owner visual/lens APIs remain
 compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gameplay-lifecycle.md)
 and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
-declarations, fixed storage and admission/lookup are present. Component dispatch,
-runtime removal, scene operations and full acceptance remain Feature 014 work.
+declarations, fixed storage, admission/lookup, initial dispatch and ordinary-add
+cohorts are present. Runtime removal, complete failure/cleanup containment,
+scene operations and full acceptance remain Feature 014 work.
 
 ## Component foundation (T004–T012)
 
@@ -119,7 +120,8 @@ then the corresponding owner hook. Prepared remains Pending; owner Start can
 borrow its already-started defaults before publication. Positive-delta updates
 run owner first, then independently enabled components in creation order.
 Zero-delta boundaries apply requested update-flag changes without updates.
-Ordinary additions to an already prepared owner still await US2 dispatch.
+Ordinary additions to an already prepared owner run through the frozen managed
+OnTick cohort described below.
 
 Owner and sibling facades support InspectComponent, typed FindComponent,
 FindComponentByKey and bounded FindComponents. Lists include @root and Ending
@@ -129,7 +131,7 @@ captured/current issuers. Initial hook execution and same-owner Ready borrowing
 now have real dispatch tests, alongside the earlier isolated phase controls.
 Initial close stops owners then their components, completes Stop passes before
 Release, and releases components child-first/root last before the owner.
-Runtime mutation, complete failure containment/retry and scene operations remain
+Runtime removal, complete failure containment/retry and scene operations remain
 later US2/US3/US4 work; RequestRemove explicitly returns Unsupported in this slice.
 
 ## Component diagnostics and authoring checkpoint (T021–T025)
@@ -158,3 +160,28 @@ invalid-component-unbound.cpp. They verify concrete metadata declarations, absen
 of native gameplay access and private binding authority. Both project samples use
 these public APIs without engine type switches. Scoped execution and remaining
 limits are recorded in [US1 evidence](../../../specs/014-playobject-components/evidence/us1.md).
+
+## Runtime addition and component access (T026–T031)
+
+Ordinary AddComponent reserves the existing shared command allowance before
+construction and returns Pending without running author hooks. BeginFrame freezes
+the eligible creation sequence/boundary. Candidate due work retains its command
+reservation until publication and its permitted boundary. Dynamic components
+Prepare/Start parent-first before game OnFrame, including zero-delta ticks, without
+restarting their owner. Work created by those hooks, OnFrame or Update waits for a
+later cohort. Scene additions allocate their own Entity at Prepare, not at Add.
+
+Reference/GetOwnerRef/GetKey return copied identity/key values, granting no
+authority. FindOwner returns a Ready-only checked owner borrow. Component World,
+Level, input and manager getters retain the receiver's full identity and epoch;
+derived Level/owner borrows preserve it too. Active nested visitors intersect
+their captured issuers with the outer callback through call-stack guards, without
+heap allocation or extra arena scopes. Ending either issuer or owner cancels
+ordinary access; wrong-thread calls reject before provider reads.
+
+The mutation/access tests are registered now for checkpoint validation. Three
+removal/key-reuse/100-cycle oracles remain under the explicit
+JET_COMPONENT_REMOVAL_CONTRACT_TESTS build guard for T032–T036. They are not run or
+claimed passed here; RequestRemove still returns Unsupported. Complete component
+removal/reaping, update traversal and failure/close certification remain later
+tasks. See [checkpoint evidence](../../../specs/014-playobject-components/evidence/runtime-add-access.md).

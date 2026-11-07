@@ -15,8 +15,10 @@ Core::RuntimeResult PlayAccessArena::Result(Core::RuntimeResultCode code,const c
 AccessKey PlayAccessArena::Capture(AccessKey key)const noexcept{
     if(!OnOwnerThread())return {};
     // Never replace a captured component with a wider owner/game getter.
-    if(key.issuer.kind!=IssuerKind::Component&&origin_.issuer.kind!=IssuerKind::Game){
-        key.issuer=origin_.issuer;
+    if(key.issuer.kind!=IssuerKind::Component){
+        auto issuer=origin_.issuer;
+        for(auto* borrow=borrowed_;borrow;borrow=borrow->previous_)if(borrow->key_.issuer.kind==IssuerKind::Component){issuer=borrow->key_.issuer;break;}
+        if(issuer.kind!=IssuerKind::Game)key.issuer=issuer;
         if(key.issuer.kind==IssuerKind::Component)key.epoch=CurrentEpoch(key);
     }
     return key;
@@ -26,18 +28,20 @@ Core::RuntimeResultCode PlayAccessArena::CheckIssuers(const AccessKey& key,const
     const auto stage=scope.stage==Stage::Visitor?scope.baseStage:scope.stage;
     const bool cleanup=(stage==Stage::GameClosing||stage==Stage::Stop||stage==Stage::Release)&&
         (op==Operation::OwnRead||op==Operation::Inspect||op==Operation::Destroy||op==Operation::Diagnostic);
-    for(const auto& issuer:{key.issuer,origin_.issuer}){
-        if(issuer.kind==IssuerKind::Game)continue;
+    auto validate=[&](const IssuerIdentity& issuer,std::uint64_t epoch,bool captured){
         // Owner-only legacy paths retain their existing stage rules; managers
         // additionally validate their owner/getter as before. Components always
         // validate both identities, even when obtained through an owner getter.
         if(issuer.kind==IssuerKind::Component){
             if(!scope.active||!origin_.key.epoch||CurrentEpoch(key)!=origin_.key.epoch||
-                (key.issuer.kind==IssuerKind::Component&&(!key.epoch||key.epoch!=CurrentEpoch(key))))return Code::Cancelled;
+                (captured&&(!epoch||epoch!=CurrentEpoch(key))))return Code::Cancelled;
             if(!scope.provider||origin_.key.domain!=key.domain||origin_.key.world!=key.world||origin_.key.worldGeneration!=key.worldGeneration||
                 !scope.provider->ValidateIssuer(issuer,cleanup))return Code::Cancelled;
         }
-    }
+        return Code::Success;
+    };
+    for(const auto& captured:{true,false}){auto code=validate(captured?key.issuer:origin_.issuer,captured?key.epoch:origin_.key.epoch,captured);if(code!=Code::Success)return code;}
+    for(auto* borrow=borrowed_;borrow;borrow=borrow->previous_){auto code=validate(borrow->key_.issuer,borrow->key_.epoch,true);if(code!=Code::Success)return code;}
     return Code::Success;
 }
 Core::RuntimeResult PlayAccessArena::Acquire(ScopeKind kind,std::uint64_t domain,

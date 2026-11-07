@@ -68,6 +68,11 @@ public:
     bool BindComponent(ObjectRuntime::Object&,ObjectRuntime::ObjectId,std::uint32_t)noexcept;
     bool ComponentAdmissionAllowed(const PlayComponent&,ObjectRuntime::ObjectId)const noexcept;
     AccessKey ComponentKeyFor(const PlayComponent&)const noexcept;
+    ComponentKey CopiedComponentKey(const PlayComponent&)const noexcept;
+    PlayWorld ComponentView(const PlayComponent&)const noexcept;
+    PlayLevel ComponentLevel(const PlayComponent&)const noexcept;
+    PlayInputView ComponentInput(const PlayComponent&)const noexcept;
+    PlayLevelManager ComponentManager(const PlayComponent&)const noexcept;
     AccessKey OwnerComponentKey(const PlayObject&)const noexcept;
     PlayComponentRef ComponentReference(std::uint32_t)const noexcept;
     PlayComponentRef RootComponent(PlayObjectRef)const noexcept;
@@ -93,7 +98,7 @@ public:
     PlayLevel ActorLevel(const PlayObject&)const noexcept;
     PlayLevelManager ActorManager(const PlayObject&)const noexcept;
     PlayLevel RootLevel(const AccessKey&)const noexcept;
-    PlayLevel LevelView(World::LevelId)const noexcept;
+    PlayLevel LevelView(World::LevelId,AccessKey issued={})const noexcept;
     Core::RuntimeResult AddLevelScope(World::LevelId);
     AccessKey ObjectKey(const PlayObject&)const noexcept;
     bool Belongs(PlayObjectRef,PlayLevelRef)const noexcept;

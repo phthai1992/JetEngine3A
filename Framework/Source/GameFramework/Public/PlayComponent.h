@@ -15,7 +15,13 @@ public:
     PlayComponentRef Reference()const noexcept;
     PlayObjectRef GetOwnerRef()const noexcept;
     ComponentKey GetKey()const;
-    template<class T> PlayLookup<T> FindOwner()const;
+    template<class T> PlayLookup<T> FindOwner()const{
+        static_assert(std::is_base_of<PlayObject,T>::value,"FindOwner requires PlayObject.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        Detail::PlayBorrowAccess access;auto inspected=FindOwnerErased(T::StaticClass(),access);
+        PlayLookup<T> out;out.result=std::move(inspected.result);out.object=inspected.object;out.state=inspected.state;
+        if(out.result&&out.state==PlayReferenceState::Ready)out.borrow=PlayObjectBorrow<T>(std::move(access));return out;
+    }
     PlayComponentInspectResult InspectComponent(PlayComponentRef)const;
     template<class T> PlayComponentLookup<T> FindComponent(PlayComponentRef ref)const{return ComponentLookup<T>(ref,{},false);}
     template<class T> PlayComponentLookup<T> FindComponentByKey(std::string_view key)const{return ComponentLookup<T>({},key,true);}
@@ -41,6 +47,7 @@ protected:
 private:
     friend class Detail::PlayWorldState;friend class Detail::PlayComponentState;
     friend class Detail::PlayComponentDispatcher;
+    PlayInspectResult FindOwnerErased(const ObjectRuntime::ClassInfo&,Detail::PlayBorrowAccess&)const;
     PlayComponentInspectResult FindComponentErased(PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,Detail::PlayComponentBorrowAccess&)const;
     PlayComponentListResult ListComponentsErased(const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
     template<class T> PlayComponentLookup<T> ComponentLookup(PlayComponentRef ref,std::string_view key,bool byKey)const{
