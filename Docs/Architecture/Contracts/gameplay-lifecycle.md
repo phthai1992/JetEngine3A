@@ -90,6 +90,17 @@ retains its narrower historical scope.
 
 ## Accepted complete component target (ADR-0027; integration pending)
 
+T051–T058 implements checked scene placement and queued attachment at the existing
+managed BeginFrame boundary, before Prepare/Start/Frame. @root shares the owner's
+placement; other scene members own distinct same-Level Entities. Copied world reads
+include same-callback local writes. Ending freezes final values for Stop/Release.
+World::TryReparent owns apply-time KeepWorld settlement and atomic TRS rejection;
+Framework receives no executor capability. Parent/target close cancels pending work.
+One retained result per component survives until new acceptance or certified reaping;
+owner QueryComponentOperation reads Ending results without borrowing the target.
+Rejected requests preserve the prior witness. Native/public controls are recorded
+in the [scene checkpoint](../../../specs/014-playobject-components/evidence/scene-attachment.md).
+
 GameFramework will own user-extensible PlayComponent and scene/mesh/camera
 adapters. Components are native Object siblings of PlayObject in the one session
 ObjectTable, with one immutable same-World/same-Level owner. Keys are copied,

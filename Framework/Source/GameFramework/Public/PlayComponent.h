@@ -45,6 +45,7 @@ protected:
     virtual Core::RuntimeResult OnStop(PlayEndReason);
     virtual Core::RuntimeResult OnRelease();
 private:
+    friend class SceneComponent;
     friend class Detail::PlayWorldState;friend class Detail::PlayComponentState;
     friend class Detail::PlayComponentDispatcher;
     PlayInspectResult FindOwnerErased(const ObjectRuntime::ClassInfo&,Detail::PlayBorrowAccess&)const;

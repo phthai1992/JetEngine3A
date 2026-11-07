@@ -8,7 +8,7 @@ description: "Dependency-ordered implementation tasks for extensible PlayObject 
 [data model](data-model.md), [contracts](contracts/component-api.md),
 [quickstart](quickstart.md).
 
-**Status**: T001–T050 complete within their stated scope. Full-scope ADR-0027
+**Status**: T001–T058 complete within their stated scope. Full-scope ADR-0027
 acceptance is recorded on 2026-11-07; G0/baseline and G1 evidence remain in
 [layout accounting](evidence/layout-accounting.md). T013–T020 registration,
 admission/composition and lookup retain their [original evidence](evidence/admission-lookup.md).
@@ -25,9 +25,12 @@ three removal/access oracles and add rollback/zero-delta controls; see
 lifecycle failure containment, global Stop-before-Release, certified close/retry
 and scoped surface/replacement verification; see [lifecycle evidence](evidence/lifecycle.md).
 T048–T050 add checked native World reparent and scene ownership/graph tests;
-the public topology oracles remain explicitly pending their T051–T054 APIs in
-[reparent foundation evidence](evidence/reparent-foundation.md).
-Framework checked scene operations, adapters, Level-v3 and production/device acceptance
+their originally pending public topology oracles are preserved in
+[reparent foundation evidence](evidence/reparent-foundation.md). T051–T058 implement
+copied/current scene placement, queued checked attachment, retained operation
+outcomes and close cancellation, and execute those oracles in the ordinary suite;
+see [scene attachment evidence](evidence/scene-attachment.md).
+Mesh/camera adapters, Level-v3 and production/device acceptance
 remain later story work; no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
@@ -142,14 +145,14 @@ limited to the completed tasks and their scoped evidence.
 - [X] T048 [P] [US4] Write native KeepLocal/KeepWorld, rotated nonuniform shear rejection, reflection/exact-zero versus tiny-nonzero scale/conditioning and atomic-failure cases in Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp; retain old EntityHierarchyTests semantics. Depends on T047.
 - [X] T049 [P] [US4] Write component root/parent ownership, pending forward graph, queued-outcome/eviction, parent close and cascade/reject-child cases in Framework/Source/GameFramework/Tests/SceneComponentTests.cpp. Depends on T047.
 - [X] T050 [US4] Add World::TryReparent and engine-owned rule in Engine/Source/Runtime/World/Public/World.h; implement PlacementReparent.h and PlacementReparent.cpp with binary64 rcond>2^-17, pair dot<=2^-16, reconstruction tolerance and deterministic reflection/zero axes from contracts/scene-rendering.md. Depends on T048, T049.
-- [ ] T051 [US4] Implement SceneComponent root wrapper/ordinary Entity binding, copied local/world reads, same-frame transform writes and Compose-only builder SetScenePlacement in Framework/Source/GameFramework/Private/SceneComponent.cpp and PlayComponentState.cpp. Constraints: "ordinary scene parent defaults to @root and must belong to the same owner"; "local placement is finite TRS with a unit quaternion; initialize math values explicitly"; "root key is @root; its Entity is borrowed from owner and cannot be independently removed". Depends on T050.
-- [ ] T052 [US4] Implement AttachTo validation/queued apply in Framework/Source/GameFramework/Private/SceneComponent.cpp and PlayComponentState.cpp; preserve old SetParent/ClearParent behavior and reject foreign/root/cycle/Ending participants. Depends on T051.
-- [ ] T053 [US4] Implement monotonic topology tokens, conflict rejection, eviction, parent cancellation and owner QueryComponentOperation in Framework/Source/GameFramework/Private/PlayComponentState.cpp and Public/PlayObject.h; Ending-target status requires no target borrow. Constraints: "topology states are Queued, Succeeded, Failed, Cancelled; one pending operation per scene component"; "a new accepted operation evicts the previous terminal result; stale tokens never name a replacement". Depends on T052.
-- [ ] T054 [US4] Implement same-owner attachment descendants, including Pending children, for explicit Cascade and atomic RejectChildren in Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp and PlayComponentDispatcher.cpp. Depends on T053.
-- [ ] T055 [US4] In Engine/Source/Runtime/World/Private/PlacementReparent.cpp reject unexpected outstanding settlement capture, settle placement for apply-time KeepWorld and preserve logical pose on rejection; verify the existing fenced PrepareWorld boundary in Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp and queued apply in Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp without exposing its executor. Depends on T054.
-- [ ] T056 [US4] Extend Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp and Framework/Source/GameFramework/Tests/SceneComponentTests.cpp for same-frame values, parent movement before apply and cancel-after-close. Depends on T055.
-- [ ] T057 [US4] Register World helper/test and scene sources in Scripts/Build/JetEngineModules.psd1; update Engine/Source/Runtime/World/README.md with the separate checked operation and unchanged legacy semantics. Depends on T056.
-- [ ] T058 [US4] Run World/GameFramework/EngineRuntime selections via Tests/Validation/run-validation.ps1 and record numerical/graph evidence in specs/014-playobject-components/evidence/scene-attachment.md; no affine-storage or forbidden Forge helper shortcut. Depends on T057.
+- [X] T051 [US4] Implement SceneComponent root wrapper/ordinary Entity binding, copied local/world reads, same-frame transform writes and Compose-only builder SetScenePlacement in Framework/Source/GameFramework/Private/SceneComponent.cpp and PlayComponentState.cpp. Constraints: "ordinary scene parent defaults to @root and must belong to the same owner"; "local placement is finite TRS with a unit quaternion; initialize math values explicitly"; "root key is @root; its Entity is borrowed from owner and cannot be independently removed". Depends on T050.
+- [X] T052 [US4] Implement AttachTo validation/queued apply in Framework/Source/GameFramework/Private/SceneComponent.cpp and PlayComponentState.cpp; preserve old SetParent/ClearParent behavior and reject foreign/root/cycle/Ending participants. Depends on T051.
+- [X] T053 [US4] Implement monotonic topology tokens, conflict rejection, eviction, parent cancellation and owner QueryComponentOperation in Framework/Source/GameFramework/Private/PlayComponentState.cpp and Public/PlayObject.h; Ending-target status requires no target borrow. Constraints: "topology states are Queued, Succeeded, Failed, Cancelled; one pending operation per scene component"; "a new accepted operation evicts the previous terminal result; stale tokens never name a replacement". Depends on T052.
+- [X] T054 [US4] Implement same-owner attachment descendants, including Pending children, for explicit Cascade and atomic RejectChildren in Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp and PlayComponentDispatcher.cpp. Depends on T053.
+- [X] T055 [US4] In Engine/Source/Runtime/World/Private/PlacementReparent.cpp reject unexpected outstanding settlement capture, settle placement for apply-time KeepWorld and preserve logical pose on rejection; verify the existing fenced PrepareWorld boundary in Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp and queued apply in Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp without exposing its executor. Depends on T054.
+- [X] T056 [US4] Extend Engine/Source/Runtime/EngineRuntime/Tests/TransformSettleTests.cpp and Framework/Source/GameFramework/Tests/SceneComponentTests.cpp for same-frame values, parent movement before apply and cancel-after-close. Depends on T055.
+- [X] T057 [US4] Register World helper/test and scene sources in Scripts/Build/JetEngineModules.psd1; update Engine/Source/Runtime/World/README.md with the separate checked operation and unchanged legacy semantics. Depends on T056.
+- [X] T058 [US4] Run World/GameFramework/EngineRuntime selections via Tests/Validation/run-validation.ps1 and record numerical/graph evidence in specs/014-playobject-components/evidence/scene-attachment.md; no affine-storage or forbidden Forge helper shortcut. Depends on T057.
 
 ## Phase 7: User Story 5 — Built-in mesh and camera adapters (P2)
 

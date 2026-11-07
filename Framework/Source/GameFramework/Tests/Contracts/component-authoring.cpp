@@ -3,6 +3,7 @@
 #endif
 #include "PlayObject.h"
 #include "PlayTypeRegistry.h"
+#include "SceneComponent.h"
 using namespace JetEngine::GameFramework;
 class UserBehavior final:public PlayComponent {JET_OBJECT_BODY(UserBehavior,PlayComponent)};
 class UserOwner final:public PlayObject {
@@ -18,4 +19,10 @@ void Access(UserBehavior& component){
     auto world=component.GetWorld();auto level=component.GetLevel();auto manager=component.GetLevelManager();auto input=component.Input();
     component.SetUpdateEnabled(false);component.RequestRemove();
     (void)reference;(void)owner;(void)key;(void)world;(void)level;(void)manager;(void)input;
+}
+void Spatial(SceneComponent& component,PlayObject& owner){
+    auto local=JetEngine::Math::Transform::identity();auto world=JetEngine::Math::Mat4::identity();PlayComponentRef parent;
+    component.GetLocalTransform(local);component.SetLocalTransform(local);component.GetWorldMatrix(world);component.GetParent(parent);
+    auto attached=component.AttachTo(owner.GetRootComponent(),SceneAttachmentRule::KeepWorld);ComponentOperationStatus status;
+    component.OperationStatus(attached.operation,status);owner.QueryComponentOperation(attached.operation,status);
 }

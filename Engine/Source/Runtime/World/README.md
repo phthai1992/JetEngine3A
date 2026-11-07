@@ -49,7 +49,7 @@ EntityId remains 12 bytes and public reads copy out. Captured work is move-only,
 over live rows and bounded to 4 MiB; no ECS or World:Object stage 3 is introduced.
 Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
 
-## Checked technical reparent (T048–T050)
+## Checked technical reparent (T048–T058)
 
 `TryReparent(child,parent,ReparentRule)` is a synchronous owner-thread operation
 authorized by ADR-0027. An exactly empty parent detaches. KeepLocal preserves the
@@ -74,14 +74,15 @@ settlement can refresh derived caches. Legacy SetParent/ClearParent remain
 local-preserving and still accept alive pending-destroy participants.
 The [native tests](Tests/EntityReparentTests.cpp) cover both policies, numerical
 boundaries, deterministic degenerate axes and atomic rejection. Scoped results
-and pending Framework graph tests are in the
-[T048–T050 record](../../../../specs/014-playobject-components/evidence/reparent-foundation.md).
+are in the original [T048–T050 record](../../../../specs/014-playobject-components/evidence/reparent-foundation.md)
+and the subsequent [scene attachment checkpoint](../../../../specs/014-playobject-components/evidence/scene-attachment.md).
 
-## Accepted component support target (Framework integration pending)
+## Framework component support (T051–T058)
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 keeps components above World. The technical checked reparent operation above is
-implemented; component attachment/apply and copied operation outcomes remain
-T051–T058 work. The owner fences captured work. @root borrows an existing Entity, ordinary scene
+implemented. Framework now queues attachment at the managed OnTick boundary and
+copies retained operation outcomes; it uses this same technical operation without
+World knowing components. The owner fences captured work. @root borrows an existing Entity, ordinary scene
 members own Entities, behavior members need none. EntityId/layout, capture budget
 and extraction ownership remain; no Framework dependency or World:Object stage 3.

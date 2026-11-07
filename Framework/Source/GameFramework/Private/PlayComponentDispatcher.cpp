@@ -133,11 +133,21 @@ void PlayComponentDispatcher::Fail(PlayWorldState& w,ComponentRecord& c,PlayEndR
 }
 void PlayComponentDispatcher::End(PlayWorldState& w,ComponentRecord& c,PlayEndReason reason)noexcept{
     if(c.phase==ComponentPhase::Retiring)return;
+    if(c.phase!=ComponentPhase::Ending)w.SnapshotScene(c);
     c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=reason;
     c.flags&=static_cast<std::uint16_t>(~(ComponentUpdate|ComponentDesiredUpdate|ComponentPendingPreparation));
     if(c.object)c.object->ending_=c.reason;
     auto& mutation=w.components_.mutations_[static_cast<std::uint32_t>(&c-w.components_.records_.get())];
     if(mutation.retained&&mutation.state==ComponentOperationState::Queued){mutation.state=ComponentOperationState::Cancelled;mutation.code=Core::RuntimeResultCode::Cancelled;}
+    // A queued parent identity is inert; cancel now, before native detach/reap
+    // can erase it. This never changes the child's current attachment.
+    for(std::uint32_t i=0;i<w.components_.orderCount_;++i){const auto index=w.components_.order_[i];
+        auto& pending=w.components_.mutations_[index];const auto& child=w.components_.records_[index];
+        if(child.owner==c.owner&&child.ownerGeneration==c.ownerGeneration&&pending.retained&&
+            pending.state==ComponentOperationState::Queued&&pending.parent==c.id){
+            pending.state=ComponentOperationState::Cancelled;pending.code=Core::RuntimeResultCode::Cancelled;
+        }
+    }
 }
 void PlayComponentDispatcher::End(PlayWorldState& w,Record& owner,PlayEndReason reason)noexcept{
     auto* links=w.components_.Owner(static_cast<std::uint32_t>(&owner-w.records_.get()));

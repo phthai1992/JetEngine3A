@@ -210,6 +210,9 @@ Core::RuntimeResult PlaySessionAdapter::OnTick(const EngineRuntime::GameUpdateCo
     if(world_.native_&&context.world!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     if(world_.native_&&context.world==world_.native_)committed_=true;
     if(world_.native_){
+        // BeginFrame freezes/applies queued topology before any author hook.
+        // EngineRuntime's PrepareWorld has fenced and applied its prior capture;
+        // KeepWorld settles current poses through World, without an executor seat.
         auto result=PlayDispatcher::BeginFrame(world_);if(!result)return FailStep(result);
         result=PlayDispatcher::Prepare(world_,false);if(!result)return FailStep(result);
         result=PlayDispatcher::Start(world_,false);if(!result)return FailStep(result);

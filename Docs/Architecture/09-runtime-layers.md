@@ -74,7 +74,8 @@ with registration/admission/composition/lookup implemented as a limited slice in
 ordinary-add cohorts and retained component access are implemented by T028–T031;
 runtime removal/reaping and deferred update traversal are implemented by T032–T036;
 component lifecycle failure containment and certified close are implemented by
-T038–T047; checked scene operations, adapters and Level-v3 remain pending. The general two-implemented-consumer gate for other
+T038–T047; checked scene placement/queued attachment are implemented by T051–T058;
+mesh/camera adapters and Level-v3 remain pending. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

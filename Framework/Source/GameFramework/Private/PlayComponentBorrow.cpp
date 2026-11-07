@@ -42,6 +42,11 @@ Core::RuntimeResult PlayObject::GetComponentDiagnostic(PlayComponentRef ref,Comp
 PlayComponentRef PlayObject::GetRootComponent()const noexcept{
     return owner_&&owner_->OnOwnerThread()?owner_->RootComponentFor(*this):PlayComponentRef{};
 }
+Core::RuntimeResult PlayObject::QueryComponentOperation(ComponentOperationToken token,ComponentOperationStatus& out)const{
+    if(owner_&&!owner_->OnOwnerThread())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    return owner_?owner_->QueryComponentOperation(owner_->OwnerComponentKey(*this),GetRootComponent().Owner(),token,out):
+        Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+}
 PlayComponentInspectResult PlayComponent::InspectComponent(PlayComponentRef ref)const{
     if(world_&&!world_->OnOwnerThread())return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation)};
     auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(world_?world_->ComponentKeyFor(*this):Detail::AccessKey{},Detail::Operation::Inspect,r);

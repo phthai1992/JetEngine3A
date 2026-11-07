@@ -49,6 +49,9 @@ public:
     }
     // Copied same-owner inspection, including Ending; no instance borrow.
     Core::RuntimeResult GetComponentDiagnostic(PlayComponentRef,ComponentDiagnosticStatus&)const;
+    // Copied retained topology result; Ending targets require no borrow.
+    // Reaped or evicted tokens return NotFound without changing out.
+    Core::RuntimeResult QueryComponentOperation(ComponentOperationToken,ComponentOperationStatus& out)const;
     PlayComponentRef GetRootComponent()const noexcept;
 protected:
     PlayObject()=default;

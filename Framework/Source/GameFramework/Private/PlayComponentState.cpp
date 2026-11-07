@@ -3,7 +3,116 @@
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
 #include "PlayComponentDispatcher.h"
+#include "EntityTransform.h"
 namespace JetEngine::GameFramework::Detail {
+namespace {
+// Same-owner scene ancestry is bounded by the existing 64-member ceiling.
+// Read current technical local values without mutating World's settlement cache
+// or allocating another capture. Multiply parent-first, as World settlement does.
+bool CurrentSceneWorld(const World::World& world,World::EntityId entity,Math::Mat4& out)noexcept{
+    if(!entity.IsValid())return false;
+    std::array<Math::Transform,64> path;std::size_t count=0;
+    while(entity.IsValid()){
+        if(count==path.size()||!world.GetLocalTransform(entity,path[count]))return false;
+        ++count;World::EntityId parent;if(!world.GetParent(entity,parent))return false;entity=parent;
+    }
+    auto value=Math::Mat4::identity();
+    while(count)value=value*World::ToWorldMatrix(path[--count]);
+    out=value;return true;
+}
+}
+Core::RuntimeResult PlayWorldState::CheckScene(const SceneComponent& scene,Operation op,ComponentRecord*& out)const{
+    using C=Core::RuntimeResultCode;
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(C::ThreadViolation);
+    const auto code=arena_.CheckCode(ComponentKeyFor(scene),op);if(code!=C::Success)return PlayAccessArena::Result(code);
+    auto* c=LocateComponent(scene.Reference());if(!c||c->object!=&scene)return PlayAccessArena::Result(C::Cancelled);
+    out=c;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::ReadSceneLocal(const SceneComponent& scene,Math::Transform& out)const{
+    ComponentRecord* c=nullptr;auto result=CheckScene(scene,Operation::OwnRead,c);if(!result)return result;
+    // Logical Ending freezes final values for Stop/Release; ordinary issuers
+    // cannot pass CheckScene after removal.
+    if(c->phase==ComponentPhase::Ending||c->phase==ComponentPhase::Retiring)out=scene.local_;
+    else if(c->flags&ComponentRoot)out=records_[c->owner].transform;
+    else out=scene.local_;
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::WriteSceneLocal(SceneComponent& scene,const Math::Transform& local){
+    ComponentRecord* c=nullptr;auto result=CheckScene(scene,Operation::Mutate,c);if(!result)return result;
+    if(!PlayAdmission::ValidPlacement(local))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Scene.Transform");
+    if(c->flags&ComponentRoot){result=WriteTransform(*records_[c->owner].object,local);if(!result)return result;}
+    else if(!c->entity.IsValid()||!native_->SetLocalTransform(c->entity,local))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    scene.local_=local;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::ReadSceneWorld(const SceneComponent& scene,Math::Mat4& out)const{
+    ComponentRecord* c=nullptr;auto result=CheckScene(scene,Operation::OwnRead,c);if(!result)return result;
+    auto value=scene.finalWorld_;
+    if(c->phase!=ComponentPhase::Ending&&c->phase!=ComponentPhase::Retiring&&
+        (!native_||!CurrentSceneWorld(*native_,c->entity,value)))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+    out=value;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::ReadSceneParent(const SceneComponent& scene,PlayComponentRef& out)const{
+    ComponentRecord* c=nullptr;auto result=CheckScene(scene,Operation::OwnRead,c);if(!result)return result;
+    out=scene.parent_;return Core::RuntimeResult::Success();
+}
+void PlayWorldState::SnapshotScene(ComponentRecord& c)noexcept{
+    if(!c.object||!ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass()))return;
+    auto& scene=static_cast<SceneComponent&>(*c.object);
+    if(c.flags&ComponentRoot)scene.local_=records_[c.owner].transform;
+    if(native_&&c.entity.IsValid())(void)CurrentSceneWorld(*native_,c.entity,scene.finalWorld_);
+}
+ComponentOperationResult PlayWorldState::AttachScene(SceneComponent& scene,PlayComponentRef parent,SceneAttachmentRule rule){
+    using C=Core::RuntimeResultCode;auto fail=[](C c){return ComponentOperationResult{PlayAccessArena::Result(c,"Play.Scene.Attach")};};
+    ComponentRecord* c=nullptr;auto checked=CheckScene(scene,Operation::Mutate,c);if(!checked)return {checked};
+    if((c->flags&ComponentRoot)||(rule!=SceneAttachmentRule::KeepLocal&&rule!=SceneAttachmentRule::KeepWorld))return fail(C::InvalidArgument);
+    const auto ref=scene.Reference();if(!parent.IsValid())parent=RootComponent(ref.Owner());
+    auto* p=LocateComponent(parent);
+    if(!p||parent.Owner()!=ref.Owner()||!p->object||!ObjectRuntime::ClassDescendsFrom(p->type,SceneComponent::StaticClass())||
+        p->phase==ComponentPhase::Ending||p->phase==ComponentPhase::Retiring)return fail(C::InvalidArgument);
+    auto ancestor=parent;
+    for(unsigned depth=0;ancestor.IsValid();++depth){
+        if(ancestor==ref||depth>=64)return fail(C::InvalidArgument);
+        auto* a=LocateComponent(ancestor);if(!a||!a->object)return fail(C::InvalidArgument);
+        ancestor=static_cast<SceneComponent&>(*a->object).parent_;
+    }
+    auto& mutation=components_.mutations_[static_cast<std::uint32_t>(c-components_.records_.get())];
+    if(mutation.retained&&mutation.state==ComponentOperationState::Queued)return fail(C::InvalidTransition);
+    if(!nextOperation_||nextOperation_>=limits_.maxOperationSequence||boundary_>=limits_.maxBoundarySequence)return fail(C::CapacityExceeded);
+    if(!ReserveComponentCommand(static_cast<std::uint32_t>(c-components_.records_.get())))return fail(C::CapacityExceeded);
+    // No mutation to the previous terminal witness until all admission succeeds.
+    mutation={};mutation.parent=parent.Object();mutation.sequence=nextOperation_++;mutation.rule=rule;
+    mutation.retained=true;mutation.state=ComponentOperationState::Queued;
+    return {Core::RuntimeResult::Success(),{ref,mutation.sequence},PlayRequestDisposition::Accepted};
+}
+Core::RuntimeResult PlayWorldState::QueryComponentOperation(const AccessKey& key,PlayObjectRef owner,ComponentOperationToken token,ComponentOperationStatus& out)const{
+    using C=Core::RuntimeResultCode;
+    if(!arena_.OnOwnerThread())return PlayAccessArena::Result(C::ThreadViolation);
+    auto code=arena_.CheckCode(key,Operation::Diagnostic);if(code!=C::Success)return PlayAccessArena::Result(code);
+    if(!token.IsValid()||token.component.Owner()!=owner)return PlayAccessArena::Result(C::InvalidArgument);
+    auto* c=LocateComponent(token.component);if(!c)return PlayAccessArena::Result(C::NotFound);
+    const auto& mutation=components_.mutations_[static_cast<std::uint32_t>(c-components_.records_.get())];
+    if(!mutation.retained||mutation.sequence!=token.sequence)return PlayAccessArena::Result(C::NotFound);
+    out={token,mutation.state,mutation.code};return Core::RuntimeResult::Success();
+}
+void PlayWorldState::ApplySceneMutation(std::uint32_t index){
+    auto& c=components_.records_[index];auto& m=components_.mutations_[index];
+    if(!m.retained||m.state!=ComponentOperationState::Queued)return;
+    auto result=PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Scene.Apply");
+    const auto ref=ComponentReference(index);auto parent=ref;parent.object_=m.parent;parent.hint_=UINT32_MAX;
+    auto* p=LocateComponent(parent);const auto& owner=records_[c.owner];
+    if(c.object&&p&&p->object&&c.entity.IsValid()&&p->entity.IsValid()&&c.phase!=ComponentPhase::Ending&&c.phase!=ComponentPhase::Retiring&&
+        p->phase!=ComponentPhase::Ending&&p->phase!=ComponentPhase::Retiring&&
+        owner.phase!=RecordPhase::Ending&&owner.phase!=RecordPhase::Retiring&&native_->IsLevelOpen(owner.level)&&
+        objects_->Resolve(c.id)==c.object&&objects_->Resolve(p->id)==p->object&&!(c.flags&ComponentRoot)&&
+        ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass())&&ObjectRuntime::ClassDescendsFrom(p->type,SceneComponent::StaticClass())){
+        result=native_->TryReparent(c.entity,p->entity,m.rule==SceneAttachmentRule::KeepLocal?World::ReparentRule::KeepLocal:World::ReparentRule::KeepWorld);
+        if(result){auto& scene=static_cast<SceneComponent&>(*c.object);scene.parent_=parent;
+            (void)native_->GetLocalTransform(c.entity,scene.local_);}
+    }
+    m.code=result.Code();m.state=result?ComponentOperationState::Succeeded:
+        result.Code()==Core::RuntimeResultCode::Cancelled?ComponentOperationState::Cancelled:ComponentOperationState::Failed;
+    if(!result&&m.state==ComponentOperationState::Failed)RememberComponent(ref,ComponentFailureStage::Attachment,result);
+}
 PlayComponentState::PlayComponentState(const PlayLimits& limits)
     :records_(limits.maxComponents?new ComponentRecord[limits.maxComponents]:nullptr),
      mutations_(limits.maxComponents?new SceneMutationRecord[limits.maxComponents]:nullptr),

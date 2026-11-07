@@ -83,6 +83,15 @@ public:
     PlayComponentListResult ListComponents(PlayObjectRef,const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
     Core::RuntimeResult VisitComponent(PlayComponentRef,const ObjectRuntime::ClassInfo&,Core::RuntimeResult (*)(ObjectRuntime::Object&,void*),void*);
     Core::RuntimeResult SetComponentUpdate(PlayComponent&,bool);
+    Core::RuntimeResult CheckScene(const SceneComponent&,Operation,ComponentRecord*&)const;
+    Core::RuntimeResult ReadSceneLocal(const SceneComponent&,Math::Transform&)const;
+    Core::RuntimeResult WriteSceneLocal(SceneComponent&,const Math::Transform&);
+    Core::RuntimeResult ReadSceneWorld(const SceneComponent&,Math::Mat4&)const;
+    Core::RuntimeResult ReadSceneParent(const SceneComponent&,PlayComponentRef&)const;
+    ComponentOperationResult AttachScene(SceneComponent&,PlayComponentRef,SceneAttachmentRule);
+    Core::RuntimeResult QueryComponentOperation(const AccessKey&,PlayObjectRef,ComponentOperationToken,ComponentOperationStatus&)const;
+    void ApplySceneMutation(std::uint32_t);
+    void SnapshotScene(ComponentRecord&)noexcept;
     PlayRequestResult RemoveComponent(const AccessKey&,PlayObjectRef,PlayComponentRef,ComponentRemovalPolicy);
     Core::RuntimeResult Compose(Record&);
     void RememberComponent(PlayComponentRef,ComponentFailureStage,const Core::RuntimeResult&);
@@ -150,6 +159,7 @@ private:
     std::uint32_t orderCount_=0,commandCount_=0,typeCount_=0,pendingCount_=0;
     std::size_t nativeBytes_=0,metadataBytes_=0;
     std::uint64_t nextSequence_=1,boundary_=0,cohort_=0;
+    std::uint64_t nextOperation_=1;
     std::array<std::uint64_t,5> hookAttempts_{};
     std::optional<ObjectRuntime::ObjectAccess> objects_;
     EngineRuntime::EngineRuntime* engine_=nullptr;

@@ -47,6 +47,7 @@ struct SettleScript final {
     bool moveChildA = false;
     bool moveParent = false;
     bool destroyParent = false;
+    bool reparent = false;
 };
 
 SettleScript& Script() {
@@ -92,6 +93,13 @@ public:
         if (Script().destroyParent) {
             Script().destroyParent = false;
             JET_CHECK(world->DestroyEntity(Script().parent));
+        }
+        if (Script().reparent) {
+            Script().reparent = false;
+            // PrepareWorld's previous frame capture must have been fenced and
+            // applied before reentering gameplay. Read the just-written poses.
+            JET_CHECK(world->TryReparent(Script().childB, Script().childA, World::ReparentRule::KeepWorld));
+            JET_CHECK(world->SetLocalTransform(Script().childA, MakeTranslation(7, 0, 0)));
         }
         return Core::RuntimeResult::Success();
     }
@@ -214,4 +222,23 @@ JET_TEST("A parent destroyed during OnTick leaves surviving children as settled 
     CheckWorldTranslation(WorldMatrixOf(runtime, Script().childB), -2.0f, 0.0f, 5.0f);
 
     JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Checked KeepWorld inside OnTick uses current poses with fenced preparation workers") {
+    for (std::uint32_t workers : {0u, 1u, 2u}) {
+        Script() = SettleScript{};
+        HeadlessGraphics graphics;
+        EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 10 + workers,
+            EngineRuntime::RuntimeFailureInjection{}, nullptr, nullptr, Asset::ProjectContentLimits{}, nullptr, workers);
+        JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+        JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+        Script().moveParent = Script().moveChildA = Script().reparent = true;
+        JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+        // At apply: A world=(24,4,8), B=(18,-1,7), so B local=(-6,-5,-1).
+        // Moving A local to (7,0,0) then places B at (21,-6,1).
+        CheckWorldTranslation(WorldMatrixOf(runtime, Script().childB), 21, -6, 1);
+        JET_CHECK(runtime.Tick(0, Application::InputSnapshot{}));
+        CheckWorldTranslation(WorldMatrixOf(runtime, Script().childB), 21, -6, 1);
+        JET_CHECK(runtime.FinalizeShutdown());
+    }
 }

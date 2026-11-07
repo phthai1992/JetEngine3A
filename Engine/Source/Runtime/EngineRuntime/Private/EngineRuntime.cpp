@@ -986,6 +986,7 @@ private:
         work.prepare=[](void* context){World::World::Prepare(*static_cast<World::World::SettlementWork*>(context));};
         const auto ranges=captured.Access();for(std::size_t i=0;i<ranges.size();++i)work.access[i]={ranges[i].begin,ranges[i].size,ranges[i].write};
         if(!preparationExecutor_.Admit(work))World::World::Prepare(captured);
+        // Never carry an outstanding capture into managed topology callbacks.
         try{preparationExecutor_.Fence();}catch(...){World::World::Prepare(captured);}
         if(!world->ApplySettlement(captured))worldContext_.SettleCurrentWorldTransforms();
     }

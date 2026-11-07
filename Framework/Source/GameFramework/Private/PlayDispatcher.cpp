@@ -146,11 +146,12 @@ Core::RuntimeResult PlayDispatcher::BeginFrame(PlayWorldState& world){
             auto* record=world.components_.At(world.commands_[i].record);
             if(record&&(record->flags&ComponentOccupied)){
                 const auto& owner=world.records_[record->owner];
-                if((record->flags&ComponentPendingPreparation)&&record->phase==ComponentPhase::Pending&&
-                    (record->due>world.boundary_||(world.streaming_&&!world.native_->IsLevelPublished(owner.level)))){
+                if(((record->flags&ComponentPendingPreparation)&&record->phase==ComponentPhase::Pending&&record->due>world.boundary_)||
+                    (world.streaming_&&world.native_->IsLevelOpen(owner.level)&&!world.native_->IsLevelPublished(owner.level))){
                     world.commands_[world.commandCount_++]=world.commands_[i];continue;
                 }
                 record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
+                world.ApplySceneMutation(world.commands_[i].record);
                 if(record->flags&ComponentDesiredUpdate)record->flags|=ComponentUpdate;else record->flags&=static_cast<std::uint16_t>(~ComponentUpdate);}
             continue;
         }

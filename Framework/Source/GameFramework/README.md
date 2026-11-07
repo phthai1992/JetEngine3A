@@ -70,7 +70,7 @@ compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gamep
 and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
 declarations, fixed storage, admission/lookup, initial dispatch and ordinary-add
 cohorts, runtime removal and lifecycle failure/cleanup containment are present.
-Checked scene operations, mesh/camera adapters, Level-v3 and full acceptance
+Checked scene operations are implemented by T051–T058. Mesh/camera adapters, Level-v3 and full acceptance
 remain Feature 014 work.
 
 ## Component foundation (T004–T012)
@@ -133,7 +133,7 @@ now have real dispatch tests, alongside the earlier isolated phase controls.
 Initial close stops owners then their components, completes Stop passes before
 Release, and releases components child-first/root last before the owner.
 Runtime removal is implemented by the US2 checkpoint below. Complete failure
-containment/retry and checked scene operations remain US3/US4 work.
+containment/retry and checked scene operations are documented in their checkpoints below.
 
 ## Component diagnostics and authoring checkpoint (T021–T025)
 
@@ -233,3 +233,27 @@ close. Completed author errors survive retry. Surface reload preserves component
 identity/state; owner/Level/World/session close expires only its scope. Native and
 project fixtures, limits and remaining delivery scope are recorded in the
 [lifecycle evidence](../../../specs/014-playobject-components/evidence/lifecycle.md).
+
+## Scene placement and attachment (T051–T058)
+
+SceneComponent reads copy current local/world placement and parent identity.
+Writes affect World in the same callback; @root reads/writes the owner's existing
+placement. Ordinary members own distinct same-Level Entities. Compose-only
+SetScenePlacement configures the finite Pending graph before any Prepare.
+Stop/Release read final placement frozen at logical Ending. Rejected reads leave
+outputs unchanged; component and outer issuer checks still apply.
+
+AttachTo accepts same-owner scene parents (empty means @root), rejects root edits,
+self/cycles and Ending participants, and reserves the shared command allowance.
+BeginFrame applies the frozen work before author hooks, revalidating native and
+qualified identities. KeepLocal preserves local TRS; KeepWorld uses settled
+apply-time poses through World::TryReparent and rejects shear atomically.
+No private executor is exposed to Framework.
+
+One pending operation is allowed per component. Tokens are monotonic and qualified
+by the complete component identity. QueryComponentOperation copies Queued,
+Succeeded, Failed or Cancelled, including retained Ending targets without a borrow.
+Only a new accepted operation evicts a terminal result; rejected requests preserve
+it. Parent/target close cancels pending work. Reaping expires old tokens permanently.
+Scene removal atomically rejects children or cascades current/Pending descendants,
+preserving independent siblings and owner. See [scene evidence](../../../specs/014-playobject-components/evidence/scene-attachment.md).
