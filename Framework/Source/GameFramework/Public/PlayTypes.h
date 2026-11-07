@@ -40,7 +40,8 @@ public:
     std::uint64_t WorldId() const noexcept { return world_; }
     std::uint64_t WorldGeneration() const noexcept { return worldGeneration_; }
     friend bool operator==(PlayObjectRef a, PlayObjectRef b) noexcept {
-        return a.object_==b.object_ && a.world_==b.world_ && a.worldGeneration_==b.worldGeneration_;
+        return a.object_==b.object_ && a.world_==b.world_ && a.worldGeneration_==b.worldGeneration_&&
+            a.levelIndex_==b.levelIndex_&&a.levelGeneration_==b.levelGeneration_;
     }
     friend bool operator!=(PlayObjectRef a, PlayObjectRef b) noexcept { return !(a==b); }
 private:

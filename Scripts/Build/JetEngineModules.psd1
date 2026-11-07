@@ -594,6 +594,8 @@
                     'Framework/Source/GameFramework/Private/PlayComponent.cpp'
                     'Framework/Source/GameFramework/Private/SceneComponent.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentState.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponentBorrow.cpp'
                     'Framework/Source/GameFramework/Private/PlayLevelManager.cpp'
                     'Framework/Source/GameFramework/Private/PlayApplication.cpp'
                     'Framework/Source/GameFramework/Private/PlayAdmission.cpp'
@@ -617,7 +619,7 @@
         @{
             Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
-                TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h','Framework/Source/GameFramework/Tests/LevelManagerTestFixture.h')
+                TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h','Framework/Source/GameFramework/Tests/LevelManagerTestFixture.h','Framework/Source/GameFramework/Tests/PlayComponentTestFixture.h')
                 UsesFoundationMath=$true
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Tests','Engine/Tests')
                 References=@('GameFramework')
@@ -625,6 +627,9 @@
                     'Engine/Tests/TestMain.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentLimitsTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentAdmissionTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentLookupTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Framework/Source/GameFramework/Tests/LevelRootProviderContractTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'
@@ -1182,6 +1187,7 @@
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ComponentDiagnosticBridgeTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelOpenTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/DynamicLevelAdmissionTests.cpp'

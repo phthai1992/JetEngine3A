@@ -24,7 +24,7 @@ struct FailureSummary final {
     std::array<char,49> stage{};std::array<char,193> message{};
 };
 struct Record final {
-    bool occupied=false,prepareEntered=false,startAttempted=false,started=false;
+    bool occupied=false,prepareEntered=false,startAttempted=false,started=false,composed=false;
     bool stopAttempted=false,releaseAttempted=false,pendingPreparation=false;
     bool update=false,desiredUpdate=false,visible=true,commandQueued=false;
     ObjectRuntime::ObjectId id{};PlayObject* object=nullptr;
@@ -44,6 +44,7 @@ inline bool ReserveWork(Command* commands,std::uint32_t& count,std::uint32_t cap
 class PlayWorldState final {
     friend class PlayDispatcher;friend class PlaySessionAdapter;friend class PlayAdmission;
     friend class ::JetEngine::GameFramework::PlayLevelManager;
+    friend struct PlayComponentTestAccess;
 public:
     PlayWorldState(PlayAccessArena&,const PlayLimits&);
     static std::size_t ArrayBytes(const PlayLimits&)noexcept;
@@ -52,9 +53,27 @@ public:
     Core::RuntimeResult Bind(World::World&,Asset::AssetAccess);
     void Unbind()noexcept;
     PlayWorld IssuedView()const noexcept;
-    Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo&);
+    Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo&,bool component=false);
     using Factory=Core::Owned<ObjectRuntime::Object> (*)(void*);
-    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={});
+    PlayComponentCreateResult CreateComponent(PlayObjectRef,const ObjectRuntime::ClassInfo&,std::size_t,const ComponentSpawnDesc&,Factory,void*,bool root=false);
+    bool BindComponent(ObjectRuntime::Object&,ObjectRuntime::ObjectId,std::uint32_t)noexcept;
+    bool ComponentAdmissionAllowed(const PlayComponent&,ObjectRuntime::ObjectId)const noexcept;
+    AccessKey ComponentKeyFor(const PlayComponent&)const noexcept;
+    AccessKey OwnerComponentKey(const PlayObject&)const noexcept;
+    PlayComponentRef ComponentReference(std::uint32_t)const noexcept;
+    PlayComponentRef RootComponent(PlayObjectRef)const noexcept;
+    PlayComponentRef RootComponentFor(const PlayObject&)const noexcept;
+    Core::RuntimeResult CloseComponents(ObjectRuntime::ObjectCloseAccess);
+    PlayComponentInspectResult InspectComponent(PlayObjectRef,PlayComponentRef,const ObjectRuntime::ClassInfo* =nullptr)const;
+    PlayComponentInspectResult FindComponent(PlayObjectRef,PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,PlayComponentBorrowAccess&);
+    PlayComponentListResult ListComponents(PlayObjectRef,const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
+    Core::RuntimeResult VisitComponent(PlayComponentRef,const ObjectRuntime::ClassInfo&,Core::RuntimeResult (*)(ObjectRuntime::Object&,void*),void*);
+    Core::RuntimeResult Compose(Record&);
+    Core::RuntimeResult InitialPlacement(PlayObjectRef,PlayComponentRef,const ScenePlacementDesc&);
+    Core::RuntimeResult ReferenceByKey(PlayObjectRef,std::string_view,PlayComponentRef&)const;
+    Core::RuntimeResult DetachComponents(Record&);
+    void ReapComponents()noexcept;
+    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={},Factory rootFactory=nullptr);
     PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&,World::LevelId level={});
     bool AdmissionAllowed(const PlayObject&,ObjectRuntime::ObjectId)const noexcept;
     PlayObjectRef Reference(const Record&)const noexcept;
@@ -105,6 +124,7 @@ private:
     Record* Locate(PlayObjectRef)const noexcept;
     bool SameScope(PlayObjectRef)const noexcept;
     bool BindCandidate(ObjectRuntime::Object&,ObjectRuntime::ObjectId,std::uint32_t)noexcept;
+    ComponentRecord* LocateComponent(PlayComponentRef)const noexcept;
     PlayAccessArena& arena_;const PlayLimits limits_;
     PlayComponentState components_;
     Core::Owned<Record[]> records_;Core::Owned<std::uint32_t[]> order_;

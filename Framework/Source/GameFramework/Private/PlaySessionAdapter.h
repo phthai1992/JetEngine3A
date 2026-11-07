@@ -38,7 +38,7 @@ public:
     EngineRuntime::ViewpointDesc CurrentViewpoint()const override{return world_.NativeViewpoint();}
     PlayWorld IssuedWorld()const noexcept{return world_.IssuedView();}
     PlayLevelManager IssuedManager(ObjectRuntime::ObjectId extra={})const noexcept;
-    Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo& info){return world_.RegisterType(info);}
+    Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo& info,bool component=false){return world_.RegisterType(info,component);}
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
     PlayContentResult OpenWorld(Asset::AssetId);
     Core::RuntimeResult StartupStatus(PlayStartupStatus&)const;

@@ -6,7 +6,7 @@
 
 namespace JetEngine::ObjectRuntime { struct ClassInfo; }
 namespace JetEngine::GameFramework {
-namespace Detail { class PlayComponentState; }
+namespace Detail { class PlayComponentState; struct PlayComponentTestAccess; }
 class PlayComponent; class SceneComponent; class ComponentBuilder;
 
 // Copied immutable text. A key confers no identity or command authority.
@@ -37,6 +37,7 @@ public:
 private:
     friend class Detail::PlayComponentState;
     friend class Detail::PlayWorldState;
+    friend struct Detail::PlayComponentTestAccess;
     ObjectRuntime::ObjectId object_{};PlayObjectRef owner_{};
     std::uint32_t hint_=UINT32_MAX;
 };

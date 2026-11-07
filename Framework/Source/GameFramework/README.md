@@ -68,14 +68,14 @@ Existing metadata/native/command/type/resource budgets include roots in aggregat
 Windows/Android layout fit gates adoption. Current owner visual/lens APIs remain
 compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gameplay-lifecycle.md)
 and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
-declarations and fixed storage are present; runtime admission, lookup, dispatch,
-scene operations and their acceptance remain Feature 014 implementation work.
+declarations, fixed storage and admission/lookup are present. Component dispatch,
+runtime removal, scene operations and full acceptance remain Feature 014 work.
 
 ## Component foundation (T004–T012)
 
 [PlayComponentTypes](Public/PlayComponentTypes.h) defines copied keys, qualified
 refs, descriptors and copied outcomes. Component/scene/builder/borrow headers
-declare the future authoring surface; their gameplay methods are not yet callable.
+declare the authoring surface; the implemented slice is listed below.
 Unbound native component admission rejects. Default hooks return Success and
 native destruction dispatches no lifecycle. Private fixed component/mutation/order/
 owner-link arrays are owned by PlayWorldState, with no per-component arena slot.
@@ -91,9 +91,42 @@ PlayLimits adds 8192 total/64 per-owner component ceilings and lowering controls
 for creation, boundary, operation and Level limits (16 by default). The arena and
 factory use checked R = 2*(maxObjects+maxComponents)+8+3*maxLevels. Level cleanup is
 prepaid for the entire configured ceiling, so Level acquisition/recycling does
-not double charge it. Tiny eager-only counter tests can set maxComponents and
-maxLevels to zero. Captured component issuers retain both native identities and
+not double charge it. Arena-only counter tests can set maxComponents and
+maxLevels to zero; actual owner admission always requires root capacity.
+Captured component issuers retain both native identities and
 their callback epoch through getters; validation intersects the current outer
 issuer without allocating another scope. Functional component paths remain gated
 by the later story tasks. G1 measurements/results are recorded in
 [layout accounting](../../../specs/014-playobject-components/evidence/layout-accounting.md).
+
+## Component admission and lookup (T013–T020)
+
+RegisterComponent<T> and explicit RegisterComponentClass share the owner type
+budget; automatic SceneComponent root metadata consumes one shared type entry.
+Each concrete template type declares its own metadata. Constructors have no
+gameplay authority. Owner admission checks owner plus root count/bytes/sequences
+before construction and admits them sequentially outside the native binder.
+Failed second admission returns no owner ref and retains provisional charges
+until certified native reaping.
+
+OnCompose receives a limited ComponentBuilder before owner Prepare. Its adds
+copy keys/settings and return Pending refs without author hooks. Root,
+ReferenceByKey and SetScenePlacement configure the finite same-owner initial
+graph; reserved-root edits, duplicates and cycles reject. Ordinary gameplay
+operations remain forbidden in Compose. PlayObject AddComponent also returns
+Pending. Initial component Prepare/Start/update dispatch is T022 work, so these
+admitted user components remain Pending in this slice.
+
+Owner and sibling facades support InspectComponent, typed FindComponent,
+FindComponentByKey and bounded FindComponents. Lists include @root and Ending
+records in creation order, with unchanged output on insufficient capacity.
+Borrow Use revalidates exact component/owner identity, invocation, thread and
+captured/current issuers. The initial Start Ready predicate has isolated private
+state tests; these do not establish executed component lifecycle. Unprepared
+members drain with their owner; no component hook is synthesized at destruction.
+
+T015 diagnostic test sources are catalogued; their cases use the explicit
+JETENGINE_COMPONENT_DIAGNOSTIC_CONTRACTS test-first guard until T021 supplies
+the emitter/query/bridge and real-emitter driver. Their Release/travel/loss results are
+not runtime acceptance. See the scoped
+[implementation evidence](../../../specs/014-playobject-components/evidence/admission-lookup.md).

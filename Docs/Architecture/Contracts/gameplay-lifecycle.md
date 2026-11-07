@@ -46,7 +46,23 @@ arena and unique 4 MiB plan pool have distinct ownership. See
 [Level management](level-management.md), [module source/tests](../../../Framework/Source/GameFramework/README.md)
 and [error conventions](errors-and-numerics.md).
 
-## Accepted component target (ADR-0027; implementation pending)
+## Implemented component admission/lookup slice
+
+Feature 014 T013–T020 adds shared-family registration, counted sequential
+owner/root admission, OnCompose with a restricted builder, initial graph
+validation and checked owner/sibling lookup. Adds construct synchronously and
+return Pending without dispatching component hooks. Component Prepare/Start and
+updates remain T022 work. Unprepared native members drain with their owner and
+retain charges until certified reaping. Native object census now includes roots;
+owner population and technical Entity counts keep their existing meanings.
+
+The Start-only Ready predicate has isolated private-state tests with a Pending
+owner; it does not publish a Level or prove component lifecycle execution. The
+full target below and the
+[scoped evidence](../../../specs/014-playobject-components/evidence/admission-lookup.md)
+distinguish implementation from later dispatch/diagnostic/removal acceptance.
+
+## Accepted complete component target (ADR-0027; integration pending)
 
 GameFramework will own user-extensible PlayComponent and scene/mesh/camera
 adapters. Components are native Object siblings of PlayObject in the one session

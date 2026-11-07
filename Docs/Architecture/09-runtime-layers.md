@@ -69,7 +69,9 @@ World:Object stage 3 remains gated on a consumer referring through the object ti
 WorldId survives and EntityId is still 12 bytes. ADR-0027 now authorizes the L6
 component feature from the explicit product requirement, superseding only
 ADR-0008's component deferral. Components and Level-v3 are accepted targets,
-not implemented capabilities. The general two-implemented-consumer gate for other
+with registration/admission/composition/lookup implemented as a limited slice in
+[GameFramework](../../Framework/Source/GameFramework/README.md); full component
+dispatch and Level-v3 remain pending. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

@@ -1,3 +1,4 @@
+#include "SceneComponent.h"
 #include "LevelManagerTestFixture.h"
 #include <algorithm>
 #include <vector>
@@ -15,7 +16,7 @@ void VerifyOpenFaults() {
         ManagerProbe p;p.initialRequired=3;OpenFault f;fault=&f;p.action=FaultAction;ManagerFixture fixture;JET_CHECK(fixture.Open(p));fixture.Ready();auto old=fixture.runtime->CurrentWorld()->Id();
         f.stage=stage;f.armed=true;EngineRuntime::LevelRequestReceipt receipt;JET_CHECK(fixture.runtime->RequestOpenLevel(ManagerAsset(1),receipt));JET_CHECK(fixture.Tick());JET_CHECK(f.failures==1);auto count=p.populates[1];for(unsigned i=0;i<3;++i)JET_CHECK(fixture.Tick());JET_CHECK(p.populates[1]==count);
         bool released=false;for(auto event:f.cleanup){if(event==ManagerPhase::Closing)released=false;if(event==ManagerPhase::Release)released=true;if(event==ManagerPhase::Stop)JET_CHECK(!released);}
-        JET_CHECK(!fixture.runtime->CurrentWorld());JET_CHECK(fixture.runtime->CanTick());JET_CHECK(fixture.runtime->RequestOpenLevel(ManagerAsset(1),receipt));JET_CHECK(fixture.Tick());JET_CHECK(fixture.runtime->CurrentWorld()&&fixture.runtime->CurrentWorld()->Id()!=old);JET_CHECK(fixture.runtime->Objects().AliveCount()==3);
+        JET_CHECK(!fixture.runtime->CurrentWorld());JET_CHECK(fixture.runtime->CanTick());JET_CHECK(fixture.runtime->RequestOpenLevel(ManagerAsset(1),receipt));JET_CHECK(fixture.Tick());JET_CHECK(fixture.runtime->CurrentWorld()&&fixture.runtime->CurrentWorld()->Id()!=old);JET_CHECK(fixture.runtime->Objects().AliveCount()==6);
     }
 }
 JET_TEST("Direct replacement lifecycle faults run each hook once and all Stop passes precede Release"){VerifyOpenFaults();}

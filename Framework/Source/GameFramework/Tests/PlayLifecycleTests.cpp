@@ -1,3 +1,4 @@
+#include "SceneComponent.h"
 #include "GameFrameworkTestFixture.h"
 #include "TestFramework.h"
 #include <cmath>
@@ -88,7 +89,7 @@ JET_TEST("Scale 1000 mixed objects across 10000 steps follows exact cohort setti
     const auto requested=GameFramework::Detail::PlaySessionAdapter::RequestedBytes({});
     std::vector<PlayWorld> copies(10000,state->world);std::vector<PlayObjectRef> refs(10000,state->items[0].ref);
     for(const auto& copy:copies)JET_CHECK(copy.IsOpen());
-    for(int step=0;step<10000;++step){JET_CHECK(fixture.Host().Tick(0.001));JET_CHECK(state->valid&&state->observed==state->expectedCount&&state->total==state->expectedTotal);JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==1000);}
+    for(int step=0;step<10000;++step){JET_CHECK(fixture.Host().Tick(0.001));JET_CHECK(state->valid&&state->observed==state->expectedCount&&state->total==state->expectedTotal);JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2000);}
     JET_CHECK(GameFramework::Detail::PlaySessionAdapter::RequestedBytes({})==requested);
     for(const auto& item:state->items)JET_CHECK(item.updates==item.expected);
     JET_CHECK(fixture.Close());std::uint64_t prepares=0,starts=0,stops=0,releases=0,destroyed=0;
@@ -172,7 +173,7 @@ JET_TEST("US1 automatic hooks see native identity configured placement and one i
     JET_CHECK(fixture.Open(&MakeLifecycleGame));
     JET_CHECK(s.pending&&s.identity[0]&&s.identity[1]&&s.refs[0]!=s.refs[1]);
     JET_CHECK(s.positions[0]==2&&s.positions[1]==5);
-    JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2);
+    JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==4);
     JET_CHECK(s.counters[0].prepares==1&&s.counters[0].starts==1&&s.counters[0].updates==0);
     JET_CHECK(!s.counters[0].constructorHadIdentity);
     JET_CHECK(fixture.Host().Tick(0.25,Held(17)));JET_CHECK(fixture.Host().Tick(0.25,Held(18)));

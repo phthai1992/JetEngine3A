@@ -132,6 +132,12 @@ Core::RuntimeResult PlayTypeRegistry::RegisterErased(const ObjectRuntime::ClassI
     if(code!=Core::RuntimeResultCode::Success)return Detail::PlayAccessArena::Result(code);
     return slot->session->RegisterType(info);
 }
+Core::RuntimeResult PlayTypeRegistry::RegisterComponentErased(const ObjectRuntime::ClassInfo& info){
+    if(!key_.arena)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    Detail::ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Detail::Operation::Register,&slot);
+    if(code!=Core::RuntimeResultCode::Success)return Detail::PlayAccessArena::Result(code);
+    return slot->session->RegisterType(info,true);
+}
 PlayWorld PlayGame::GetWorld() const noexcept { return owner_?owner_->IssuedWorld():PlayWorld{}; }
 Core::RuntimeResult PlayGame::RequestLevel(PlayLevelDesc level) { return owner_?owner_->RequestLevel(std::move(level)):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
 PlayContentResult PlayGame::OpenWorld(Asset::AssetId id){return owner_?owner_->OpenWorld(id):PlayContentResult{Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition)};}

@@ -1,6 +1,7 @@
 #include "PlaySessionAdapter.h"
 #include "PlayDispatcher.h"
 #include "ClassRegistry.h"
+#include "SceneComponent.h"
 #include "EngineRuntime.h"
 #include "FrameTime.h"
 #include <cmath>
@@ -54,8 +55,10 @@ PlayWorld PlayWorldState::IssuedView()const noexcept{
     default:return result;
     }
 }
-Core::RuntimeResult PlayWorldState::RegisterType(const ObjectRuntime::ClassInfo& info){
-    if(!info.name||!*info.name||info.size<sizeof(PlayObject)||!ObjectRuntime::ClassDescendsFrom(&info,PlayObject::StaticClass()))
+Core::RuntimeResult PlayWorldState::RegisterType(const ObjectRuntime::ClassInfo& info,bool component){
+    const auto& base=component?PlayComponent::StaticClass():PlayObject::StaticClass();
+    if(!info.name||!*info.name||info.size<(component?sizeof(PlayComponent):sizeof(PlayObject))||
+        (component&&&info==&base)||!ObjectRuntime::ClassDescendsFrom(&info,base))
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Register");
     for(std::uint32_t i=0;i<typeCount_;++i){if(types_[i]==&info)return Core::RuntimeResult::Success();if(std::strcmp(types_[i]->name,info.name)==0)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Register");}
     if(typeCount_==limits_.maxTypes)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Register");
@@ -70,7 +73,9 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
     slot->domain=context.objectDomain;sessionKey_.domain=context.objectDomain;
     (void)world_.Initialize(context);entered_=true;
     auto result=Invoke(sessionKey_,Stage::Configure,[&]{
-        PlayTypeRegistry types;types.key_=sessionKey_;types.key_.epoch=slot->epoch;auto configured=game_->OnConfigure(types);if(configured&&content_)configured=content_->Configure(types);return configured;
+        PlayTypeRegistry types;types.key_=sessionKey_;types.key_.epoch=slot->epoch;auto configured=game_->OnConfigure(types);if(configured&&content_)configured=content_->Configure(types);
+        // Built-in root metadata consumes the same shared type allowance.
+        if(configured)configured=world_.RegisterType(SceneComponent::StaticClass(),true);return configured;
     });
     if(!result){(void)OnShutdownChecked();return result;}
     return Core::RuntimeResult::Success();

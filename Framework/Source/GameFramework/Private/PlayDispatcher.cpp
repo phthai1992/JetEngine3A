@@ -82,6 +82,7 @@ Core::RuntimeResult PlayDispatcher::Invoke(PlayWorldState& world,Record& record,
     }catch(...){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Play.ObjectHook","Object callback threw.");}
 }
 void PlayDispatcher::Reap(PlayWorldState& world)noexcept{
+    world.ReapComponents();
     std::uint32_t kept=0;
     for(std::uint32_t i=0;i<world.orderCount_;++i){
         const auto index=world.order_[i];auto& record=world.records_[index];
@@ -105,6 +106,7 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial,W
                 result=PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,"Play.Prepare.Entity");
             if(result)result=world.ApplyVisual(record,record.visual,record.visible);
         }catch(...){result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Prepare.Entity");}
+        if(result)result=world.Compose(record);
         if(result)result=Invoke(world,record,Hook::Prepare);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::PrepareFailed);Remember(world,result,Hook::Prepare,&record);
@@ -160,6 +162,7 @@ Core::RuntimeResult PlayDispatcher::Update(PlayWorldState& world,float delta){
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world,Record& record){
+    auto components=world.DetachComponents(record);if(!components)return components;
     try{
         if(record.entity.IsValid()){
             if(world.viewpoint_.object==world.Reference(record))world.viewpoint_={};
@@ -233,6 +236,7 @@ void PlayDispatcher::BeginClose(PlayWorldState& world,PlayEndReason reason)noexc
 }
 EngineRuntime::GameCleanupResult PlayDispatcher::Close(PlayWorldState& world,ObjectRuntime::ObjectCloseAccess access,PlayEndReason reason){
     BeginClose(world,reason);auto result=Drain(world);if(!result)return {result,false};
+    result=world.CloseComponents(access);if(!result)return {result,false};
     for(std::uint32_t i=world.orderCount_;i>0;--i){
         auto& record=world.records_[world.order_[i-1]];
         if(world.objects_->Resolve(record.id)&&!access.DestroyImmediate(record.id))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Close.Native"),false};

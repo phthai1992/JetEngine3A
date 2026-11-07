@@ -49,7 +49,7 @@ void RunFault(int stage,int position,bool throwing,bool initial,int initialSlot=
  else {JET_CHECK(runtime.CurrentWorld());auto id=runtime.CurrentWorld()->Id();p.load=true;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.Tick(0,{}));
    if(!rollback){EngineRuntime::LevelRequestReceipt r;JET_CHECK(runtime.RequestLevel(2,EngineRuntime::LevelTarget::Unloaded,r));p.token={r.operation.domain,r.operation.world,r.operation.attempt,r.operation.slot,r.operation.generation};JET_CHECK(runtime.Tick(0,{}));}
    EngineRuntime::LevelOperationStatus s;JET_CHECK(runtime.LevelStatus({p.token.domain,p.token.world,p.token.attempt,p.token.slot,p.token.generation},s));JET_CHECK(s.state==EngineRuntime::ContentOperationState::Failed&&s.code==Core::RuntimeResultCode::GameFailure);
-   JET_CHECK(runtime.CurrentWorld()->Id()==id&&runtime.Objects().AliveCount()==6);
+   JET_CHECK(runtime.CurrentWorld()->Id()==id&&runtime.Objects().AliveCount()==12);
  }
  auto constructors=p.constructors;auto events=p.events.size();for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.constructors==constructors&&p.events.size()==events);
  bool release=false;for(int event:p.events){if(event>=400)release=true;if(event>=300&&event<400)JET_CHECK(!release);}

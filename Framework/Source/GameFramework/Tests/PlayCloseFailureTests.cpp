@@ -161,7 +161,7 @@ JET_TEST("US5 runtime preparation or Start failure ends only the new instance wh
         };
         GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0.1)&&fixture.Host().Tick(0.1)&&fixture.Host().Tick(0.1));
         JET_CHECK(s.counters[0].updates==3&&s.counters[0].stops==0&&s.counters[1].updates==0&&s.counters[1].stops==0&&s.counters[1].releases==1);
-        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==1);JET_CHECK(fixture.Close());
+        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2);JET_CHECK(fixture.Close());
     }
 }
 JET_TEST("US5 returned or thrown update failure after removal keeps Removed with independent provenance"){
@@ -186,7 +186,7 @@ JET_TEST("US5 manager frame failure closes logical gameplay before checked nativ
     s.onGameFrame=+[](PlayGame&,ScriptScenario&,float){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Manager.Frame","Critical manager failure.");};
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));auto failed=fixture.Host().Tick(0.1);JET_CHECK(!failed&&failed.Stage()=="Manager.Frame");
     for(int i=0;i<2;++i)JET_CHECK(s.counters[i].updates==0&&s.counters[i].stops==1&&s.counters[i].releases==1&&s.counters[i].destroyed==0);
-    JET_CHECK(!s.world.IsOpen()&&s.gameClosings==1&&fixture.Host().Runtime().Objects().AliveCount()==2);
+    JET_CHECK(!s.world.IsOpen()&&s.gameClosings==1&&fixture.Host().Runtime().Objects().AliveCount()==4);
     JET_CHECK(!fixture.Host().Tick(0.1)&&s.frames==1);JET_CHECK(fixture.Close());
     JET_CHECK(s.gameClosings==1&&s.counters[0].destroyed==1&&s.counters[1].destroyed==1);
 }
@@ -218,7 +218,7 @@ JET_TEST("US5 failure text is bounded and additional failures retain independent
     JET_CHECK(!fixture.Close());
 }
 JET_TEST("US5 terminal epoch reserve closes a running population after normal dispatch exhaustion"){
-    ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;PlayLimits limits;limits.maxObjects=1;limits.maxComponents=0;limits.maxLevels=0;limits.maxInvocationEpoch=16;
+    ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;PlayLimits limits;limits.maxObjects=1;limits.maxComponents=1;limits.maxLevels=0;limits.maxInvocationEpoch=19;
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s,limits));JET_CHECK(fixture.Host().Tick(0.1));
     auto exhausted=fixture.Host().Tick(0.1);JET_CHECK(!exhausted&&exhausted.Code()==Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(s.counters[0].updates==1&&s.counters[0].stops==1&&s.counters[0].releases==1&&!s.world.IsOpen());

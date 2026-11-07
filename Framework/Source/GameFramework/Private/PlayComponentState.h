@@ -70,12 +70,14 @@ bool TerminalInvocationReserve(std::uint64_t objects,std::uint64_t components,st
 // One World-owned set of fixed arrays. Native payloads share world.nativeBytes_;
 // commands and creation/boundary counters belong to PlayWorldState, not this pool.
 class PlayComponentState final {
+    friend class PlayWorldState;
 public:
     explicit PlayComponentState(const PlayLimits&);
     static void Account(MetadataLayout&,const PlayLimits&)noexcept;
     ComponentRecord* At(std::uint32_t i)noexcept{return i<capacity_?&records_[i]:nullptr;}
     const ComponentRecord* At(std::uint32_t i)const noexcept{return i<capacity_?&records_[i]:nullptr;}
     ComponentOwnerLinks* Owner(std::uint32_t i)noexcept{return i<ownerCapacity_?&owners_[i]:nullptr;}
+    const ComponentOwnerLinks* Owner(std::uint32_t i)const noexcept{return i<ownerCapacity_?&owners_[i]:nullptr;}
     bool KeyReserved(std::uint32_t owner,std::uint32_t generation,const ComponentKey&)const noexcept;
     void Freeze(std::uint64_t sequence,std::uint64_t boundary)noexcept{cohort_={sequence,boundary,orderCount_};}
     const ComponentCohort& Cohort()const noexcept{return cohort_;}

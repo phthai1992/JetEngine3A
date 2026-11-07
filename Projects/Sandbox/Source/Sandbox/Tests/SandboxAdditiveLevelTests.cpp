@@ -24,7 +24,7 @@ JET_TEST("Sandbox real profile keeps Common Player state across authored RoomB l
     auto advance=[&]{for(unsigned i=0;i<40;++i)JET_CHECK(runtime.Tick(.01,{}));};
     press(Application::InputButton::Space);advance();JET_CHECK(witness.Count("Sandbox.Saved.Ready;room_b")==1);JET_CHECK(world->AliveEntityCount()==4);
     JET_CHECK(runtime.CurrentWorld()==world&&world->Id()==id&&world->Generation()==generation&&world->TimeSeconds()>.4);
-    press(Application::InputButton::Down);advance();JET_CHECK(world->AliveEntityCount()==3&&runtime.Objects().AliveCount()==3);JET_CHECK(witness.Count("Sandbox.Saved.Closing;room_a")==1);
+    press(Application::InputButton::Down);advance();JET_CHECK(world->AliveEntityCount()==3&&runtime.Objects().AliveCount()==6);JET_CHECK(witness.Count("Sandbox.Saved.Closing;room_a")==1);
     press(Application::InputButton::Up);advance();JET_CHECK(witness.Count("Sandbox.Saved.Ready;room_a")==2&&world->AliveEntityCount()==4);
     JET_CHECK(!witness.Player("load_b").empty());JET_CHECK(witness.Player("load_b")==witness.Player("unload_a")&&witness.Player("load_b")==witness.Player("reload_a"));JET_CHECK(witness.Count("Sandbox.Additive;","code=0")==3);JET_CHECK(witness.Value("reload_a","score=")>witness.Value("load_b","score=")&&witness.Value("load_b","score=")>0);
     GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==2);

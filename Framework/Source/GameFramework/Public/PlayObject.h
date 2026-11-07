@@ -3,6 +3,8 @@
 #include "PlayWorld.h"
 #include "PlayLevelManager.h"
 #include "PlayInput.h"
+#include "PlayComponent.h"
+#include "ComponentBuilder.h"
 
 namespace JetEngine::GameFramework {
 namespace Detail { class PlayDispatcher; }
@@ -23,8 +25,30 @@ public:
     Core::RuntimeResult GetVisualStatus(PlayVisualStatus& out) const;
     PlayInputView Input() const noexcept;
     PlayEndReason EndingReason() const noexcept { return ending_; }
+    template<class T,class... Args> PlayComponentCreateResult AddComponent(const ComponentSpawnDesc& desc,Args&&... args){
+        static_assert(std::is_base_of<PlayComponent,T>::value,"Add requires PlayComponent.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        auto values=std::forward_as_tuple(std::forward<Args>(args)...);using A=decltype(values);
+        return AddComponentErased(T::StaticClass(),sizeof(T),desc,+[](void* data)->Core::Owned<ObjectRuntime::Object>{
+            return std::apply([](auto&&... a)->Core::Owned<ObjectRuntime::Object>{return Core::Owned<ObjectRuntime::Object>(new T(std::forward<decltype(a)>(a)...));},std::move(*static_cast<A*>(data)));
+        },&values);
+    }
+    PlayComponentInspectResult InspectComponent(PlayComponentRef)const;
+    template<class T> PlayComponentLookup<T> FindComponent(PlayComponentRef ref)const{
+        return ComponentLookup<T>(ref,{} ,false);
+    }
+    template<class T> PlayComponentLookup<T> FindComponentByKey(std::string_view key)const{
+        return ComponentLookup<T>({},key,true);
+    }
+    template<class T> PlayComponentListResult FindComponents(PlayComponentRef* out,std::size_t capacity)const{
+        static_assert(std::is_base_of<PlayComponent,T>::value,"List requires PlayComponent.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        return ListComponentsErased(T::StaticClass(),out,capacity);
+    }
+    PlayComponentRef GetRootComponent()const noexcept;
 protected:
     PlayObject()=default;
+    virtual Core::RuntimeResult OnCompose(ComponentBuilder&){return Core::RuntimeResult::Success();}
     virtual Core::RuntimeResult OnPrepare() { return Core::RuntimeResult::Success(); }
     virtual Core::RuntimeResult OnStart() { return Core::RuntimeResult::Success(); }
     virtual Core::RuntimeResult OnUpdate(float) { return Core::RuntimeResult::Success(); }
@@ -34,6 +58,18 @@ private:
     friend class Detail::PlayWorldState;
     friend class Detail::PlayDispatcher;
     friend class Detail::PlaySessionAdapter;
+    friend struct Detail::PlayComponentTestAccess;
+    using ComponentFactory=Core::Owned<ObjectRuntime::Object> (*)(void*);
+    PlayComponentCreateResult AddComponentErased(const ObjectRuntime::ClassInfo&,std::size_t,const ComponentSpawnDesc&,ComponentFactory,void*);
+    PlayComponentInspectResult FindComponentErased(PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,Detail::PlayComponentBorrowAccess&)const;
+    PlayComponentListResult ListComponentsErased(const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
+    template<class T> PlayComponentLookup<T> ComponentLookup(PlayComponentRef ref,std::string_view key,bool byKey)const{
+        static_assert(std::is_base_of<PlayComponent,T>::value,"Find requires PlayComponent.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        Detail::PlayComponentBorrowAccess access;auto inspected=FindComponentErased(ref,key,byKey,T::StaticClass(),access);
+        PlayComponentLookup<T> result;result.result=std::move(inspected.result);result.component=inspected.component;result.state=inspected.state;
+        if(result.result&&result.state==PlayReferenceState::Ready)result.borrow=PlayComponentBorrow<T>(std::move(access));return result;
+    }
     bool AcceptAdmission(ObjectRuntime::ObjectAdmissionMode,ObjectRuntime::ObjectId) const noexcept final;
     bool AcceptDestroyRequest() noexcept final;
     Detail::PlayWorldState* owner_=nullptr;

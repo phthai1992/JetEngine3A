@@ -72,12 +72,17 @@ JET_TEST("US6 typed result matrix distinguishes pending Ready Ending Expired and
         }
         if(state.frames==3){auto replacement=state.world.Create<OtherLookupType>({});if(!replacement)return replacement.result;state.refs[2]=replacement.object;
             auto stale=state.world.Find<OtherLookupType>(state.refs[0]);auto mismatch=state.world.Find<CountedPlayObject>(state.refs[2]);
+            // The new owner takes the old root slot; its root takes the old
+            // owner slot. Exercise real native-slot ABA without assuming an
+            // owner-only ObjectTable free list.
+            auto* native=ObjectRuntime::Cast<OtherLookupType>(state.runtime->Objects().Resolve(state.refs[2].Object()));
+            const auto recycled=native?native->GetRootComponent().Object():ObjectRuntime::ObjectId{};
             state.flags[4]=stale&&stale.state==PlayReferenceState::Expired&&!stale.borrow&&!mismatch&&mismatch.result.Code()==Core::RuntimeResultCode::InvalidArgument&&
-                state.refs[0].Object().index==state.refs[2].Object().index&&state.refs[0].Object().generation!=state.refs[2].Object().generation;
+                recycled.IsValid()&&state.refs[0].Object().index==recycled.index&&state.refs[0].Object().generation!=recycled.generation;
         }
         return Core::RuntimeResult::Success();
     };
-    GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0)&&fixture.Host().Tick(0)&&fixture.Host().Tick(0));
+    GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));s.runtime=&fixture.Host().Runtime();JET_CHECK(fixture.Host().Tick(0)&&fixture.Host().Tick(0)&&fixture.Host().Tick(0));
     for(int i=0;i<5;++i)JET_CHECK(s.flags[i]);JET_CHECK(fixture.Close());
 }
 JET_TEST("US6 nested visitors preserve outer input and cannot clean an executing object"){

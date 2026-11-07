@@ -1,0 +1,68 @@
+#pragma once
+#include "GameFrameworkTestFixture.h"
+#include "ComponentBuilder.h"
+#include "SceneComponent.h"
+#include "../Private/PlayWorldState.h"
+#include "EngineRuntime.h"
+
+// Private state controls isolate admission/lookup from the T022 dispatcher.
+// They never claim that a manually advanced phase executed an author hook.
+namespace JetEngine::GameFramework::Detail {
+struct PlayComponentTestAccess {
+    static PlayWorldState& State(PlayObject& o){return *o.owner_;}
+    static PlayAccessArena& Arena(PlayWorldState& w){return w.arena_;}
+    static AccessKey Key(PlayWorldState& w){return w.key_;}
+    static Record& Owner(PlayWorldState& w,PlayObjectRef r){return *w.Locate(r);}
+    static ComponentRecord& Member(PlayWorldState& w,PlayComponentRef r){return *w.LocateComponent(r);}
+    static PlayComponentRef Hint(PlayComponentRef r,std::uint32_t hint){r.hint_=hint;return r;}
+    static void Pending(PlayWorldState& w,PlayObjectRef r){Owner(w,r).phase=RecordPhase::Pending;w.ready_=false;}
+    static void Ready(PlayWorldState& w,PlayComponentRef r){auto& c=Member(w,r);c.phase=ComponentPhase::Ready;c.flags|=ComponentStarted;}
+    static IssuerIdentity Issuer(PlayWorldState& w,PlayComponentRef r){auto& c=Member(w,r);IssuerIdentity i;i.kind=IssuerKind::Component;i.owner=r.Owner().Object();i.component=r.Object();i.ownerHint=c.owner;return i;}
+    static std::size_t Bytes(PlayWorldState& w){return w.nativeBytes_;}
+    static std::uint64_t Boundary(PlayWorldState& w){return w.boundary_;}
+    static void Boundary(PlayWorldState& w,std::uint64_t b,bool candidate){w.boundary_=b;w.candidate_=candidate?w.native_->PersistentLevel():World::LevelId{};}
+};
+}
+namespace JetEngine::GameFramework::Tests {
+struct ComponentScenario {
+    PlayObjectRef owner{},other{};PlayComponentRef a{},b{},root{};
+    PlayObject* receiver=nullptr;PlayWorld world;
+    unsigned constructors=0,destroyed=0,composes=0;
+    Core::RuntimeResult (*compose)(ComponentBuilder&,ComponentScenario&)=nullptr;
+    Core::RuntimeResult (*prepare)(PlayObject&,ComponentScenario&)=nullptr;
+};
+class TestComponent : public PlayComponent {
+    JET_OBJECT_BODY(TestComponent,PlayComponent)
+public:
+    explicit TestComponent(ComponentScenario& s):s_(s){++s.constructors;}
+    ~TestComponent()override{++s_.destroyed;}
+    int value=17;
+private:ComponentScenario& s_;
+};
+class OtherTestComponent final:public PlayComponent {JET_OBJECT_BODY(OtherTestComponent,PlayComponent)};
+class ComponentOwner final:public PlayObject {
+    JET_OBJECT_BODY(ComponentOwner,PlayObject)
+public:explicit ComponentOwner(ComponentScenario& s):s_(s){s.receiver=this;}
+protected:
+    Core::RuntimeResult OnCompose(ComponentBuilder& b)override{++s_.composes;return s_.compose?s_.compose(b,s_):Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnPrepare()override{return s_.prepare?s_.prepare(*this,s_):Core::RuntimeResult::Success();}
+private:ComponentScenario& s_;
+};
+inline JET_OBJECT_IMPL_NO_FACTORY(TestComponent,PlayComponent)
+inline JET_OBJECT_IMPL_NO_FACTORY(OtherTestComponent,PlayComponent)
+inline JET_OBJECT_IMPL_NO_FACTORY(ComponentOwner,PlayObject)
+inline ComponentScenario* componentSeed=nullptr;
+class ComponentGame final:public PlayGame {
+public:explicit ComponentGame(ComponentScenario& s):s_(s){}
+protected:
+    Core::RuntimeResult OnConfigure(PlayTypeRegistry& t)override{
+        auto r=t.Register<ComponentOwner>();if(r)r=t.RegisterComponent<TestComponent>();if(r)r=t.RegisterComponent<SceneComponent>();return r;
+    }
+    Core::RuntimeResult OnLevelSetup(PlayWorld w)override{
+        s_.world=w;auto made=w.Create<ComponentOwner>({},s_);if(made)s_.owner=made.object;return made.result;
+    }
+private:ComponentScenario& s_;
+};
+inline Core::Owned<PlayGame> MakeComponentGame(){return std::make_unique<ComponentGame>(*componentSeed);}
+inline Core::RuntimeResult OpenComponents(GameFrameworkFixture& f,ComponentScenario& s,const PlayLimits& l={}){componentSeed=&s;return f.Open(&MakeComponentGame,l);}
+}

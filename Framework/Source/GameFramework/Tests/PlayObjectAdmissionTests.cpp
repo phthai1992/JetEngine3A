@@ -1,3 +1,4 @@
+#include "SceneComponent.h"
 #include "GameFrameworkTestFixture.h"
 #include "TestFramework.h"
 #include "../Private/PlaySessionAdapter.h"
@@ -80,7 +81,7 @@ JET_TEST("US1 typed and named admissions reuse exactly one native identity with 
     JET_CHECK(fixture.Open(&MakeAdmissionGame));
     JET_CHECK(s.pending&&s.rejections&&!s.constructorIdentity&&!s.constructorWorld);
     JET_CHECK(s.preparedValue==42&&s.counters.prepares==1&&s.counters.starts==1);
-    auto& objects=fixture.Host().Runtime();JET_CHECK(objects.Objects().AliveCount()==2);
+    auto& objects=fixture.Host().Runtime();JET_CHECK(objects.Objects().AliveCount()==4);
     JET_CHECK(objects.Objects().Resolve(s.typed.Object())->Id()==s.typed.Object());
     JET_CHECK(&objects.Objects().Resolve(s.typed.Object())->GetClass()==&TypedOnly::StaticClass());
     JET_CHECK(&objects.Objects().Resolve(s.named.Object())->GetClass()==&CountedPlayObject::StaticClass());
@@ -122,7 +123,7 @@ JET_TEST("US5 scope capacity and saturated generations retire safely without reb
 }
 JET_TEST("US5 terminal epoch reserve completes startup cleanup when normal Start issuance exhausts"){
     using namespace GameFramework::Tests;
-    ScriptScenario s;PlayLimits limits;limits.maxObjects=2;limits.maxComponents=0;limits.maxLevels=0;limits.maxInvocationEpoch=16;GameFrameworkFixture fixture;
+    ScriptScenario s;PlayLimits limits;limits.maxObjects=2;limits.maxComponents=2;limits.maxLevels=0;limits.maxInvocationEpoch=22;GameFrameworkFixture fixture;
     auto result=OpenScript(fixture,s,limits);JET_CHECK(!result&&result.Code()==Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(s.counters[0].starts==1&&s.counters[0].stops==1&&s.counters[1].starts==0&&s.counters[1].stops==0);
     JET_CHECK(s.counters[0].releases==1&&s.counters[1].releases==1&&s.gameShutdowns==1&&!s.world.IsOpen());JET_CHECK(fixture.Close());
@@ -153,7 +154,7 @@ JET_TEST("US5 false private binding unwinds wrong named factory output without c
     };
     PlayLimits limits;limits.maxObjects=2;GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s,limits));JET_CHECK(fixture.Host().Tick(0));
     JET_CHECK(s.flags[0]&&s.flags[1]&&s.flags[2]&&s.flags[4]&&wrongBorn==1&&wrongDied==1&&wrongPrepared==0);
-    JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2);JET_CHECK(fixture.Close());wrongScene=nullptr;
+    JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==4);JET_CHECK(fixture.Close());wrongScene=nullptr;
 }
 class OversizedObject final : public PlayObject {
     JET_OBJECT_BODY(OversizedObject,PlayObject)
@@ -179,7 +180,7 @@ JET_TEST("US5 raw initialized and named publication cannot mint a Framework bind
         return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));s.runtime=&fixture.Host().Runtime();JET_CHECK(fixture.Host().Tick(0));
-    JET_CHECK(s.flags[0]&&s.counters[3].constructors==1&&s.counters[3].destroyed==1&&s.counters[3].count==0&&s.runtime->Objects().AliveCount()==1);JET_CHECK(fixture.Close());
+    JET_CHECK(s.flags[0]&&s.counters[3].constructors==1&&s.counters[3].destroyed==1&&s.counters[3].count==0&&s.runtime->Objects().AliveCount()==2);JET_CHECK(fixture.Close());
 }
 class SentinelSource final : public EngineRuntime::IGameInstanceSource {
 public:Core::RuntimeResult Create(EngineRuntime::GameInstancePtr&)override{return Core::RuntimeResult::Success();}
@@ -197,7 +198,7 @@ class BudgetGame final : public PlayGame {
 protected:
     Core::RuntimeResult OnConfigure(PlayTypeRegistry& types)override{auto result=types.Register<BudgetSmall>();return result?types.Register<BudgetPayload>():result;}
     Core::RuntimeResult OnLevelSetup(PlayWorld world)override{
-        const std::uint32_t count=budgetMode?static_cast<std::uint32_t>((8*1024*1024)/sizeof(BudgetPayload)):2048;
+        const std::uint32_t count=budgetMode?static_cast<std::uint32_t>((8*1024*1024)/(sizeof(BudgetPayload)+sizeof(SceneComponent))):2048;
         for(std::uint32_t i=0;i<count;++i){auto made=budgetMode?world.Create<BudgetPayload>({}):world.Create<BudgetSmall>({});if(!made)return made.result;++budgetAccepted;}
         const auto before=budgetBorn;auto denied=budgetMode?world.Create<BudgetPayload>({}):world.Create<BudgetSmall>({});
         budgetRejected=!denied&&denied.result.Code()==Core::RuntimeResultCode::CapacityExceeded&&!denied.object.IsValid()&&budgetBorn==before;
@@ -208,12 +209,12 @@ Core::Owned<PlayGame> MakeBudgetGame(){++budgetGames;return std::make_unique<Bud
 JET_TEST("Resources default object pending and native byte caps reject before the next constructor without per actor Asset scopes"){
     for(int mode=0;mode<2;++mode){
         budgetMode=mode;budgetBorn=budgetGames=0;budgetAccepted=0;budgetRejected=false;GameFramework::Tests::GameFrameworkFixture fixture;
-        JET_CHECK(fixture.Open(&MakeBudgetGame));const auto expected=mode?static_cast<std::uint32_t>((8*1024*1024)/sizeof(BudgetPayload)):2048;
+        JET_CHECK(fixture.Open(&MakeBudgetGame));const auto expected=mode?static_cast<std::uint32_t>((8*1024*1024)/(sizeof(BudgetPayload)+sizeof(SceneComponent))):2048;
         JET_CHECK(budgetAccepted==expected&&budgetBorn==static_cast<int>(expected)&&budgetRejected);
-        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==expected&&fixture.Host().Runtime().AssetStats().scopes==2&&fixture.Host().Runtime().AssetStats().demands==0);
+        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2*expected&&fixture.Host().Runtime().AssetStats().scopes==2&&fixture.Host().Runtime().AssetStats().demands==0);
         JET_CHECK(fixture.Close()&&fixture.Host().Runtime().Objects().AliveCount()==0);
         std::printf("PlayBudget category=%s;accepted=%u;objectBytes=%llu;requestedNative=%llu;cap=%llu;constructorRejected=1;actorDemands=0;actorScopes=0\n",mode?"nativeBytes":"objectAndPending",expected,
-            static_cast<unsigned long long>(mode?sizeof(BudgetPayload):sizeof(BudgetSmall)),static_cast<unsigned long long>(expected*(mode?sizeof(BudgetPayload):sizeof(BudgetSmall))),static_cast<unsigned long long>(mode?8*1024*1024:2048));
+            static_cast<unsigned long long>(mode?sizeof(BudgetPayload):sizeof(BudgetSmall)),static_cast<unsigned long long>(expected*((mode?sizeof(BudgetPayload):sizeof(BudgetSmall))+sizeof(SceneComponent))),static_cast<unsigned long long>(mode?8*1024*1024:2048));
     }
 }
 JET_TEST("Resources every root cap rejects oversized configuration while preserving output"){

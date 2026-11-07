@@ -116,14 +116,15 @@ Core::RuntimeResultCode PlayAccessArena::CheckCode(const AccessKey& key,Operatio
     }
     if(slot.kind==ScopeKind::World&&slot.ceilingSlot!=UINT32_MAX&&op!=Operation::Diagnostic&&op!=Operation::OwnRead&&op!=Operation::RequestLevel)return Code::InvalidTransition;
 
-    const bool borrowed=op==Operation::Borrow||op==Operation::Input||op==Operation::Register;
+    const bool borrowed=op==Operation::Borrow||op==Operation::Input||op==Operation::Register||op==Operation::Compose;
     if(borrowed&&(!invocation->active||!key.epoch||key.epoch!=invocation->epoch))return Code::Cancelled;
     const auto stage=invocation->stage==Stage::Visitor?invocation->baseStage:invocation->stage;
     bool allowed=false;
     switch(stage){
     case Stage::Configure:allowed=op==Operation::Register||op==Operation::Diagnostic;break;
+    case Stage::Compose:allowed=op==Operation::Compose;break;
     case Stage::LevelSetup:case Stage::Prepare:case Stage::Start:case Stage::GameFrame:case Stage::Update:
-        allowed=op!=Operation::Register;break;
+        allowed=op!=Operation::Register&&op!=Operation::Compose;break;
     case Stage::GameClosing:case Stage::Stop:
         allowed=op==Operation::Inspect||op==Operation::Destroy||op==Operation::OwnRead||op==Operation::Diagnostic;break;
     case Stage::Release:allowed=op==Operation::OwnRead||op==Operation::Diagnostic;break;

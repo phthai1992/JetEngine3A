@@ -1,3 +1,4 @@
+#include "SceneComponent.h"
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
@@ -81,7 +82,7 @@ JET_TEST("Additive Ready failure rolls back only candidate and does not retry co
     LifecycleProbe p;p.failReady=true;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
     JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto* world=runtime.CurrentWorld();p.action=1;JET_CHECK(runtime.Tick(0,{}));for(int i=0;i<8;++i)JET_CHECK(runtime.Tick(.01,{}));
-    JET_CHECK(runtime.CurrentWorld()==world&&p.ready==3&&p.prepared==2&&runtime.Objects().AliveCount()==2);p.action=5;JET_CHECK(runtime.Tick(0,{}));
+    JET_CHECK(runtime.CurrentWorld()==world&&p.ready==3&&p.prepared==2&&runtime.Objects().AliveCount()==4);p.action=5;JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(std::count(p.events.begin(),p.events.end(),"T2:9")==1&&std::count(p.events.begin(),p.events.end(),"E2")==1);JET_CHECK(std::count(p.events.begin(),p.events.end(),"P8")==0);JET_CHECK(runtime.FinalizeShutdown());
 }
 namespace {

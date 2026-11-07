@@ -10,10 +10,10 @@
 
 namespace JetEngine::GameFramework::Detail {
 enum class Stage : std::uint8_t {
-    Idle, Configure, LevelSetup, NativeConstruction, NativeBinding, Prepare, Start,
+    Idle, Configure, LevelSetup, NativeConstruction, NativeBinding, Compose, Prepare, Start,
     GameFrame, Update, Visitor, GameClosing, Stop, Release, SessionShutdown, NativeRelease
 };
-enum class Operation : std::uint8_t { Create, Inspect, Find, Destroy, Mutate, Input, Borrow, Register, Diagnostic, RequestLevel, OwnRead };
+enum class Operation : std::uint8_t { Create, Inspect, Find, Destroy, Mutate, Input, Borrow, Register, Diagnostic, RequestLevel, OwnRead, Compose };
 enum class ScopeKind : std::uint8_t { Free, Session, World, Level };
 enum class ScopeState : std::uint8_t { Free, Opening, Open, Closing, Retired };
 struct ScopeSlot final {

@@ -11,8 +11,10 @@ ADR-0027 for all listed scopes on 2026-11-07 and maintained target contracts are
 synchronized. T003 records the [scoped baseline](evidence/baseline.md).
 T004–T012/G1 now provide declarations, fixed storage, accounted shared work and
 issuer/terminal primitives, with [actual native layouts](evidence/layout-accounting.md).
-Functional component admission/lookup/dispatch and device acceptance remain later
-story work; no complete component runtime is claimed.
+T013–T020 now add registration, owner/root admission, composition and checked
+lookup; see [scoped evidence](evidence/admission-lookup.md). T015 is test authoring
+pending T021 APIs/driver and is not diagnostic execution. Component dispatch and
+device acceptance remain later story work; no complete component runtime is claimed.
 
 ## Summary
 

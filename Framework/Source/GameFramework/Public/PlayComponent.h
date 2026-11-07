@@ -17,9 +17,13 @@ public:
     ComponentKey GetKey()const;
     template<class T> PlayLookup<T> FindOwner()const;
     PlayComponentInspectResult InspectComponent(PlayComponentRef)const;
-    template<class T> PlayComponentLookup<T> FindComponent(PlayComponentRef)const;
-    template<class T> PlayComponentLookup<T> FindComponentByKey(std::string_view)const;
-    template<class T> PlayComponentListResult FindComponents(PlayComponentRef*,std::size_t)const;
+    template<class T> PlayComponentLookup<T> FindComponent(PlayComponentRef ref)const{return ComponentLookup<T>(ref,{},false);}
+    template<class T> PlayComponentLookup<T> FindComponentByKey(std::string_view key)const{return ComponentLookup<T>({},key,true);}
+    template<class T> PlayComponentListResult FindComponents(PlayComponentRef* out,std::size_t capacity)const{
+        static_assert(std::is_base_of<PlayComponent,T>::value,"List requires PlayComponent.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        return ListComponentsErased(T::StaticClass(),out,capacity);
+    }
     PlayWorld GetWorld()const noexcept;
     PlayLevel GetLevel()const noexcept;
     PlayLevelManager GetLevelManager()const noexcept;
@@ -37,6 +41,15 @@ protected:
 private:
     friend class Detail::PlayWorldState;friend class Detail::PlayComponentState;
     friend class Detail::PlayComponentDispatcher;
+    PlayComponentInspectResult FindComponentErased(PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,Detail::PlayComponentBorrowAccess&)const;
+    PlayComponentListResult ListComponentsErased(const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
+    template<class T> PlayComponentLookup<T> ComponentLookup(PlayComponentRef ref,std::string_view key,bool byKey)const{
+        static_assert(std::is_base_of<PlayComponent,T>::value,"Find requires PlayComponent.");
+        static_assert(std::is_same<typename T::JetDeclaredClass,T>::value,"Type needs its own JET_OBJECT_BODY.");
+        Detail::PlayComponentBorrowAccess access;auto inspected=FindComponentErased(ref,key,byKey,T::StaticClass(),access);
+        PlayComponentLookup<T> result;result.result=std::move(inspected.result);result.component=inspected.component;result.state=inspected.state;
+        if(result.result&&result.state==PlayReferenceState::Ready)result.borrow=PlayComponentBorrow<T>(std::move(access));return result;
+    }
     bool AcceptAdmission(ObjectRuntime::ObjectAdmissionMode,ObjectRuntime::ObjectId)const noexcept final;
     bool AcceptDestroyRequest()noexcept final;
     Detail::PlayWorldState* world_=nullptr;

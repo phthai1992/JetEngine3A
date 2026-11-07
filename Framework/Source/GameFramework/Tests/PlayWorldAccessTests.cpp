@@ -1,3 +1,4 @@
+#include "SceneComponent.h"
 #include "GameFrameworkTestFixture.h"
 #include "TestFramework.h"
 #include <stdexcept>
@@ -37,7 +38,7 @@ JET_TEST("US2 malformed foreign expired and closed World requests never select a
         return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0.1));JET_CHECK(fixture.Host().Tick(0.1));
-    JET_CHECK(s.flags[0]&&s.flags[1]&&s.flags[2]);JET_CHECK(other.counters[0].stops==0&&foreign.Host().Runtime().Objects().AliveCount()==2);
+    JET_CHECK(s.flags[0]&&s.flags[1]&&s.flags[2]);JET_CHECK(other.counters[0].stops==0&&foreign.Host().Runtime().Objects().AliveCount()==4);
     JET_CHECK(fixture.Close());auto closed=s.world.RequestDestroy(s.refs[0]);JET_CHECK(!closed&&closed.result.Code()==Core::RuntimeResultCode::Cancelled);
     JET_CHECK(foreign.Close());
 }
@@ -139,13 +140,13 @@ JET_TEST("US2 constructors and failed construction cannot use saved World views 
         };
         GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0.1));
         JET_CHECK(s.calls[6]==1&&s.flags[6]&&s.flags[7]&&s.flags[9]);
-        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==(throwing?1u:2u));JET_CHECK(fixture.Close());
+        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==(throwing?2u:4u));JET_CHECK(fixture.Close());
     }
 }
 JET_TEST("US2 native retiring instances remain charged until the owner flush is observed"){
     for(bool bytes:{false,true}){
         ScriptScenario s;s.initial[1]=false;PlayLimits limits;limits.maxObjects=bytes?2:1;
-        if(bytes)limits.nativeObjectBytes=sizeof(CountedPlayObject);
+        if(bytes)limits.nativeObjectBytes=sizeof(CountedPlayObject)+sizeof(SceneComponent);
         s.onHook=+[](CountedPlayObject& object,HookEvent event,float,ScriptActor& actor){
             if(actor.index==0&&event==HookEvent::Prepare)return object.RequestDestroy().result;
             return Core::RuntimeResult::Success();
@@ -190,7 +191,7 @@ JET_TEST("Lifetime 100 World changes including same-level reload expire all reta
         JET_CHECK(fixture.Host().RequestOpenWorld({change%3?"Startup":"Alternate"}));JET_CHECK(fixture.Host().Tick(0));
         JET_CHECK(s.world.IsOpen()&&s.refs[0]!=oldRefs[change]&&fixture.Host().Runtime().GameWorldId()!=prior);
         for(std::size_t old=0;old<=change;++old){auto rejected=oldViews[old].Inspect(oldRefs[old]);JET_CHECK(!oldViews[old].IsOpen()&&!rejected&&rejected.result.Code()==Core::RuntimeResultCode::Cancelled);}
-        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==1&&fixture.Host().Runtime().AssetStats().demands==0&&fixture.Host().Runtime().AssetStats().scopes==2);
+        JET_CHECK(fixture.Host().Runtime().Objects().AliveCount()==2&&fixture.Host().Runtime().AssetStats().demands==0&&fixture.Host().Runtime().AssetStats().scopes==2);
     }
     JET_CHECK(s.counters[0].prepares==101&&s.counters[0].starts==101&&s.counters[0].stops==100&&s.counters[0].releases==100&&s.gameClosings==100);
     JET_CHECK(fixture.Close());JET_CHECK(s.counters[0].stops==101&&s.counters[0].releases==101&&s.counters[0].destroyed==101&&fixture.Host().Runtime().Objects().AliveCount()==0);
@@ -263,13 +264,13 @@ JET_TEST("US6 native shutdown requested inside a visitor retains every active bo
             auto peer=state.world.Find<CountedPlayObject>(state.refs[1]);if(!peer)return peer.result;
             return peer.borrow.Use([&](CountedPlayObject&){
                 auto close=state.runtime->BeginShutdown();auto denied=state.world.Create<CountedPlayObject>({});
-                state.flags[0]=!close&&!denied&&state.counters[0].stops==0&&state.counters[1].releases==0&&state.runtime->Objects().AliveCount()==2;
+                state.flags[0]=!close&&!denied&&state.counters[0].stops==0&&state.counters[1].releases==0&&state.runtime->Objects().AliveCount()==4;
                 return Core::RuntimeResult::Success();
             });
         }return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));s.runtime=&fixture.Host().Runtime();JET_CHECK(!fixture.Host().Tick(0.1));
-    JET_CHECK(s.flags[0]&&s.gameClosings==0&&s.counters[0].stops==0&&s.counters[1].releases==0&&s.runtime->Objects().AliveCount()==2);
+    JET_CHECK(s.flags[0]&&s.gameClosings==0&&s.counters[0].stops==0&&s.counters[1].releases==0&&s.runtime->Objects().AliveCount()==4);
     JET_CHECK(fixture.Close());JET_CHECK(s.gameClosings==1&&s.counters[0].stops==1&&s.counters[1].releases==1);
 }
 }
