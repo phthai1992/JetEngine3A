@@ -1,7 +1,8 @@
 # Cooked content contract
 
 Scope: persistent technical/semantic bytes and package selection. Owner: Asset/AssetCooker/SceneFramework/WorldLevelTool.
-Reviewed: 2026-11-07. Authority: ADR-0016, 0025 and 0026 in the [index](../Decisions/README.md).
+Reviewed: 2026-11-07. Authority: ADR-0016, 0025, 0026 and 0027 in the [index](../Decisions/README.md).
+Wire behavior below is implemented; the final section separates the accepted v3 target.
 
 Source assets and sidecar AssetIds are authored input. Host tools alone parse
 TOML/INI and cook deterministic platform bytes. Runtime reads cooked content,
@@ -14,8 +15,9 @@ WorldDocument; kind 5 is LevelDocument. Validate bounds, endian/scalar encodings
 digest, ID/key/kind and exact direct DEPS before publishing output. Unsupported
 semantics require recook, never reinterpretation of native memory.
 
-The byte layouts below and executable Asset/SceneFramework tests define the wire
-contract. Keys change with semantic/dependency inputs; unchanged v1 and technical
+The byte layouts below, the current [semantic decoder](../../../Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp)
+and executable Asset/SceneFramework tests define the wire contract.
+Keys change with semantic/dependency inputs; unchanged v1 and technical
 inputs retain their bytes/keys.
 
 Level schema 2 adds optional local viewpoint and 0..3 initial Level references.
@@ -168,3 +170,22 @@ dependencyCount u32 and ordered DEPS bytes. Variable byte fields use u64 lengths
 scalars are little endian. Include explicit zero DEPS length. Codec dataVersion
 is in DVAL. Formatting/comments/table source order do not change canonical keys;
 object/declaration array order and dependency keys do.
+
+## Accepted Level-v3 target (implementation pending)
+
+ADR-0027 adds Level semantic version 3 through SceneFramework codecs and
+WorldLevelTool source/cook/migration support. Ordered component declarations,
+same-owner scene graphs and an explicit owner-UUID/camera-key viewpoint are
+semantic data, never Asset/ObjectRuntime reflection. V3 rejects legacy object
+visual fields; component mesh/custom direct dependencies must be explicitly
+declared. Built-in scene/lens fields normalize to binary32-as-binary64, without
+rounding arbitrary custom values.
+
+JETCOOK2 envelope 2, DVAL 1, JETCOOK1 technical payloads, AssetKind, project schema 3
+and manifest formats stay unchanged. The existing ContentKey recipe receives
+actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. V3 remains
+unsupported in the current decoder/cooker until Feature 014 implementation.
+Explicit LevelUpgradeV3 uses distinct schema-2 migration plans/receipts/journals;
+schema-1 World migration stays intact. Exact grammar/guards are in the
+[Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md),
+with lifetime/accounting in [Level management](level-management.md).

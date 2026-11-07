@@ -14,7 +14,7 @@ PlayLevelManager PlayObject::GetLevelManager()const noexcept{return owner_?owner
 PlayLevelManager Detail::PlaySessionAdapter::IssuedManager(ObjectRuntime::ObjectId extra)const noexcept{
     PlayLevelManager out;if(!arena_.OnOwnerThread())return out;const auto origin=arena_.Origin();auto* scope=arena_.OwnedSlot(origin.key);
     if(!scope||!scope->active||scope->session!=this)return out;
-    out.key_=origin.key;out.issuer_=origin.issuer;out.getter_=extra;
+    out.key_=arena_.Capture(origin.key);out.issuer_=origin.issuer.owner;out.getter_=extra;
     const auto stage=scope->stage==Stage::Visitor?scope->baseStage:scope->stage;
     out.denied_=stage!=Stage::LevelSetup&&stage!=Stage::Prepare&&stage!=Stage::Start&&stage!=Stage::GameFrame&&stage!=Stage::Update;
     out.ceiling_=out.CurrentCeiling(*this);return out;

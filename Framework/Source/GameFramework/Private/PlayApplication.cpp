@@ -12,10 +12,39 @@ Core::RuntimeResult PlayAccessArena::Result(Core::RuntimeResultCode code,const c
     else if(code==Core::RuntimeResultCode::CapacityExceeded)message="Gameplay capacity is exhausted.";
     return Core::RuntimeResult::Failure(code,stage,message);
 }
+AccessKey PlayAccessArena::Capture(AccessKey key)const noexcept{
+    if(!OnOwnerThread())return {};
+    // Never replace a captured component with a wider owner/game getter.
+    if(key.issuer.kind!=IssuerKind::Component&&origin_.issuer.kind!=IssuerKind::Game){
+        key.issuer=origin_.issuer;
+        if(key.issuer.kind==IssuerKind::Component)key.epoch=CurrentEpoch(key);
+    }
+    return key;
+}
+Core::RuntimeResultCode PlayAccessArena::CheckIssuers(const AccessKey& key,const ScopeSlot& scope,Operation op)const noexcept{
+    using Code=Core::RuntimeResultCode;
+    const auto stage=scope.stage==Stage::Visitor?scope.baseStage:scope.stage;
+    const bool cleanup=(stage==Stage::GameClosing||stage==Stage::Stop||stage==Stage::Release)&&
+        (op==Operation::OwnRead||op==Operation::Inspect||op==Operation::Destroy||op==Operation::Diagnostic);
+    for(const auto& issuer:{key.issuer,origin_.issuer}){
+        if(issuer.kind==IssuerKind::Game)continue;
+        // Owner-only legacy paths retain their existing stage rules; managers
+        // additionally validate their owner/getter as before. Components always
+        // validate both identities, even when obtained through an owner getter.
+        if(issuer.kind==IssuerKind::Component){
+            if(!scope.active||!origin_.key.epoch||CurrentEpoch(key)!=origin_.key.epoch||
+                (key.issuer.kind==IssuerKind::Component&&(!key.epoch||key.epoch!=CurrentEpoch(key))))return Code::Cancelled;
+            if(!scope.provider||origin_.key.domain!=key.domain||origin_.key.world!=key.world||origin_.key.worldGeneration!=key.worldGeneration||
+                !scope.provider->ValidateIssuer(issuer,cleanup))return Code::Cancelled;
+        }
+    }
+    return Code::Success;
+}
 Core::RuntimeResult PlayAccessArena::Acquire(ScopeKind kind,std::uint64_t domain,
     std::uint64_t world,std::uint64_t generation,AccessKey& out){
     if(!OnOwnerThread())return Result(Core::RuntimeResultCode::ThreadViolation);
-    const std::uint64_t reserve=kind==ScopeKind::World?2ULL*limits_.maxObjects+8:8;
+    std::uint64_t reserve=8;
+    if(kind==ScopeKind::World&&!TerminalInvocationReserve(limits_.maxObjects,limits_.maxComponents,limits_.maxLevels,reserve))return Result(Core::RuntimeResultCode::CapacityExceeded);
     for(std::uint32_t i=0;i<limits_.maxScopeSlots;++i){
         auto& slot=slots_[i];if(slot.state!=ScopeState::Free)continue;
         if(limits_.maxInvocationEpoch<=reserve||slot.epoch>=limits_.maxInvocationEpoch-reserve){
@@ -34,12 +63,14 @@ Core::RuntimeResult PlayAccessArena::Acquire(ScopeKind kind,std::uint64_t domain
 }
 Core::RuntimeResult PlayAccessArena::AcquireLevel(const AccessKey& parent,std::uint32_t level,std::uint32_t generation,AccessKey& out){
     if(!OnOwnerThread())return Result(Core::RuntimeResultCode::ThreadViolation);
-    auto* p=OwnedSlot(parent);if(!p||p->kind!=ScopeKind::World||p->domain!=parent.domain||p->world!=parent.world||p->worldGeneration!=parent.worldGeneration||p->state==ScopeState::Closing||level>=16||!generation)
+    auto* p=OwnedSlot(parent);if(!p||p->kind!=ScopeKind::World||p->domain!=parent.domain||p->world!=parent.world||p->worldGeneration!=parent.worldGeneration||p->state==ScopeState::Closing||level>=limits_.maxLevels||!generation)
         return Result(Core::RuntimeResultCode::InvalidArgument,"Play.LevelScope");
-    if(p->terminalReserve>limits_.maxInvocationEpoch-3||p->epoch>=limits_.maxInvocationEpoch-p->terminalReserve-3)return Result(Core::RuntimeResultCode::CapacityExceeded,"Play.LevelReserve");
+    // Three cleanup invocations per admitted Level are prepaid in the World's
+    // checked R. Do not charge them again on each acquire/recycle.
+    for(const auto& s:slots_)if(s.kind==ScopeKind::Level&&s.parentSlot==parent.slot&&s.parentGeneration==parent.generation&&s.levelIndex==level)return Result(Core::RuntimeResultCode::InvalidArgument,"Play.LevelScope");
     AccessKey key;auto result=Acquire(ScopeKind::Level,parent.domain,parent.world,parent.worldGeneration,key);if(!result)return result;
     auto* child=OwnedSlot(key);child->parentSlot=parent.slot;child->parentGeneration=parent.generation;child->levelIndex=level;child->levelGeneration=generation;
-    child->provider=p->provider;child->session=p->session;child->nativeWorld=p->nativeWorld;p->terminalReserve+=3;out=key;return Core::RuntimeResult::Success();
+    child->provider=p->provider;child->session=p->session;child->nativeWorld=p->nativeWorld;out=key;return Core::RuntimeResult::Success();
 }
 std::uint64_t PlayAccessArena::CurrentEpoch(const AccessKey& key)const noexcept{
     if(!OnOwnerThread()||key.arena!=this||key.slot>=limits_.maxScopeSlots)return 0;const auto& s=slots_[key.slot];
@@ -54,7 +85,7 @@ ScopeSlot* PlayAccessArena::OwnedSlot(const AccessKey& key)noexcept{
 void PlayAccessArena::Release(const AccessKey& key)noexcept{
     auto* slot=OwnedSlot(key);if(!slot)return;
     if(slot->kind==ScopeKind::World){for(std::uint32_t i=0;i<limits_.maxScopeSlots;++i)if(slots_[i].kind==ScopeKind::Level&&slots_[i].parentSlot==key.slot&&slots_[i].parentGeneration==key.generation){AccessKey child=key;child.slot=i;child.generation=slots_[i].generation;Release(child);}}
-    if(slot->kind==ScopeKind::Level&&slot->parentSlot<limits_.maxScopeSlots){auto& p=slots_[slot->parentSlot];if(p.generation==slot->parentGeneration){if(p.terminalReserve>=3)p.terminalReserve-=3;if(p.ceilingSlot==key.slot)p.ceilingSlot=UINT32_MAX;}}
+    if(slot->kind==ScopeKind::Level&&slot->parentSlot<limits_.maxScopeSlots){auto& p=slots_[slot->parentSlot];if(p.generation==slot->parentGeneration&&p.ceilingSlot==key.slot)p.ceilingSlot=UINT32_MAX;}
     slot->parentSlot=UINT32_MAX;slot->parentGeneration=0;slot->ceilingSlot=UINT32_MAX;
     // Clear all borrows before invalidating/recycling the generation. Epochs
     // remain monotonic across slot kinds and complete session resets.
@@ -108,6 +139,7 @@ Core::RuntimeResultCode PlayAccessArena::CheckCode(const AccessKey& key,Operatio
         if(!invocation->active||key.epoch!=invocation->epoch)return Code::Cancelled;
         if(op!=Operation::Inspect&&op!=Operation::Destroy&&op!=Operation::OwnRead&&op!=Operation::Diagnostic)return Code::InvalidTransition;
     }
+    const auto issuerCode=CheckIssuers(key,*invocation,op);if(issuerCode!=Code::Success)return issuerCode;
     if(out)*out=slot.kind==ScopeKind::Level&&!slot.active?invocation:&slot;
     return Code::Success;
 }
@@ -120,6 +152,7 @@ Core::RuntimeResultCode PlayAccessArena::CheckManagerEpoch(const AccessKey& key,
     if(slot.generation!=key.generation||slot.domain!=key.domain||slot.world!=key.world||slot.worldGeneration!=key.worldGeneration||slot.state==ScopeState::Free||slot.state==ScopeState::Retired||!slot.active||slot.epoch!=key.epoch)return Code::Cancelled;
     const auto& active=origin_.key;
     if(active.arena!=this||active.slot!=key.slot||active.generation!=key.generation||active.domain!=key.domain||active.epoch!=key.epoch)return Code::Cancelled;
+    auto issuerCode=CheckIssuers(key,slot,Operation::RequestLevel);if(issuerCode!=Code::Success)return issuerCode;
     if(out)*out=&slot;return Code::Success;
 }
 bool PlayAccessArena::IsOpen(const AccessKey& key)const noexcept{
@@ -130,6 +163,8 @@ bool PlayAccessArena::IsOpen(const AccessKey& key)const noexcept{
        (slot.state!=ScopeState::Open&&slot.state!=ScopeState::Opening))return false;
     if(slot.kind==ScopeKind::Level){if(slot.parentSlot>=limits_.maxScopeSlots)return false;const auto& p=slots_[slot.parentSlot];if(p.generation!=slot.parentGeneration||p.kind!=ScopeKind::World||p.state==ScopeState::Free||p.state==ScopeState::Retired||p.state==ScopeState::Closing)return false;}
     if(key.cleanup&&(!slot.active||key.epoch!=slot.epoch))return false;
+    const auto& invocation=slot.kind==ScopeKind::Level&&!slot.active?slots_[slot.parentSlot]:slot;
+    if(CheckIssuers(key,invocation,Operation::Inspect)!=Core::RuntimeResultCode::Success)return false;
     return slot.stage!=Stage::NativeConstruction&&slot.stage!=Stage::NativeBinding&&slot.stage!=Stage::Release&&
         slot.stage!=Stage::NativeRelease&&slot.stage!=Stage::SessionShutdown;
 }
@@ -138,8 +173,8 @@ Core::RuntimeResult PlayAccessArena::Enter(const AccessKey& key,Stage stage,
     if(!OnOwnerThread())return Result(Core::RuntimeResultCode::ThreadViolation);
     auto* slot=OwnedSlot(key);if(!slot)return Result(Core::RuntimeResultCode::Cancelled);
     if(slot->active)return Result(Core::RuntimeResultCode::InvalidTransition,"Play.Dispatch.Nested");
-    if(slot->epoch==limits_.maxInvocationEpoch||
-       (!terminal&&slot->epoch>=limits_.maxInvocationEpoch-slot->terminalReserve)){
+    if(slot->epoch>=limits_.maxInvocationEpoch||
+       (!terminal&&(slot->terminalReserve>=limits_.maxInvocationEpoch||slot->epoch>=limits_.maxInvocationEpoch-slot->terminalReserve))){
         slot->retireOnRelease=true;return Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Dispatch.Epoch");
     }
     if(slot->kind==ScopeKind::Level&&slot->parentSlot<limits_.maxScopeSlots&&(slot->state==ScopeState::Opening||slot->state==ScopeState::Closing))slots_[slot->parentSlot].ceilingSlot=key.slot;
@@ -185,8 +220,14 @@ Core::RuntimeResult PlayApplication::Create(EngineRuntime::GameInstancePtr& out)
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Application.Metadata");
     if(contentFactory_&&providerLeased_)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.ContentPool.Leased");
     std::size_t contentMetadata=0;
-    if(contentFactory_){const auto available=arena_.Limits().metadataBytes-PlaySessionAdapter::RequestedBytes(arena_.Limits());contentMetadata=contentFactory_->MetadataBytes();
-        if(contentMetadata>available||sizeof(PlayApplication)>available-contentMetadata)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Content.Metadata");contentMetadata+=sizeof(PlayApplication);}
+    if(contentFactory_){
+        const auto base=PlaySessionAdapter::RequestedBytes(arena_.Limits());
+        MetadataLayout layout;layout.Add(1,base,alignof(std::max_align_t));
+        layout.Array<PlayApplication>(1);layout.Array<ContentSessionLease>(1);
+        layout.Add(1,contentFactory_->MetadataBytes(),alignof(std::max_align_t));
+        if(layout.Bytes()>arena_.Limits().metadataBytes)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Content.Metadata");
+        contentMetadata=layout.Bytes()-base;
+    }
     AccessKey session;auto lease=arena_.Acquire(ScopeKind::Session,0,0,0,session);if(!lease)return lease;
     try{
         Core::Owned<IPlayLevelContentSession> provider;
@@ -207,10 +248,13 @@ Core::RuntimeResult PlayApplication::Create(EngineRuntime::GameInstancePtr& out)
 namespace JetEngine::GameFramework {
 Core::RuntimeResult CreatePlayApplication(PlayGameFactory factory,const PlayLimits& limits,
     Core::Owned<EngineRuntime::IGameInstanceSource>& out) {
+    std::uint64_t reserve=0;
     if(!factory||limits.maxObjects>2048||limits.maxPendingPreparations>2048||limits.maxCommands>4096||
+        limits.maxComponents>8192||limits.maxComponentsPerOwner>64||limits.maxLevels>16||
         limits.maxTypes>128||limits.maxVisualTuples>64||!limits.maxScopeSlots||limits.maxScopeSlots>64||
         limits.metadataBytes>4*1024*1024||limits.nativeObjectBytes>8*1024*1024||limits.maxObjectBytes>64*1024||
-        !limits.maxScopeGeneration||limits.maxInvocationEpoch<=2ULL*limits.maxObjects+8)
+        !limits.maxScopeGeneration||!limits.maxCreationSequence||!limits.maxBoundarySequence||!limits.maxOperationSequence||
+        !Detail::TerminalInvocationReserve(limits.maxObjects,limits.maxComponents,limits.maxLevels,reserve)||limits.maxInvocationEpoch<=reserve)
         return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Application.Limits");
     try{auto source=std::make_unique<Detail::PlayApplication>(factory,limits);out=std::move(source);return Core::RuntimeResult::Success();}
     catch(const std::bad_alloc&){return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Application.Allocate");}

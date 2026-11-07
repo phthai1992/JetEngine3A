@@ -2,7 +2,9 @@
 
 Scope: direct main roots and bounded additive populations. Owner: GameFramework/SceneFramework/EngineRuntime/World.
 Reviewed: 2026-11-07. Authority: [ADR-0026](../Decisions/0026-level-centric-management.md)
-and retained lifecycle/resource clauses of ADR-0025.
+and retained lifecycle/resource clauses of ADR-0025, extended by
+[ADR-0027](../Decisions/0027-extensible-playobject-components.md) for the accepted
+component/Level-v3 target in the final section. Existing behavior below remains implemented.
 
 Both PlayGame and PlayObject issue the same
 [PlayLevelManager](../../../Framework/Source/GameFramework/Public/PlayLevelManager.h).
@@ -56,3 +58,42 @@ Do not cast a Level ID into World content fields. Planned spatial streaming, nes
 activation, transformed instances, seamless travel, save games and editor remain
 outside this contract. See [lifecycle](../04-runtime-lifecycle.md),
 [authoring](../../Guides/level-authoring-and-migration.md) and [validation](../../Validation/README.md).
+
+## Accepted component/Level-v3 target (implementation pending)
+
+Components inherit their immutable owner's World/Level and publication/cleanup
+scope. Reacquired managers carry the component plus owner issuer and the current
+outer ceiling; an Ending component cannot recover owner/game authority. Ordinary
+public camera selection rejects candidate/cleanup ceilings. Additive activation
+does not change a survivor camera; main startup stages an explicit component
+selection only after required component Start and commits it with publication.
+Removing/unpublishing the selected camera clears selection to the defined empty
+scene, with no arbitrary fallback. Surface reload preserves component identities.
+
+SceneFramework will decode Level semantic v3 through explicit component codecs;
+WorldLevelTool alone parses/canonicalizes/cooks source. Ordered declarations carry
+copied owner-local key, stable type key/dataVersion, update flag, validated data
+and optional scene placement. The implicit @root wraps the existing owner Entity.
+Reject duplicate/reserved keys, invalid parent/type/graph/settings and undeclared
+dependencies before constructors. A saved viewpoint targets an explicitly declared
+camera by owner UUID/key, not an opaque code-only composition member.
+
+Preload Loaded still constructs zero gameplay owners/components. Retained immutable
+configs, descriptors, parent/graph scratch and mutable created-ref mappings charge
+the existing unique 4 MiB plan pool including alignment/destructor bookkeeping.
+Owner plus component custom data shares 512 KiB/Level, with 16 KiB/depth-8 blocks;
+canonical documents cap at 1 MiB/depth 16/131072 nodes. OnCompose additions reserve
+before their own constructors; pure preflight cannot predict arbitrary user code.
+Post-close failure retains safe worldless recovery, without restoring old gameplay.
+
+Owner/Level/session closure applies the combined Stop-before-Release order in
+[gameplay lifecycle](gameplay-lifecycle.md); native/CPU/GPU retirement ownership
+does not change. Component topology has one pending operation and one retained
+terminal result per scene member, never extra Level history or Asset scopes.
+The 16-population/64-history and all aggregate budgets remain shared.
+
+Level-v1/v2 and eager/Legacy profiles keep their bytes, identities and behavior.
+V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/manifest
+versions. Explicit in-place Level upgrade uses separate schema-2
+LevelUpgradeV3 plans/receipts/journals; old schema-1 World-to-Level migration remains
+unchanged. Details: [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md).

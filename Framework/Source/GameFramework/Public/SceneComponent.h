@@ -1,0 +1,22 @@
+#pragma once
+#include "PlayComponent.h"
+namespace JetEngine::GameFramework {
+class SceneComponent : public PlayComponent {
+    JET_OBJECT_BODY(SceneComponent,PlayComponent)
+public:
+    SceneComponent()=default;
+    Core::RuntimeResult GetLocalTransform(Math::Transform&)const;
+    Core::RuntimeResult SetLocalTransform(const Math::Transform&);
+    Core::RuntimeResult GetWorldMatrix(Math::Mat4&)const;
+    Core::RuntimeResult GetParent(PlayComponentRef&)const;
+    ComponentOperationResult AttachTo(PlayComponentRef,SceneAttachmentRule);
+    Core::RuntimeResult OperationStatus(ComponentOperationToken,ComponentOperationStatus&)const;
+    bool IsRoot()const noexcept{return root_;}
+private:
+    friend class Detail::PlayComponentState;friend class Detail::PlayWorldState;
+    Math::Transform local_=Math::Transform::identity();
+    Math::Mat4 finalWorld_=Math::Mat4::identity();
+    PlayComponentRef parent_{};
+    bool root_=false; // @root borrows the owner's Entity; it never destroys it
+};
+}

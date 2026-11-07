@@ -132,10 +132,15 @@ Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial,Wor
 }
 Core::RuntimeResult PlayDispatcher::BeginFrame(PlayWorldState& world){
     Reap(world);
-    if(world.boundary_==UINT64_MAX)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Boundary");
-    ++world.boundary_;world.cohort_=world.nextSequence_-1;
+    if(!AdvanceBoundary(world.boundary_,world.limits_.maxBoundarySequence))return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Boundary");
+    world.cohort_=world.nextSequence_-1;world.components_.Freeze(world.cohort_,world.boundary_);
     const auto count=world.commandCount_;world.commandCount_=0;
     for(std::uint32_t i=0;i<count;++i){
+        if(world.commands_[i].kind==WorkKind::Component){
+            auto* record=world.components_.At(world.commands_[i].record);
+            if(record)record->flags&=static_cast<std::uint16_t>(~ComponentCommandQueued);
+            continue; // component apply/dispatch is introduced by US1/US2
+        }
         auto& record=world.records_[world.commands_[i].record];record.commandQueued=false;
         if(record.occupied&&record.phase!=RecordPhase::Ending&&record.phase!=RecordPhase::Retiring)record.update=record.desiredUpdate;
     }

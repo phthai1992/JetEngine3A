@@ -47,3 +47,19 @@ preload are implemented; final Windows/MuMu acceptance is recorded in
 governs the schema and deferred transaction. Existing eager compositions,
 ClassInfo/ObjectId/EntityId, technical JETCOOK1 bytes and Forge containment remain
 compatible. The host parser stays outside this Runtime module.
+
+## Accepted Level-v3 target (implementation pending)
+
+[ADR-0027](../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+places explicit component codecs, Level-v3 semantic validation and prepared
+composition here. Pure preflight validates keys/types/graphs/dependencies and
+declared camera targets before gameplay construction; preload Loaded creates no
+owners/components. The single 4 MiB plan pool charges immutable config, aligned
+descriptors/graph scratch/destructors and separate mutable created-ref maps.
+Constructors copy settings; plan-backed storage cannot escape certified release.
+
+V3 keeps JETCOOK2/DVAL/DEPS and the semantic-qualified key recipe, with a default-
+compatible Host composition/view-selection bridge. V1/v2/eager and old owner/lens
+selection retain their meanings; Asset gets no component semantics. See
+[Level management](../../../Docs/Architecture/Contracts/level-management.md).
+Codecs/schema-3 support and acceptance evidence remain unimplemented.

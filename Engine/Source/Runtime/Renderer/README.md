@@ -28,3 +28,12 @@ Stale surface leases reject before recording. Device-epoch mismatch is Cancelled
 The two-argument Render call remains source-compatible through an optional residency
 pin. Initial publication/consumption stays on the owner thread; no render thread is
 enabled. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0022-publish-bounded-frame-packets-with-leases.md).
+
+## Accepted component producer target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+adds future L6 mesh/camera producers, preserving submission/retirement interfaces.
+Renderer consumes immutable technical packets, never components or Level pointers.
+The first adapter is whole-mesh/single-material; sections/material slots remain
+outside scope. Camera choice/empty-view policy stays above Renderer. Existing
+fence/pin evidence cannot certify future components.

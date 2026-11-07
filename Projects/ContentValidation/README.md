@@ -49,3 +49,12 @@ Content failure propagates through game/session startup; pending GPU resources a
 It builds against the same generic engine sources as Sandbox and keeps project
 content/types outside Renderer, backend and generic Launcher implementation. Authority:
 [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+
+## Accepted component consumer target (implementation pending)
+
+[ADR-0027](../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+assigns ValidationLifetimeComponent reused by ValidationMarker/ValidationProbe to
+this independent project. Explicit registration/codecs, callback-safe expiry/removal
+and opt-in production probes use generic public contracts. No engine type switch
+or copied dispatcher. Consumers/v3 fixtures/native/visual/resource observations
+remain future work; existing content and Windows/MuMu evidence keep their scope.

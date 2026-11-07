@@ -218,7 +218,7 @@ JET_TEST("US5 failure text is bounded and additional failures retain independent
     JET_CHECK(!fixture.Close());
 }
 JET_TEST("US5 terminal epoch reserve closes a running population after normal dispatch exhaustion"){
-    ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;PlayLimits limits;limits.maxObjects=1;limits.maxInvocationEpoch=16;
+    ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;PlayLimits limits;limits.maxObjects=1;limits.maxComponents=0;limits.maxLevels=0;limits.maxInvocationEpoch=16;
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s,limits));JET_CHECK(fixture.Host().Tick(0.1));
     auto exhausted=fixture.Host().Tick(0.1);JET_CHECK(!exhausted&&exhausted.Code()==Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(s.counters[0].updates==1&&s.counters[0].stops==1&&s.counters[0].releases==1&&!s.world.IsOpen());

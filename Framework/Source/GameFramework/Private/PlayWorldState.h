@@ -5,6 +5,7 @@
 #include "World.h"
 #include "IGameInstance.h"
 #include "GameContentStatus.h"
+#include "PlayComponentState.h"
 #include <optional>
 
 namespace JetEngine::GameFramework::Detail {
@@ -35,7 +36,11 @@ struct Record final {
     std::uint64_t sequence=0,due=0;std::size_t bytes=0;
     FailureSummary failure{};
 };
-struct Command final {std::uint32_t record=UINT32_MAX;};
+enum class WorkKind : std::uint8_t { Owner, Component };
+struct Command final {std::uint32_t record=UINT32_MAX;WorkKind kind=WorkKind::Owner;};
+inline bool ReserveWork(Command* commands,std::uint32_t& count,std::uint32_t capacity,WorkKind kind,std::uint32_t record)noexcept{
+    if(count>=capacity||!commands)return false;commands[count++]={record,kind};return true;
+}
 class PlayWorldState final {
     friend class PlayDispatcher;friend class PlaySessionAdapter;friend class PlayAdmission;
     friend class ::JetEngine::GameFramework::PlayLevelManager;
@@ -75,6 +80,7 @@ public:
     Core::RuntimeResult WriteTransform(PlayObject&,const Math::Transform&);
     PlayInputView InputView(const PlayObject&)const noexcept;
     bool OnOwnerThread()const noexcept{return arena_.OnOwnerThread();}
+    bool ValidateIssuer(const IssuerIdentity&,bool allowEnding=false)const noexcept;
     PlayRequestResult RequestDestroy(PlayObjectRef);
     PlayRequestResult RequestSelf(PlayObject&);
     bool AcceptDestroy(PlayObject&)noexcept;
@@ -94,11 +100,13 @@ private:
     Core::RuntimeResult ReserveTuple(PlayVisual,bool commit);
     Core::RuntimeResult ApplyVisual(Record&,PlayVisual,bool);
     bool ReserveCommand(std::uint32_t)noexcept;
+    bool ReserveComponentCommand(std::uint32_t)noexcept;
     Core::RuntimeResult MutableActor(PlayObject&,Record*&);
     Record* Locate(PlayObjectRef)const noexcept;
     bool SameScope(PlayObjectRef)const noexcept;
     bool BindCandidate(ObjectRuntime::Object&,ObjectRuntime::ObjectId,std::uint32_t)noexcept;
     PlayAccessArena& arena_;const PlayLimits limits_;
+    PlayComponentState components_;
     Core::Owned<Record[]> records_;Core::Owned<std::uint32_t[]> order_;
     Core::Owned<Command[]> commands_;Core::Owned<const ObjectRuntime::ClassInfo*[]> types_;
     std::uint32_t orderCount_=0,commandCount_=0,typeCount_=0,pendingCount_=0;

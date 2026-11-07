@@ -4,6 +4,7 @@
 #include "AssetId.h"
 #include "RuntimeResult.h"
 #include <cstdint>
+#include <cstddef>
 #include <string>
 
 namespace JetEngine::GameFramework {
@@ -69,10 +70,13 @@ struct PlayLevelDesc final { std::string name="Startup"; };
 struct PlayLimits final {
     std::uint32_t maxObjects=2048, maxPendingPreparations=2048, maxCommands=4096;
     std::uint32_t maxTypes=128, maxVisualTuples=64, maxScopeSlots=64;
+    std::uint32_t maxComponents=8192, maxComponentsPerOwner=64;
+    std::uint32_t maxLevels=16;
     std::size_t metadataBytes=4*1024*1024, nativeObjectBytes=8*1024*1024, maxObjectBytes=64*1024;
     // Counter ceilings may be lowered for deterministic saturation fixtures.
     std::uint32_t maxScopeGeneration=UINT32_MAX;
     std::uint64_t maxInvocationEpoch=UINT64_MAX;
+    std::uint64_t maxCreationSequence=UINT64_MAX, maxBoundarySequence=UINT64_MAX, maxOperationSequence=UINT64_MAX;
 };
 // Non-result fields are usable only on success. Failure never grants a borrow.
 struct PlayRequestResult final {
@@ -90,6 +94,13 @@ struct PlayInspectResult final {
     explicit operator bool() const noexcept { return result.Succeeded(); }
 };
 namespace Detail {
+enum class IssuerKind : std::uint8_t { Game, Owner, Component };
+// Full native identities are authority; hints only accelerate exact matching.
+struct IssuerIdentity final {
+    IssuerKind kind=IssuerKind::Game;
+    ObjectRuntime::ObjectId owner{},component{};
+    std::uint32_t ownerHint=UINT32_MAX,componentHint=UINT32_MAX;
+};
 // Layout-only payload, held privately by issued values. No public operation
 // accepts a caller-created key. Copying a view allocates no validation state.
 struct AccessKey final {
@@ -97,6 +108,7 @@ struct AccessKey final {
     std::uint32_t slot=UINT32_MAX, generation=0;
     std::uint64_t domain=0, world=0, worldGeneration=0, epoch=0;
     bool cleanup=false;
+    IssuerIdentity issuer{};
 };
 }
 } // namespace JetEngine::GameFramework

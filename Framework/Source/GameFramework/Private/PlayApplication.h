@@ -27,7 +27,7 @@ struct ScopeSlot final {
     bool active=false,retireOnRelease=false;
     std::uint32_t visitorDepth=0;
 };
-struct CallbackOrigin final {AccessKey key{};ObjectRuntime::ObjectId issuer{};};
+struct CallbackOrigin final {AccessKey key{};IssuerIdentity issuer{};};
 // One application-owned allocation; values borrow it, never retain providers.
 class PlayAccessArena final {
     friend class PlaySessionAdapter;
@@ -43,6 +43,7 @@ public:
     void Release(const AccessKey&) noexcept;
     Core::RuntimeResultCode CheckCode(const AccessKey&,Operation,ScopeSlot** out=nullptr)const noexcept;
     Core::RuntimeResultCode CheckManagerEpoch(const AccessKey&,ScopeSlot** out=nullptr)const noexcept;
+    AccessKey Capture(AccessKey)const noexcept;
     CallbackOrigin Origin()const noexcept{return OnOwnerThread()?origin_:CallbackOrigin{};}
     void SetOrigin(CallbackOrigin origin)noexcept{if(OnOwnerThread())origin_=origin;}
     bool IsOpen(const AccessKey&)const noexcept;
@@ -51,6 +52,7 @@ public:
     ScopeSlot* OwnedSlot(const AccessKey&)noexcept;
     static Core::RuntimeResult Result(Core::RuntimeResultCode,const char* stage="Play.Access");
 private:
+    Core::RuntimeResultCode CheckIssuers(const AccessKey&,const ScopeSlot&,Operation)const noexcept;
     const std::thread::id owner_;
     const PlayLimits limits_;
     mutable std::array<ScopeSlot,64> slots_{};
@@ -74,7 +76,10 @@ private:PlayAccessArena& arena_;AccessKey key_;Core::RuntimeResult result_;bool 
 // The outer object remains the issuer through nested visitors and game getters.
 class CallbackIssuer final {
 public:
-    CallbackIssuer(PlayAccessArena& arena,ObjectRuntime::ObjectId object):arena_(arena),previous_(arena.Origin()){auto current=previous_;current.issuer=object;arena_.SetOrigin(current);}
+    CallbackIssuer(PlayAccessArena& arena,ObjectRuntime::ObjectId object):arena_(arena),previous_(arena.Origin()){
+        auto current=previous_;if(current.issuer.kind!=IssuerKind::Component){current.issuer={};current.issuer.kind=IssuerKind::Owner;current.issuer.owner=object;}arena_.SetOrigin(current);}
+    CallbackIssuer(PlayAccessArena& arena,IssuerIdentity component):arena_(arena),previous_(arena.Origin()){
+        auto current=previous_;if(current.issuer.kind!=IssuerKind::Component)current.issuer=component;arena_.SetOrigin(current);}
     ~CallbackIssuer(){arena_.SetOrigin(previous_);}
 private:PlayAccessArena& arena_;CallbackOrigin previous_{};
 };

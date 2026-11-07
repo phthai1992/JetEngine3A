@@ -29,3 +29,13 @@ Foreign/stale domains fail resolution; wrong-thread or expired apply/close capab
 ## Module compatibility
 
 ObjectId remains domain-scoped and16 bytes. There is no tracing GC, reflection, code generation or World:Object stage 3. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0013-scope-object-identities-to-registry-domains.md).
+
+## Accepted component consumer target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+reuses the session ObjectTable, ObjectId/ClassInfo and initialized-create machinery
+for sibling PlayObject/PlayComponent types. GameFramework owns logical composition,
+admission and cleanup. Owner/root admissions are sequential, never nested inside
+a binder; failed root admission retains the provisional owner until safe reaping.
+No new registry, reflection, identity layout or dependency is authorized.
+Component consumer behavior remains future work.

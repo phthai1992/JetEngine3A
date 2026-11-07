@@ -10,6 +10,7 @@ with Legacy, PlayObjects and LevelStreaming compositions on Windows/Android.
 | Task | Start here |
 | --- | --- |
 | Understand capabilities | [Overview](Architecture/01-architecture-overview.md) |
+| Discuss next user-facing capabilities | [Proposed workflow roadmap](Plans/engine-user-workflow-roadmap.md) |
 | Place a responsibility | [Runtime layers](Architecture/09-runtime-layers.md) |
 | Find owner/allowed dependency | [Module map](Architecture/02-module-map.md), [rules](Architecture/03-dependency-rules.md) |
 | Implement a public behavior | Owning module README and [current contracts](Architecture/Contracts/README.md) |

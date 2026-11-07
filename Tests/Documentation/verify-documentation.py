@@ -15,7 +15,23 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(ROOT), *args]).decode('utf-8').splitlines()
 
 def historical(path):
-    return (path.startswith('specs/') and path != 'specs/README.md') or '/Reviews/' in path or path.endswith('08-core-lifecycle-design.md') or '/Decisions/' in path and not path.endswith('README.md') or path.startswith('.specify/memory/')
+    feature=re.match(r'^specs/(\d+)-',path)
+    closed_feature=bool(feature) and 1<=int(feature[1])<=13
+    return closed_feature or '/Reviews/' in path or path.endswith('08-core-lifecycle-design.md') or '/Decisions/' in path and not path.endswith('README.md') or path.startswith('.specify/memory/')
+
+def feature_selection_errors(data, root):
+    if not isinstance(data,dict) or not isinstance(data.get('feature_directory'),str) or not data['feature_directory'].strip():
+        return ['Invalid local feature selection: feature_directory must be a nonempty path']
+    directory=(root/data['feature_directory']).resolve()
+    try:
+        relative=(directory/'spec.md').relative_to(root.resolve()).as_posix()
+    except ValueError:
+        relative=None  # Explicit custom feature directories may live outside the repo.
+    if relative and historical(relative):
+        return ['Stale local feature pointer selects closed historical content']
+    if not (directory/'spec.md').is_file():
+        return ['Invalid local feature selection: selected spec.md does not exist']
+    return []
 
 def stripped(text):
     # Fenced examples are not links; inline paths are audited separately below.
@@ -32,6 +48,47 @@ def stripped(text):
 
 def slug(s):
     return re.sub(r'[^\w\- ]','',s.lower()).replace(' ','-')
+
+def adr_status(body):
+    metadata=body.split('## Context')[0]
+    values=re.findall(r'(?im)^-?\s*Status:\s*(\w+)',metadata)
+    return values[0] if len(values)==1 else None
+
+def mutable_adr_revision(path, body):
+    return bool(re.match(r'Docs/Architecture/Decisions/\d{4}-',path)) and adr_status(body)=='Proposed'
+
+def audit_adr_index(docs):
+    """Check declared status and applied lineage without granting proposals authority."""
+    index=docs['Docs/Architecture/Decisions/README.md']
+    records={p:t for p,t in docs.items() if re.match(r'Docs/Architecture/Decisions/\d{4}-',p)}
+    errors=[]
+    valid={'Proposed','Accepted','Superseded','Deprecated'}
+    for p,body in records.items():
+        n=pathlib.Path(p).name[:4]
+        rows=[line for line in index.splitlines() if line.startswith(f'| [{n}]')]
+        status=adr_status(body)
+        if len(rows)!=1:
+            errors.append(f'ADR {n}: coverage/status mismatch')
+            continue
+        cells=rows[0].split('|')
+        indexed=re.match(r'(Proposed|Accepted|Superseded|Deprecated)\b',cells[2].strip()) if len(cells)>2 else None
+        link=re.match(r'^\| \['+n+r'\]\(([^)]+)\)',rows[0])
+        if status not in valid or not indexed or indexed[1]!=status or not link or link[1]!=pathlib.Path(p).name:
+            errors.append(f'ADR {n}: coverage/status mismatch')
+        for other,successor in records.items():
+            # A proposal does not supersede an accepted decision. Previously
+            # applied lineage remains recorded if a successor is later retired.
+            if adr_status(successor) not in {'Accepted','Superseded','Deprecated'}:
+                continue
+            metadata=successor.split('## Context')[0]
+            match=re.search(r'(?im)^-?\s*(?:Partially )?supersedes:(.*?)(?=\n- [A-Z]|\n\n|\Z)',metadata,re.S)
+            clause=match[1].split(' — see')[0].split(';')[0] if match else ''
+            if clause.strip().lower().startswith('none'):
+                clause=''
+            number=pathlib.Path(other).name[:4]
+            if re.search(r'(?:ADR-)?'+n+r'\b',clause) and number not in rows[0]:
+                errors.append(f'ADR {n}: missing supersession {number}')
+    return errors
 
 def audit(baseline=None, collect=False):
     paths=sorted(set(git('ls-files','--cached','--others','--exclude-standard')))
@@ -70,22 +127,7 @@ def audit(baseline=None, collect=False):
                 seen.add(key)
             if re.search(r'(?im)^.*ADR.?002[123].*\bProposed\b',clean):errors.append(f'{p}: stale Accepted/Proposed status')
             if '/Contracts/' in p and 'specs/' in t and not re.search(r'\]\([^)]*(?:Engine|Framework)/',t):errors.append(f'{p}: contract requires current source authority')
-    index=docs['Docs/Architecture/Decisions/README.md']
-    for p,t in docs.items():
-        if re.match(r'Docs/Architecture/Decisions/\d{4}-',p):
-            n=pathlib.Path(p).name[:4]
-            rows=[l for l in index.splitlines() if l.startswith(f'| [{n}]')]
-            if len(rows)!=1 or 'Accepted' not in rows[0] or not re.search(r'(?im)^.*Status[^\n]*Accepted',t):errors.append(f'ADR {n}: coverage/status mismatch')
-            successors=[]
-            for other,body in docs.items():
-                if not re.match(r'Docs/Architecture/Decisions/\d{4}-',other):continue
-                metadata=body.split('## Context')[0]
-                match=re.search(r'(?im)^-?\s*(?:Partially )?supersedes:(.*?)(?=\n- [A-Z]|\n\n|\Z)',metadata,re.S)
-                clause=match[1].split(' — see')[0].split(';')[0] if match else ''
-                if clause.strip().lower().startswith('none'):clause=''
-                if re.search(r'(?:ADR-)?'+n+r'\b',clause):successors.append(pathlib.Path(other).name[:4])
-            for successor in successors:
-                if successor not in rows[0]:errors.append(f'ADR {n}: missing supersession {successor}')
+    errors.extend(audit_adr_index(docs))
     for p in paths:
         if p.startswith(('Scripts/','Tests/')) and pathlib.Path(p).suffix in ('.ps1','.py','.psd1') and (ROOT/p).exists() and p!='Tests/Documentation/verify-documentation.py':
             if 'specs/010-architecture-remediation/p1-resource-budgets.md' in (ROOT/p).read_text(encoding='utf-8-sig'):errors.append(f'{p}: live historical profile dependency')
@@ -94,7 +136,12 @@ def audit(baseline=None, collect=False):
     actual={l for l in ignore if l.startswith('/specs')}
     if actual!=expected:errors.append('Search exclusions hide future features or omit reconciled history')
     if any('Contracts' in l or 'Decisions' in l for l in ignore):errors.append('Search exclusions hide maintained authority')
-    if (ROOT/'.specify/feature.json').exists():errors.append('Stale local feature pointer exists')
+    pointer=ROOT/'.specify/feature.json'
+    if pointer.exists():
+        try:
+            errors.extend(feature_selection_errors(json.loads(pointer.read_text(encoding='utf-8-sig')),ROOT))
+        except (OSError,ValueError,TypeError) as error:
+            errors.append(f'Invalid local feature selection: {error}')
     if baseline:
         b=json.loads(pathlib.Path(baseline).read_text(encoding='utf-8-sig'))
         editorial={'Docs/Architecture/Decisions/0008-handle-based-entity-core.md','specs/006-render-scene-boundary/checklists/requirements.md'}
@@ -111,6 +158,9 @@ def audit(baseline=None, collect=False):
             if p.endswith('/README.md') or p.endswith('.json') or not historical(p):continue
             try:old=subprocess.check_output(['git','-C',str(ROOT),'show','HEAD:'+p])
             except subprocess.CalledProcessError:continue
+            # A proposal may be revised or accepted. Never unfreeze a previously
+            # accepted record merely because its current status was edited.
+            if mutable_adr_revision(p,old.decode('utf-8-sig')):continue
             current=(ROOT/p).read_bytes() if (ROOT/p).is_file() else b''
             if p.endswith('0008-handle-based-entity-core.md'):
                 old=old.replace(b'[Core Engine Roadmap](../07-core-engine-roadmap.md)',b'[Implementation sequencing rules](../07-implementation-sequencing.md)')

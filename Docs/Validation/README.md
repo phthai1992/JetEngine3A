@@ -24,6 +24,13 @@ LevelStreaming; both Sandbox and ContentValidation retain their independent
 application/content acceptance. A documentation edit does not reopen a closed
 feature's complete historical matrix.
 
+ADR-0027 is accepted, while component/Level-v3 implementation, aligned layout fit
+and production evidence remain Feature 014 work. Current catalogs/compile probes
+provide an old-behavior baseline only. Future sources, negative controls and
+component-specific production witnesses must be registered explicitly under the
+[Feature 014 validation contract](../../specs/014-playobject-components/contracts/validation.md).
+Baseline/native compile success cannot satisfy component or device acceptance.
+
 ## Run a selection
 
 Use Windows PowerShell 5.1 with process-local `-ExecutionPolicy Bypass`. These

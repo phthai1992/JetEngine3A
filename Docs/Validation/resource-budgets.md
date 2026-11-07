@@ -38,3 +38,49 @@ peak, reserved, resident and retiring counters separately. Performance tuning
 never retroactively excuses exceeding an admission cap.
 
 Device runtime, frame buffers, executable and other OS memory are outside this asset-specific pool and must be reported separately. Hardware selection checks available device headroom before acceptance; the profile can be lowered for the selected device while keeping all sample scenarios valid. No lower-capacity device is declared supported solely because APK installation succeeds.
+
+## Accepted component target (ADR-0027; layout/adoption pending)
+
+[ADR-0027](../Architecture/Decisions/0027-extensible-playobject-components.md)
+extends existing aggregate admission, without raising asset or Framework pools.
+These are accepted target ceilings on both native graphs, not measured component
+allocations or executable defaults in the current implementation.
+
+| Aggregate limit | Windows / Android target |
+| --- | ---: |
+| PlayObject owners per World | 2048 |
+| Components per World, including automatic roots | 8192 |
+| Components per owner, including its root | 64 |
+| Shared owner/component registered types | 128 |
+| Shared owner/component/topology/teardown commands | 4096 |
+| Framework metadata | 4 MiB |
+| Requested native owner/component bytes, including roots | 8 MiB |
+| Requested bytes per native owner/component | 64 KiB |
+| Compact ComponentRecord / SceneMutationRecord maximum size | 160 B / 64 B |
+
+Before allocation, checked arithmetic must include existing adapter/provider
+metadata, owner/component arrays, fixed keys, indices/order links, scene mutations,
+tagged shared commands, roots, shared diagnostics/failure serial and every aligned
+bookkeeping allocation. Compact record limits alone do not prove aggregate fit.
+Requested native bytes exclude nested user allocations and allocator overhead;
+count ceilings do not promise every slot can hold an arbitrary 64-KiB object.
+
+No per-component validation arena, Asset scope, command allowance or plan pool.
+Retain the fixed 64-slot/64-KiB application arena, 16 populations, 64 history records,
+4 MiB transform capture and one 4 MiB plan/config pool shared across at most four
+preparation owners. Root wrappers borrow existing Entities; ordinary scene Entities
+charge capture/settlement. Mesh components and legacy visuals share the same
+64-tuple/file and two-recipe limits. Native/metadata/key reservations survive
+Ending until certified reaping; packet/fence retirement retains its own charges.
+
+Owner/component custom data shares 512 KiB/Level; each block is at most 16 KiB,
+depth 8. Canonical documents cap at 1 MiB/depth 16/131072 nodes. Plan reservations
+include aligned configs/descriptors/graph scratch/destructor and mutable ref maps.
+Terminal reserve is R = 2*(maxObjects+maxComponents)+8+3*maxLevels with overflow
+checks; creation/boundary/operation/failure serials never wrap.
+
+Feature 014 G1 requires actual aligned sizeof/RequestedBytes reports and tiny-limit
+rejection controls on Windows MSVC and Android clang before enabling defaults.
+If aggregate fit fails, stop for a reviewed correction; silently lowering 8192/64
+or enlarging a budget does not satisfy this contract. No component layout or
+device acceptance is established by this documentation synchronization.

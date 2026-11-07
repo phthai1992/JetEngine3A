@@ -33,3 +33,13 @@ Input acquisition failure, IO admission pressure and sink failure remain explici
 The upstream pin is untouched. Full acceptance markers have bounded host storage; the
 legacy events array remains and critical/counter export fields are additive. Authority:
 [accepted decision](../../../../Docs/Architecture/Decisions/0019-use-private-native-input-adapters.md).
+
+## Accepted component observation target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+permits routing opt-in JETENGINE_COMPONENT_PROBE / debug.jetengine.component_probe
+through existing private diagnostics to project composition. Reject simultaneous
+resource/component probes; ordinary startup stays unchanged. The source still
+outlives sessions/checked views. No new native include, Forge capability, simulation
+owner or phase is authorized. Bounded export/loss semantics remain. Production
+component observations are future evidence, separate from existing reports.

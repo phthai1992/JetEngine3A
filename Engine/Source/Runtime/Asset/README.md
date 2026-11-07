@@ -33,3 +33,12 @@ DataInvalid, IoFailure, Cancelled and CapacityExceeded are distinct. Owner-threa
 Cooked schema v1 and AssetId/ContentKey encoding stay unchanged. Capture copies
 bytes/metadata into charged native pages; every captured work must be fenced/applied
 before service teardown. Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
+
+## Accepted component content target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+keeps component codecs/Level-v3 semantics in SceneFramework. JETCOOK2 generic
+envelopes/DEPS and JETCOOK1 technical payloads retain their boundaries. Components
+share current scopes/demands/pools, with no per-component Asset scope or pointer.
+Logical removal never frees bytes/pins before acknowledgement/fence completion.
+V3 consumer evidence remains future work; existing evidence keeps its meaning.

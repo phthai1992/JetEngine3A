@@ -58,7 +58,7 @@ PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& 
     if(!registered)return failure(Code::NotFound);
     auto visual=CheckVisual(desc.visual);if(!visual)return {visual};visual=ReserveTuple(desc.visual,false);if(!visual)return {visual};
     if(orderCount_>=limits_.maxObjects||pendingCount_>=limits_.maxPendingPreparations||
-        bytes>limits_.maxObjectBytes||bytes>limits_.nativeObjectBytes||nativeBytes_>limits_.nativeObjectBytes-bytes||nextSequence_==UINT64_MAX)return failure(Code::CapacityExceeded);
+        bytes>limits_.maxObjectBytes||bytes>limits_.nativeObjectBytes||nativeBytes_>limits_.nativeObjectBytes-bytes||nextSequence_>=limits_.maxCreationSequence||boundary_>=limits_.maxBoundarySequence)return failure(Code::CapacityExceeded);
     std::uint32_t index=0;while(index<limits_.maxObjects&&records_[index].occupied)++index;
     if(index==limits_.maxObjects)return failure(Code::CapacityExceeded);
     auto& record=records_[index];record={};record.occupied=true;record.pendingPreparation=true;
@@ -89,8 +89,14 @@ PlayCreateResult Detail::PlayWorldState::CreateNamed(std::string_view name,const
 }
 bool Detail::PlayWorldState::ReserveCommand(std::uint32_t index)noexcept{
     auto& record=records_[index];if(record.commandQueued)return true;
-    if(commandCount_==limits_.maxCommands)return false;
-    commands_[commandCount_++]={index};record.commandQueued=true;return true;
+    if(!ReserveWork(commands_.get(),commandCount_,limits_.maxCommands,WorkKind::Owner,index))return false;
+    record.commandQueued=true;return true;
+}
+bool Detail::PlayWorldState::ReserveComponentCommand(std::uint32_t index)noexcept{
+    auto* record=components_.At(index);if(!record||!(record->flags&ComponentOccupied))return false;
+    if(record->flags&ComponentCommandQueued)return true;
+    if(!ReserveWork(commands_.get(),commandCount_,limits_.maxCommands,WorkKind::Component,index))return false;
+    record->flags|=ComponentCommandQueued;return true;
 }
 bool Detail::PlayWorldState::AcceptDestroy(PlayObject& object)noexcept{
     if(!arena_.OnOwnerThread())return false;

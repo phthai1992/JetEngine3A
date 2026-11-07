@@ -46,7 +46,9 @@ public:
     Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
     Core::RuntimeResult TrimContentCache();
     Core::RuntimeResult Diagnostic(const char*,const char*);
-    static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{return sizeof(PlaySessionAdapter)+PlayWorldState::ArrayBytes(limits);}
+    static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{
+        MetadataLayout layout;layout.Array<PlaySessionAdapter>(1);layout.Add(1,PlayWorldState::ArrayBytes(limits),alignof(std::max_align_t));return layout.Bytes();
+    }
 private:
     template<class F> Core::RuntimeResult InvokeLevel(World::LevelId id,Stage stage,F&& call,bool terminal=false){
         return Invoke(world_.key_,stage,[&]{LevelCeiling ceiling(arena_,world_.key_,world_.levelKeys_[id.index],true);return call();},terminal);

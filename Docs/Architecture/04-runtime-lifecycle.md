@@ -4,6 +4,12 @@ Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
+ADR-0027's component lifecycle is an accepted target, still unimplemented. It uses
+the existing managed OnTick and native safe points, without new frame phases or
+simulation ownership. Combined owner/component Stop-before-Release, issuer checks
+and root teardown are specified separately in [gameplay lifecycle](Contracts/gameplay-lifecycle.md);
+the current native lifecycle below remains unchanged.
+
 ## Lifetime owners
 
 | Lifetime | Owner | Invalidated by |

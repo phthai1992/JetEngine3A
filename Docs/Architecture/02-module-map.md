@@ -35,6 +35,12 @@ never enters shipping graphs. Planned Platform, PhysicsCore, AudioCore,
 CharacterFramework, ScriptingFramework, ProjectTool and ShaderCompiler are directory
 boundaries without implemented catalog modules. Dependency exceptions require ADRs.
 
+Accepted ADR-0027 adds future L6 components to GameFramework and Level-v3 semantics
+to SceneFramework/WorldLevelTool, using the existing edges above. World retains
+technical storage/extraction, ObjectRuntime identity and EngineRuntime sequencing;
+Renderer receives no component graph. These are accepted targets pending Feature
+014 implementation/layout evidence, not new modules or implemented catalog sources.
+
 ## Exact foundation surface
 
 The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only

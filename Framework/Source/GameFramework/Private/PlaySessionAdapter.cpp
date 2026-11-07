@@ -48,9 +48,9 @@ PlayWorld PlayWorldState::IssuedView()const noexcept{
     const auto stage=slot->stage==Stage::Visitor?slot->baseStage:slot->stage;
     switch(stage){
     case Stage::LevelSetup:case Stage::Prepare:case Stage::Start:case Stage::GameFrame:case Stage::Update:
-        result.key_=key_;return result;
+        result.key_=arena_.Capture(key_);return result;
     case Stage::GameClosing:case Stage::Stop:
-        result.key_=key_;result.key_.cleanup=true;result.key_.epoch=slot->epoch;return result;
+        result.key_=arena_.Capture(key_);result.key_.cleanup=true;result.key_.epoch=slot->epoch;return result;
     default:return result;
     }
 }

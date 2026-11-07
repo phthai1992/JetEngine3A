@@ -10,7 +10,7 @@ Product folder and responsibility layer answer different questions.
 | Layer | Owner | Responsibility/status |
 | --- | --- | --- |
 | L7 Game | Sandbox, ContentValidation | independent rules/content/config; implemented |
-| L6 Gameplay | GameFramework, SceneFramework | hooks/access/manager; schemas/codecs/plans; implemented |
+| L6 Gameplay | GameFramework, SceneFramework | hooks/access/manager; schemas/codecs/plans implemented; component authoring/Level-v3 accepted target |
 | L5 World | World | slot entities, hierarchy, technical Level groups, extraction; implemented |
 | L4 Application runtime | EngineRuntime, Launcher | session/one World, phases, admission/history; private host; implemented |
 | L3 Services | Asset, GraphicsRHI, ForgeBackend, RenderCore, Renderer | bytes/residency/GPU contracts/packets; implemented |
@@ -66,8 +66,33 @@ No native Level pointer enters L3 resource records. Details live in
 L2 supplies explicit typed objects, no GC/RC/reflection/property schema/codegen.
 Entities stay contiguous slot records, never Objects or per-entity virtual classes.
 World:Object stage 3 remains gated on a consumer referring through the object tier;
-WorldId survives and EntityId is still 12 bytes. No generic component mechanism is
-authorized until two implemented consumers beyond built-ins require it (ADR-0008).
+WorldId survives and EntityId is still 12 bytes. ADR-0027 now authorizes the L6
+component feature from the explicit product requirement, superseding only
+ADR-0008's component deferral. Components and Level-v3 are accepted targets,
+not implemented capabilities. The general two-implemented-consumer gate for other
+shared extraction remains binding.
+
+## Accepted component target (ADR-0027; implementation pending)
+
+GameFramework owns PlayComponent, checked refs/borrows, immutable PlayObject
+ownership, composition and dispatch. PlayComponent and PlayObject are sibling
+native Object types in the existing session ObjectTable. SceneFramework owns
+Level-v3 codecs and charged prepared configuration; WorldLevelTool owns host
+parsing/cooking/explicit migration. Concrete user components stay in Projects.
+
+World retains technical slots, transforms, drawable data and extraction. The
+reserved @root borrows the owner's Entity; other scene components own separate
+Entities and behavior components own none. Scene attachment never transfers
+ownership. Checked KeepWorld is a technical World operation with atomic TRS/shear
+rejection; old SetParent remains local-preserving. No World:Object stage 3 follows.
+
+EngineRuntime keeps its phases and native release safe points; component cohorts
+run at the existing managed OnTick boundary. Mesh/camera adapters translate to
+existing render values/ViewpointDesc. Renderer never traverses components and L3
+receives no component/Level pointer. No new module edge or Forge capability is
+introduced. Lifetime/resource details are in [gameplay](Contracts/gameplay-lifecycle.md),
+[Level management](Contracts/level-management.md) and the
+[resource profile](../Validation/resource-budgets.md).
 Platform becomes a module only when a second consumer justifies it.
 
 Unreal supplies layering/vocabulary as a [reference](06-architecture-references.md),

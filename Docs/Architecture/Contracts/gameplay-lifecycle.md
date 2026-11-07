@@ -1,7 +1,9 @@
 # Managed gameplay lifecycle
 
 Scope: L6 ordinary authoring, access and cleanup. Owner: GameFramework. Reviewed: 2026-11-07.
-Authority: ADR-0024 through ADR-0026 in the [index](../Decisions/README.md).
+Authority: ADR-0024 through ADR-0027 in the [index](../Decisions/README.md).
+The behavior below is implemented; the final section identifies the accepted
+component target separately.
 
 [PlayObject](../../../Framework/Source/GameFramework/Public/PlayObject.h) has five
 hooks: Prepare, Start, Update(deltaSeconds), Stop(reason), Release. Constructors
@@ -43,3 +45,64 @@ bytes exclude nested game allocations/allocator overhead. The fixed 64-slot/64-K
 arena and unique 4 MiB plan pool have distinct ownership. See
 [Level management](level-management.md), [module source/tests](../../../Framework/Source/GameFramework/README.md)
 and [error conventions](errors-and-numerics.md).
+
+## Accepted component target (ADR-0027; implementation pending)
+
+GameFramework will own user-extensible PlayComponent and scene/mesh/camera
+adapters. Components are native Object siblings of PlayObject in the one session
+ObjectTable, with one immutable same-World/same-Level owner. Keys are copied,
+owner-local ASCII [a-z][a-z0-9_]{0,63}; @ keys are reserved. The counted @root
+borrows the owner's Entity and cannot be removed/reparented independently.
+No per-owner table, per-component arena/Asset scope or global resolver is added.
+
+Reserve owner/root resources together, admit sequentially outside the native
+binder, and publish no owner ref until both bind. Failed root admission retains
+provisional owner charges until certified reaping. OnCompose's call-borrowed
+builder admits initial members without ordinary gameplay/travel authority.
+Validate the graph before Prepare; prepare components parent-first/creation-order,
+then owner; preserve BeginPlay once; start components in that order, then owner;
+publish only the complete required settled population.
+
+Prepared maps to public Pending. Only owner Start or a later same-owner component
+Start may borrow an already-started peer before publication under the exact
+candidate ceiling. Ordinary Pending-owner borrowing remains denied. Component refs
+carry native ObjectId plus qualified owner identity, own nothing and never rebind.
+Every checked facade/borrow validates both captured component/owner issuer and
+current outer issuer, epoch, thread and candidate/cleanup ceiling. Self-removal
+invalidates saved/reacquired owner/game/World/Level/input/manager authority too.
+
+Ordinary Add returns Pending and runs no lifecycle hook synchronously. At the
+existing managed OnTick boundary, before game OnFrame/updates, freeze a finite
+cohort for topology/Prepare/Start; callback-created work waits for a later cohort.
+Zero-delta ticks still advance lifecycle work. Owner updates precede independently
+enabled component updates in creation order; component updates default off.
+
+Removal reserves teardown before Ending, fixes first cause and invalidates ordinary
+borrows immediately; cleanup waits for author/visitor stacks. Behavior removal
+ends one member; scene removal requires RejectChildren or explicit Cascade.
+Keys/charges remain reserved through Retiring until certified native reaping.
+For owner/Level/session close, stop owners in reverse admission order, owner first
+then child-first/reverse-creation components. Finish every Stop before any Release;
+release components child-first, @root last, then owner. Only owner detach destroys
+the root Entity. Hook attempts latch and never replay; entered Prepare requires
+Release and successful Start requires Stop.
+
+Initial required failure rolls back publication; dynamic Prepare/Start failure
+ends the new component. Non-root scene failure ends its subtree; root failure ends
+the owner. Existing safe-error reporting and unsafe releaseReady retention remain.
+Terminal invocation reserve uses checked arithmetic:
+R = 2*(maxObjects+maxComponents)+8+3*maxLevels in arena and factory validation.
+Creation/boundary/operation sequences never wrap. Compact failure stage/code and
+shared detail use existing 31/95-byte UTF-8 diagnostic caps; correlated parts use
+registry domain plus a session-monotonic failure serial, never reset on World
+travel. Loss/incomplete groups remain explicit; Core buffers do not grow.
+
+Exact planned APIs and negative controls remain in Feature 014's
+[component API](../../../specs/014-playobject-components/contracts/component-api.md)
+and [lifecycle/access](../../../specs/014-playobject-components/contracts/lifecycle-access.md).
+The T004–T012 foundation adds declarations, counted fixed storage, tagged work,
+issuer-validation primitives and checked terminal reserves. Component authoring
+methods remain declarations until their story implementation; component runtime
+admission/dispatch/cleanup acceptance is not implied by foundation compilation.
+See the [G1 accounting record](../../../specs/014-playobject-components/evidence/layout-accounting.md)
+for actual toolchain measurements and their limited scope.

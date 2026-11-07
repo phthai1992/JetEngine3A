@@ -591,6 +591,9 @@
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Private')
                 Sources=@(
                     'Framework/Source/GameFramework/Private/PlayWorldState.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponent.cpp'
+                    'Framework/Source/GameFramework/Private/SceneComponent.cpp'
+                    'Framework/Source/GameFramework/Private/PlayComponentState.cpp'
                     'Framework/Source/GameFramework/Private/PlayLevelManager.cpp'
                     'Framework/Source/GameFramework/Private/PlayApplication.cpp'
                     'Framework/Source/GameFramework/Private/PlayAdmission.cpp'
@@ -621,6 +624,7 @@
                 Sources=@(
                     'Engine/Tests/TestMain.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLifecycleTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentLimitsTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Framework/Source/GameFramework/Tests/LevelRootProviderContractTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'

@@ -10,7 +10,9 @@ completed work/evidence is routed through [history](../../specs/README.md).
 - Each task is independently reviewable and leaves Windows buildable.
 - Public/foundation changes also require Android native compilation.
 - Add no generic system until at least two implemented consumers require it.
-  ADR-0008 depends on that rule; relaxing it requires a superseding decision.
+  ADR-0027 supersedes only ADR-0008's L6 component deferral based on the explicit
+  user-extension product requirement; component implementation/evidence remain
+  Feature 014 work. Other shared extraction still requires two implemented consumers.
 - Prefer headless contract tests before graphics/device validation.
 - Separate World storage, extraction and GPU changes into distinct contributions.
 - Accept cross-module decisions before dependent implementation; synchronize docs

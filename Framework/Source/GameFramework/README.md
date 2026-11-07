@@ -50,3 +50,50 @@ authorizes this module and the Engine seats while preserving
 World ownership. Legacy factories/classes remain supported. New source/ABI
 contracts require complete same-source Windows/Android rebuilds. PlayObjects
 is opt-in; its tests and evidence cannot be replaced by Legacy results.
+
+## Accepted component target (implementation pending)
+
+[ADR-0027](../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+authorizes PlayComponent, scene/mesh/camera adapters, qualified refs/checked borrows
+and runtime composition here at L6. Components are native Object siblings of
+PlayObject in the session table, with immutable owner/World/Level; @root borrows
+the owner Entity. OnCompose precedes parent-first component Prepare/Start and
+owner hooks; ordinary Add returns Pending for a later managed OnTick cohort.
+Combined close completes every Stop before component Release/root last and owner
+Release. Keys/charges persist until certified reaping.
+
+Every facade intersects component/owner issuer with the current callback ceiling;
+self-removal cannot recover rights through saved views or owner/game getters.
+Existing metadata/native/command/type/resource budgets include roots in aggregate.
+Windows/Android layout fit gates adoption. Current owner visual/lens APIs remain
+compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gameplay-lifecycle.md)
+and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
+declarations and fixed storage are present; runtime admission, lookup, dispatch,
+scene operations and their acceptance remain Feature 014 implementation work.
+
+## Component foundation (T004–T012)
+
+[PlayComponentTypes](Public/PlayComponentTypes.h) defines copied keys, qualified
+refs, descriptors and copied outcomes. Component/scene/builder/borrow headers
+declare the future authoring surface; their gameplay methods are not yet callable.
+Unbound native component admission rejects. Default hooks return Success and
+native destruction dispatches no lifecycle. Private fixed component/mutation/order/
+owner-link arrays are owned by PlayWorldState, with no per-component arena slot.
+
+Component work uses the owner's tagged command buffer and creation/boundary
+counters. Fixed keys stay reserved through Ending/Retiring. RequestedBytes counts
+aligned arrays and adapter storage before game/provider creation; content admission
+also includes its factory/session reservation, source and lease wrapper. Native
+payloads and the distinct fixed application arena/plan pool retain their existing
+budget meanings. No component native payload is admitted by this foundation.
+
+PlayLimits adds 8192 total/64 per-owner component ceilings and lowering controls
+for creation, boundary, operation and Level limits (16 by default). The arena and
+factory use checked R = 2*(maxObjects+maxComponents)+8+3*maxLevels. Level cleanup is
+prepaid for the entire configured ceiling, so Level acquisition/recycling does
+not double charge it. Tiny eager-only counter tests can set maxComponents and
+maxLevels to zero. Captured component issuers retain both native identities and
+their callback epoch through getters; validation intersects the current outer
+issuer without allocating another scope. Functional component paths remain gated
+by the later story tasks. G1 measurements/results are recorded in
+[layout accounting](../../../specs/014-playobject-components/evidence/layout-accounting.md).

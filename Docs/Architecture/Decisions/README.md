@@ -2,11 +2,14 @@
 
 Scope: decision index. Owner: repository maintainer. Reviewed: 2026-11-07.
 
-All 26 records are Accepted. Each linked decision contains its own approval and
-historical validation scope. Acceptance authorizes a boundary; implementation and
-device acceptance are separate evidence. Partial supersession leaves all unnamed
-clauses binding. The constitution governs conflicts; never shorten or reinterpret
-accepted bodies to fit current source.
+Records 0001–0027 are Accepted. ADR-0027 records the owner's explicit full-scope
+approval on 2026-11-07; its component/Level-v3 contracts are accepted targets,
+with implementation and layout/device evidence still separately gated.
+Each linked decision contains its own approval/status and validation
+scope. Acceptance authorizes a boundary; implementation and device acceptance are
+separate evidence. Only accepted supersessions change current authority; partial
+supersession leaves all unnamed clauses binding. The constitution governs
+conflicts; never shorten or reinterpret accepted bodies to fit current source.
 
 | ADR / acceptance record | Current status and exact supersession scope | Subject |
 | --- | --- | --- |
@@ -17,7 +20,7 @@ accepted bodies to fit current source.
 | [0005](0005-foundation-android-host.md) | Accepted; partially superseded by 0006 (math), 0019 (native entry/input) | Reuse the foundation Android host with late-bound presentation surfaces |
 | [0006](0006-public-forge-math-gateway.md) | Accepted | Expose pinned Forge math through one Core gateway |
 | [0007](0007-engine-owned-world-lifetime.md) | Accepted; partially superseded by 0025 (deferred opening) | Move the World container into engine ownership |
-| [0008](0008-handle-based-entity-core.md) | Accepted; partially superseded by 0009 (drawable replaces proposed viewpoint record), 0011 (object tier; stage 3 gated) | Adopt a handle-based entity core in the Engine World, reserving Actor semantics for Framework |
+| [0008](0008-handle-based-entity-core.md) | Accepted; partially superseded by 0009 (drawable replaces proposed viewpoint record), 0011 (object tier; stage 3 gated), 0027 (L6 component deferral only) | Adopt a handle-based entity core in the Engine World, reserving Actor semantics for Framework |
 | [0009](0009-render-scene-boundary.md) | Accepted; partially superseded by runtime layers (extraction owner L5), 0015 (bindings/retirement), 0016 (content), 0018 (checked view) | Add the RenderCore and Renderer modules and cross the render boundary with an immutable scene snapshot |
 | [0010](0010-depth-buffer-reverse-z.md) | Accepted | Give the render surface a device-owned depth buffer and adopt reverse-Z as the engine's one depth convention |
 | [0011](0011-object-runtime-and-owned-object-model.md) | Accepted; partially superseded by 0012 (authority), 0013 (domain identity) | Add an L2 Object Runtime, make World an engine object with one identity, and keep entity storage slot-based |
@@ -33,9 +36,10 @@ accepted bodies to fit current source.
 | [0021](0021-schedule-private-work-with-owner-thread-apply.md) | Accepted | Schedule private preparation with owner-thread apply |
 | [0022](0022-publish-bounded-frame-packets-with-leases.md) | Accepted | Publish bounded frame packets with leases |
 | [0023](0023-bound-diagnostic-retention-and-export.md) | Accepted | Bound diagnostics retention and export |
-| [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 (Level/publication/cleanup/resources) | Add a thin PlayObject and PlayWorld gameplay layer |
-| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (D2 roots, D3 commands/admission, D6 slot interpretation) | Author Worlds and stream independently owned Levels |
-| [0026](0026-level-centric-management.md) | Accepted | Open Levels into engine-managed Worlds through one checked manager |
+| [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 (Level/publication/cleanup/resources), 0027 (D1/D4/D5/D6/D8 component extensions only) | Add a thin PlayObject and PlayWorld gameplay layer |
+| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (D2 roots, D3 commands/admission, D6 slot interpretation), 0027 (component non-goal and D2/D4/D6 Level-v3 composition only) | Author Worlds and stream independently owned Levels |
+| [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (D2 Level-v3 component viewpoints only) | Open Levels into engine-managed Worlds through one checked manager |
+| [0027](0027-extensible-playobject-components.md) | Accepted 2026-11-07; exact partial supersessions above; implementation/evidence pending | Extensible PlayObject components, runtime composition and Level-v3 authoring |
 
 The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
 `Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases

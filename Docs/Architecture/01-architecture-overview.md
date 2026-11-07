@@ -50,8 +50,10 @@ close does not imply GPU retirement. Generated output is disposable and ignored.
 
 Platform, PhysicsCore, AudioCore, CharacterFramework, ScriptingFramework,
 ProjectTool and ShaderCompiler remain planned boundaries. World:Object stage 3,
-a generic component system, editor, GC/reflection/codegen, seamless/network travel
+a component runtime, editor, GC/reflection/codegen, seamless/network travel
 and automatic spatial streaming are not implemented by the current contracts.
+ADR-0027 accepts the L6 component/Level-v3 target; Feature 014 still owes its
+implementation, measured aggregate layout and independent consumer/platform evidence.
 Unreal informs vocabulary/layering only, per [references](06-architecture-references.md).
 
 Windows and selected MuMu historical acceptance covers the two actual consumers.

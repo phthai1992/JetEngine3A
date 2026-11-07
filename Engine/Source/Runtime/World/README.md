@@ -48,3 +48,14 @@ Invalid EntityId operations reject. Stale settlement apply returns Cancelled; ca
 EntityId remains 12 bytes and public reads copy out. Captured work is move-only, compact
 over live rows and bounded to 4 MiB; no ECS or World:Object stage 3 is introduced.
 Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
+
+## Accepted component support target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+keeps components above World. A checked owner-thread technical reparent operation
+will preserve local TRS for KeepLocal; KeepWorld uses settled apply-time matrices
+and rejects invalid/ill-conditioned parents or nonrepresentable shear unchanged.
+Existing SetParent behavior remains. The owner fences captured work; unexpected
+outstanding capture rejects. @root borrows an existing Entity, ordinary scene
+members own Entities, behavior members need none. EntityId/layout, capture budget
+and extraction ownership remain; no Framework dependency or World:Object stage 3.

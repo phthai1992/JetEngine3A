@@ -34,3 +34,14 @@ Preparation workers default to 0 and accept only0/1/2. Variable-step time and ex
 input tick edges remain unchanged. Snapshot/GPU pins drain before teardown.
 
 Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-schedule-private-work-with-owner-thread-apply.md).
+
+## Accepted component integration target (implementation pending)
+
+[ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
+retains the nine phases, single World and checked native release safe points.
+GameFramework dispatches components at the existing managed OnTick boundary;
+Runtime never traverses them. ViewpointDesc stays Entity plus lens. A default-
+compatible RecordCritical sink bridge will retain bounded correlated component
+failures without enlarging Core buffers. An opt-in component probe value passes
+through composition and rejects simultaneous resource/component probes. These
+additions/evidence remain Feature 014 work; unsafe cleanup still blocks progress.
