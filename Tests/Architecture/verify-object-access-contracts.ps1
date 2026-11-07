@@ -2,6 +2,8 @@
 param([ValidateSet('Windows','Android','All')][string]$Platform='All',[string]$BaselineRoot,[string]$OutputDirectory,[switch]$GameplayOnly)
 $ErrorActionPreference='Stop'
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+. (Join-Path $repoRoot 'Tests/Validation/ValidationEvidence.ps1')
+. (Join-Path $repoRoot 'Tests/Validation/ValidationReuse.ps1')
 if(-not $OutputDirectory){$OutputDirectory=Join-Path $repoRoot 'Saved/Validation/object-api-contracts'}
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $includeRoot=if($BaselineRoot){[IO.Path]::GetFullPath($BaselineRoot)}else{$repoRoot}
@@ -10,6 +12,9 @@ $fixtureRoot=Join-Path $repoRoot 'Engine/Source/Runtime/ObjectRuntime/Tests/Cont
 $fixtures=if($BaselineRoot){@('baseline-unrestricted.cpp')}else{@('positive.cpp','forbidden-flush.cpp','forbidden-control.cpp','forbidden-unregister.cpp','forbidden-scope.cpp','forbidden-source-signature.cpp','forbidden-level-owner.cpp')}
 $platforms=if($Platform -eq 'All'){@('Windows','Android')}else{@($Platform)}
 foreach($selected in $platforms){
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    $records=@()
+    $dependencies=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $headerCases=@{}
     $gameplayCases=@{}
     $selectedFixtures=@($fixtures)
@@ -57,6 +62,20 @@ foreach($selected in $platforms){
         $vs=& $vswhere -products * -latest -property installationPath
         $developer=Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
         if(-not(Test-Path -LiteralPath $developer)){throw '[ObjectContracts.Toolchain] MSVC unavailable.'}
+        $batch=Join-Path $OutputDirectory 'environment.cmd'
+        [IO.File]::WriteAllText($batch,'@call "'+$developer+'" -no_logo -arch=amd64 -host_arch=amd64 -vcvars_ver=14.29 >nul'+"`r`n"+'@if errorlevel 1 exit /b %errorlevel%'+"`r`n"+'@set'+"`r`n")
+        $environment=(& $env:ComSpec /d /c ('"'+$batch+'"')|Out-String)
+        if($LASTEXITCODE -ne 0){throw '[ObjectContracts.Toolchain] developer environment initialization failed.'}
+        $savedEnvironment=@{}
+        foreach($line in $environment -split '\r?\n'){
+            if($line -match '^([^=]+)=(.*)$'){
+                $name=$Matches[1];$value=$Matches[2]
+                $savedEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
+                [Environment]::SetEnvironmentVariable($name,$value,'Process')
+            }
+        }
+        $compiler=Join-Path $env:VCToolsInstallDir 'bin/Hostx64/x64/cl.exe'
+        if(-not(Test-Path -LiteralPath $compiler)){throw '[ObjectContracts.Toolchain] selected MSVC compiler unavailable.'}
     }else{
         $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android
         $sdk=if($env:ANDROID_SDK_ROOT){$env:ANDROID_SDK_ROOT}else{$env:ANDROID_HOME}
@@ -64,25 +83,29 @@ foreach($selected in $platforms){
         $clang=Join-Path $prebuilt 'bin/clang++.exe'
         if(-not(Test-Path -LiteralPath $clang)){throw '[ObjectContracts.Toolchain] NDK Clang unavailable.'}
     }
-    foreach($fixture in $selectedFixtures){
+    try { foreach($fixture in $selectedFixtures){
         $path=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Path}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Path}else{Join-Path $fixtureRoot $fixture}
         $caseIncludes=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Includes}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Includes}else{$includes}
         if($fixture -eq 'forbidden-level-owner.cpp'){$caseIncludes+=@((Join-Path $repoRoot 'Engine/Source/Runtime'),(Join-Path $repoRoot 'Engine/Foundation/TheForge'))}
         $previous=$ErrorActionPreference;$ErrorActionPreference='Continue'
         try {
             if($selected -eq 'Windows'){
-                $arguments=@('/nologo','/std:c++17','/EHsc','/c',('"'+$path+'"'),('/Fo"'+(Join-Path $OutputDirectory ($fixture+'.obj'))+'"'))+@($caseIncludes|ForEach-Object {'/I"'+$_+'"'})
-                if($fixture -eq 'gameplay-positive-authoring.cpp'){$arguments+='/showIncludes'}
-                $batch=Join-Path $OutputDirectory 'compile.cmd'
-                [IO.File]::WriteAllText($batch,'@call "'+$developer+'" -no_logo -arch=amd64 -host_arch=amd64 -vcvars_ver=14.29'+"`r`n"+'@if errorlevel 1 exit /b %errorlevel%'+"`r`n"+'@cl /I"%UniversalCRTSdkDir%Include\%UCRTVersion%\ucrt" '+($arguments -join ' ')+"`r`n"+'@exit /b %errorlevel%'+"`r`n")
-                $output=(& $env:ComSpec /d /c ('"'+$batch+'"') 2>&1|Out-String);$code=$LASTEXITCODE
+                $arguments=@('/nologo','/std:c++17','/EHsc','/showIncludes','/c',$path,('/Fo'+(Join-Path $OutputDirectory ($fixture+'.obj'))),('/I'+$env:UniversalCRTSdkDir+'Include\'+$env:UCRTVersion+'\ucrt'))+@($caseIncludes|ForEach-Object {'/I'+$_})
+                $output=(& $compiler @arguments 2>&1|Out-String);$code=$LASTEXITCODE
             }else{
                 $arguments=@('--target=aarch64-none-linux-android30',"--sysroot=$prebuilt/sysroot","--gcc-toolchain=$prebuilt",'-DANDROID_ARM_NEON','-D_HAS_EXCEPTIONS=0','-std=c++17','-fsyntax-only',('-I'+(Join-Path $sdk "ndk/$($graph.Target.NdkRevision)/sources/android/native_app_glue")),$path)+@($caseIncludes|ForEach-Object {if($_ -match '[\\/]Core[\\/]Public$'){'-iquote'+$_}else{'-I'+$_}})
-                if($fixture -eq 'gameplay-positive-authoring.cpp'){$arguments+='-H'}
+                $arguments+='-H'
                 $output=(& $clang @arguments 2>&1|Out-String);$code=$LASTEXITCODE
             }
         }finally{$ErrorActionPreference=$previous}
         [IO.File]::WriteAllText((Join-Path $OutputDirectory "$selected-$fixture.log"),$output)
+        [void]$dependencies.Add($path)
+        foreach($line in $output -split '\r?\n'){
+            # MSVC /showIncludes and Clang -H both retain absolute dependency paths.
+            if($line -match '([A-Za-z]:[\\/].*?\.(?:h|hpp|inl|inc))\s*$' -and (Test-Path -LiteralPath $Matches[1] -PathType Leaf)){
+                [void]$dependencies.Add([IO.Path]::GetFullPath($Matches[1]))
+            }
+        }
         # ClassInfo/Object and ObjectTable share one ObjectRuntime public root.
         # Check actual dependencies rather than falsely requiring that sibling
         # header to be undiscoverable through its owning module's public root.
@@ -105,5 +128,13 @@ foreach($selected in $platforms){
             throw "[ObjectContracts.Negative] $selected $fixture failed for the wrong reason or compiled: $output"
         }
         Write-Host "[PASS] $selected compile contract: $fixture (exit=$code)"
+        $records+=@{Id=$fixture;Status='Passed';CompilerExitCode=$code;ExpectedFailure=($fixture -notin @('positive.cpp','baseline-unrestricted.cpp') -and $fixture -notin $positiveGameplay -and -not $headerCases.ContainsKey($fixture))}
+    }} finally {
+        if($selected -eq 'Windows'){
+            foreach($name in $savedEnvironment.Keys){[Environment]::SetEnvironmentVariable($name,$savedEnvironment[$name],'Process')}
+        }
     }
+    @{SchemaVersion=1;Status='Passed';Platform=$selected;EnvironmentInitializations=$(if($selected -eq 'Windows'){1}else{0})
+      DurationMilliseconds=$watch.ElapsedMilliseconds;Cases=$records;Dependencies=@(Get-JetFileRecords @($dependencies))}|
+        ConvertTo-Json -Depth 8|Set-Content -Encoding UTF8 (Join-Path $OutputDirectory "$selected-contracts.json")
 }

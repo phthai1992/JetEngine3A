@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputDirectory,[string]$Profile='fixture-portable-v1',[string]$InputRoot,[switch]$IncludeWorldLevelPrototypes,[switch]$IncludeLevelStartup,[ValidateSet('Windows','Android')][string]$StartupPlatform='Windows')
+param([string]$OutputDirectory,[string]$Profile='fixture-portable-v1',[string]$InputRoot,[switch]$IncludeWorldLevelPrototypes,[switch]$IncludeLevelStartup,[ValidateSet('Windows','Android')][string]$StartupPlatform='Windows',[string]$PrototypeDirectory)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -108,8 +108,9 @@ foreach($asset in $assets|Sort-Object {$_.Path}){
 Write-Host "Generated $($assets.Count) deterministic v1 fixture payloads: $OutputDirectory"
 
 if($IncludeWorldLevelPrototypes){
+    if(-not $PrototypeDirectory){$PrototypeDirectory=Join-Path $repoRoot 'DerivedData/WorldLevelPrototypes'}
     foreach($projectName in @('Sandbox','ContentValidation')){
-        $source=Join-Path $repoRoot "DerivedData/WorldLevelPrototypes/$projectName/level-prototype.bin"
+        $source=Join-Path $PrototypeDirectory "$projectName/level-prototype.bin"
         if(!(Test-Path -LiteralPath $source)){throw 'Project-owned prototype cook is required before native fixture preparation.'}
         Copy-Item -LiteralPath $source -Destination (Join-Path $OutputDirectory "$projectName/level-prototype.bin") -Force
     }

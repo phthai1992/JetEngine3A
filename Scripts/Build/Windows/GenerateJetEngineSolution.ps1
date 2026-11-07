@@ -26,6 +26,11 @@ if (-not $SkipPrerequisites) {
 New-Item -ItemType Directory -Force -Path $buildRoot | Out-Null
 
 function Escape-Xml([string]$Value) { return [System.Security.SecurityElement]::Escape($Value) }
+function Write-GeneratedText([string]$Path,[string]$Text) {
+    if(-not(Test-Path -LiteralPath $Path) -or [IO.File]::ReadAllText($Path) -cne $Text){
+        [IO.File]::WriteAllText($Path,$Text,[Text.UTF8Encoding]::new($false))
+    }
+}
 function Get-ProjectGuid([string]$Name) {
     $md5 = [System.Security.Cryptography.MD5]::Create()
     try { $bytes = $md5.ComputeHash([Text.Encoding]::UTF8.GetBytes("JetEngine/$Name")) }
@@ -90,8 +95,13 @@ function Convert-FoundationProject {
     $settings.Indent = $true
     $settings.Encoding = [Text.UTF8Encoding]::new($false)
     $destination = Join-Path $buildRoot "$DestinationName.vcxproj"
-    $writer = [System.Xml.XmlWriter]::Create($destination, $settings)
-    try { $xml.Save($writer) } finally { $writer.Dispose() }
+    $stream=[IO.MemoryStream]::new()
+    $writer = [System.Xml.XmlWriter]::Create($stream, $settings)
+    try { $xml.Save($writer);$writer.Flush();$bytes=$stream.ToArray() } finally { $writer.Dispose();$stream.Dispose() }
+    if(-not(Test-Path -LiteralPath $destination) -or
+       [Convert]::ToBase64String([IO.File]::ReadAllBytes($destination)) -cne [Convert]::ToBase64String($bytes)){
+        [IO.File]::WriteAllBytes($destination,$bytes)
+    }
 }
 
 function New-EngineProject {
@@ -194,7 +204,7 @@ $fslImport
 $postBuild
 </Project>
 "@
-    [IO.File]::WriteAllText((Join-Path $buildRoot "$name.vcxproj"), $xml, [Text.UTF8Encoding]::new($false))
+    Write-GeneratedText (Join-Path $buildRoot "$name.vcxproj") $xml
 }
 
 Convert-FoundationProject $manifest.Foundation.RendererProject 'FoundationRenderer'
@@ -229,5 +239,5 @@ $($configurationLines -join "`r`n")
 	EndGlobalSection
 EndGlobal
 "@
-[IO.File]::WriteAllText((Join-Path $buildRoot "$($manifest.SolutionName).sln"), $solution, [Text.UTF8Encoding]::new($false))
+Write-GeneratedText (Join-Path $buildRoot "$($manifest.SolutionName).sln") $solution
 Write-Host "Generated $($manifest.SolutionName).sln and $($allProjects.Count) projects beneath $buildRoot"

@@ -39,6 +39,8 @@ foreach($key in @('Profile','Project','Descriptor','DescriptorHash','Header','He
 }
 $legacy=@{CompositionProfile='Legacy';SelectedProjectName='Sandbox'};$managed=@{CompositionProfile='PlayObjects';SelectedProjectName='Sandbox'}
 if((Get-JetBuildReceiptPath $PSScriptRoot Windows Debug $legacy) -eq (Get-JetBuildReceiptPath $PSScriptRoot Windows Debug $managed)){throw 'Profile receipt roots collide.'}
+$otherLegacy=@{CompositionProfile='Legacy';SelectedProjectName='ContentValidation'}
+if((Get-JetBuildReceiptPath $PSScriptRoot Windows Debug $legacy) -eq (Get-JetBuildReceiptPath $PSScriptRoot Windows Debug $otherLegacy)){throw 'Legacy project receipt roots collide.'}
 if($env:OS -eq 'Windows_NT'){
     $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
     $source=Get-JetSourceIdentity $root
@@ -66,10 +68,14 @@ $buildBundle.Source.BuildFingerprint='stale native inputs';$buildBundle|ConvertT
 try{[void](Assert-JetMilestoneEvidence $bundlePath $root @('Observed'))}catch{$rejected=$_.Exception.Message -match '^\[Evidence\.Milestone\]'}
 if(!$rejected){throw 'Build-input milestone accepted stale native inputs.'}
 Write-Host '[PASS] milestone: explicit build-input scope permits prose reconciliation and rejects stale native inputs'
-foreach($mutation in @('MissingLeg','DeferredLeg','ChangedArtifact','StaleSource','PendingVisual','ChangedSupportingArtifact')){
+foreach($mutation in @('MissingLeg','DeferredLeg','ChangedArtifact','StaleSource','PendingVisual','ChangedSupportingArtifact','FocusedCoverage')){
     Write-Proof;$bundle=New-Bundle
     switch($mutation){MissingLeg {$bundle.Legs=@()};DeferredLeg {$bundle.Legs[0].Status='Deferred'};ChangedArtifact {$bundle.Legs[0].Evidence[0].Hash='stale'};StaleSource {$bundle.Source=@{Revision=$source.Revision;DirtyFingerprint='stale'}};PendingVisual {Write-Proof 'Pending';$bundle.Legs[0].Evidence[0].Hash=(Get-FileHash $proof).Hash}}
     if($mutation -eq 'ChangedSupportingArtifact'){$bundle.Artifacts=@(@{Path=$artifact;Hash='stale'})}
+    if($mutation -eq 'FocusedCoverage'){
+        $proofBody=Read-JetJson $proof;$proofBody.Coverage='Focused';$proofBody|ConvertTo-Json -Depth 8|Set-Content $proof
+        $bundle.Legs[0].Evidence[0].Hash=(Get-FileHash $proof).Hash
+    }
     $bundle|ConvertTo-Json -Depth 8|Set-Content $bundlePath;$rejected=$false
     try{[void](Assert-JetMilestoneEvidence $bundlePath $root @('Observed'))}catch{$rejected=$_.Exception.Message -match '^\[Evidence\.Milestone\]'}
     if(!$rejected){throw "Milestone negative control passed: $mutation"};Write-Host "[PASS] milestone: $mutation"

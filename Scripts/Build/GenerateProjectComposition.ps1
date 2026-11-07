@@ -61,5 +61,6 @@ inline const char* SelectedProjectTitle(){return "$($descriptor.Title)";}
 inline const char* SelectedResourceProfileHash(){return "$resourceProfileHash";}
 }
 "@
-[IO.File]::WriteAllText((Join-Path $OutputDirectory 'JetEngineProjectSelection.h'),$header)
+$destination=Join-Path $OutputDirectory 'JetEngineProjectSelection.h'
+if(-not(Test-Path -LiteralPath $destination) -or [IO.File]::ReadAllText($destination) -cne $header){[IO.File]::WriteAllText($destination,$header)}
 return $OutputDirectory

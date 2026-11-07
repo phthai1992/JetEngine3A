@@ -4,12 +4,17 @@ param(
     [ValidateSet('Debug','Release')][string]$Configuration='Debug',
     [ValidateSet('NativeArm64','MuMu')][string]$DeviceKind='NativeArm64',
     [string[]]$SuiteIds,
+    [string]$SuiteSelection,
     [string]$OutputDirectory,
     [string]$RepositoryRoot,
     [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
 )
 $ErrorActionPreference='Stop'
+if($SuiteSelection){
+    if($SuiteIds){throw '[Contracts.Inventory] select SuiteIds or SuiteSelection, not both.'}
+    $SuiteIds=@($SuiteSelection -split ',')
+}
 if(-not $RepositoryRoot) { $RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..')) }
 . (Join-Path $RepositoryRoot 'Tests/Validation/ValidationEvidence.ps1')
 $graph=& (Join-Path $RepositoryRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -CompositionProfile $CompositionProfile -Project $Project
@@ -48,10 +53,10 @@ $results=@()
 try {
     [void](Invoke-Adb @('-s',$DeviceSerial,'shell','mkdir','-p',$remote))
     [void](Invoke-Adb @('-s',$DeviceSerial,'push',$runtime,"$remote/libc++_shared.so"))
-    if('AssetFormatTests' -in $selected.Id -or 'CombinedTests' -in $selected.Id){
-        $fixtureRoot=$receipt.FixtureDirectory
-        [void](Invoke-Adb @('-s',$DeviceSerial,'push',$fixtureRoot,"$remote/cooked-fixtures"))
-    }
+    # Project prototype/Level-entry suites also read cooked fixtures. A focused
+    # selection must receive the same validated input tree as the full inventory.
+    $fixtureRoot=$receipt.FixtureDirectory
+    [void](Invoke-Adb @('-s',$DeviceSerial,'push',$fixtureRoot,"$remote/cooked-fixtures"))
     foreach($suite in $selected){
         $target=@($graph.Projects|Where-Object Name -eq $suite.Android)[0]
         if(-not $target -or $target.Name -notin $graph.NativeSuites){throw '[Contracts.Inventory] missing declared native target.'}

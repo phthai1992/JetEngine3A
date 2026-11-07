@@ -61,7 +61,7 @@ function Get-JetSourceIdentity([string]$Root) {
 }
 
 function Get-JetBuildReceiptPath([string]$Root,[string]$Platform,[string]$Configuration,$Graph) {
-    $suffix=if($Graph.CompositionProfile -ne 'Legacy'){"/$($Graph.CompositionProfile)/$($Graph.SelectedProjectName)"}else{''}
+    $suffix="/$($Graph.CompositionProfile)/$($Graph.SelectedProjectName)"
     Join-Path $Root "Saved/Validation/build-receipts$suffix/$Platform-$Configuration.json"
 }
 
@@ -121,6 +121,20 @@ function Assert-JetBuildReceipt([string]$Root,[string]$Platform,[string]$Configu
         if(-not(Test-Path -LiteralPath $inputArtifact.Path) -or
             (Get-FileHash -LiteralPath $inputArtifact.Path -Algorithm SHA256).Hash -cne $inputArtifact.Hash){throw '[Evidence.Build] stale cooked fixture artifact.'}
     }
+    foreach($compilerInput in @($receipt.CompilerInputs|Where-Object {$_})){
+        if(-not(Test-Path -LiteralPath $compilerInput.Path -PathType Leaf) -or
+            (Get-FileHash -LiteralPath $compilerInput.Path).Hash -cne $compilerInput.Hash){throw '[Evidence.Build] stale compiler-resolved input.'}
+    }
+    if($receipt.Preparation){
+        if(-not(Test-Path -LiteralPath $receipt.Preparation.Path -PathType Leaf) -or
+           (Get-FileHash -LiteralPath $receipt.Preparation.Path).Hash -cne $receipt.Preparation.Hash){throw '[Evidence.Build] missing or changed fixture preparation receipt.'}
+        $preparation=Read-JetJson $receipt.Preparation.Path
+        if($preparation.Status -ne 'Passed' -or -not @($preparation.Artifacts|Where-Object {$_}).Count){throw '[Evidence.Build] incomplete fixture preparation.'}
+        foreach($prepared in $preparation.Artifacts){
+            if(-not(Test-Path -LiteralPath $prepared.Path -PathType Leaf) -or
+               (Get-FileHash -LiteralPath $prepared.Path).Hash -cne $prepared.Hash){throw '[Evidence.Build] stale fixture preparation input/output.'}
+        }
+    }
     if(@(Compare-Object @($receipt.Artifacts.Target|Sort-Object) @($Graph.NativeSuites|Sort-Object)).Count){throw '[Evidence.Build] incomplete native artifact inventory.'}
     return $receipt
 }
@@ -148,6 +162,7 @@ function Assert-JetMilestoneEvidence([string]$Path,[string]$Root,[string[]]$Requ
             if($record.Path.EndsWith('.json',[StringComparison]::OrdinalIgnoreCase)){
                 $report=Read-JetJson $record.Path
                 if($report.Status -ne 'Passed'){throw '[Evidence.Milestone] referenced report has not passed.'}
+                if($report.Coverage -eq 'Focused'){throw '[Evidence.Milestone] focused validation cannot satisfy a full milestone leg.'}
                 $binding=if($report.Source){$report.Source}else{$report}
                 foreach($field in $sourceFields){if(($bundle.SourceScope -eq 'BuildInputs' -and !$binding[$field]) -or ($binding[$field] -and $binding[$field] -cne $source[$field])){throw '[Evidence.Milestone] referenced report belongs to different source.'}}
                 if($report.VisualStatus -and $report.VisualStatus -ne 'Passed'){throw '[Evidence.Milestone] visual observation is incomplete.'}
@@ -159,6 +174,7 @@ function Assert-JetMilestoneEvidence([string]$Path,[string]$Root,[string[]]$Requ
 function Assert-JetEvidence {
     param([hashtable]$Report,[hashtable]$Expected,[hashtable]$NotApplicableRules=@{})
     if ($Report.SchemaVersion -ne 1) { throw '[Evidence.Schema] expected schema 1.' }
+    if($Expected.Coverage -and $Report.Coverage -cne $Expected.Coverage){throw '[Evidence.Coverage] selected coverage does not match the requested gate.'}
     foreach($field in @('Revision','DirtyFingerprint','CatalogHash','Platform','Configuration')) {
         if (-not $Expected[$field] -or $Report[$field] -cne $Expected[$field]) {
             throw "[Evidence.Binding] wrong or missing $field."

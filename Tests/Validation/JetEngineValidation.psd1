@@ -7,14 +7,14 @@
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
-        @{Id='LevelMigration';Script='Tests/Integration/level-migration.ps1';Arguments=@();Platforms=@('Windows')}
+        @{Id='LevelMigration';Script='Tests/Integration/level-migration.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{Id='LevelCentricProductionFixtures';Script='Tests/Integration/level-centric-production-fixtures.ps1';Arguments=@()}
-        @{Id='LevelCentricCooker';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@();Platforms=@('Windows')}
-        @{Id='LevelCentricCookerAndroid';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android')}
+        @{Id='LevelCentricCooker';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
+        @{Id='LevelCentricCookerAndroid';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android');RequiresHostTools=$true}
         @{Id='LevelStreamingWindowsEvidence';Script='Tests/Integration/level-streaming-production-windows.ps1';Arguments=@('-RunSelfTests')}
         @{Id='LevelStreamingAndroidEvidence';Script='Tests/Integration/level-streaming-production-android.ps1';Arguments=@('-RunSelfTests')}
-        @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows')}
-        @{Id='WorldLevelStartup';Script='Tests/Integration/world-level-startup.ps1';Arguments=@();Platforms=@('Windows')}
+        @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
+        @{Id='WorldLevelStartup';Script='Tests/Integration/world-level-startup.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{ Id='PlayWindowsProductionEvidence'; Script='Tests/Integration/playobject-production-windows.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='PlayAndroidProductionEvidence'; Script='Tests/Integration/playobject-production-android.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='P2LiveEvidence'; Script='Tests/Validation/test-p2-live-evidence.ps1'; Arguments=@() }
@@ -25,6 +25,7 @@
         @{ Id='GeneratedOutput'; Script='Tests/Architecture/verify-generated-output.ps1'; Arguments=@() }
         @{ Id='ModuleDependencies'; Script='Tests/Architecture/verify-module-dependencies.ps1'; Arguments=@('-RunFixtureTests') }
         @{ Id='EvidenceProtocol'; Script='Tests/Validation/test-evidence.ps1'; Arguments=@() }
+        @{ Id='ValidationReuse'; Script='Tests/Validation/test-validation-reuse.ps1'; Arguments=@(); Platforms=@('Windows') }
         @{ Id='CookedFixtures'; Script='Tests/Content/test-cooked-fixtures.ps1'; Arguments=@() }
         @{ Id='AndroidGpuPreset'; Script='Tests/Integration/android-graphics-preset.ps1'; Arguments=@(); Platforms=@('Android') }
         @{ Id='AndroidPrerequisites'; Script='Tests/Integration/android-prerequisite-validation.ps1'; Arguments=@(); Platforms=@('Android') }

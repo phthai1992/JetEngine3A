@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory=$true)][string]$FixtureDirectory,
     [string]$OutputDirectory,
     [string]$EvidenceDirectory,
-    [switch]$RunNativeProofs
+    [switch]$RunNativeProofs,
+    [switch]$SkipGeneration
 )
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
@@ -28,8 +29,10 @@ function Invoke-Proof([string]$Executable,[string[]]$ToolArguments,[string]$Log)
     [IO.File]::WriteAllText($Log,$text)
     return @{Artifact=$Executable;ArtifactHash=(Get-FileHash -LiteralPath $Executable).Hash;ExitCode=$code;Log=$Log;LogHash=(Get-FileHash -LiteralPath $Log).Hash;DurationMilliseconds=$watch.ElapsedMilliseconds;Output=$text}
 }
-& (Join-Path $root 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1') -CompositionProfile LevelStreaming *> (Join-Path $EvidenceDirectory 'generate.log')
-if(!$?){throw '[Entry.Build] Windows host/proof generation failed.'}
+if(-not $SkipGeneration){
+    & (Join-Path $root 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1') -CompositionProfile LevelStreaming *> (Join-Path $EvidenceDirectory 'generate.log')
+    if(!$?){throw '[Entry.Build] Windows host/proof generation failed.'}
+}
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $msbuild=& $vswhere -products * -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
 if(!$msbuild){throw '[Entry.Build] MSBuild unavailable.'}
