@@ -2,6 +2,7 @@
 #include "PlayWorldState.h"
 namespace JetEngine::GameFramework::Detail {
 class PlayDispatcher final {
+    friend class PlayComponentDispatcher;
     friend class PlayWorldState;
 public:
     static Core::RuntimeResult Prepare(PlayWorldState&,bool initial,World::LevelId only={});

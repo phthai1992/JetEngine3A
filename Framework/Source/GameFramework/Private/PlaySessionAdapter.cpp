@@ -200,6 +200,9 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationReady(World::World& n
 Core::RuntimeResult PlaySessionAdapter::OnTick(const EngineRuntime::GameUpdateContext& context){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if(fatalFailure_.present)return PlayDispatcher::FailureResult(fatalFailure_);
+    // A retained close is resumed only by checked native-owner cleanup. Even a
+    // direct Host caller cannot advance cohorts, author hooks or staged intent.
+    if(world_.closing_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Tick.Closing");
     const float delta=static_cast<float>(context.time.deltaSeconds);
     if(!std::isfinite(delta)||(context.time.deltaSeconds>0&&delta<=0)){
         auto failure=PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Delta");PlayDispatcher::Remember(world_,failure,Hook::Frame);return failure;

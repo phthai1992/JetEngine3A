@@ -69,8 +69,9 @@ Windows/Android layout fit gates adoption. Current owner visual/lens APIs remain
 compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gameplay-lifecycle.md)
 and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
 declarations, fixed storage, admission/lookup, initial dispatch and ordinary-add
-cohorts are present. Runtime removal, complete failure/cleanup containment,
-scene operations and full acceptance remain Feature 014 work.
+cohorts, runtime removal and lifecycle failure/cleanup containment are present.
+Checked scene operations, mesh/camera adapters, Level-v3 and full acceptance
+remain Feature 014 work.
 
 ## Component foundation (T004–T012)
 
@@ -206,3 +207,29 @@ before their turn are skipped. Zero-delta ticks still drain lifecycle work.
 Removal/access/100-cycle and rollback tests run unconditionally on both native
 graphs. Scoped receipts and remaining US3/production exclusions are recorded in
 [runtime mutation evidence](../../../specs/014-playobject-components/evidence/runtime-mutation.md).
+
+## Component lifecycle and certified close (T038–T047)
+
+Initial composition validates the graph before parent-first component Prepare,
+owner Prepare, native BeginPlay, component Start and owner Start. Required
+population publication remains atomic. Only the same owner's Start or a later
+component Start may borrow an already-started peer before publication.
+Removing the owner in a component hook skips owner hooks not yet entered.
+
+Dynamic Prepare/Start failure ends the new member. Scene Update failure ends
+its admitted subtree, including Pending descendants; root failure ends its owner.
+Independent eligible peers continue. First ending causes remain fixed.
+
+Close completes the finite global Stop pass before any Release: each owner Stop
+precedes child-first/reverse-creation component Stops. Component Release is
+child-first with root last, followed by owner Release. The root wrapper borrows
+its Entity; only owner detach destroys it. Entered Prepare requires Release;
+successful Start requires Stop. Attempts latch before author entry and never replay.
+
+Checked cleanup separates reported error from releaseReady. Unsafe native close
+retains World/native identities and charges; Tick rejects before cohorts, Frame,
+updates or staged intent flush. Shutdown retains the provider/lease until safe
+close. Completed author errors survive retry. Surface reload preserves component
+identity/state; owner/Level/World/session close expires only its scope. Native and
+project fixtures, limits and remaining delivery scope are recorded in the
+[lifecycle evidence](../../../specs/014-playobject-components/evidence/lifecycle.md).

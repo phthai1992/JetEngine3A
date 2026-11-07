@@ -75,7 +75,16 @@ through Retiring until generation-qualified native reaping. Desired update flags
 apply at the next boundary; removed peers are skipped. Pending cancellation,
 scene RejectChildren/Cascade and 100 same-key cycles are covered by the
 [T032–T037 checkpoint](../../../specs/014-playobject-components/evidence/runtime-mutation.md).
-Complete lifecycle failure/close containment remains US3 work; the original
+Lifecycle failure/close containment is implemented by T038–T047. Initial required
+failure prevents publication; dynamic Prepare/Start failure ends the new member,
+scene Update failure ends admitted descendants, and root failure ends its owner.
+Finite global owner/component Stops finish before child-first component Release,
+root last, then owner Release. Unentered owner hooks are skipped after removal.
+Unsafe close retains native identities/charges and blocks Tick before Frame or
+intent flush; safe author errors survive provider/native retry without hook replay.
+Surface reload preserves components; scoped replacement expires their old refs.
+The [lifecycle checkpoint](../../../specs/014-playobject-components/evidence/lifecycle.md)
+records native/project verification separately from future device acceptance; the original
 [T026–T031 checkpoint](../../../specs/014-playobject-components/evidence/runtime-add-access.md)
 retains its narrower historical scope.
 

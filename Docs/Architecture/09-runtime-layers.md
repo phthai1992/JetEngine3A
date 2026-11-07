@@ -73,7 +73,8 @@ with registration/admission/composition/lookup implemented as a limited slice in
 [GameFramework](../../Framework/Source/GameFramework/README.md); initial component Prepare/Start and independent updates are implemented by T022;
 ordinary-add cohorts and retained component access are implemented by T028–T031;
 runtime removal/reaping and deferred update traversal are implemented by T032–T036;
-full lifecycle failure containment and Level-v3 remain pending. The general two-implemented-consumer gate for other
+component lifecycle failure containment and certified close are implemented by
+T038–T047; checked scene operations, adapters and Level-v3 remain pending. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

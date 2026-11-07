@@ -129,3 +129,12 @@ JET_TEST("Components count and terminal ceilings reject configuration before pub
         JET_CHECK(!r&&r.Code()==Core::RuntimeResultCode::InvalidArgument&&!out);
     }
 }
+JET_TEST("Components factory and arena agree at the exact terminal reserve boundary"){
+    PlayLimits limits;limits.maxObjects=2;limits.maxComponents=4;limits.maxLevels=2;std::uint64_t reserve=0;
+    JET_CHECK(TerminalInvocationReserve(2,4,2,reserve)&&reserve==26);
+    for(auto ceiling:{reserve,reserve+1}){limits.maxInvocationEpoch=ceiling;Core::Owned<EngineRuntime::IGameInstanceSource> source;
+        const auto r=CreatePlayApplication(&GameFramework::Tests::CreateEmptyPlayGame,limits,source);JET_CHECK(bool(r)==(ceiling>reserve));
+        PlayAccessArena arena(limits);AccessKey key;const auto acquired=arena.Acquire(ScopeKind::World,1,1,1,key);JET_CHECK(bool(acquired)==bool(r));
+        if(acquired){JET_CHECK(arena.OwnedSlot(key)->terminalReserve==reserve);arena.Release(key);}
+    }
+}

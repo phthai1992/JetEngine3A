@@ -1,4 +1,5 @@
 #include "GameFrameworkTestFixture.h"
+#include "PlayComponentTestFixture.h"
 #include "TestFramework.h"
 #include <thread>
 #include <limits>
@@ -240,6 +241,18 @@ JET_TEST("US5 a rejected oversized level request preserves the previously accept
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));const auto old=fixture.Host().Runtime().GameWorldId();
     JET_CHECK(fixture.Host().Tick(0));JET_CHECK(s.flags[0]&&fixture.Host().Runtime().GameWorldId()==old);
     JET_CHECK(fixture.Host().Tick(0));JET_CHECK(s.gameSetups==2&&fixture.Host().Runtime().GameWorldId()!=old);JET_CHECK(fixture.Close());
+}
+JET_TEST("US3 critical Frame failure closes owner and dynamic component once before native disposal"){
+    ComponentScenario member;componentSeed=&member;ScriptScenario s;s.initial[1]=false;
+    s.configure=+[](PlayTypeRegistry& t){return t.RegisterComponent<TestComponent>();};
+    s.onHook=+[](CountedPlayObject& o,HookEvent event,float,ScriptActor&){if(event==HookEvent::Prepare){ComponentSpawnDesc d;d.key="deferred";
+        return o.AddComponent<TestComponent>(d,*componentSeed).result;}return Core::RuntimeResult::Success();};
+    s.onGameFrame=+[](PlayGame&,ScriptScenario&,float){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Frame.ComponentClose","Expected fatal game callback.");};
+    PlayLimits limits;limits.maxObjects=1;limits.maxComponents=2;limits.maxLevels=0;
+    GameFrameworkFixture f;JET_CHECK(OpenScript(f,s,limits));JET_CHECK(!f.Host().Tick(.01));
+    JET_CHECK(member.hooks[0]==1&&member.hooks[1]==1&&member.hooks[3]==1&&member.hooks[4]==1&&member.destroyed==0);
+    JET_CHECK(s.counters[0].stops==1&&s.counters[0].releases==1&&f.Host().Runtime().Objects().AliveCount()==3);
+    JET_CHECK(f.Close()&&member.destroyed==1&&s.counters[0].destroyed==1&&member.hooks[3]==1&&member.hooks[4]==1);
 }
 JET_CHILD_PROBE("framework-world-cleanup-terminal"){
     std::set_terminate([]{std::_Exit(86);});ScriptScenario s;GameFrameworkFixture fixture;

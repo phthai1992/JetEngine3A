@@ -32,6 +32,16 @@ struct GameObservation final {
 };
 
 GameObservation* gGameObservation = nullptr;
+// Runtime verifies the unchanged native ownership seat. Actual managed
+// component behavior is covered by the two project component suites.
+class SurfaceNativeMember final:public ObjectRuntime::Object {
+    JET_OBJECT_BODY(SurfaceNativeMember,ObjectRuntime::Object)
+public:
+    explicit SurfaceNativeMember(unsigned& destroyed):destroyed_(destroyed){}
+    ~SurfaceNativeMember()override{++destroyed_;}
+private:unsigned& destroyed_;
+};
+JET_OBJECT_IMPL_NO_FACTORY(SurfaceNativeMember,ObjectRuntime::Object)
 
 // The game no longer observes surface or render events at all (US6):
 // rendering is engine-owned (Renderer::SceneRenderer). Surface-level behavior below
@@ -454,6 +464,10 @@ JET_TEST("World identity, generation, and accumulated time survive a surface los
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.CurrentWorld() != nullptr);
+    unsigned destroyed=0;
+    const auto owner=runtime.Objects().Create<SurfaceNativeMember>(destroyed);
+    const auto member=runtime.Objects().Create<SurfaceNativeMember>(destroyed);
+    JET_CHECK(owner.IsValid()&&member.IsValid());
     const std::uint64_t worldId = runtime.CurrentWorld()->Id().Value();
     const World::WorldGeneration worldGeneration = runtime.CurrentWorld()->Generation();
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,
@@ -476,8 +490,10 @@ JET_TEST("World identity, generation, and accumulated time survive a surface los
     JET_CHECK(runtime.CurrentWorld()->Generation() == worldGeneration);
     JET_CHECK(runtime.CurrentWorld()->TimeSeconds() == 0.75);
     JET_CHECK(runtime.SessionGeneration() == 72);
+    JET_CHECK(runtime.Objects().Resolve(owner)&&runtime.Objects().Resolve(member)&&destroyed==0);
 
     JET_CHECK(runtime.FinalizeShutdown());
+    JET_CHECK(destroyed==2&&!runtime.Objects().Resolve(owner)&&!runtime.Objects().Resolve(member));
 }
 
 JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delta") {

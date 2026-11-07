@@ -40,8 +40,9 @@ to SceneFramework/WorldLevelTool, using the existing edges above. World retains
 technical storage/extraction, ObjectRuntime identity and EngineRuntime sequencing;
 Renderer receives no component graph. These are accepted targets pending Feature
 014 story-specific implementation/evidence, with no new module edge. GameFramework
-now implements initial component dispatch/diagnostics; runtime mutation, adapters
-and Level-v3 remain later work.
+now implements component dispatch/diagnostics, runtime mutation and lifecycle
+failure/certified close; checked scene operations, adapters and Level-v3 remain
+later work.
 
 ## Exact foundation surface
 

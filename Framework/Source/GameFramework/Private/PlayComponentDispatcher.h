@@ -11,6 +11,7 @@ public:
     static bool HasEnding(const PlayWorldState&,const Record&)noexcept;
     static void End(PlayWorldState&,Record&,PlayEndReason)noexcept;
     static void End(PlayWorldState&,ComponentRecord&,PlayEndReason)noexcept;
+    static void Fail(PlayWorldState&,ComponentRecord&,PlayEndReason)noexcept;
     static Core::RuntimeResult Stop(PlayWorldState&,Record&,bool& attempted);
     static Core::RuntimeResult Release(PlayWorldState&,Record&);
 private:

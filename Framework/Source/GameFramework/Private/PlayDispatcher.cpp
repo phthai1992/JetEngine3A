@@ -110,7 +110,7 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world,bool initial,W
         }catch(...){result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Prepare.Entity");}
         if(result)result=world.Compose(record);
         if(result)result=PlayComponentDispatcher::Prepare(world,record);
-        if(result)result=Invoke(world,record,Hook::Prepare);
+        if(result&&record.phase!=RecordPhase::Ending)result=Invoke(world,record,Hook::Prepare);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::PrepareFailed);Remember(world,result,Hook::Prepare,&record);
             if(initial)return result;
@@ -125,11 +125,11 @@ Core::RuntimeResult PlayDispatcher::Start(PlayWorldState& world,bool initial,Wor
         if(only.IsValid()&&record.level!=only)continue;
         if(record.phase!=RecordPhase::Prepared||record.sequence>world.cohort_||record.due>world.boundary_||record.startAttempted)continue;
         auto result=PlayComponentDispatcher::Start(world,record);
-        if(result)result=Invoke(world,record,Hook::Start);
+        if(result&&record.phase!=RecordPhase::Ending)result=Invoke(world,record,Hook::Start);
         if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
             End(world,record,PlayEndReason::StartFailed);Remember(world,result,Hook::Start,&record);
             if(initial)return result;
-        }else{record.started=true;if(record.phase!=RecordPhase::Ending)record.phase=RecordPhase::Ready;}
+        }else{record.started=record.startAttempted;if(record.phase!=RecordPhase::Ending)record.phase=RecordPhase::Ready;}
     }
     // An initial streaming transaction still has required Ready callbacks.
     // Retain Ending members until commit or whole-population rollback so a

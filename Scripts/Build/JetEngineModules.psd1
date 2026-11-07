@@ -636,6 +636,8 @@
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentInitialTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentLifecycleTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayComponentCloseFailureTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelFoundationTests.cpp'
                     'Framework/Source/GameFramework/Tests/LevelRootProviderContractTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayLevelStartupTests.cpp'

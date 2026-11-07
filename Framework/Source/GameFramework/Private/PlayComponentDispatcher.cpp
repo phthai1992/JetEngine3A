@@ -77,14 +77,14 @@ Core::RuntimeResult PlayComponentDispatcher::Dynamic(PlayWorldState& w){
             if(c.phase!=ComponentPhase::Pending||c.sequence>cohort.sequence||c.due>cohort.boundary||!(c.flags&ComponentPendingPreparation))continue;
             auto result=PrepareOne(w,c);
             if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
-                End(w,c,PlayEndReason::PrepareFailed);}
+                Fail(w,c,PlayEndReason::PrepareFailed);}
         }
         for(std::size_t j=0;j<count;++j){auto& c=w.components_.records_[order[j]];
             if(owner.phase!=RecordPhase::Ready)break;
             if(c.phase!=ComponentPhase::Prepared||c.sequence>cohort.sequence||c.due>cohort.boundary||(c.flags&ComponentStartAttempted))continue;
             auto result=Invoke(w,c,ComponentFailureStage::Start);
             if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
-                End(w,c,PlayEndReason::StartFailed);
+                Fail(w,c,PlayEndReason::StartFailed);
             }else{c.flags|=ComponentStarted;if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Ready;}
         }
     }
@@ -104,11 +104,32 @@ Core::RuntimeResult PlayComponentDispatcher::Update(PlayWorldState& w,Record& ow
         if(c.phase==ComponentPhase::Ready&&(c.flags&ComponentUpdate)&&c.sequence<=w.components_.Cohort().sequence){
             auto r=Invoke(w,c,ComponentFailureStage::Update,delta);if(!r){
                 if(r.Stage()=="Play.Dispatch.Epoch")return r;
-                // Scene subtree/root failure containment is completed with US3.
-                End(w,c,PlayEndReason::UpdateFailed);
+                Fail(w,c,PlayEndReason::UpdateFailed);
             }
         }if(i==last)break;i=next;
     }return Core::RuntimeResult::Success();
+}
+void PlayComponentDispatcher::Fail(PlayWorldState& w,ComponentRecord& c,PlayEndReason reason)noexcept{
+    auto& owner=w.records_[c.owner];
+    if(c.flags&ComponentRoot){PlayDispatcher::End(w,owner,reason);return;}
+    // Dynamic Prepare/Start failures affect the new member. A running scene
+    // failure also ends all admitted descendants, including later-cohort work.
+    // This uses the finite owner list, without consuming normal command slots.
+    if(reason==PlayEndReason::UpdateFailed&&ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass())){
+        const auto target=w.ComponentReference(static_cast<std::uint32_t>(&c-w.components_.records_.get()));
+        const auto* links=w.components_.Owner(c.owner);
+        for(auto i=links->first;i!=UINT32_MAX;i=w.components_.records_[i].nextOwner){auto& child=w.components_.records_[i];
+            if(!child.object||!ObjectRuntime::ClassDescendsFrom(child.type,SceneComponent::StaticClass()))continue;
+            auto parent=static_cast<SceneComponent&>(*child.object).parent_;
+            for(unsigned depth=0;parent.IsValid()&&depth<64;++depth){
+                if(parent==target){End(w,child,reason);break;}
+                const auto* p=w.LocateComponent(parent);
+                if(!p||!p->object||(p->flags&ComponentRoot)||!ObjectRuntime::ClassDescendsFrom(p->type,SceneComponent::StaticClass()))break;
+                parent=static_cast<SceneComponent&>(*p->object).parent_;
+            }
+        }
+    }
+    End(w,c,reason);
 }
 void PlayComponentDispatcher::End(PlayWorldState& w,ComponentRecord& c,PlayEndReason reason)noexcept{
     if(c.phase==ComponentPhase::Retiring)return;

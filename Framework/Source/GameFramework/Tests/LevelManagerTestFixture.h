@@ -3,6 +3,7 @@
 #include "Host/PlayApplication.h"
 #include "PlayLevelManager.h"
 #include "PlayObject.h"
+#include "ComponentBuilder.h"
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
 #include "CookedFixtureSource.h"
@@ -13,6 +14,9 @@ enum class ManagerPhase {Configure,Setup,Prepare,Start,Ready,Frame,Update,Closin
 struct ManagerProbe {
     using Action=Core::RuntimeResult(*)(PlayLevelManager,ManagerProbe&,ManagerPhase,Asset::AssetId);
     Action action=nullptr;PlayGame* game=nullptr;bool failStartup=false,failCandidate=false,finished=false,objectIssuer=false;std::string failure;
+    Core::RuntimeResult (*configure)(PlayTypeRegistry&)=nullptr;
+    Core::RuntimeResult (*compose)(ComponentBuilder&,Asset::AssetId)=nullptr;
+    bool retainProvider=false;unsigned providerCloses=0,providerDestroyed=0;
     unsigned phase=0,calls=0,initialRequired=1;Core::RuntimeResultCode configureCode=Core::RuntimeResultCode::Success;std::array<unsigned,8> prepares{},populates{},stops{},releases{};
     PlayContentRequestId load{},preload{},unload{},opened{},command{},startup{};
     PlayLevelStatus observation{};PlayLevelManager retained{},constructorManager{};Core::RuntimeResultCode constructorCode=Core::RuntimeResultCode::Success,constructorOwnCode=Core::RuntimeResultCode::Success;ManagerPhase commandPhase=ManagerPhase::Ready;unsigned commandKind=0;bool issued=false;
@@ -30,6 +34,7 @@ class ManagerActor final:public PlayObject {
     JET_OBJECT_BODY(ManagerActor,PlayObject)
 public:explicit ManagerActor(Asset::AssetId asset):asset_(asset){auto& p=*activeManagerProbe;PlayContentStatistics stats;p.constructorManager=p.game->GetLevelManager();p.constructorCode=p.constructorManager.ContentStatistics(stats).Code();p.constructorOwnCode=GetLevelManager().ContentStatistics(stats).Code();(void)p.Call({},ManagerPhase::Constructor,asset_);}
 private:
+    Core::RuntimeResult OnCompose(ComponentBuilder& b)override{return activeManagerProbe->compose?activeManagerProbe->compose(b,asset_):Core::RuntimeResult::Success();}
     Core::RuntimeResult OnPrepare()override{return activeManagerProbe->Call(GetLevelManager(),ManagerPhase::Prepare,asset_);}
     Core::RuntimeResult OnStart()override{return activeManagerProbe->Call(GetLevelManager(),ManagerPhase::Start,asset_);}
     Core::RuntimeResult OnUpdate(float)override{++activeManagerProbe->updates[asset_.bytes[0]];return activeManagerProbe->Call(GetLevelManager(),ManagerPhase::Update,asset_);}
@@ -40,7 +45,7 @@ private:
 class ManagerGame final:public PlayGame {
 public:explicit ManagerGame(ManagerProbe& p):p_(p){p_.game=this;}
 private:
-    Core::RuntimeResult OnConfigure(PlayTypeRegistry& types)override{auto r=types.RegisterClass(ManagerActor::StaticClass());return r?p_.Call(GetLevelManager(),ManagerPhase::Configure):r;}
+    Core::RuntimeResult OnConfigure(PlayTypeRegistry& types)override{auto r=types.RegisterClass(ManagerActor::StaticClass());if(r&&p_.configure)r=p_.configure(types);return r?p_.Call(GetLevelManager(),ManagerPhase::Configure):r;}
     Core::RuntimeResult OnLevelInstanceSetup(PlayLevel,const PlayLevelInstanceInfo& info)override{return p_.Call(GetLevelManager(),ManagerPhase::Setup,info.levelAsset);}
     Core::RuntimeResult OnLevelInstanceReady(PlayLevel,const PlayLevelInstanceInfo& info)override{auto r=p_.Call(GetLevelManager(),ManagerPhase::Ready,info.levelAsset);if(r&&p_.failCandidate&&info.levelAsset==ManagerAsset(3))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Manager.Fixture.Ready","Rollback",Core::RuntimeResultSeverity::Recoverable);return r;}
     Core::RuntimeResult OnFrame(float)override{return p_.Call(GetLevelManager(),ManagerPhase::Frame);}
@@ -51,6 +56,7 @@ private:
 inline Core::Owned<PlayGame> MakeManagerGame(){return std::make_unique<ManagerGame>(*activeManagerProbe);}
 class ManagerProvider final:public IPlayLevelContentSession {
 public:explicit ManagerProvider(ManagerProbe& p):p_(p){}
+    ~ManagerProvider()override{++p_.providerDestroyed;}
     std::string_view WorldName()const noexcept override{return "Explicit manager lower seats";}
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{EngineRuntime::InitialLevelSet set;set.count=4;for(unsigned i=0;i<4;++i){set.levels[i].asset=ManagerAsset(i+1);set.levels[i].required=i<p_.initialRequired;}return set;}
     Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& request,Asset::AssetAccess,EngineRuntime::LevelOperationStatus& status)override{auto id=request.operation;p_.startup={id.domain,id.world,id.attempt,id.slot,id.generation};if(p_.failStartup)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Manager.Fixture.Startup","Worldless",Core::RuntimeResultSeverity::Recoverable);status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();}
@@ -58,7 +64,7 @@ public:explicit ManagerProvider(ManagerProbe& p):p_(p){}
     Core::RuntimeResult PrepareLevel(const PlayContentAttempt& request,Asset::AssetAccess,EngineRuntime::LevelOperationStatus& status)override{assets_[request.operation.slot]=request.level;++p_.prepares[request.level.bytes[0]];status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();}
     EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId)override{return {};}
     Core::RuntimeResult Populate(std::uint32_t slot,PlayLevel level,PlayViewpoint&)override{const auto asset=assets_[slot].IsValid()?assets_[slot]:ManagerAsset(slot+1);++p_.populates[asset.bytes[0]];PlaySpawnDesc spawn;spawn.updateEnabled=true;if(p_.visualPair&&asset==ManagerAsset(5))spawn.visual=p_.visual;auto made=level.Create<ManagerActor>(spawn,asset);if(!made)return made.result;if(p_.visualPair&&asset==ManagerAsset(5)){p_.visibleMember=made.object;spawn.visible=false;made=level.Create<ManagerActor>(spawn,asset);if(!made)return made.result;p_.hiddenMember=made.object;}return Core::RuntimeResult::Success();}
-    EngineRuntime::GameCleanupResult CloseChecked()override{return {};}
+    EngineRuntime::GameCleanupResult CloseChecked()override{++p_.providerCloses;return {Core::RuntimeResult::Success(),!p_.retainProvider};}
 private:ManagerProbe& p_;std::array<Asset::AssetId,16> assets_{};
 };
 class ManagerFactory final:public IPlayLevelContentFactory {

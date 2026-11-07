@@ -2,6 +2,7 @@
 #include "PlayLevelManager.h"
 #include "TestFramework.h"
 #include "LevelManagerTestFixture.h"
+#include "PlayComponentTestFixture.h"
 #include <thread>
 namespace {
 using namespace JetEngine;using namespace GameFramework;using namespace GameFramework::Tests;
@@ -66,5 +67,17 @@ JET_TEST("Every candidate content intent is staged across setup Prepare Start Re
         JET_CHECK(status.state==(rollback?EngineRuntime::ContentOperationState::Cancelled:EngineRuntime::ContentOperationState::Succeeded));
         if(rollback){JET_CHECK(probe.prepares[4]==0&&probe.populates[4]==0&&fixture.runtime->CurrentWorld()->Id()==old);JET_CHECK(fixture.runtime->LevelStatus(1,status)&&status.actual==EngineRuntime::LevelActualState::Active);}
     }
+}
+JET_TEST("Manager component cleanup ceilings remain closed after component-aware epoch reserve exhaustion"){
+    ComponentScenario s;PlayLevelManager saved;unsigned terminal=0;
+    struct Control {PlayLevelManager* saved;unsigned* terminal;};Control control{&saved,&terminal};s.context=&control;
+    s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="manager";d.updateEnabled=true;return b.AddComponent<TestComponent>(d,s).result;};
+    s.componentHook=+[](PlayComponent& c,ComponentScenario& s,unsigned h,float){auto& control=*static_cast<Control*>(s.context);
+        if(h==1)*control.saved=c.GetLevelManager();
+        if(h>=3){PlayContentStatistics stats;stats.cpuAllocated=123;JET_CHECK(control.saved->ContentStatistics(stats).Code()==Code::Cancelled);
+            JET_CHECK(!c.GetLevelManager().ContentStatistics(stats)&&!s.game->GetLevelManager().ContentStatistics(stats)&&stats.cpuAllocated==123);++*control.terminal;}
+        return Core::RuntimeResult::Success();};
+    PlayLimits limits;limits.maxObjects=1;limits.maxComponents=2;limits.maxLevels=0;limits.maxInvocationEpoch=22;
+    GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s,limits));JET_CHECK(!f.Host().Tick(.01)&&terminal==2);JET_CHECK(f.Close()&&terminal==2);
 }
 }

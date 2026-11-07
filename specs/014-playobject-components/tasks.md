@@ -8,7 +8,7 @@ description: "Dependency-ordered implementation tasks for extensible PlayObject 
 [data model](data-model.md), [contracts](contracts/component-api.md),
 [quickstart](quickstart.md).
 
-**Status**: T001–T037 complete within their stated scope. Full-scope ADR-0027
+**Status**: T001–T047 complete within their stated scope. Full-scope ADR-0027
 acceptance is recorded on 2026-11-07; G0/baseline and G1 evidence remain in
 [layout accounting](evidence/layout-accounting.md). T013–T020 registration,
 admission/composition and lookup retain their [original evidence](evidence/admission-lookup.md).
@@ -21,8 +21,11 @@ OnFrame and retained component/owner authority through nested/derived facades;
 see [runtime-add/access evidence](evidence/runtime-add-access.md). T032–T037
 implement removal, deferred update flags and certified reaping, activate those
 three removal/access oracles and add rollback/zero-delta controls; see
-[runtime mutation evidence](evidence/runtime-mutation.md). Complete failure containment, adapters, Level-v3 and
-production/device acceptance remain later story work; no full feature closure is claimed.
+[runtime mutation evidence](evidence/runtime-mutation.md). T038–T047 complete
+lifecycle failure containment, global Stop-before-Release, certified close/retry
+and scoped surface/replacement verification; see [lifecycle evidence](evidence/lifecycle.md).
+Checked scene operations, adapters, Level-v3 and production/device acceptance
+remain later story work; no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
@@ -116,16 +119,16 @@ limited to the completed tasks and their scoped evidence.
 
 **Independent test / checkpoint**: All hooks/failures and owner/Level/session closure satisfy exact once-only and Stop-before-Release; surface reload preserves identity.
 
-- [ ] T038 [P] [US3] Write startup order, initial Ready exception, dynamic failure, root failure, candidate commit/rollback and independent peer-update tests in Framework/Source/GameFramework/Tests/PlayComponentLifecycleTests.cpp. Depends on T037.
-- [ ] T039 [P] [US3] Write each hook exception, unsafe/safe native cleanup, owner/root Entity ownership, terminal exhaustion and retry-without-replay tests in Framework/Source/GameFramework/Tests/PlayComponentCloseFailureTests.cpp. Depends on T037.
-- [ ] T040 [US3] Complete initial Compose/graph/Prepare/BeginPlay/Start/publication ordering and initial-vs-dynamic failure policy in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlaySessionAdapter.cpp; no public early publication. Depends on T038, T039.
-- [ ] T041 [US3] Carry component candidate/cleanup ceilings and staged intent cancellation through Framework/Source/GameFramework/Private/PlayApplication.cpp, PlaySessionAdapter.cpp and PlayLevelManager.cpp; component self-removal cannot recover rights through game getters. Depends on T040.
-- [ ] T042 [US3] Implement finite global Stop passes (owner first, child-first/reverse components) before any Release in Framework/Source/GameFramework/Private/PlayDispatcher.cpp and PlayComponentDispatcher.cpp. Depends on T041.
-- [ ] T043 [US3] Implement child-first component Release with root last, then owner Release; root wrapper must never destroy borrowed root Entity, in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlayDispatcher.cpp. Depends on T042.
-- [ ] T044 [US3] Integrate result versus releaseReady, retained owner/provider/native state, safe-point disposal and no Tick/extraction/flush on unsafe drain in Framework/Source/GameFramework/Private/PlaySessionAdapter.h and PlaySessionAdapter.cpp. Depends on T043.
-- [ ] T045 [US3] Update low-ceiling/root/counter fixtures in Framework/Source/GameFramework/Tests/PlayComponentLimitsTests.cpp, PlayCloseFailureTests.cpp and PlayLevelManagerAccessTests.cpp for component-aware reserves without weakening old failure meaning. Constraints: "terminal reserve is R = 2*(maxObjects+maxComponents)+8+3*maxLevels using checked arithmetic". Depends on T044.
-- [ ] T046 [US3] Extend Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp and project lifecycle tests to prove surface reload preserves components while owner/Level/World/session replacement expires only its scope. Depends on T045.
-- [ ] T047 [US3] Register sources and run GameFramework/EngineRuntime focused selections through Tests/Validation/run-validation.ps1; record once-only close and retained-failure evidence in specs/014-playobject-components/evidence/lifecycle.md. Depends on T046.
+- [X] T038 [P] [US3] Write startup order, initial Ready exception, dynamic failure, root failure, candidate commit/rollback and independent peer-update tests in Framework/Source/GameFramework/Tests/PlayComponentLifecycleTests.cpp. Depends on T037.
+- [X] T039 [P] [US3] Write each hook exception, unsafe/safe native cleanup, owner/root Entity ownership, terminal exhaustion and retry-without-replay tests in Framework/Source/GameFramework/Tests/PlayComponentCloseFailureTests.cpp. Depends on T037.
+- [X] T040 [US3] Complete initial Compose/graph/Prepare/BeginPlay/Start/publication ordering and initial-vs-dynamic failure policy in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlaySessionAdapter.cpp; no public early publication. Depends on T038, T039.
+- [X] T041 [US3] Carry component candidate/cleanup ceilings and staged intent cancellation through Framework/Source/GameFramework/Private/PlayApplication.cpp, PlaySessionAdapter.cpp and PlayLevelManager.cpp; component self-removal cannot recover rights through game getters. Depends on T040.
+- [X] T042 [US3] Implement finite global Stop passes (owner first, child-first/reverse components) before any Release in Framework/Source/GameFramework/Private/PlayDispatcher.cpp and PlayComponentDispatcher.cpp. Depends on T041.
+- [X] T043 [US3] Implement child-first component Release with root last, then owner Release; root wrapper must never destroy borrowed root Entity, in Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp and PlayDispatcher.cpp. Depends on T042.
+- [X] T044 [US3] Integrate result versus releaseReady, retained owner/provider/native state, safe-point disposal and no Tick/extraction/flush on unsafe drain in Framework/Source/GameFramework/Private/PlaySessionAdapter.h and PlaySessionAdapter.cpp. Depends on T043.
+- [X] T045 [US3] Update low-ceiling/root/counter fixtures in Framework/Source/GameFramework/Tests/PlayComponentLimitsTests.cpp, PlayCloseFailureTests.cpp and PlayLevelManagerAccessTests.cpp for component-aware reserves without weakening old failure meaning. Constraints: "terminal reserve is R = 2*(maxObjects+maxComponents)+8+3*maxLevels using checked arithmetic". Depends on T044.
+- [X] T046 [US3] Extend Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp and project lifecycle tests to prove surface reload preserves components while owner/Level/World/session replacement expires only its scope. Depends on T045.
+- [X] T047 [US3] Register sources and run GameFramework/EngineRuntime focused selections through Tests/Validation/run-validation.ps1; record once-only close and retained-failure evidence in specs/014-playobject-components/evidence/lifecycle.md. Depends on T046.
 
 ## Phase 6: User Story 4 — Spatial component graph (P2)
 
