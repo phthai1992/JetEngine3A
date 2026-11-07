@@ -41,8 +41,8 @@ technical storage/extraction, ObjectRuntime identity and EngineRuntime sequencin
 Renderer receives no component graph. These are accepted targets pending Feature
 014 story-specific implementation/evidence, with no new module edge. GameFramework
 now implements component dispatch/diagnostics, runtime mutation and lifecycle
-failure/certified close and checked scene placement/queued attachment; mesh/camera
-adapters and Level-v3 remain later work.
+failure/certified close, checked scene placement/queued attachment and mesh/camera
+adapters; Level-v3 remains later work.
 
 ## Exact foundation surface
 

@@ -8,6 +8,7 @@
 #include "PlayComponentState.h"
 #include <optional>
 
+namespace JetEngine::GameFramework { class StaticMeshComponent; class CameraComponent; struct CameraSettings; }
 namespace JetEngine::GameFramework::Detail {
 class PlayDispatcher;
 class PlayAdmission;
@@ -134,6 +135,13 @@ public:
     Core::RuntimeResult SetVisibility(PlayObject&,bool);
     Core::RuntimeResult SelectVisual(PlayObject&,PlayVisual);
     Core::RuntimeResult ReadVisualStatus(const PlayObject&,PlayVisualStatus&);
+    Core::RuntimeResult ReadMesh(const StaticMeshComponent&,PlayVisual&)const;
+    Core::RuntimeResult SelectMesh(StaticMeshComponent&,PlayVisual);
+    Core::RuntimeResult MeshVisibility(StaticMeshComponent&,bool);
+    Core::RuntimeResult ReadMeshStatus(const StaticMeshComponent&,PlayVisualStatus&);
+    Core::RuntimeResult PrepareAdapter(ComponentRecord&);
+    Core::RuntimeResult CheckPerspective(const CameraSettings&)const;
+    Core::RuntimeResult SelectCamera(PlayComponentRef);
     Core::RuntimeResult StartupVisual(PlayVisual&)const;
     Core::RuntimeResult AvailableVisuals(PlayVisualChoices&)const;
     Core::RuntimeResult SelectViewpoint(PlayViewpoint);
@@ -145,6 +153,12 @@ private:
     Core::RuntimeResult CheckVisual(PlayVisual)const;
     Core::RuntimeResult ReserveTuple(PlayVisual,bool commit);
     Core::RuntimeResult ApplyVisual(Record&,PlayVisual,bool);
+    Core::RuntimeResult ApplyOwnerVisibility(Record&,bool);
+    Core::RuntimeResult ApplyMesh(ComponentRecord&,const StaticMeshComponent&,PlayVisual,bool ownerVisible,bool localVisible);
+    Core::RuntimeResult ObserveVisual(const Record&,PlayVisual,PlayVisualStatus&);
+    // Host-only main startup bridge, resolved after the complete Start pass.
+    // The public World facade never calls this before-publication path.
+    Core::RuntimeResult StageStartupCamera(PlayComponentRef);
     bool ReserveCommand(std::uint32_t)noexcept;
     bool ReserveComponentCommand(std::uint32_t)noexcept;
     Core::RuntimeResult MutableActor(PlayObject&,Record*&);
@@ -170,7 +184,8 @@ private:
     World::World* native_=nullptr;Asset::AssetAccess assets_{};std::array<Asset::AssetAccess,16> levelAssets_{};
     AccessKey key_{};EngineRuntime::RuntimeSessionGeneration session_=0;
     std::array<PlayVisual,64> tuples_{};std::uint32_t tupleCount_=0;
-    PlayViewpoint viewpoint_{};
+    mutable PlayViewpoint viewpoint_{};
+    mutable PlayComponentRef camera_{};
     FailureSummary failure_{};
     FailureSummary cleanupFailure_{};
     ComponentFailureWitness componentFailure_{},componentCleanupFailure_{};

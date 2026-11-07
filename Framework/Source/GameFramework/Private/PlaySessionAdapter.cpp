@@ -37,7 +37,7 @@ Core::RuntimeResult PlayWorldState::Bind(World::World& world,Asset::AssetAccess 
     auto* sessionSlot=arena_.OwnedSlot(adapter_->sessionKey_);
     if(!sessionSlot)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     auto result=arena_.Acquire(ScopeKind::World,sessionSlot->domain,world.Id().Value(),world.Generation(),key_);if(!result)return result;
-    native_=&world;assets_=assets;levelAssets_={};boundary_=0;hookAttempts_={};ready_=false;closing_=false;closingHookAttempted_=false;tupleCount_=0;viewpoint_={};failure_={};cleanupFailure_={};componentFailure_={};componentCleanupFailure_={};
+    native_=&world;assets_=assets;levelAssets_={};boundary_=0;hookAttempts_={};ready_=false;closing_=false;closingHookAttempted_=false;tupleCount_=0;viewpoint_={};camera_={};failure_={};cleanupFailure_={};componentFailure_={};componentCleanupFailure_={};
     auto* slot=arena_.OwnedSlot(key_);slot->session=adapter_;slot->provider=this;slot->nativeWorld=&world;levelKeys_={};closeRank_={};
     return Core::RuntimeResult::Success();
 }

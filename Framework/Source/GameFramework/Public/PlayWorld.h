@@ -8,6 +8,7 @@
 namespace JetEngine::GameFramework {
 class PlayObject;
 class PlayGame;
+class PlayComponentRef;
 // Copyable application-root borrow, bound to one World/session. Operations
 // validate thread, scope and current stage before provider access. Retention
 // never extends World lifetime or rebinds to a replacement. Use after complete
@@ -57,6 +58,11 @@ public:
     Core::RuntimeResult AvailableVisuals(PlayVisualChoices&)const;
     Core::RuntimeResult SetViewpoint(PlayViewpoint) const;
     Core::RuntimeResult ClearViewpoint() const;
+    // Explicit Ready camera selection replaces the legacy owner/lens lane.
+    // Candidate/cleanup callbacks cannot change the global view. ClearCamera
+    // clears either lane; adding/configuring a camera never selects it.
+    Core::RuntimeResult SetCamera(PlayComponentRef) const;
+    Core::RuntimeResult ClearCamera() const;
 private:
     using Factory=Core::Owned<ObjectRuntime::Object> (*)(void*);
     PlayCreateResult CreateErased(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*) const;

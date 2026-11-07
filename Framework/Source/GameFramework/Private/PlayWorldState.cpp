@@ -114,6 +114,11 @@ Core::RuntimeResult PlayWorld::SetViewpoint(PlayViewpoint value) const {
 Core::RuntimeResult PlayWorld::ClearViewpoint() const {
     auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Mutate,result);return world?world->ClearViewpoint():result;
 }
+Core::RuntimeResult PlayWorld::SetCamera(PlayComponentRef ref)const{
+    auto result=Core::RuntimeResult::Success();auto* world=Resolve(key_,Detail::Operation::Mutate,result);
+    return world?world->SelectCamera(ref):result;
+}
+Core::RuntimeResult PlayWorld::ClearCamera()const{return ClearViewpoint();}
 Core::RuntimeResult PlayInputView::ReadSnapshot(Application::InputSnapshot& out) const {
     if(!key_.arena)return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
     Detail::ScopeSlot* slot=nullptr;auto code=key_.arena->CheckCode(key_,Detail::Operation::Input,&slot);
@@ -328,7 +333,7 @@ Core::RuntimeResult Detail::PlayWorldState::SetUpdate(PlayObject& object,bool va
 Core::RuntimeResult Detail::PlayWorldState::SetVisibility(PlayObject& object,bool value){
     Record* record=nullptr;auto result=MutableActor(object,record);if(!result)return result;
     if(record->visible==value)return Core::RuntimeResult::Success();
-    result=ApplyVisual(*record,record->visual,value);if(!result)return result;
+    result=ApplyOwnerVisibility(*record,value);if(!result)return result;
     record->visible=value;return Core::RuntimeResult::Success();
 }
 } // namespace JetEngine::GameFramework

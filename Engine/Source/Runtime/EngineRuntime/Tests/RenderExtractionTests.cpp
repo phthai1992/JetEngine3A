@@ -417,6 +417,21 @@ JET_TEST("An entity marked drawable during OnTick appears in that same frame's s
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
+JET_TEST("Four part snapshots retain entity placement and content while foreign or absent camera scope produces empty frames") {
+    Script()=ExtractScript{};Script().drawableCount=0;RecordingGraphics graphics;EngineRuntime::EngineRuntime runtime(graphics,&CreateExtractGameInstance,307);
+    JET_CHECK(runtime.Initialize({})&&runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,Surface(1)));auto& world=*runtime.CurrentWorld();const auto camera=Script().viewpoint;
+    RenderCore::RenderContent content;content.mesh.bytes[0]=7;content.material.bytes[0]=8;
+    for(unsigned i=0;i<4;++i){const auto entity=world.CreateEntity();JET_CHECK(world.SetParent(entity,camera)&&world.SetLocalTransform(entity,MakeTranslation(static_cast<float>(i),0,5)));JET_CHECK(world.SetRenderContent(entity,content)&&world.SetDrawable(entity,true));}
+    // Synthetic content has no catalog/upload backing: rendering rejects it,
+    // while extraction must still preserve every technical item/value.
+    JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
+    RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4);
+    for(unsigned i=0;i<4;++i){const auto& item=scene.items[i];JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material&&static_cast<float>(item.world.getElem(3,0))==static_cast<float>(i));}
+    World::World foreign(World::WorldId{9999},1);Script().viewpoint=foreign.CreateEntity();graphics.recording.Reset();JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&graphics.recording.CommandCount("Clear")==1);
+    Script().viewpoint=camera;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
+    Script().reportViewpoint=false;JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&world.AliveEntityCount()==6);
+    JET_CHECK(runtime.FinalizeShutdown());
+}
 
 JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next valid frame") {
     Script()=ExtractScript{};

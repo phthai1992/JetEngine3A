@@ -30,3 +30,14 @@ JET_TEST("One hundred distinct combination visits reuse at most 64 tuples and fi
 JET_TEST("Frame reconciliation expires absent claims without closing a live peer scope or pin") {
  ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent c{m[0],mat[1]};auto a=f.Ready(c,f.a);f.Ready(c,f.b);Asset::AssetScope scope=f.a;RenderCore::ContentPin pin;JET_CHECK(f.store.Pin(&c,&scope,1,f.a,pin));scope=f.b;f.store.Reconcile(&c,&scope,1);RenderCore::RenderResidencyObservation observed;JET_CHECK(f.store.Observe(c,f.a,observed)&&observed.state==RenderCore::RenderResidencyState::NotRequested);JET_CHECK(f.store.Observe(c,f.b,observed)&&observed.state==RenderCore::RenderResidencyState::Resident);RenderCore::GpuContentView retained;JET_CHECK(f.store.EnsurePinned(c,pin,retained)&&retained.vertices==a.vertices);pin.reset();
 }
+JET_TEST("Four mesh part instances share Level claims and held packet resources survive the final incomplete fence") {
+    ResidencyFixture f;const auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
+    const RenderCore::RenderContent a{meshes[0],materials[0]},b{meshes[0],materials[1]};std::array<RenderCore::RenderContent,4> parts{a,a,b,b};std::array<Asset::AssetScope,4> scopes{f.a,f.a,f.a,f.a};
+    const auto before=f.assets.Stats().scopes;const auto first=f.Ready(a,f.a);f.Ready(b,f.a);for(const auto& part:parts)f.Ready(part,f.a);
+    JET_CHECK(f.assets.Stats().scopes==before&&f.store.Stats().tuples==2&&f.store.Stats().meshes==1);
+    RenderCore::ContentPin packet;JET_CHECK(f.store.Pin(parts.data(),scopes.data(),parts.size(),f.a,packet));JET_CHECK(f.store.Submitted(packet,12));f.device.submitted=12;
+    f.store.Reconcile(nullptr,nullptr,0);JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();f.store.Trim();
+    for(const auto& part:parts){RenderCore::GpuContentView view;JET_CHECK(f.store.EnsurePinned(part,packet,view)&&view.vertices==first.vertices);}
+    packet.reset();f.device.completed=11;f.store.Trim();JET_CHECK(f.store.Stats().tuples==2&&f.device.deleted[first.vertices.Index()]==0);
+    f.device.completed=12;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[first.vertices.Index()]==1);
+}

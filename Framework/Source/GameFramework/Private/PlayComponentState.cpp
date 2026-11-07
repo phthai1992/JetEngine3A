@@ -2,9 +2,29 @@
 #include "PlayWorldState.h"
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
+#include "StaticMeshComponent.h"
 #include "PlayComponentDispatcher.h"
 #include "EntityTransform.h"
 namespace JetEngine::GameFramework::Detail {
+Core::RuntimeResult PlayWorldState::ApplyOwnerVisibility(Record& owner,bool visible){
+    auto result=ApplyVisual(owner,owner.visual,visible);if(!result)return result;
+    const auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));
+    for(auto i=links->first;i!=UINT32_MAX;i=components_.records_[i].nextOwner){auto& c=components_.records_[i];
+        if(!c.object||!ObjectRuntime::ClassDescendsFrom(c.type,StaticMeshComponent::StaticClass())||c.phase==ComponentPhase::Ending||c.phase==ComponentPhase::Retiring)continue;
+        auto& mesh=static_cast<StaticMeshComponent&>(*c.object);result=ApplyMesh(c,mesh,mesh.visual_,visible,mesh.visible_);
+        if(!result){
+            // Commit the logical owner flag only after all technical lanes
+            // succeed. Roll back earlier lanes using their retained selections.
+            (void)ApplyVisual(owner,owner.visual,owner.visible);
+            for(auto j=links->first;j!=i;j=components_.records_[j].nextOwner){auto& previous=components_.records_[j];
+                if(!previous.object||previous.phase==ComponentPhase::Ending||previous.phase==ComponentPhase::Retiring||!ObjectRuntime::ClassDescendsFrom(previous.type,StaticMeshComponent::StaticClass()))continue;
+                auto& old=static_cast<StaticMeshComponent&>(*previous.object);(void)ApplyMesh(previous,old,old.visual_,owner.visible,old.visible_);
+            }
+            return result;
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
 namespace {
 // Same-owner scene ancestry is bounded by the existing 64-member ceiling.
 // Read current technical local values without mutating World's settlement cache

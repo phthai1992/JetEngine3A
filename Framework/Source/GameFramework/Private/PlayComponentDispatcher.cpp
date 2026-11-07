@@ -1,6 +1,7 @@
 #include "PlayComponentDispatcher.h"
 #include "PlayDispatcher.h"
 #include "SceneComponent.h"
+#include "StaticMeshComponent.h"
 #include "EngineRuntime.h"
 #include <algorithm>
 namespace JetEngine::GameFramework::Detail {
@@ -59,7 +60,9 @@ Core::RuntimeResult PlayComponentDispatcher::PrepareOne(PlayWorldState& w,Compon
         }catch(...){result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Component.Entity");}
         if(!result){w.RememberComponent(w.ComponentReference(static_cast<std::uint32_t>(&c-w.components_.records_.get())),ComponentFailureStage::Prepare,result);return result;}
     }
-    auto result=Invoke(w,c,ComponentFailureStage::Prepare);if(!result)return result;
+    auto result=w.PrepareAdapter(c);
+    if(!result){w.RememberComponent(w.ComponentReference(static_cast<std::uint32_t>(&c-w.components_.records_.get())),ComponentFailureStage::Visual,result);return result;}
+    result=Invoke(w,c,ComponentFailureStage::Prepare);if(!result)return result;
     c.flags&=static_cast<std::uint16_t>(~ComponentPendingPreparation);
     if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Prepared;
     return result;
@@ -135,6 +138,8 @@ void PlayComponentDispatcher::End(PlayWorldState& w,ComponentRecord& c,PlayEndRe
     if(c.phase==ComponentPhase::Retiring)return;
     if(c.phase!=ComponentPhase::Ending)w.SnapshotScene(c);
     c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=reason;
+    if(w.camera_.Object()==c.id)w.camera_={};
+    if(c.entity.IsValid()&&ObjectRuntime::ClassDescendsFrom(c.type,StaticMeshComponent::StaticClass()))(void)w.native_->SetDrawable(c.entity,false);
     c.flags&=static_cast<std::uint16_t>(~(ComponentUpdate|ComponentDesiredUpdate|ComponentPendingPreparation));
     if(c.object)c.object->ending_=c.reason;
     auto& mutation=w.components_.mutations_[static_cast<std::uint32_t>(&c-w.components_.records_.get())];

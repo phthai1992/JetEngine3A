@@ -8,7 +8,7 @@ description: "Dependency-ordered implementation tasks for extensible PlayObject 
 [data model](data-model.md), [contracts](contracts/component-api.md),
 [quickstart](quickstart.md).
 
-**Status**: T001–T058 complete within their stated scope. Full-scope ADR-0027
+**Status**: T001–T069 complete within their stated scope. Full-scope ADR-0027
 acceptance is recorded on 2026-11-07; G0/baseline and G1 evidence remain in
 [layout accounting](evidence/layout-accounting.md). T013–T020 registration,
 admission/composition and lookup retain their [original evidence](evidence/admission-lookup.md).
@@ -30,8 +30,10 @@ their originally pending public topology oracles are preserved in
 copied/current scene placement, queued checked attachment, retained operation
 outcomes and close cancellation, and execute those oracles in the ordinary suite;
 see [scene attachment evidence](evidence/scene-attachment.md).
-Mesh/camera adapters, Level-v3 and production/device acceptance
-remain later story work; no full feature closure is claimed.
+T059–T069 implement mesh/camera adapters, shared tuples, visibility restoration
+and explicit camera selection; see [mesh/camera evidence](evidence/mesh-camera.md).
+Level-v3 and production/device acceptance remain later story work;
+no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
@@ -160,17 +162,17 @@ limited to the completed tasks and their scoped evidence.
 
 **Independent test / checkpoint**: Four mesh parts and one camera, local/owner visibility, shared tuples, explicit camera selection/removal and old visual compatibility pass.
 
-- [ ] T059 [P] [US5] Write pair selection, shared asset/tuple cap, hide/show content restoration, owner/local visibility and old root-visual coexistence tests in Framework/Source/GameFramework/Tests/MeshComponentTests.cpp. Depends on T058.
-- [ ] T060 [P] [US5] Write camera lens/pose validation, no implicit takeover, candidate selection, active removal, empty-scene and old view compatibility tests in Framework/Source/GameFramework/Tests/CameraComponentTests.cpp. Depends on T058.
-- [ ] T061 [US5] Implement StaticMeshComponent settings and Get/SetVisual, SetMesh/SetMaterial conveniences, ClearVisual/SetVisible/GetVisualStatus in Framework/Source/GameFramework/Public/StaticMeshComponent.h and Private/StaticMeshComponent.cpp; missing opposite selection rejects unchanged. Depends on T059, T060.
-- [ ] T062 [US5] Extend aggregate tuple reservation and effective drawable state in Framework/Source/GameFramework/Private/PlayVisuals.cpp and PlayComponentState.cpp; include legacy visuals plus all mesh components under the existing 64-tuple ceiling. Depends on T061.
-- [ ] T063 [US5] Route mesh Entity extraction/readiness through existing World values and services in Framework/Source/GameFramework/Private/StaticMeshComponent.cpp and PlayVisuals.cpp; hide preserves selection, owner legacy setters affect only the compatibility lane. Depends on T062.
-- [ ] T064 [US5] Implement CameraSettings/GetPerspective/SetPerspective and PlayWorld SetCamera/ClearCamera in Framework/Source/GameFramework/Public/CameraComponent.h, PlayWorld.h and Private/CameraComponent.cpp; finite 0<FOV<pi and 0<near<far, no automatic selection. Depends on T063.
-- [ ] T065 [US5] Translate selected camera Entity/lens in Framework/Source/GameFramework/Private/PlayVisuals.cpp and PlayWorldState.cpp; stage only private Host main-startup selection, reject public global camera changes under candidate/cleanup ceilings, clear invalid targets and keep native ViewpointDesc unchanged. Depends on T064.
-- [ ] T066 [US5] Extend Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp and Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp for four part instances, camera scope/empty view and unchanged render snapshot contents. Depends on T065.
-- [ ] T067 [US5] Extend Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp and Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp for component claims/display-ready, held packet/fence lifetime and no per-component Asset scope. Depends on T066.
-- [ ] T068 [US5] Register adapter/test sources in Scripts/Build/JetEngineModules.psd1 and preserve old renderer/graphics module edges; no new material slots/shader format or native pointer exposure. Depends on T067.
-- [ ] T069 [US5] Run World/RenderCore/Renderer/GameFramework selections via Tests/Validation/run-validation.ps1; retain old API/profile comparison and scope of visual observations in specs/014-playobject-components/evidence/mesh-camera.md. Depends on T068.
+- [X] T059 [P] [US5] Write pair selection, shared asset/tuple cap, hide/show content restoration, owner/local visibility and old root-visual coexistence tests in Framework/Source/GameFramework/Tests/MeshComponentTests.cpp. Depends on T058.
+- [X] T060 [P] [US5] Write camera lens/pose validation, no implicit takeover, candidate selection, active removal, empty-scene and old view compatibility tests in Framework/Source/GameFramework/Tests/CameraComponentTests.cpp. Depends on T058.
+- [X] T061 [US5] Implement StaticMeshComponent settings and Get/SetVisual, SetMesh/SetMaterial conveniences, ClearVisual/SetVisible/GetVisualStatus in Framework/Source/GameFramework/Public/StaticMeshComponent.h and Private/StaticMeshComponent.cpp; missing opposite selection rejects unchanged. Depends on T059, T060.
+- [X] T062 [US5] Extend aggregate tuple reservation and effective drawable state in Framework/Source/GameFramework/Private/PlayVisuals.cpp and PlayComponentState.cpp; include legacy visuals plus all mesh components under the existing 64-tuple ceiling. Depends on T061.
+- [X] T063 [US5] Route mesh Entity extraction/readiness through existing World values and services in Framework/Source/GameFramework/Private/StaticMeshComponent.cpp and PlayVisuals.cpp; hide preserves selection, owner legacy setters affect only the compatibility lane. Depends on T062.
+- [X] T064 [US5] Implement CameraSettings/GetPerspective/SetPerspective and PlayWorld SetCamera/ClearCamera in Framework/Source/GameFramework/Public/CameraComponent.h, PlayWorld.h and Private/CameraComponent.cpp; finite 0<FOV<pi and 0<near<far, no automatic selection. Depends on T063.
+- [X] T065 [US5] Translate selected camera Entity/lens in Framework/Source/GameFramework/Private/PlayVisuals.cpp and PlayWorldState.cpp; stage only private Host main-startup selection, reject public global camera changes under candidate/cleanup ceilings, clear invalid targets and keep native ViewpointDesc unchanged. Depends on T064.
+- [X] T066 [US5] Extend Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp and Engine/Source/Runtime/EngineRuntime/Tests/RenderExtractionTests.cpp for four part instances, camera scope/empty view and unchanged render snapshot contents. Depends on T065.
+- [X] T067 [US5] Extend Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp and Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp for component claims/display-ready, held packet/fence lifetime and no per-component Asset scope. Depends on T066.
+- [X] T068 [US5] Register adapter/test sources in Scripts/Build/JetEngineModules.psd1 and preserve old renderer/graphics module edges; no new material slots/shader format or native pointer exposure. Depends on T067.
+- [X] T069 [US5] Run World/RenderCore/Renderer/GameFramework selections via Tests/Validation/run-validation.ps1; retain old API/profile comparison and scope of visual observations in specs/014-playobject-components/evidence/mesh-camera.md. Depends on T068.
 
 ## Phase 8: User Story 6 — Versioned data authoring (P2)
 

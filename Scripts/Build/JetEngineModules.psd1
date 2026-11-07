@@ -593,6 +593,8 @@
                     'Framework/Source/GameFramework/Private/PlayWorldState.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponent.cpp'
                     'Framework/Source/GameFramework/Private/SceneComponent.cpp'
+                    'Framework/Source/GameFramework/Private/StaticMeshComponent.cpp'
+                    'Framework/Source/GameFramework/Private/CameraComponent.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentState.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp'
                     'Framework/Source/GameFramework/Private/PlayComponentBorrow.cpp'
@@ -634,6 +636,8 @@
                     # US2 removal/access oracles execute unconditionally on both native graphs.
                     'Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp'
                     'Framework/Source/GameFramework/Tests/SceneComponentTests.cpp'
+                    'Framework/Source/GameFramework/Tests/MeshComponentTests.cpp'
+                    'Framework/Source/GameFramework/Tests/CameraComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentInitialTests.cpp'

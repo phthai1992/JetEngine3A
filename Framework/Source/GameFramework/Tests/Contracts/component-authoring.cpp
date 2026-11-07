@@ -4,6 +4,8 @@
 #include "PlayObject.h"
 #include "PlayTypeRegistry.h"
 #include "SceneComponent.h"
+#include "StaticMeshComponent.h"
+#include "CameraComponent.h"
 using namespace JetEngine::GameFramework;
 class UserBehavior final:public PlayComponent {JET_OBJECT_BODY(UserBehavior,PlayComponent)};
 class UserOwner final:public PlayObject {
@@ -25,4 +27,8 @@ void Spatial(SceneComponent& component,PlayObject& owner){
     component.GetLocalTransform(local);component.SetLocalTransform(local);component.GetWorldMatrix(world);component.GetParent(parent);
     auto attached=component.AttachTo(owner.GetRootComponent(),SceneAttachmentRule::KeepWorld);ComponentOperationStatus status;
     component.OperationStatus(attached.operation,status);owner.QueryComponentOperation(attached.operation,status);
+}
+void Presentation(StaticMeshComponent& mesh,CameraComponent& camera,PlayWorld world){
+    PlayVisual visual;PlayVisualStatus status;mesh.GetVisual(visual);mesh.SetVisual(visual);mesh.SetMesh(visual.mesh);mesh.SetMaterial(visual.material);mesh.ClearVisual();mesh.SetVisible(false);mesh.GetVisualStatus(status);
+    CameraSettings lens;camera.GetPerspective(lens);camera.SetPerspective(lens);world.SetCamera(camera.Reference());world.ClearCamera();
 }

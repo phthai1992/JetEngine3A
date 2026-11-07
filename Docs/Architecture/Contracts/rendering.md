@@ -34,3 +34,20 @@ state. Hide/show affects extraction independently of updates, individual flags a
 viewpoint selection. CPU Ready is insufficient for display Ready, which also
 requires compatible scope/device/surface/pipeline residency. See
 [resource limits](../../Validation/resource-budgets.md) and [module contracts](../02-module-map.md).
+
+## Current component adapters
+
+GameFramework StaticMeshComponent writes each part's existing Entity/content
+values; legacy root visual is a separate lane. Owner/local visibility combines
+without altering child flags. Hidden selections retain the shared 64-tuple
+reservation and restore content before drawable. Qualified GetVisualStatus
+reuses the owning Level/World scope. No per-component Asset scope or material
+slot/shader format is added.
+
+Explicit Ready camera selection translates to the unchanged native Entity/lens
+ViewpointDesc. Adding a camera does not select it. Ending/unpublished/invalid
+camera targets clear to the empty scene; public candidate/cleanup view changes
+reject. Surface reload preserves gameplay identity. The private Host main
+startup helper is the sole before-publication camera path; Level-v3 key/provider
+integration remains T075–T076 work. See [GameFramework](../../../Framework/Source/GameFramework/README.md)
+and [scoped verification](../../../specs/014-playobject-components/evidence/mesh-camera.md).

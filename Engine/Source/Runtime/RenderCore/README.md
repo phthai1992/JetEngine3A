@@ -30,10 +30,12 @@ InitializeLifetime creates a technical Asset scope held by residency pins. It is
 separate from a closing game World scope and must drain before Asset/device destruction.
 Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0022-publish-bounded-frame-packets-with-leases.md).
 
-## Accepted component adapter target (implementation pending)
+## Component adapter boundary
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 leaves this technical boundary unchanged. L6 mesh/camera adapters produce existing
 extracted values and Entity/lens selections; no component/Level pointer enters
 RenderCore. Shared tuples use existing claims/pins/budgets. Gameplay Ready never
-implies GPU/display readiness. Component adapters and evidence remain future work.
+implies GPU/display readiness. GameFramework adapters now use these existing
+contracts; [T059–T069 evidence](../../../../specs/014-playobject-components/evidence/mesh-camera.md)
+separates native/synthetic observations from production/device acceptance.

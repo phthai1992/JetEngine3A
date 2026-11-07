@@ -70,8 +70,8 @@ compatible. See maintained [gameplay](../../../Docs/Architecture/Contracts/gamep
 and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
 declarations, fixed storage, admission/lookup, initial dispatch and ordinary-add
 cohorts, runtime removal and lifecycle failure/cleanup containment are present.
-Checked scene operations are implemented by T051–T058. Mesh/camera adapters, Level-v3 and full acceptance
-remain Feature 014 work.
+Checked scene operations are implemented by T051–T058. Mesh/camera adapters are
+implemented by T059–T069. Level-v3 and full acceptance remain Feature 014 work.
 
 ## Component foundation (T004–T012)
 
@@ -257,3 +257,29 @@ Only a new accepted operation evicts a terminal result; rejected requests preser
 it. Parent/target close cancels pending work. Reaping expires old tokens permanently.
 Scene removal atomically rejects children or cascades current/Pending descendants,
 preserving independent siblings and owner. See [scene evidence](../../../specs/014-playobject-components/evidence/scene-attachment.md).
+
+## Mesh and camera adapters (T059–T069)
+
+[StaticMeshComponent](Public/StaticMeshComponent.h) owns a whole-mesh/material
+pair and local visibility. Constructor StaticMeshSettings copies both values;
+Prepare validates them before author entry. SetVisual changes a complete pair;
+SetMesh/SetMaterial require the opposite valid selection. Empty pair clears it.
+Owner visibility gates every mesh while retaining each local flag/selection.
+Parent mesh visibility does not change children. Showing restores native content
+before setting drawable. Legacy owner visual APIs affect only the root lane.
+All selections, including hidden/retiring members and legacy visuals, share the
+existing 64-tuple ceiling. Shared tuples count once; no component owns an Asset
+scope. GetVisualStatus uses the owner's existing qualified content observation;
+gameplay Ready does not imply display readiness.
+
+[CameraComponent](Public/CameraComponent.h) copies CameraSettings (FOV 1, near
+0.1, far 1000 by default). Prepare/writes require finite 0 < FOV < pi and
+0 < near < far. PlayWorld::SetCamera explicitly selects a Ready camera with an
+invertible current pose. Adding/configuring never takes over. SetViewpoint and
+SetCamera replace each other's selection; ClearCamera/ClearViewpoint clear both.
+Public global view changes reject candidate and cleanup ceilings. Only the
+private Host main-startup helper may stage a started camera before publication;
+the authored key bridge is later T075–T076 work. Invalid/Ending/unpublished
+camera targets clear to an empty view with no fallback. Visibility and surface
+reload do not change camera identity/selection. Native Entity/lens and render
+snapshot contracts stay unchanged. See [scoped evidence](../../../specs/014-playobject-components/evidence/mesh-camera.md).

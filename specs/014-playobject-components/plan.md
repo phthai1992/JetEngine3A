@@ -6,7 +6,7 @@
 
 **Input**: specs/014-playobject-components/spec.md.
 
-**Status**: G0 and T001–T058 are complete within their stated scope. Actual
+**Status**: G0 and T001–T069 are complete within their stated scope. Actual
 ADR-0027 approval is recorded on 2026-11-07. Baseline/G1 receipts remain in
 [baseline](evidence/baseline.md) and [layout accounting](evidence/layout-accounting.md).
 Registration/admission/lookup retain their [original scoped record](evidence/admission-lookup.md).
@@ -24,7 +24,9 @@ scene placement, queued checked attachment, copied operation outcomes and close
 cancellation; all four formerly guarded public topology oracles now execute.
 See [scene attachment evidence](evidence/scene-attachment.md) for Windows
 Debug/Release execution and same-source Android build/compile controls.
-Mesh/camera adapters, Level-v3 and production/device acceptance remain later work;
+T059–T069 implement mesh/camera adapters, shared tuples, visibility restoration
+and explicit view selection; see [mesh/camera evidence](evidence/mesh-camera.md).
+Level-v3 and production/device acceptance remain later work;
 no complete component runtime or feature closure is claimed.
 
 ## Summary

@@ -212,3 +212,13 @@ JET_TEST("Drawable iteration preserves slot order after toggles batch release an
         JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId>>32U)==expected[i].generation);
     }
 }
+JET_TEST("Four independent mesh parts extract existing content values without drawing their placement root twice") {
+    World world(WorldId{82},1);const auto root=world.CreateEntity();
+    JET_CHECK(world.SetLocalTransform(root,MakeTranslation(10,0,0)));
+    std::array<EntityId,4> parts{};JetEngine::RenderCore::RenderContent content;content.mesh.bytes[0]=1;content.material.bytes[0]=2;
+    for(unsigned i=0;i<parts.size();++i){parts[i]=world.CreateEntity();JET_CHECK(world.SetParent(parts[i],root));JET_CHECK(world.SetLocalTransform(parts[i],MakeTranslation(0,static_cast<float>(i),0)));JET_CHECK(world.SetRenderContent(parts[i],content)&&world.SetDrawable(parts[i],true));}
+    world.UpdateTransforms();RenderScene scene;RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&!world.IsDrawable(root));
+    for(unsigned i=0;i<parts.size();++i){const auto& item=scene.items[i];JET_CHECK(static_cast<std::uint32_t>(item.objectId)==parts[i].index);JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material);CheckMatricesMatch(item.world,Math::Mat4::translation(Math::Vec3(10,static_cast<float>(i),0)));}
+    JET_CHECK(world.SetDrawable(parts[1],false));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==3);
+    JET_CHECK(world.SetRenderContent(parts[1],content)&&world.SetDrawable(parts[1],true));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&scene.items[1].content.mesh==content.mesh);
+}
