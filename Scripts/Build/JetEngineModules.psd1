@@ -631,6 +631,7 @@
                     'Framework/Source/GameFramework/Tests/PlayComponentLimitsTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAdmissionTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentLookupTests.cpp'
+                    # US2 removal/access oracles execute unconditionally on both native graphs.
                     'Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'

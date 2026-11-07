@@ -63,10 +63,12 @@ Core::RuntimeResult PlayComponent::SetUpdateEnabled(bool enabled){
     if(!world_->OnOwnerThread())return Detail::PlayAccessArena::Result(C::ThreadViolation);
     return world_->SetComponentUpdate(*this,enabled);
 }
-// The runtime-mutation story supplies removal semantics. Until then this seat
-// rejects explicitly and never pretends that the native member was removed.
-PlayRequestResult PlayComponent::RequestRemove(ComponentRemovalPolicy){
-    return {Detail::PlayAccessArena::Result(world_&&!world_->OnOwnerThread()?Core::RuntimeResultCode::ThreadViolation:Core::RuntimeResultCode::Unsupported,"Play.Component.RemovePending")};
+PlayRequestResult PlayComponent::RequestRemove(ComponentRemovalPolicy policy){
+    if(world_&&!world_->OnOwnerThread())return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation)};
+    // An inert repeat on this member grants no renewed command authority.
+    if(ending_!=PlayEndReason::None)return {Core::RuntimeResult::Success(),PlayRequestDisposition::AlreadyEnding};
+    return world_?world_->RemoveComponent(world_->ComponentKeyFor(*this),owner_,Reference(),policy):
+        PlayRequestResult{Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition)};
 }
 
 }

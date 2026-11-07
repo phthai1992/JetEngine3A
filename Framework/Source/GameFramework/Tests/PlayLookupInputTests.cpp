@@ -1,4 +1,4 @@
-#include "GameFrameworkTestFixture.h"
+#include "PlayComponentTestFixture.h"
 #include "TestFramework.h"
 #include <cmath>
 #include <thread>
@@ -132,5 +132,22 @@ JET_TEST("US6 Ready borrow rejects another thread and game closing rejects looku
         return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0));JET_CHECK(fixture.Close());JET_CHECK(s.flags[0]&&s.flags[1]);
+}
+JET_TEST("US2 component borrow exceptions unwind issuer guards before zero delta removal cleanup"){
+    using namespace GameFramework::Detail;using A=PlayComponentTestAccess;
+    ComponentScenario s;s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="throwing_visitor";
+        auto made=b.AddComponent<TestComponent>(d,s);s.a=made.component;return made.result;};
+    GameFrameworkFixture fixture;JET_CHECK(OpenComponents(fixture,s));auto& w=A::State(*s.receiver);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);bool caught=false;
+        try{auto found=s.receiver->FindComponent<TestComponent>(s.a);found.borrow.Use([&](TestComponent& component)->Core::RuntimeResult{
+            auto owner=component.FindOwner<ComponentOwner>();return owner.borrow.Use([&](ComponentOwner&)->Core::RuntimeResult{
+                JET_CHECK(component.RequestRemove());JET_CHECK(s.hooks[3]==0&&s.hooks[4]==0&&s.destroyed==0);
+                throw std::runtime_error("visitor unwind control");});});}
+        catch(const std::runtime_error&){caught=true;}
+        JET_CHECK(caught&&s.world.Find<ComponentOwner>(s.owner).borrow&&s.receiver->InspectComponent(s.a).state==PlayReferenceState::Ending);
+        JET_CHECK(s.hooks[3]==0&&s.hooks[4]==0&&s.destroyed==0);
+    }
+    JET_CHECK(fixture.Host().Tick(0)&&s.hooks[3]==1&&s.hooks[4]==1&&s.destroyed==1);
+    JET_CHECK(fixture.Host().Tick(0)&&s.ownerStarts==1&&s.ownerPrepares==1);JET_CHECK(fixture.Close());
 }
 }

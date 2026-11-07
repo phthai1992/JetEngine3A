@@ -88,7 +88,7 @@ void PlayDispatcher::Reap(PlayWorldState& world)noexcept{
     std::uint32_t kept=0;
     for(std::uint32_t i=0;i<world.orderCount_;++i){
         const auto index=world.order_[i];auto& record=world.records_[index];
-        if(record.phase==RecordPhase::Retiring&&!world.objects_->Resolve(record.id)){
+        if(record.phase==RecordPhase::Retiring&&!world.objects_->Resolve(record.id)&&!world.components_.Owner(index)->count){
             world.nativeBytes_-=record.bytes;record={};
         }else world.order_[kept++]=index;
     }
@@ -204,29 +204,31 @@ Core::RuntimeResult PlayDispatcher::Drain(PlayWorldState& world,World::LevelId o
     const auto groups=grouped?16u:1u;
     // Stop cascades can only consume the finite admitted set. All stops finish
     // before releases; attempts are latched by Invoke before author entry.
-    for(std::uint32_t pass=0;pass<world.orderCount_+1;++pass){
+    for(std::uint32_t pass=0;pass<world.orderCount_+world.limits_.maxComponents+1;++pass){
         bool pending=false;
         for(unsigned group=0;group<groups;++group){
         for(std::uint32_t i=world.orderCount_;i>0;--i){
             auto& record=world.records_[world.order_[i-1]];
             if(grouped&&record.level.index!=ending[group])continue;
             if(only.IsValid()&&record.level!=only)continue;
-            if(record.phase!=RecordPhase::Ending)continue;
-            if(record.started&&!record.stopAttempted){
+            if(record.phase!=RecordPhase::Ending&&!PlayComponentDispatcher::HasEnding(world,record))continue;
+            if(record.phase==RecordPhase::Ending&&record.started&&!record.stopAttempted){
                 auto result=Invoke(world,record,Hook::Stop);Remember(world,result,Hook::Stop,&record);
                 if(!record.stopAttempted)return result;pending=true;
             }
-            auto components=PlayComponentDispatcher::Stop(world,record);if(!components)return components;
+            auto components=PlayComponentDispatcher::Stop(world,record,pending);if(!components)return components;
         }
         }
         if(!pending)break;
     }
     for(unsigned group=0;group<groups;++group){
     for(std::uint32_t i=world.orderCount_;i>0;--i){
-        auto& record=world.records_[world.order_[i-1]];if(record.phase!=RecordPhase::Ending)continue;
+        auto& record=world.records_[world.order_[i-1]];
         if(grouped&&record.level.index!=ending[group])continue;
         if(only.IsValid()&&record.level!=only)continue;
+        if(record.phase!=RecordPhase::Ending&&!PlayComponentDispatcher::HasEnding(world,record))continue;
         auto components=PlayComponentDispatcher::Release(world,record);if(!components)return components;
+        if(record.phase!=RecordPhase::Ending){auto detached=world.DetachComponents(record);if(!detached)return detached;continue;}
         if(record.prepareEntered&&!record.releaseAttempted){
             auto result=Invoke(world,record,Hook::Release);Remember(world,result,Hook::Release,&record);
             if(!record.releaseAttempted)return result;

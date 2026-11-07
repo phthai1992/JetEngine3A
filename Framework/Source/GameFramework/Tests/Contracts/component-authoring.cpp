@@ -10,11 +10,12 @@ class UserOwner final:public PlayObject {
     JetEngine::Core::RuntimeResult OnCompose(ComponentBuilder& b)override{ComponentSpawnDesc d;d.key="user";return b.AddComponent<UserBehavior>(d).result;}
     JetEngine::Core::RuntimeResult OnStart()override{auto c=FindComponentByKey<UserBehavior>("user");return c.borrow.Use([](UserBehavior&){return JetEngine::Core::RuntimeResult::Success();});}
 };
-void Author(PlayTypeRegistry& t,PlayObject& owner){t.RegisterComponent<UserBehavior>();ComponentSpawnDesc d;d.key="second";owner.AddComponent<UserBehavior>(d);ComponentDiagnosticStatus status;owner.GetComponentDiagnostic(owner.GetRootComponent(),status);}
+void Author(PlayTypeRegistry& t,PlayObject& owner){t.RegisterComponent<UserBehavior>();ComponentSpawnDesc d;d.key="second";auto made=owner.AddComponent<UserBehavior>(d);owner.RequestRemoveComponent(made.component);ComponentDiagnosticStatus status;owner.GetComponentDiagnostic(owner.GetRootComponent(),status);}
 void Access(UserBehavior& component){
     auto reference=component.Reference();auto owner=component.GetOwnerRef();auto key=component.GetKey();
     auto found=component.FindOwner<UserOwner>();
     if(found.borrow)found.borrow.Use([](UserOwner&){return JetEngine::Core::RuntimeResult::Success();});
     auto world=component.GetWorld();auto level=component.GetLevel();auto manager=component.GetLevelManager();auto input=component.Input();
+    component.SetUpdateEnabled(false);component.RequestRemove();
     (void)reference;(void)owner;(void)key;(void)world;(void)level;(void)manager;(void)input;
 }

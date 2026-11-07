@@ -1,6 +1,7 @@
 #include "PlayWorldState.h"
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
+#include "PlayComponentDispatcher.h"
 namespace JetEngine::GameFramework::Detail {
 namespace {
 struct Binding {PlayWorldState* world;std::uint32_t index;};
@@ -61,5 +62,48 @@ bool PlayWorldState::ComponentAdmissionAllowed(const PlayComponent& o,ObjectRunt
     if(!arena_.OnOwnerThread())return false;auto* slot=arena_.OwnedSlot(key_);auto* c=components_.At(o.record_);
     if(!slot||(slot->stage!=Stage::NativeConstruction&&slot->stage!=Stage::NativeBinding)||!c||!(c->flags&ComponentOccupied)||c->object!=&o||c->id!=id||o.candidate_!=id||o.Id().IsValid()||c->type!=&o.GetClass()||c->owner>=limits_.maxObjects)return false;
     const auto& actor=records_[c->owner];return actor.occupied&&actor.id.generation==c->ownerGeneration&&Reference(actor)==o.owner_&&objects_->Resolve(actor.id)==actor.object;
+}
+PlayRequestResult PlayWorldState::RemoveComponent(const AccessKey& key,PlayObjectRef owner,PlayComponentRef ref,ComponentRemovalPolicy policy){
+    using C=Core::RuntimeResultCode;auto fail=[](C code){return PlayRequestResult{PlayAccessArena::Result(code,"Play.Component.Remove")};};
+    if(!arena_.OnOwnerThread())return fail(C::ThreadViolation);
+    auto code=arena_.CheckCode(key,Operation::Destroy);if(code!=C::Success)return fail(code);
+    if(!ref.IsValid()||ref.Owner()!=owner||!SameScope(owner)||
+        (policy!=ComponentRemovalPolicy::RejectChildren&&policy!=ComponentRemovalPolicy::Cascade))return fail(C::InvalidArgument);
+    auto* target=LocateComponent(ref);if(!target)return fail(C::NotFound);
+    if(target->flags&ComponentRoot)return fail(C::InvalidArgument);
+    if(target->phase==ComponentPhase::Ending||target->phase==ComponentPhase::Retiring)
+        return {Core::RuntimeResult::Success(),PlayRequestDisposition::AlreadyEnding};
+    std::array<std::uint32_t,64> selected{};std::size_t count=0;std::uint32_t needed=0;
+    const bool scene=ObjectRuntime::ClassDescendsFrom(target->type,SceneComponent::StaticClass());
+    const auto* links=components_.Owner(target->owner);
+    for(auto i=links->first;i!=UINT32_MAX;i=components_.records_[i].nextOwner){auto& c=components_.records_[i];bool included=&c==target;
+        if(scene&&!included&&c.object&&ObjectRuntime::ClassDescendsFrom(c.type,SceneComponent::StaticClass())){
+            auto* parent=LocateComponent(static_cast<SceneComponent&>(*c.object).parent_);
+            for(unsigned depth=0;parent&&depth<64;++depth){
+                if(parent==target){included=true;break;}
+                if(!parent->object||(parent->flags&ComponentRoot))break;
+                parent=LocateComponent(static_cast<SceneComponent&>(*parent->object).parent_);
+            }
+        }
+        if(!included)continue;
+        if(&c!=target&&policy==ComponentRemovalPolicy::RejectChildren)return fail(C::InvalidTransition);
+        if(c.phase==ComponentPhase::Ending||c.phase==ComponentPhase::Retiring)continue;
+        selected[count++]=i;if(!(c.flags&ComponentCommandQueued))++needed;
+    }
+    // No callbacks or allocations between preflight and commit. A subtree is
+    // either wholly reserved in the shared queue or left entirely unchanged.
+    if(needed>limits_.maxCommands-commandCount_)return fail(C::CapacityExceeded);
+    for(std::size_t i=0;i<count;++i)(void)ReserveComponentCommand(selected[i]);
+    for(std::size_t i=0;i<count;++i){auto& c=components_.records_[selected[i]];
+        PlayComponentDispatcher::End(*this,c,PlayEndReason::Removed);
+    }
+    return {Core::RuntimeResult::Success(),PlayRequestDisposition::Accepted};
+}
+}
+namespace JetEngine::GameFramework {
+PlayRequestResult PlayObject::RequestRemoveComponent(PlayComponentRef ref,ComponentRemovalPolicy policy){
+    if(owner_&&!owner_->OnOwnerThread())return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation)};
+    return owner_?owner_->RemoveComponent(owner_->OwnerComponentKey(*this),GetRootComponent().Owner(),ref,policy):
+        PlayRequestResult{Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition)};
 }
 }

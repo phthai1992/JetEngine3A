@@ -2,6 +2,7 @@
 #include "PlayWorldState.h"
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
+#include "PlayComponentDispatcher.h"
 namespace JetEngine::GameFramework::Detail {
 PlayComponentState::PlayComponentState(const PlayLimits& limits)
     :records_(limits.maxComponents?new ComponentRecord[limits.maxComponents]:nullptr),
@@ -132,28 +133,36 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
 // Native detach follows managed Release. Unprepared members need no Release;
 // an entered lifecycle must never be certified without its Release attempt.
 Core::RuntimeResult PlayWorldState::DetachComponents(Record& owner){
-    auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));
-    for(auto i=links->first;i!=UINT32_MAX;i=components_.records_[i].nextOwner){auto& c=components_.records_[i];
-        if(c.phase==ComponentPhase::Retiring)continue;
+    std::array<std::uint32_t,64> order{};const auto count=PlayComponentDispatcher::Ordered(*this,owner,order);
+    for(auto j=count;j>0;--j){auto& c=components_.records_[order[j-1]];
+        if(c.phase!=ComponentPhase::Ending)continue;
+        if((c.flags&ComponentStarted)&&!(c.flags&ComponentStopAttempted))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Unstopped");
         if((c.flags&ComponentPrepareEntered)&&!(c.flags&ComponentReleaseAttempted))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Unreleased");
-        c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=owner.reason;
-        if(!(c.flags&ComponentRoot)&&c.entity.IsValid()&&native_->IsAlive(c.entity)){
-            if(!native_->DestroyEntity(c.entity))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach.Entity");
-        }
+        try{if(!(c.flags&ComponentRoot)&&c.entity.IsValid()&&native_->IsAlive(c.entity)){
+                if(!native_->DestroyEntity(c.entity))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach.Entity");
+        }}catch(...){return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Component.Detach.Entity");}
         c.entity={};
         if(c.object){c.object->nativeReleaseReady_=true;c.object->ending_=c.reason;}
         if(!objects_->Destroy(c.id))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach");
+        c.flags|=ComponentNativeReleaseReady;
         c.phase=ComponentPhase::Retiring;c.object->world_=nullptr;c.object=nullptr;
     }return Core::RuntimeResult::Success();
 }
 void PlayWorldState::ReapComponents()noexcept{
     std::uint32_t kept=0;
     for(std::uint32_t i=0;i<components_.orderCount_;++i){const auto index=components_.order_[i];auto& c=components_.records_[index];
-        if(c.phase==ComponentPhase::Retiring&&!objects_->Resolve(c.id)){
+        if(c.phase==ComponentPhase::Retiring&&(c.flags&ComponentNativeReleaseReady)&&!objects_->Resolve(c.id)&&
+            c.owner<limits_.maxObjects&&records_[c.owner].occupied&&records_[c.owner].id.generation==c.ownerGeneration){
             auto* links=components_.Owner(c.owner);std::uint32_t previous=UINT32_MAX;
-            for(auto j=links->first;j!=UINT32_MAX&&j!=index;j=components_.records_[j].nextOwner)previous=j;
+            auto member=links->first;
+            for(;member!=UINT32_MAX&&member!=index;member=components_.records_[member].nextOwner)previous=member;
+            if(member!=index){components_.order_[kept++]=index;continue;}
             if(previous==UINT32_MAX)links->first=c.nextOwner;else components_.records_[previous].nextOwner=c.nextOwner;
-            if(links->last==index)links->last=previous;--links->count;nativeBytes_-=c.bytes;c={};
+            if(links->last==index)links->last=previous;--links->count;
+            // A queued record index must not reach a replacement occupancy.
+            std::uint32_t commands=0;for(std::uint32_t k=0;k<commandCount_;++k)
+                if(commands_[k].kind!=WorkKind::Component||commands_[k].record!=index)commands_[commands++]=commands_[k];
+            commandCount_=commands;nativeBytes_-=c.bytes;components_.mutations_[index]={};c={};
         }else components_.order_[kept++]=index;
     }components_.orderCount_=kept;
 }

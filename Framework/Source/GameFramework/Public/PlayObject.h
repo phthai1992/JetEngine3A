@@ -34,6 +34,8 @@ public:
         },&values);
     }
     PlayComponentInspectResult InspectComponent(PlayComponentRef)const;
+    // Logical Ending is immediate; hooks/native release wait for a safe boundary.
+    PlayRequestResult RequestRemoveComponent(PlayComponentRef,ComponentRemovalPolicy=ComponentRemovalPolicy::RejectChildren);
     template<class T> PlayComponentLookup<T> FindComponent(PlayComponentRef ref)const{
         return ComponentLookup<T>(ref,{} ,false);
     }

@@ -68,9 +68,16 @@ before game OnFrame, including zero-delta ticks. Reference/GetOwnerRef/GetKey
 copy immutable identity/settings; FindOwner remains Ready-only. Component World,
 Level, input and manager facades retain their receiver identity and callback
 epoch. Nested borrow visitors intersect every active captured issuer with the
-outer callback, including owner/game getters. Removal/reaping and complete
-lifecycle failure containment remain later work; see the
-[T026–T031 checkpoint](../../../specs/014-playobject-components/evidence/runtime-add-access.md).
+outer callback, including owner/game getters. Runtime removal now reserves the
+complete target set before Ending, invalidates ordinary authority immediately,
+and drains Stop/Release outside author/visitor stacks. Keys/bytes stay charged
+through Retiring until generation-qualified native reaping. Desired update flags
+apply at the next boundary; removed peers are skipped. Pending cancellation,
+scene RejectChildren/Cascade and 100 same-key cycles are covered by the
+[T032–T037 checkpoint](../../../specs/014-playobject-components/evidence/runtime-mutation.md).
+Complete lifecycle failure/close containment remains US3 work; the original
+[T026–T031 checkpoint](../../../specs/014-playobject-components/evidence/runtime-add-access.md)
+retains its narrower historical scope.
 
 ## Accepted complete component target (ADR-0027; integration pending)
 

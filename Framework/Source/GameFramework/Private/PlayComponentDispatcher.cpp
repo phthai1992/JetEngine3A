@@ -4,6 +4,12 @@
 #include "EngineRuntime.h"
 #include <algorithm>
 namespace JetEngine::GameFramework::Detail {
+bool PlayComponentDispatcher::HasEnding(const PlayWorldState& w,const Record& owner)noexcept{
+    const auto* links=w.components_.Owner(static_cast<std::uint32_t>(&owner-w.records_.get()));
+    for(auto i=links->first;i!=UINT32_MAX;i=w.components_.records_[i].nextOwner)
+        if(w.components_.records_[i].phase==ComponentPhase::Ending)return true;
+    return false;
+}
 std::size_t PlayComponentDispatcher::Ordered(PlayWorldState& w,Record& owner,std::array<std::uint32_t,64>& out){
     const auto* links=w.components_.Owner(static_cast<std::uint32_t>(&owner-w.records_.get()));std::size_t count=0;
     for(auto i=links->first;i!=UINT32_MAX;i=w.components_.records_[i].nextOwner)out[count++]=i;
@@ -71,14 +77,14 @@ Core::RuntimeResult PlayComponentDispatcher::Dynamic(PlayWorldState& w){
             if(c.phase!=ComponentPhase::Pending||c.sequence>cohort.sequence||c.due>cohort.boundary||!(c.flags&ComponentPendingPreparation))continue;
             auto result=PrepareOne(w,c);
             if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
-                c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=PlayEndReason::PrepareFailed;c.object->ending_=c.reason;}
+                End(w,c,PlayEndReason::PrepareFailed);}
         }
         for(std::size_t j=0;j<count;++j){auto& c=w.components_.records_[order[j]];
             if(owner.phase!=RecordPhase::Ready)break;
             if(c.phase!=ComponentPhase::Prepared||c.sequence>cohort.sequence||c.due>cohort.boundary||(c.flags&ComponentStartAttempted))continue;
             auto result=Invoke(w,c,ComponentFailureStage::Start);
             if(!result){if(result.Stage()=="Play.Dispatch.Epoch")return result;
-                c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=PlayEndReason::StartFailed;c.object->ending_=c.reason;
+                End(w,c,PlayEndReason::StartFailed);
             }else{c.flags|=ComponentStarted;if(c.phase!=ComponentPhase::Ending)c.phase=ComponentPhase::Ready;}
         }
     }
@@ -95,27 +101,34 @@ Core::RuntimeResult PlayComponentDispatcher::Update(PlayWorldState& w,Record& ow
     const auto* links=w.components_.Owner(static_cast<std::uint32_t>(&owner-w.records_.get()));const auto last=links->last;
     for(auto i=links->first;i!=UINT32_MAX;){auto& c=w.components_.records_[i];const auto next=c.nextOwner;
         if(owner.phase!=RecordPhase::Ready)break;
-        if(c.phase==ComponentPhase::Ready&&(c.flags&ComponentUpdate)&&c.sequence<=w.cohort_){
+        if(c.phase==ComponentPhase::Ready&&(c.flags&ComponentUpdate)&&c.sequence<=w.components_.Cohort().sequence){
             auto r=Invoke(w,c,ComponentFailureStage::Update,delta);if(!r){
                 if(r.Stage()=="Play.Dispatch.Epoch")return r;
                 // Scene subtree/root failure containment is completed with US3.
-                c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=PlayEndReason::UpdateFailed;
-                c.object->ending_=c.reason;
+                End(w,c,PlayEndReason::UpdateFailed);
             }
         }if(i==last)break;i=next;
     }return Core::RuntimeResult::Success();
 }
+void PlayComponentDispatcher::End(PlayWorldState& w,ComponentRecord& c,PlayEndReason reason)noexcept{
+    if(c.phase==ComponentPhase::Retiring)return;
+    c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=reason;
+    c.flags&=static_cast<std::uint16_t>(~(ComponentUpdate|ComponentDesiredUpdate|ComponentPendingPreparation));
+    if(c.object)c.object->ending_=c.reason;
+    auto& mutation=w.components_.mutations_[static_cast<std::uint32_t>(&c-w.components_.records_.get())];
+    if(mutation.retained&&mutation.state==ComponentOperationState::Queued){mutation.state=ComponentOperationState::Cancelled;mutation.code=Core::RuntimeResultCode::Cancelled;}
+}
 void PlayComponentDispatcher::End(PlayWorldState& w,Record& owner,PlayEndReason reason)noexcept{
     auto* links=w.components_.Owner(static_cast<std::uint32_t>(&owner-w.records_.get()));
     for(auto i=links->first;i!=UINT32_MAX;i=w.components_.records_[i].nextOwner){auto& c=w.components_.records_[i];if(c.phase==ComponentPhase::Retiring)continue;
-        c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=reason;if(c.object)c.object->ending_=c.reason;
+        End(w,c,reason);
     }
 }
-Core::RuntimeResult PlayComponentDispatcher::Stop(PlayWorldState& w,Record& owner){
+Core::RuntimeResult PlayComponentDispatcher::Stop(PlayWorldState& w,Record& owner,bool& attempted){
     std::array<std::uint32_t,64> order{};const auto count=Ordered(w,owner,order);
     for(auto j=count;j>0;--j){auto& c=w.components_.records_[order[j-1]];
         if(c.phase==ComponentPhase::Ending&&(c.flags&ComponentStarted)&&!(c.flags&ComponentStopAttempted)){
-            auto r=Invoke(w,c,ComponentFailureStage::Stop);if(!(c.flags&ComponentStopAttempted))return r;
+            auto r=Invoke(w,c,ComponentFailureStage::Stop);if(!(c.flags&ComponentStopAttempted))return r;attempted=true;
         }
     }return Core::RuntimeResult::Success();
 }

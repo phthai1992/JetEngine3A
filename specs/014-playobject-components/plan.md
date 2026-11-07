@@ -6,15 +6,17 @@
 
 **Input**: specs/014-playobject-components/spec.md.
 
-**Status**: G0 and T001–T031 are complete within their stated scope. Actual
+**Status**: G0 and T001–T037 are complete within their stated scope. Actual
 ADR-0027 approval is recorded on 2026-11-07. Baseline/G1 receipts remain in
 [baseline](evidence/baseline.md) and [layout accounting](evidence/layout-accounting.md).
 Registration/admission/lookup retain their [original scoped record](evidence/admission-lookup.md).
 The [US1 checkpoint](evidence/us1.md) records diagnostics, initial Prepare/Start,
 independent updates, two project-owned component samples, Windows Debug/Release
 execution and Android compilation. The [T026–T031 checkpoint](evidence/runtime-add-access.md)
-adds frozen ordinary-add cohorts and retained component/owner access. Removal,
-full failure/close
+adds frozen ordinary-add cohorts and retained component/owner access.
+[T032–T037](evidence/runtime-mutation.md) adds runtime removal, deferred update
+flags, certified key/native reaping and executed mutation/access/rollback controls.
+Full failure/close
 integration, adapters, Level-v3 and production/device acceptance remain later work;
 no complete component runtime or feature closure is claimed.
 

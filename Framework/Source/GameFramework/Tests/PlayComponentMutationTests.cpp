@@ -1,10 +1,19 @@
 #include "PlayComponentTestFixture.h"
 #include "TestFramework.h"
+#include "../Private/PlayDispatcher.h"
+#include <vector>
 using namespace JetEngine;
 using namespace GameFramework;
 using namespace GameFramework::Tests;
 using namespace GameFramework::Detail;
-namespace { using A=PlayComponentTestAccess; }
+namespace {
+using A=PlayComponentTestAccess;
+class ThrowingComponent final:public TestComponent {
+    JET_OBJECT_BODY(ThrowingComponent,TestComponent)
+public:ThrowingComponent(ComponentScenario& s,bool allocation):TestComponent(s){if(allocation)throw std::bad_alloc();throw std::runtime_error("constructor control");}
+};
+JET_OBJECT_IMPL_NO_FACTORY(ThrowingComponent,TestComponent)
+}
 
 JET_TEST("Components dynamic Prepare and Start finish before Frame on a zero delta boundary without owner restart"){
     ComponentScenario s;
@@ -86,9 +95,6 @@ JET_TEST("Components ordinary scene additions bind parent first at the next boun
     JET_CHECK(f.Close());
 }
 
-// T026 removal oracles are authored now. T032-T034 supply the behavior and T036
-// enables this explicit build control. These are not executed/passed by T031.
-#if defined(JET_COMPONENT_REMOVAL_CONTRACT_TESTS)
 JET_TEST("Components self and peer removal invalidate immediately without cleanup on the visitor stack"){
     ComponentScenario s;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="self";
@@ -103,10 +109,12 @@ JET_TEST("Components self and peer removal invalidate immediately without cleanu
 }
 JET_TEST("Components retain Ending keys until certified reap and stale refs never name the hundred replacements"){
     ComponentScenario s;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);const auto bytes=A::Bytes(w);
-    PlayComponentRef stale;
+    PlayComponentRef stale;const auto native=f.Host().Runtime().Objects().AliveCount();const auto entities=f.Host().Runtime().CurrentWorld()->AliveEntityCount();
     for(unsigned cycle=0;cycle<100;++cycle){PlayComponentRef current;
         {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="reused";
-            auto made=s.receiver->AddComponent<TestComponent>(d,s);JET_CHECK(made);current=made.component;JET_CHECK(current!=stale);}
+            auto made=s.receiver->AddComponent<TestComponent>(d,s);JET_CHECK(made);current=made.component;JET_CHECK(current!=stale);
+            if(stale.IsValid()){JET_CHECK(current.Object().index==stale.Object().index&&current.Object().generation!=stale.Object().generation);
+                JET_CHECK(s.receiver->InspectComponent(stale).state==PlayReferenceState::Expired);}}
         JET_CHECK(f.Host().Tick(0));
         {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto found=s.receiver->FindComponent<TestComponent>(current);JET_CHECK(found.borrow);
             JET_CHECK(found.borrow.Use([](TestComponent& c){return c.RequestRemove().result;}));
@@ -114,9 +122,141 @@ JET_TEST("Components retain Ending keys until certified reap and stale refs neve
             JET_CHECK(s.receiver->InspectComponent(current).state==PlayReferenceState::Ending);}
         JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));
         {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->InspectComponent(current).state==PlayReferenceState::Expired);}
-        JET_CHECK(A::Bytes(w)==bytes);stale=current;
+        JET_CHECK(A::Bytes(w)==bytes&&f.Host().Runtime().Objects().AliveCount()==native&&f.Host().Runtime().CurrentWorld()->AliveEntityCount()==entities);stale=current;
     }
     JET_CHECK(s.constructors==100&&s.destroyed==100&&s.hooks[0]==100&&s.hooks[1]==100&&s.hooks[3]==100&&s.hooks[4]==100&&s.ownerStarts==1);
     JET_CHECK(f.Close());
 }
-#endif
+
+JET_TEST("Components Retiring keys remain reserved while native release is queued and only reaping releases them"){
+    ComponentScenario s;s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="retained";auto made=b.AddComponent<TestComponent>(d,s);s.a=made.component;return made.result;};
+    GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);const auto bytes=A::Bytes(w);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->RequestRemoveComponent(s.a));
+        JET_CHECK(!PlayDispatcher::Drain(w)&&s.hooks[3]==0&&s.hooks[4]==0);}
+    JET_CHECK(PlayDispatcher::Drain(w));w.ReapComponents();
+    JET_CHECK(A::Member(w,s.a).phase==ComponentPhase::Retiring&&A::Bytes(w)==bytes&&s.destroyed==0&&f.Host().Runtime().Objects().Resolve(s.a.Object()));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="retained";
+        JET_CHECK(s.receiver->InspectComponent(s.a).state==PlayReferenceState::Ending);
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a).disposition==PlayRequestDisposition::AlreadyEnding);
+        JET_CHECK(!s.receiver->AddComponent<TestComponent>(d,s)&&s.constructors==1);}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0)&&s.destroyed==1);JET_CHECK(f.Close());
+}
+
+JET_TEST("Components Stop removal cascades finish every Stop before any Release without changing the first cause"){
+    ComponentScenario s;s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="first";auto a=b.AddComponent<TestComponent>(d,s);s.a=a.component;
+        d.key="second";auto c=b.AddComponent<TestComponent>(d,s);s.b=c.component;return c.result;};
+    s.componentHook=+[](PlayComponent& c,ComponentScenario& s,unsigned h,float){
+        if(h==3){JET_CHECK(c.EndingReason()==PlayEndReason::Removed);if(c.Reference()==s.a)JET_CHECK(s.receiver->RequestRemoveComponent(s.b));}
+        if(h==4)JET_CHECK(s.hooks[3]==2);return Core::RuntimeResult::Success();};
+    GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->RequestRemoveComponent(s.a));}
+    JET_CHECK(f.Host().Tick(0)&&s.hooks[3]==2&&s.hooks[4]==2&&s.destroyed==2&&s.ownerStarts==1);JET_CHECK(f.Close());
+}
+
+JET_TEST("Components Pending removal cancels hooks and uses its existing command reservation"){
+    ComponentScenario s;PlayLimits l;l.maxCommands=1;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s,l));auto& w=A::State(*s.receiver);const auto bytes=A::Bytes(w);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="cancelled";
+        auto made=s.receiver->AddComponent<TestComponent>(d,s);JET_CHECK(made);s.a=made.component;
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a));JET_CHECK(s.receiver->RequestRemoveComponent(s.a).disposition==PlayRequestDisposition::AlreadyEnding);
+        JET_CHECK((s.hooks==std::array<unsigned,5>{}&&s.destroyed==0));
+        JET_CHECK(s.receiver->InspectComponent(s.a).state==PlayReferenceState::Ending);}
+    JET_CHECK((f.Host().Tick(0)&&s.destroyed==1&&s.hooks==std::array<unsigned,5>{}));
+    JET_CHECK(f.Host().Tick(0)&&A::Bytes(w)==bytes);JET_CHECK(f.Close());
+}
+
+JET_TEST("Components removal reserves capacity before Ending and never removes the automatic root"){
+    ComponentScenario s;PlayLimits l;l.maxCommands=1;
+    s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="first";auto a=b.AddComponent<TestComponent>(d,s);s.a=a.component;
+        d.key="second";auto c=b.AddComponent<TestComponent>(d,s);s.b=c.component;return c.result;};
+    GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s,l));auto& w=A::State(*s.receiver);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        JET_CHECK(!s.receiver->RequestRemoveComponent(s.receiver->GetRootComponent(),ComponentRemovalPolicy::Cascade));
+        JET_CHECK(!s.receiver->RequestRemoveComponent({},ComponentRemovalPolicy::Cascade));
+        auto a=s.receiver->FindComponent<TestComponent>(s.a);JET_CHECK(a.borrow.Use([](TestComponent& c){return c.SetUpdateEnabled(true);}));
+        auto denied=s.receiver->RequestRemoveComponent(s.b);JET_CHECK(!denied&&denied.result.Code()==Core::RuntimeResultCode::CapacityExceeded);
+        JET_CHECK(s.receiver->FindComponent<TestComponent>(s.b).borrow&&s.hooks[3]==0);
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a));}
+    JET_CHECK(f.Host().Tick(0)&&s.hooks[3]==1&&s.hooks[4]==1);JET_CHECK(f.Close());
+}
+
+JET_TEST("Components scene removal rejects children unchanged and atomically cascades current and Pending descendants"){
+    ComponentScenario s;PlayLimits l;l.maxCommands=2;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s,l));auto& w=A::State(*s.receiver);
+    const auto entities=f.Host().Runtime().CurrentWorld()->AliveEntityCount();PlayComponentRef peer;
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="parent";auto p=s.receiver->AddComponent<SceneComponent>(d);s.a=p.component;
+        d.key="child";d.scene=ScenePlacementDesc{};d.scene->parent=s.a;auto c=s.receiver->AddComponent<SceneComponent>(d);s.b=c.component;JET_CHECK(p&&c);}
+    JET_CHECK(f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="pending_child";d.scene=ScenePlacementDesc{};d.scene->parent=s.b;
+        auto child=s.receiver->AddComponent<SceneComponent>(d);peer=child.component;JET_CHECK(child);
+        JET_CHECK(!s.receiver->RequestRemoveComponent(s.a));
+        auto full=s.receiver->RequestRemoveComponent(s.a,ComponentRemovalPolicy::Cascade);JET_CHECK(!full&&full.result.Code()==Core::RuntimeResultCode::CapacityExceeded);
+        JET_CHECK(s.receiver->FindComponent<SceneComponent>(s.a).borrow&&s.receiver->FindComponent<SceneComponent>(s.b).borrow);
+        JET_CHECK(s.receiver->InspectComponent(peer).state==PlayReferenceState::Pending);}
+    JET_CHECK(f.Host().Tick(0));
+    // Three targets cannot fit two free commands; retain the entire graph.
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        JET_CHECK(!s.receiver->RequestRemoveComponent(s.a,ComponentRemovalPolicy::Cascade));
+        JET_CHECK(s.receiver->RequestRemoveComponent(peer));}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->RequestRemoveComponent(s.a,ComponentRemovalPolicy::Cascade));}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));JET_CHECK(f.Host().Runtime().CurrentWorld()->AliveEntityCount()==entities);JET_CHECK(s.ownerStarts==1);JET_CHECK(f.Close());
+}
+
+JET_TEST("Components Cascade includes unprepared descendants without ending independent peers or owner"){
+    ComponentScenario s;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);PlayComponentRef peer;
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="parent";auto p=s.receiver->AddComponent<SceneComponent>(d);s.a=p.component;
+        d.key="peer";auto other=s.receiver->AddComponent<TestComponent>(d,s);peer=other.component;JET_CHECK(p&&other);}
+    JET_CHECK(f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="child";d.scene=ScenePlacementDesc{};d.scene->parent=s.a;
+        auto child=s.receiver->AddComponent<SceneComponent>(d);s.b=child.component;JET_CHECK(child);
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a,ComponentRemovalPolicy::Cascade));
+        JET_CHECK(s.receiver->InspectComponent(s.b).state==PlayReferenceState::Ending&&s.receiver->FindComponent<TestComponent>(peer).borrow);}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->InspectComponent(s.a).state==PlayReferenceState::Expired&&s.receiver->InspectComponent(s.b).state==PlayReferenceState::Expired);
+        JET_CHECK(s.receiver->FindComponent<TestComponent>(peer).borrow&&s.world.Find<ComponentOwner>(s.owner).borrow);}
+    JET_CHECK(f.Close());
+}
+
+JET_TEST("Components flags apply next boundary and removed peers are skipped in frozen creation order"){
+    ComponentScenario s;std::vector<PlayComponentRef> updates;s.context=&updates;
+    s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="first";d.updateEnabled=true;auto a=b.AddComponent<TestComponent>(d,s);s.a=a.component;
+        d.key="second";auto c=b.AddComponent<TestComponent>(d,s);s.b=c.component;return c.result;};
+    s.componentHook=+[](PlayComponent& c,ComponentScenario& s,unsigned h,float){if(h!=2)return Core::RuntimeResult::Success();
+        auto& seen=*static_cast<std::vector<PlayComponentRef>*>(s.context);seen.push_back(c.Reference());
+        if(c.Reference()==s.a){auto peer=c.FindComponent<TestComponent>(s.b);JET_CHECK(peer.borrow.Use([](TestComponent& p){return p.SetUpdateEnabled(false);}));
+            JET_CHECK(c.SetUpdateEnabled(false));}return Core::RuntimeResult::Success();};
+    GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
+    JET_CHECK(f.Host().Tick(0.1)&&updates==std::vector<PlayComponentRef>({s.a,s.b}));
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0.1)&&updates.size()==2);
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);for(auto ref:{s.a,s.b}){auto c=s.receiver->FindComponent<TestComponent>(ref);JET_CHECK(c.borrow.Use([](TestComponent& c){return c.SetUpdateEnabled(true);}));}}
+    s.componentHook=+[](PlayComponent& c,ComponentScenario& s,unsigned h,float){if(h==2){static_cast<std::vector<PlayComponentRef>*>(s.context)->push_back(c.Reference());
+        if(c.Reference()==s.a)JET_CHECK(s.receiver->RequestRemoveComponent(s.b));}return Core::RuntimeResult::Success();};
+    JET_CHECK(f.Host().Tick(0.1)&&updates==std::vector<PlayComponentRef>({s.a,s.b,s.a}));JET_CHECK(f.Close());
+}
+
+JET_TEST("Components self removal from Prepare Start or Update preserves once only hook pairing"){
+    for(unsigned target=0;target<3;++target){ComponentScenario s;s.context=&target;
+        s.prepare=+[](PlayObject& o,ComponentScenario& s){ComponentSpawnDesc d;d.key="self";d.updateEnabled=true;auto made=o.AddComponent<TestComponent>(d,s);s.a=made.component;return made.result;};
+        s.componentHook=+[](PlayComponent& c,ComponentScenario& s,unsigned h,float){if(h==*static_cast<unsigned*>(s.context)){
+            JET_CHECK(c.RequestRemove()&&c.RequestRemove().disposition==PlayRequestDisposition::AlreadyEnding);
+            JET_CHECK(c.EndingReason()==PlayEndReason::Removed&&s.hooks[3]==0&&s.hooks[4]==0&&s.destroyed==0);}
+            return Core::RuntimeResult::Success();};
+        GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));JET_CHECK(f.Host().Tick(0.1)&&f.Host().Tick(0));
+        JET_CHECK(s.hooks[0]==1&&s.hooks[1]==(target==0?0u:1u)&&s.hooks[3]==(target==0?0u:1u)&&s.hooks[4]==1&&s.destroyed==1&&s.ownerStarts==1);
+        JET_CHECK(f.Close());}
+}
+
+JET_TEST("Components constructor exceptions and rejected native binder restore bytes key and command reservations"){
+    ComponentScenario s;s.configure=+[](PlayTypeRegistry& t){return t.RegisterComponent<ThrowingComponent>();};
+    PlayLimits l;l.maxCommands=1;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s,l));auto& w=A::State(*s.receiver);
+    const auto bytes=A::Bytes(w);const auto alive=f.Host().Runtime().Objects().AliveCount();
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);ComponentSpawnDesc d;d.key="retry";
+        for(unsigned failure=0;failure<3;++failure){auto rejected=failure<2?s.receiver->AddComponent<ThrowingComponent>(d,s,failure==1):
+                w.CreateComponent(s.owner,TestComponent::StaticClass(),sizeof(TestComponent),d,
+                    +[](void*)->Core::Owned<ObjectRuntime::Object>{return std::make_unique<OtherTestComponent>();},nullptr);
+            JET_CHECK(!rejected&&!rejected.component.IsValid()&&A::Bytes(w)==bytes&&f.Host().Runtime().Objects().AliveCount()==alive);
+            JET_CHECK(rejected.result.Code()==(failure==0?Core::RuntimeResultCode::GameFailure:failure==1?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::InvalidArgument));
+        }
+        auto made=s.receiver->AddComponent<TestComponent>(d,s);JET_CHECK(made&&s.constructors==3&&s.destroyed==2);s.a=made.component;
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a));}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0)&&A::Bytes(w)==bytes);JET_CHECK(f.Close());
+}

@@ -83,6 +83,7 @@ public:
     PlayComponentListResult ListComponents(PlayObjectRef,const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;
     Core::RuntimeResult VisitComponent(PlayComponentRef,const ObjectRuntime::ClassInfo&,Core::RuntimeResult (*)(ObjectRuntime::Object&,void*),void*);
     Core::RuntimeResult SetComponentUpdate(PlayComponent&,bool);
+    PlayRequestResult RemoveComponent(const AccessKey&,PlayObjectRef,PlayComponentRef,ComponentRemovalPolicy);
     Core::RuntimeResult Compose(Record&);
     void RememberComponent(PlayComponentRef,ComponentFailureStage,const Core::RuntimeResult&);
     Core::RuntimeResult ComponentDiagnostic(PlayObjectRef,PlayComponentRef,ComponentDiagnosticStatus&)const;

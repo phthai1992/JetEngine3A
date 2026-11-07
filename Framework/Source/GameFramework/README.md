@@ -131,8 +131,8 @@ captured/current issuers. Initial hook execution and same-owner Ready borrowing
 now have real dispatch tests, alongside the earlier isolated phase controls.
 Initial close stops owners then their components, completes Stop passes before
 Release, and releases components child-first/root last before the owner.
-Runtime removal, complete failure containment/retry and scene operations remain
-later US2/US3/US4 work; RequestRemove explicitly returns Unsupported in this slice.
+Runtime removal is implemented by the US2 checkpoint below. Complete failure
+containment/retry and checked scene operations remain US3/US4 work.
 
 ## Component diagnostics and authoring checkpoint (T021–T025)
 
@@ -179,9 +179,30 @@ their captured issuers with the outer callback through call-stack guards, withou
 heap allocation or extra arena scopes. Ending either issuer or owner cancels
 ordinary access; wrong-thread calls reject before provider reads.
 
-The mutation/access tests are registered now for checkpoint validation. Three
-removal/key-reuse/100-cycle oracles remain under the explicit
-JET_COMPONENT_REMOVAL_CONTRACT_TESTS build guard for T032–T036. They are not run or
-claimed passed here; RequestRemove still returns Unsupported. Complete component
-removal/reaping, update traversal and failure/close certification remain later
-tasks. See [checkpoint evidence](../../../specs/014-playobject-components/evidence/runtime-add-access.md).
+The original addition/access scope and its then-disabled removal tests are
+preserved in [checkpoint evidence](../../../specs/014-playobject-components/evidence/runtime-add-access.md).
+
+## Runtime removal and mutation (T032–T037)
+
+PlayObject::RequestRemoveComponent and PlayComponent::RequestRemove reserve the
+shared command capacity before immediate logical Ending. Ordinary access, saved
+facades and updates expire immediately; repeating removal reports AlreadyEnding
+and preserves the first cause. Removal never dispatches hooks on the caller or
+Borrow.Use stack. Pending cancellation skips unentered hooks. Entered Prepare
+requires Release; successful Start requires Stop, including self-removal in Start.
+
+Behavior removal affects one member. Scene removal rejects children by default;
+Cascade reserves the complete current/Pending subtree atomically and leaves
+independent peers/owner alive. @root cannot be removed. Component Stops, including
+further removals requested in Stop, finish before Releases. The idle managed
+boundary detaches non-root Entities child-first and queues native destruction.
+Retiring records retain keys/bytes until the exact native identity is absent;
+generation-checked reaping clears links, topology storage and queued record work
+before reuse. Owner bookkeeping survives until its component records are reaped.
+
+Desired update flags apply at the next boundary. Positive-delta traversal uses the
+frozen creation sequence, independently of the owner's update flag; peers removed
+before their turn are skipped. Zero-delta ticks still drain lifecycle work.
+Removal/access/100-cycle and rollback tests run unconditionally on both native
+graphs. Scoped receipts and remaining US3/production exclusions are recorded in
+[runtime mutation evidence](../../../specs/014-playobject-components/evidence/runtime-mutation.md).

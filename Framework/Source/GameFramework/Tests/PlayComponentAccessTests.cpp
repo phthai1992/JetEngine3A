@@ -88,6 +88,8 @@ JET_TEST("Components copied facades and owner borrows expire and wrong thread ch
                 JET_CHECK(world.Inspect(s.owner).result.Code()==Core::RuntimeResultCode::ThreadViolation&&level.Inspect(s.owner).result.Code()==Core::RuntimeResultCode::ThreadViolation);
                 JET_CHECK(manager.ContentStatistics(stats).Code()==Core::RuntimeResultCode::ThreadViolation&&input.ReadSnapshot(sample).Code()==Core::RuntimeResultCode::ThreadViolation);
                 JET_CHECK(component->FindOwner<ComponentOwner>().result.Code()==Core::RuntimeResultCode::ThreadViolation);
+                JET_CHECK(component->RequestRemove().result.Code()==Core::RuntimeResultCode::ThreadViolation);
+                JET_CHECK(s.receiver->RequestRemoveComponent(s.a).result.Code()==Core::RuntimeResultCode::ThreadViolation);
                 JET_CHECK(!component->Reference().IsValid()&&!component->GetOwnerRef().IsValid());}catch(...){failure=std::current_exception();}});
         worker.join();if(failure)std::rethrow_exception(failure);}
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);PlayContentStatistics stats;Application::InputSnapshot sample;
@@ -97,9 +99,6 @@ JET_TEST("Components copied facades and owner borrows expire and wrong thread ch
     }JET_CHECK(f.Close());
 }
 
-#if defined(JET_COMPONENT_REMOVAL_CONTRACT_TESTS)
-// Activate with T032-T036, replacing the isolated Ending control above with the
-// public self-removal path. Never count this deferred oracle as a passing case.
 JET_TEST("Components public self removal expires owner and game getters on the same visitor stack"){
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto found=s.receiver->FindComponent<TestComponent>(s.a);
@@ -110,4 +109,3 @@ JET_TEST("Components public self removal expires owner and game getters on the s
             JET_CHECK(!c.FindOwner<ComponentOwner>()&&!s.receiver->GetLevelManager().ContentStatistics(stats)&&!s.game->GetLevelManager().ContentStatistics(stats));return Core::RuntimeResult::Success();}));}
     JET_CHECK(f.Host().Tick(0)&&f.Close());
 }
-#endif
