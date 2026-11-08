@@ -10,6 +10,12 @@
 
 **Input**: User description: "Xây hệ thống component như Unreal để người dùng engine có thể viết loại component của mình, lắp ghép và thêm/gỡ động vào PlayObject; component thuộc tầng gameplay. Lên spec để thực hiện hệ thống đã thảo luận."
 
+## Clarifications
+
+### Session 2026-11-07
+
+- Q: Đợt nghiệm thu hệ component này cần chạy thành công trên những môi trường nào? → A: Windows + MuMu là đủ để nghiệm thu Feature 014; kiểm chứng Android ARM64 thật tách sang đợt sau.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Người dùng tạo và tái sử dụng component riêng (Priority: P1)
@@ -366,7 +372,7 @@ Kiểm tra tuân thủ [constitution](../../.specify/memory/constitution.md):
 - **FR-040**: Surface reload MUST giữ identity/trạng thái/lifecycle gameplay của owner và component; thay World/Level/phiên phải vô hiệu đúng phạm vi cũ mà không tái gắn ref cũ sang quần thể mới.
 - **FR-041**: Các lượt xử lý không có thời gian chuyển động MUST vẫn tiến triển thao tác vòng đời/boundary đã đến lượt, không yêu cầu phát lại callback hoặc bước chuyển động.
 - **FR-042**: Hai project độc lập MUST chứng minh mở rộng bằng loại do từng project sở hữu, dùng lại trên nhiều owner, qua cùng cơ chế công khai mà không sao chép dispatcher.
-- **FR-043**: Hành vi component được công bố MUST nhất quán trên Windows và Android; build, native execution, hình ảnh và device scope được báo riêng, không suy kết quả chưa quan sát thành Passed.
+- **FR-043**: Hành vi component được công bố MUST nhất quán trên Windows và Android. Phạm vi nghiệm thu Feature 014 là Windows và Android trên MuMu; kiểm chứng Android ARM64 thật được tách sang đợt sau và không chặn đóng feature này. Giữ các cấu hình/profile và build graph Android hiện có; build, native execution, hình ảnh và device scope được báo riêng, không suy kết quả trên MuMu thành Passed cho thiết bị thật.
 - **FR-044**: Chẩn đoán MUST phân biệt lỗi đăng ký/admission, khởi tạo, lifecycle, quyền truy cập, attachment và hiển thị, kèm owner/component/type/key liên quan; trạng thái lịch sử/quan sát phải có giới hạn được công bố.
 
 ### Key Entities *(include if feature involves data)*
@@ -394,12 +400,15 @@ Kiểm tra tuân thủ [constitution](../../.specify/memory/constitution.md):
 - **SC-007**: Mọi bước lifecycle đã được vào đều được kết thúc đúng quy tắc trong các trường hợp lỗi; mọi Stop bắt buộc trước mọi Release, và không trường hợp cleanup chưa an toàn nào được báo đã giải phóng hoàn tất.
 - **SC-008**: Surface reload giữ mọi identity gameplay phải được giữ; unload/thay phạm vi làm mọi quyền truy cập cũ cần hết hạn thực sự hết hạn. Thêm camera không đổi view tự động và gỡ active camera không dùng lại view cũ.
 - **SC-009**: Các Level/visual/viewpoint/profile cũ trong phạm vi hỗ trợ tiếp tục giữ ý nghĩa đã công bố; không có phần mesh bị render hai lần do lớp tương thích.
-- **SC-010**: Các hành trình hỗ trợ được kiểm chứng trên Windows và Android với cùng kết quả quan sát về component; từng kết quả chỉ mang phạm vi platform/device thực sự đã chạy, không kèm cam kết FPS hoặc thiết bị chưa đo.
+- **SC-010**: Các hành trình hỗ trợ được kiểm chứng trên Windows và Android trên MuMu với cùng kết quả quan sát về component trong các cấu hình/profile áp dụng. Windows + MuMu đủ để nghiệm thu Feature 014; kiểm chứng Android ARM64 thật là công việc riêng cho đợt sau, không được ghi Passed khi chưa chạy. Kết quả chỉ mang phạm vi platform/device đã quan sát, không kèm cam kết FPS hoặc hỗ trợ thiết bị thật chưa đo.
 
 ## Assumptions
 
 - Người dùng chính là tác giả game/nội dung cần ghép capability của engine và
   component do họ viết; việc có editor đồ họa không phải điều kiện của feature.
+- Nghiệm thu Feature 014 dùng Windows và MuMu. Thiết bị Android ARM64 thật không
+  phải điều kiện đóng feature; các nghĩa vụ/ghi nhận kiểm chứng thiết bị thật
+  trong lịch sử vẫn giữ nguyên, không được hoàn tất hoặc đổi nghĩa bởi lựa chọn này.
 - Bản đầu giữ root vị trí hiện có và không cho thay root; nhiều phần nằm dưới
   root vẫn ghép/di chuyển độc lập được. Đây là ranh giới v1, không phải tuyên bố
   tương đương mọi thao tác thay gốc của Unreal.
