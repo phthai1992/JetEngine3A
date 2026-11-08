@@ -82,6 +82,7 @@ public:
     bool KeyReserved(std::uint32_t owner,std::uint32_t generation,const ComponentKey&)const noexcept;
     void Freeze(std::uint64_t sequence,std::uint64_t boundary)noexcept{cohort_={sequence,boundary,orderCount_};}
     const ComponentCohort& Cohort()const noexcept{return cohort_;}
+    std::uint32_t Count()const noexcept{return orderCount_;}
 private:
     Core::Owned<ComponentRecord[]> records_;
     Core::Owned<SceneMutationRecord[]> mutations_;

@@ -71,7 +71,8 @@ and [resource](../../../Docs/Validation/resource-budgets.md) targets. Component
 declarations, fixed storage, admission/lookup, initial dispatch and ordinary-add
 cohorts, runtime removal and lifecycle failure/cleanup containment are present.
 Checked scene operations are implemented by T051–T058. Mesh/camera adapters are
-implemented by T059–T069. Level-v3 and full acceptance remain Feature 014 work.
+implemented by T059–T069. The default-compatible Host composition/view-selection bridge is implemented by
+T075-T076. Full acceptance remains Feature 014 work.
 
 ## Component foundation (T004–T012)
 
@@ -279,7 +280,7 @@ invertible current pose. Adding/configuring never takes over. SetViewpoint and
 SetCamera replace each other's selection; ClearCamera/ClearViewpoint clear both.
 Public global view changes reject candidate and cleanup ceilings. Only the
 private Host main-startup helper may stage a started camera before publication;
-the authored key bridge is later T075–T076 work. Invalid/Ending/unpublished
+the authored key bridge is implemented by T075-T076. Invalid/Ending/unpublished
 camera targets clear to an empty view with no fallback. Visibility and surface
 reload do not change camera identity/selection. Native Entity/lens and render
 snapshot contracts stay unchanged. See [scoped evidence](../../../specs/014-playobject-components/evidence/mesh-camera.md).

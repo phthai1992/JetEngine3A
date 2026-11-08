@@ -8,4 +8,7 @@ namespace JetEngine::SceneFramework {
 Core::RuntimeResult CreateLevelStreamingApplication(GameFramework::PlayGameFactory,const GameFramework::PlayLimits&,
     const Asset::ProjectContentDesc&,EngineRuntime::SourceBootOptions,const WorldTypeCodec*,std::size_t,
     Core::Owned<EngineRuntime::IGameInstanceSource>& out);
+Core::RuntimeResult CreateLevelStreamingApplication(GameFramework::PlayGameFactory,const GameFramework::PlayLimits&,
+    const Asset::ProjectContentDesc&,EngineRuntime::SourceBootOptions,const WorldTypeCodec*,std::size_t,
+    const ComponentTypeCodec*,std::size_t,Core::Owned<EngineRuntime::IGameInstanceSource>& out);
 }

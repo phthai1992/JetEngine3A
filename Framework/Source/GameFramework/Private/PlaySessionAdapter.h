@@ -75,7 +75,7 @@ private:
     EngineRuntime::SourceBootOptions boot_{};std::size_t baseMetadata_=0;
     std::array<PlayLevelInstanceInfo,16> levelInfo_{};
     std::array<bool,16> setupEntered_{},levelReadyAttempted_{},levelCloseAttempted_{};
-    PlayViewpoint startupViewpoint_{};
+    StartupViewSelection startupViewpoint_{};
     EngineRuntime::InitialLevelSet activeDeclarations_{};
     Asset::AssetId preparingWorld_{},activeWorldAsset_{};
     EngineRuntime::ContentOpeningRequest preparingOpening_{},activeOpening_{};

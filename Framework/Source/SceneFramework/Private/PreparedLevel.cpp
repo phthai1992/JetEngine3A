@@ -1,21 +1,74 @@
 #include "PreparedLevel.h"
-#include <cstring>
+#include "SceneComponent.h"
+#include "CameraComponent.h"
+#include "StaticMeshComponent.h"
 #include "ViewMatrices.h"
 #include "EntityTransform.h"
+#include "DocumentValidation.h"
+#include <cstring>
 namespace JetEngine::SceneFramework::Detail {
 Core::RuntimeResult PreparedLevel::Decode(const Asset::CookedPayloadView& payload,const Asset::ProjectContentDesc& catalog,const WorldTypeRegistry& registry){
     LevelDocument validated;auto result=DecodeCookedLevel(payload,catalog,validated);if(!result)return result;
-    const auto chunk=payload.chunks[0];void* copy=nullptr;result=storage_.Allocate(static_cast<std::size_t>(chunk.length),alignof(std::max_align_t),copy);if(!result)return result;std::memcpy(copy,payload.bytes.data+chunk.offset,static_cast<std::size_t>(chunk.length));WorldValue body;result=DecodeWorldValue({static_cast<const std::uint8_t*>(copy),static_cast<std::size_t>(chunk.length)},body);if(!result)return result;result=DecodeLevelDocument(body,level_);if(!result)return result;
-    if(level_.objects.Size()){void* array=nullptr;result=storage_.Allocate(sizeof(Object)*level_.objects.Size(),alignof(Object),array);if(!result)return result;objects_=static_cast<Object*>(array);for(std::uint32_t i=0;i<level_.objects.Size();++i){new(objects_+i)Object{};auto& object=objects_[i];result=DecodeLevelObject(level_.objects.At(i),object.source);if(!result)return result;if(object.source.spawn.visual.mesh.IsValid()){bool mesh=false,material=false;for(const auto& file:catalog.Files()){if(file.payload.id==object.source.spawn.visual.mesh&&file.payload.kind==Asset::AssetKind::Mesh)mesh=true;if(file.payload.id==object.source.spawn.visual.material&&file.payload.kind==Asset::AssetKind::Material)material=true;}if(!mesh||!material)return DocumentError("Prepared visual mesh/material kind");}result=registry.Decode(object.source,level_,storage_,object.codec,object.config);if(!result)return DocumentError("Object "+Asset::ToString(object.source.localId)+" type "+std::string(object.source.type)+": "+result.Message(),result.Code());}}
+    const auto chunk=payload.chunks[0];void* copy=nullptr;result=storage_.Allocate(static_cast<std::size_t>(chunk.length),alignof(std::max_align_t),copy);if(!result)return result;
+    std::memcpy(copy,payload.bytes.data+chunk.offset,static_cast<std::size_t>(chunk.length));WorldValue body;result=DecodeWorldValue({static_cast<const std::uint8_t*>(copy),static_cast<std::size_t>(chunk.length)},body);if(!result)return result;
+    result=DecodeLevelDocument(body,level_);if(!result)return result;requirements_={};requirements_.owners=level_.objects.Size();
+    if(!level_.objects.Size())return Core::RuntimeResult::Success();
+    void* array=nullptr;result=storage_.Allocate(sizeof(Object)*level_.objects.Size(),alignof(Object),array);if(!result)return result;objects_=static_cast<Object*>(array);
+    auto kinds=[&](GameFramework::PlayVisual v){bool mesh=false,material=false;for(const auto& file:catalog.Files()){mesh|=file.payload.id==v.mesh&&file.payload.kind==Asset::AssetKind::Mesh;material|=file.payload.id==v.material&&file.payload.kind==Asset::AssetKind::Material;}return mesh&&material;};
+    for(std::uint32_t i=0;i<level_.objects.Size();++i){
+        new(objects_+i)Object{};auto& o=objects_[i];result=DecodeLevelObject(level_.objects.At(i),o.source,level_.semanticVersion);if(!result)return result;
+        if(o.source.spawn.visual.mesh.IsValid()&&!kinds(o.source.spawn.visual))return DocumentError("Prepared visual mesh/material kind");
+        result=registry.Decode(o.source,level_,storage_,o.codec,o.config);if(!result)return DocumentError("Object "+Asset::ToString(o.source.localId)+" type "+std::string(o.source.type)+": "+result.Message(),result.Code());
+        requirements_.ownerBytes+=o.codec->type->size;const auto n=o.source.components.Size();requirements_.components+=n;
+        if(!n)continue;array=nullptr;result=storage_.Allocate(sizeof(Component)*n,alignof(Component),array);if(!result)return result;o.components=static_cast<Component*>(array);
+        for(unsigned j=0;j<n;++j){new(o.components+j)Component{};auto& c=o.components[j];result=DecodeLevelComponent(o.source.components.At(j),c.source);if(!result)return result;
+            result=registry.Decode(c.source,level_,storage_,c.codec,c.config);if(!result)return DocumentError("Object "+Asset::ToString(o.source.localId)+" component "+std::string(c.source.key)+" type "+std::string(c.source.type)+": "+result.Message(),result.Code());requirements_.componentBytes+=c.codec->type->size;
+            if(c.source.type=="jet.mesh"&&(c.source.data.Get("mesh")||c.source.data.Get("material"))){GameFramework::PlayVisual visual;if(!Id(c.source.data.Get("mesh"),visual.mesh)||!Id(c.source.data.Get("material"),visual.material)||!kinds(visual))return DocumentError("Prepared component mesh/material kind");}
+        }
+        // Structural keys/cycles were checked without codecs. Now check spatial
+        // families and resolve the immutable same-owner graph before constructors.
+        for(unsigned j=0;j<n;++j){auto& c=o.components[j];if(c.source.parent=="@root")continue;
+            for(unsigned k=0;k<n;++k)if(o.components[k].source.key==c.source.parent)c.parent=k;
+            if(c.parent==UINT32_MAX||!ObjectRuntime::ClassDescendsFrom(o.components[c.parent].codec->type,GameFramework::SceneComponent::StaticClass()))return DocumentError("Component parent is not spatial");
+        }
+    }
+    if(level_.semanticVersion==3&&level_.viewpoint.present){auto& vp=level_.viewpoint;bool found=false;
+        for(unsigned i=0;i<level_.objects.Size();++i){const auto& o=objects_[i];if(o.source.localId!=vp.object)continue;
+            for(unsigned j=0;j<o.source.components.Size();++j){const auto& c=o.components[j];if(c.source.key!=vp.component)continue;
+                if(!ObjectRuntime::ClassDescendsFrom(c.codec->type,GameFramework::CameraComponent::StaticClass()))return DocumentError("Saved target is not a declared camera");
+                // Camera ancestry scratch shares the same pool as retained
+                // descriptors/configuration, including alignment/block overhead.
+                void* scratch=nullptr;const auto count=o.source.components.Size();result=storage_.Allocate(sizeof(std::uint32_t)*count,alignof(std::uint32_t),scratch);if(!result)return result;
+                auto* path=static_cast<std::uint32_t*>(scratch);unsigned depth=0,at=j;while(at!=UINT32_MAX){if(depth==count)return DocumentError("Camera graph depth");path[depth++]=at;at=o.components[at].parent;}
+                auto matrix=World::ToWorldMatrix(o.source.spawn.transform);while(depth)matrix=matrix*World::ToWorldMatrix(o.components[path[--depth]].source.local);
+                auto inverse=Math::Mat4::identity();result=RenderCore::TryMakeViewFromWorld(matrix,inverse);if(!result)return result;found=true;
+            }
+        }if(!found)return DocumentError("Saved camera missing");
+    }
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PreparedLevel::Populate(GameFramework::PlayLevel level,Asset::AssetId viewpoint,GameFramework::PlayObjectRef& selected){
-    for(std::uint32_t i=0;i<level_.objects.Size();++i){auto& object=objects_[i];auto created=object.codec->construct(level,object.source.spawn,object.config);if(!created)return created.result;if(object.source.localId==viewpoint)selected=created.object;}return Core::RuntimeResult::Success();
+    for(std::uint32_t i=0;i<level_.objects.Size();++i){auto& o=objects_[i];if(o.created.IsValid())return DocumentError("Prepared population already consumed");auto created=o.codec->construct(level,o.source.spawn,o.config);if(!created)return created.result;o.created=created.object;o.level=level.Reference();if(o.source.localId==viewpoint)selected=created.object;}return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PreparedLevel::ComposeObject(GameFramework::PlayLevel level,GameFramework::PlayObjectRef owner,GameFramework::ComponentBuilder& builder){
+    for(unsigned i=0;i<level_.objects.Size();++i){auto& o=objects_[i];if(o.created!=owner)continue;
+        const auto current=level.Reference();if(o.level.world!=current.world||o.level.worldGeneration!=current.worldGeneration||o.level.index!=current.index||o.level.generation!=current.generation||o.composed)return DocumentError("Prepared owner mapping mismatch");o.composed=true;
+        const auto n=o.source.components.Size();for(unsigned j=0;j<n;++j){auto& c=o.components[j];GameFramework::ComponentSpawnDesc desc;desc.key=c.source.key;desc.updateEnabled=c.source.updateEnabled;
+            auto made=GameFramework::IPlayLevelContentSession::ConstructComponent(builder,*c.codec->type,desc,c.codec->construct,c.config);if(!made)return made.result;c.created=made.component;
+        }
+        for(unsigned j=0;j<n;++j){auto& c=o.components[j];if(!ObjectRuntime::ClassDescendsFrom(c.codec->type,GameFramework::SceneComponent::StaticClass()))continue;
+            GameFramework::ScenePlacementDesc placement;placement.local=c.source.local;placement.parent=c.parent==UINT32_MAX?builder.Root():o.components[c.parent].created;auto r=builder.SetScenePlacement(c.created,placement);if(!r)return r;
+        }return Core::RuntimeResult::Success();
+    }return Core::RuntimeResult::Success(); // Code-created owner has no source members.
 }
 Core::RuntimeResult PreparedLevel::ValidateAdmission(const GameFramework::PlayLimits& limits,std::size_t& aggregate)const{
-    auto next=aggregate;for(std::uint32_t i=0;i<level_.objects.Size();++i){auto bytes=objects_[i].codec->type->size;if(bytes>limits.maxObjectBytes||bytes>limits.nativeObjectBytes||next>limits.nativeObjectBytes-bytes)return DocumentError("Initial aggregate native object reservation",Core::RuntimeResultCode::CapacityExceeded);next+=bytes;}aggregate=next;return Core::RuntimeResult::Success();
+    auto next=aggregate;auto add=[&](std::size_t bytes){if(bytes>limits.maxObjectBytes||bytes>limits.nativeObjectBytes||next>limits.nativeObjectBytes-bytes)return false;next+=bytes;return true;};
+    if(requirements_.owners>limits.maxObjects||requirements_.owners>limits.maxPendingPreparations||requirements_.owners>limits.maxComponents||requirements_.components>limits.maxComponents-requirements_.owners)return DocumentError("Declared composition count reservation",Core::RuntimeResultCode::CapacityExceeded);
+    for(unsigned i=0;i<level_.objects.Size();++i){auto& o=objects_[i];if(o.source.components.Size()+1>limits.maxComponentsPerOwner||!add(o.codec->type->size)||!add(sizeof(GameFramework::SceneComponent)))return DocumentError("Owner/root reservation",Core::RuntimeResultCode::CapacityExceeded);
+        for(unsigned j=0;j<o.source.components.Size();++j)if(!add(o.components[j].codec->type->size))return DocumentError("Declared component native reservation",Core::RuntimeResultCode::CapacityExceeded);
+    }aggregate=next;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PreparedLevel::ValidateViewpoint(Asset::AssetId id)const{
-    for(std::uint32_t i=0;i<level_.objects.Size();++i)if(objects_[i].source.localId==id){auto inverse=Math::Mat4::identity();return RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(objects_[i].source.spawn.transform),inverse);}return DocumentError("Viewpoint local UUID missing from required Level");
+    for(unsigned i=0;i<level_.objects.Size();++i)if(objects_[i].source.localId==id){auto inverse=Math::Mat4::identity();return RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(objects_[i].source.spawn.transform),inverse);}return DocumentError("Viewpoint local UUID missing from required Level");
 }
 }

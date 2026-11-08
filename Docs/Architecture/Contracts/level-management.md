@@ -59,7 +59,7 @@ activation, transformed instances, seamless travel, save games and editor remain
 outside this contract. See [lifecycle](../04-runtime-lifecycle.md),
 [authoring](../../Guides/level-authoring-and-migration.md) and [validation](../../Validation/README.md).
 
-## Accepted component/Level-v3 target (implementation pending)
+## Component/Level-v3 composition and remaining targets
 
 Components inherit their immutable owner's World/Level and publication/cleanup
 scope. Reacquired managers carry the component plus owner issuer and the current
@@ -70,7 +70,7 @@ selection only after required component Start and commits it with publication.
 Removing/unpublishing the selected camera clears selection to the defined empty
 scene, with no arbitrary fallback. Surface reload preserves component identities.
 
-SceneFramework will decode Level semantic v3 through explicit component codecs;
+SceneFramework decodes Level semantic v3 through explicit component codecs;
 WorldLevelTool alone parses/canonicalizes/cooks source. Ordered declarations carry
 copied owner-local key, stable type key/dataVersion, update flag, validated data
 and optional scene placement. The implicit @root wraps the existing owner Entity.
@@ -91,6 +91,11 @@ Owner/Level/session closure applies the combined Stop-before-Release order in
 does not change. Component topology has one pending operation and one retained
 terminal result per scene member, never extra Level history or Asset scopes.
 The 16-population/64-history and all aggregate budgets remain shared.
+
+T070-T079 implement the decoding/composition/cooking foundation above, including
+the default-compatible Host bridge and checked codec admission. Project-linked
+checker extensions, explicit authoring/migration and full evidence remain later
+tasks; see [checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
 
 Level-v1/v2 and eager/Legacy profiles keep their bytes, identities and behavior.
 V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/manifest

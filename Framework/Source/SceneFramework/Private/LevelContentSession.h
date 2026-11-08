@@ -17,6 +17,9 @@ public:
     std::string_view WorldName()const noexcept override{return {world_.name.data(),world_.nameBytes};}
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override;
     Core::RuntimeResult Populate(std::uint32_t,GameFramework::PlayLevel,GameFramework::PlayViewpoint&)override;
+    Core::RuntimeResult PopulateWithViewSelection(std::uint32_t,GameFramework::PlayLevel,GameFramework::StartupViewSelection&)override;
+    Core::RuntimeResult ComposeObject(GameFramework::PlayLevel,GameFramework::PlayObjectRef,GameFramework::ComponentBuilder&)override;
+    Core::RuntimeResult CompositionRequirements(std::uint32_t,GameFramework::CompositionRequirements&)const override;
     void ReleaseStartup()noexcept override;
     Core::RuntimeResult PrepareLevel(const GameFramework::PlayContentAttempt&,Asset::AssetAccess,EngineRuntime::LevelOperationStatus&)override;
     EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId)override;

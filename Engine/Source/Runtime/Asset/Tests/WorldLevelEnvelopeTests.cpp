@@ -49,3 +49,12 @@ JET_TEST("JETCOOK2 dependencies are exact bounded ordered nonzero records"){
  auto original=b;b.resize(261);std::copy_n(original.data()+165,48,b.data()+213);Put32(b,64,261);Put32(b,132,2);Put32(b,144,96);d.byteSize=b.size();d.digest=Asset::ComputeSha256({b.data(),b.size()});view.chunkCount=77;JET_CHECK(!Asset::ValidateCookedPayload({b.data(),b.size()},d,{},view));JET_CHECK(view.chunkCount==77);
  b=original;b[181]=0;d.byteSize=b.size();d.digest=Asset::ComputeSha256({b.data(),b.size()});JET_CHECK(!Asset::ValidateCookedPayload({b.data(),b.size()},d,{},view));
 }
+
+JET_TEST("JETCOOK2 nested DVAL golden bytes reject truncation unknown tags and duplicate nested keys generically"){
+ const char* hex="06020000000a000000636f6d706f6e656e747305010000000602000000030000006b6579040600000063616d657261050000007363656e650601000000090000007472616e73666f726d06010000000b0000007472616e736c6174696f6e050300000003000000a09999b93f0300000000000000000300000000000000000700000076657273696f6e020300000000000000";std::vector<std::uint8_t> body;auto digit=[](char c){return c>='a'?c-'a'+10:c-'0';};for(unsigned i=0;hex[i];i+=2)body.push_back(static_cast<std::uint8_t>((digit(hex[i])<<4)|digit(hex[i+1])));
+ JET_CHECK(Asset::ToString(Asset::ComputeSha256({body.data(),body.size()}))=="8140e694eb6919e933334e842e293770decb99304163a121dbe087be861c19c1");
+ auto validate=[&](const std::vector<std::uint8_t>& nested){Asset::CookedPayloadDesc d;auto bytes=Envelope(d);bytes.resize(160);bytes.insert(bytes.end(),nested.begin(),nested.end());Put32(bytes,64,static_cast<std::uint32_t>(bytes.size()));Put32(bytes,112,static_cast<std::uint32_t>(nested.size()));Put32(bytes,136,static_cast<std::uint32_t>(bytes.size()));d.byteSize=bytes.size();d.digest=Asset::ComputeSha256({bytes.data(),bytes.size()});Asset::CookedPayloadView out;out.chunkCount=77;auto r=Asset::ValidateCookedPayload({bytes.data(),bytes.size()},d,{},out);if(!r)JET_CHECK(out.chunkCount==77);return bool(r);};
+ JET_CHECK(validate(body));auto bad=body;bad.pop_back();JET_CHECK(!validate(bad));bad=body;bad[23]=99;JET_CHECK(!validate(bad));
+ // Arbitrary nested tables: envelope validation knows no gameplay semantics.
+ std::vector<std::uint8_t> duplicate={5,1,0,0,0,6,2,0,0,0,1,0,0,0,'a',1,0,1,0,0,0,'a',1,0};JET_CHECK(!validate(duplicate));
+}

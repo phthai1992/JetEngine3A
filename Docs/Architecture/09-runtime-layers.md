@@ -75,7 +75,9 @@ ordinary-add cohorts and retained component access are implemented by T028–T03
 runtime removal/reaping and deferred update traversal are implemented by T032–T036;
 component lifecycle failure containment and certified close are implemented by
 T038–T047; checked scene placement/queued attachment are implemented by T051–T058;
-mesh/camera adapters are implemented by T059–T069; Level-v3 remains pending. The general two-implemented-consumer gate for other
+mesh/camera adapters are implemented by T059-T069; Level-v3 decoding/composition
+and host cooking are implemented by T070-T079. Explicit migration, project codec
+checker integration and delivery remain later tasks. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

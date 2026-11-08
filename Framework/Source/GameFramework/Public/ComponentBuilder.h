@@ -8,6 +8,7 @@ namespace JetEngine::GameFramework {
 // Call-borrowed Compose capability. It grants no World/input/travel authority.
 class ComponentBuilder final {
     friend class Detail::PlayWorldState;
+    friend class IPlayLevelContentSession;
 public:
     ComponentBuilder(const ComponentBuilder&)=delete;
     ComponentBuilder& operator=(const ComponentBuilder&)=delete;

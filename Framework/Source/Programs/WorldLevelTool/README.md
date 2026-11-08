@@ -48,7 +48,7 @@ authorizes this Framework host program after the two project proofs. Engine Asse
 remains independent; optional technical namespaces do not change v1 keys or bytes. No
 parser/library types enter Runtime or ordinary gameplay headers.
 
-## Accepted Level-v3 target (implementation pending)
+## Level-v3 parsing and cooking (T071, T078-T079)
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 authorizes component source parsing, graph/data/dependency validation, canonical
@@ -57,7 +57,9 @@ binary32 fields without rounding arbitrary custom data. Preserve v1/v2 wire/key
 vectors, technical JETCOOK1 and project/manifest formats. Real project checkers
 still certify codecs/configuration before gameplay construction.
 
-In-place LevelUpgradeV3 uses distinct schema-2 plans/receipts/journals and isolated
+Planned in-place LevelUpgradeV3 uses distinct schema-2 plans/receipts/journals and isolated
 candidates; schema-1 World migration guards keep their meaning. No implicit source
-migration or runtime parser is added. Planned [v3 syntax/receipts](../../../../specs/014-playobject-components/contracts/level-format.md)
-are not currently accepted CLI input or implemented migration behavior.
+migration or runtime parser is added. [V3 source syntax](../../../../specs/014-playobject-components/contracts/level-format.md)
+is accepted by source parse/cook. Optional --schema 3 starter generation and
+LevelUpgradeV3 migration remain T080-T082; existing default authoring output and
+schema-1 migration behavior are unchanged.

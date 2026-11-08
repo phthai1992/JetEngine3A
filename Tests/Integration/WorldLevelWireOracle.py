@@ -13,37 +13,46 @@ def check(condition, message):
         raise AssertionError(message)
 
 
-def value(data, offset=0, depth=0):
+def value(data, offset=0, depth=0, nodes=None):
+    nodes = [0] if nodes is None else nodes
+    nodes[0] += 1
+    check(nodes[0] <= 131072, "value node cap")
     check(depth <= 16 and offset < len(data), "value bounds/depth")
     tag = data[offset]
     offset += 1
     if tag == 1:
-        check(data[offset] in (0, 1), "boolean")
+        check(offset < len(data) and data[offset] in (0, 1), "boolean")
         return bool(data[offset]), offset + 1
     if tag in (2, 3):
+        check(offset + 8 <= len(data), "scalar bounds")
         number = struct.unpack_from("<q" if tag == 2 else "<d", data, offset)[0]
         check(tag == 2 or math.isfinite(number), "finite number")
         return number, offset + 8
+    check(offset + 4 <= len(data), "count bounds")
     count = struct.unpack_from("<I", data, offset)[0]
     offset += 4
     if tag == 4:
+        check(count <= 4096 and offset + count <= len(data), "string bounds")
         return data[offset:offset + count].decode("utf-8", "strict"), offset + count
+    check(count <= 131072 and count <= len(data) - offset, "container bounds")
     if tag == 5:
         result = []
         for _ in range(count):
-            item, offset = value(data, offset, depth + 1)
+            item, offset = value(data, offset, depth + 1, nodes)
             result.append(item)
         return result, offset
     check(tag == 6, "known value tag")
     result, previous = {}, None
     for _ in range(count):
+        check(offset + 4 <= len(data), "key length bounds")
         size = struct.unpack_from("<I", data, offset)[0]
         offset += 4
+        check(size <= 64 and offset + size <= len(data), "key bounds")
         key = data[offset:offset + size]
         offset += size
         check(previous is None or previous < key, "strict UTF-8 key order")
         previous = key
-        item, offset = value(data, offset, depth + 1)
+        item, offset = value(data, offset, depth + 1, nodes)
         result[key.decode("utf-8", "strict")] = item
     return result, offset
 
@@ -93,7 +102,7 @@ def inspect(root):
         check(end == len(body), "complete canonical body")
         edges = raw[deps[2]:]
         check(len(edges) == deps[3], "no trailing bytes")
-        check(parsed["version"] in ((1,) if kind == 4 else (1, 2)), "semantic version")
+        check(parsed["version"] in ((1,) if kind == 4 else (1, 2, 3)), "semantic version")
         prefix = component(b"JetWorldLevelCook/1") + struct.pack("<II", kind, parsed["version"])
         canonical = prefix + component(manifest["Profile"].encode("utf-8")) + component(body)
         canonical += struct.pack("<I", deps[1]) + component(edges)
@@ -105,12 +114,22 @@ def inspect(root):
             direct = set(parsed["dependencies"])
             initial = parsed.get("initialStreamingLevels", [])
             check(len(initial) <= 3 and len(set(initial)) == len(initial) and identity not in initial, "bounded distinct initial references")
-            check(parsed["version"] == 2 or not initial, "v1 has no opening references")
+            check(parsed["version"] in (2, 3) or not initial, "v1 has no opening references")
             check(all(entries[item]["Kind"] == 5 for item in initial), "initial Level kind")
             direct |= set(initial)
             for obj in parsed["objects"]:
                 for values in obj["transform"].values():
                     check(all(isinstance(v, float) and struct.unpack("<f", struct.pack("<f", v))[0] == v for v in values), "normalized common float32 values")
+                for member in obj.get("components", []):
+                    local = member.get("scene", {}).get("transform", {})
+                    numbers = [v for values in local.values() for v in values]
+                    if member["type"] == "jet.camera":
+                        numbers += [member["data"][k] for k in ("verticalFovRadians", "nearPlane", "farPlane")]
+                    check(all(isinstance(v, float) and struct.unpack("<f", struct.pack("<f", v))[0] == v for v in numbers), "nested normalized float32 fields")
+                    if member["type"] == "jet.mesh" and "mesh" in member["data"]:
+                        ids = [member["data"]["mesh"], member["data"]["material"]]
+                        check(set(ids) <= set(parsed["dependencies"]), "component assets explicitly declared")
+                        check(entries[ids[0]]["Kind"] == 1 and entries[ids[1]]["Kind"] == 3, "component mesh/material kinds")
                 if "visual" in obj:
                     direct |= set(obj["visual"].values())
                     check(entries[obj["visual"]["mesh"]]["Kind"] == 1 and entries[obj["visual"]["material"]]["Kind"] == 3, "visual kinds")
@@ -146,7 +165,8 @@ def inspect(root):
 if __name__ == "__main__":
     # Same body/profile/edges: the semantic component alone distinguishes keys.
     for semantic, expected in ((1, "becc0afddd60e1a57b4d03a3c9fc8af065ca1b21e699594c75a1afdc65c1f225"),
-                               (2, "c931dfa3a3d7f3ef4a0c0d63ae53779c8edec309f86c6f3c2fd5a6311dc2bfe0")):
+                               (2, "c931dfa3a3d7f3ef4a0c0d63ae53779c8edec309f86c6f3c2fd5a6311dc2bfe0"),
+                               (3, "217c7c19c7410cb354082fa700eb79f1d3866d52d24a2c0bb68a8b6cbcfca6a7")):
         canonical = component(b"JetWorldLevelCook/1") + struct.pack("<II", 5, semantic)
         canonical += component(b"LevelStreaming-Windows") + component(bytes.fromhex("0600000000"))
         canonical += struct.pack("<I", 0) + component(b"")
@@ -157,4 +177,17 @@ if __name__ == "__main__":
     for wire, expected in vectors:
         actual, offset = value(bytes.fromhex(wire))
         check(actual == expected and offset == len(bytes.fromhex(wire)), "scalar golden vector")
-    inspect(sys.argv[1])
+    nested = bytes.fromhex("06020000000a000000636f6d706f6e656e747305010000000602000000030000006b6579040600000063616d657261050000007363656e650601000000090000007472616e73666f726d06010000000b0000007472616e736c6174696f6e050300000003000000a09999b93f0300000000000000000300000000000000000700000076657273696f6e020300000000000000")
+    check(hashlib.sha256(nested).hexdigest() == "8140e694eb6919e933334e842e293770decb99304163a121dbe087be861c19c1", "v3 nested golden digest")
+    parsed, end = value(nested)
+    check(end == len(nested) and parsed["version"] == 3 and parsed["components"][0]["scene"]["transform"]["translation"] == [struct.unpack("<f", struct.pack("<f", .1))[0], 0., 0.], "v3 nested golden values")
+    for corrupt in (nested[:-1], nested[:23] + bytes([99]) + nested[24:], bytes.fromhex("06020000000100000061010001000000610100")):
+        try:
+            value(corrupt)
+        except (AssertionError, ValueError, struct.error):
+            continue
+        raise AssertionError("corrupt nested DVAL accepted")
+    if len(sys.argv) > 1:
+        inspect(sys.argv[1])
+    else:
+        print("wire golden/corruption controls passed")

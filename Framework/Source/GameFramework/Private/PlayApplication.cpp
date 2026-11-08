@@ -203,6 +203,9 @@ public:
     std::string_view WorldName()const noexcept override{return inner_->WorldName();}
     EngineRuntime::InitialLevelSet InitialLevels()const noexcept override{return inner_->InitialLevels();}
     Core::RuntimeResult Populate(std::uint32_t slot,PlayLevel level,PlayViewpoint& camera)override{return inner_->Populate(slot,level,camera);}
+    Core::RuntimeResult PopulateWithViewSelection(std::uint32_t s,PlayLevel l,StartupViewSelection& v)override{return inner_->PopulateWithViewSelection(s,l,v);}
+    Core::RuntimeResult ComposeObject(PlayLevel l,PlayObjectRef o,ComponentBuilder& b)override{return inner_->ComposeObject(l,o,b);}
+    Core::RuntimeResult CompositionRequirements(std::uint32_t s,GameFramework::CompositionRequirements& r)const override{return inner_->CompositionRequirements(s,r);}
     void ReleaseStartup()noexcept override{inner_->ReleaseStartup();}
     Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& s)override{return inner_->PrepareWorld(a,access,s);}
     EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId id,bool committed)override{return inner_->FinishWorld(id,committed);}

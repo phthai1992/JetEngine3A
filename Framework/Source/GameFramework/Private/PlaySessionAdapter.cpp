@@ -16,6 +16,12 @@ Core::RuntimeResult Bounded(const Core::RuntimeResult& value){
     return value?Core::RuntimeResult::Success():Core::RuntimeResult::Failure(value.Code(),value.Stage().substr(0,48),value.Message().substr(0,192),value.Severity());
 }
 Core::RuntimeResult Recoverable(const Core::RuntimeResult& value){return value?Core::RuntimeResult::Success():Core::RuntimeResult::Failure(value.Code(),value.Stage().substr(0,48),value.Message().substr(0,192),Core::RuntimeResultSeverity::Recoverable);}
+bool AddRequirements(const CompositionRequirements& r,const PlayLimits& limits,std::uint32_t& owners,std::uint32_t& components,std::size_t& bytes){
+    if(owners>limits.maxObjects||r.owners>limits.maxObjects-owners||components>limits.maxComponents||r.owners>limits.maxComponents-components||r.components>limits.maxComponents-components-r.owners)return false;
+    const auto roots=std::size_t(r.owners)*sizeof(SceneComponent);
+    for(auto amount:{r.ownerBytes,r.componentBytes,roots}){if(bytes>limits.nativeObjectBytes||amount>limits.nativeObjectBytes-bytes)return false;bytes+=amount;}
+    owners+=r.owners;components+=r.owners+r.components;return true;
+}
 }
 PlaySessionAdapter::PlaySessionAdapter(PlayAccessArena& arena,AccessKey key,Core::Owned<PlayGame> game,const PlayLimits& limits,Core::Owned<IPlayLevelContentSession> content,EngineRuntime::SourceBootOptions boot,std::size_t contentMetadata)
     :arena_(arena),sessionKey_(key),world_(arena,limits),game_(std::move(game)),content_(std::move(content)),boot_(boot){
@@ -121,10 +127,11 @@ Core::RuntimeResult PlaySessionAdapter::OnAdditiveLevelOpening(World::World& nat
     EngineRuntime::InitialLevelDesc descriptor;std::uint64_t rank=0;r=world_.engine_->LevelDescriptor(slot,descriptor,rank);if(!r)return r;
     activeDeclarations_.levels[slot]=descriptor;activeDeclarations_.count=std::max(activeDeclarations_.count,slot+1);world_.closeRank_[id.index]=rank;
     levelInfo_[slot]={activeWorldAsset_,descriptor.asset,descriptor.key,world_.LevelView(id).Reference(),activeOpening_.level};setupEntered_[slot]=levelReadyAttempted_[slot]=levelCloseAttempted_[slot]=false;
-    std::uint32_t count=0;std::size_t bytes=0;r=content_->PopulationRequirements(slot,count,bytes);if(!r)return r;
-    if(count>world_.limits_.maxObjects-world_.orderCount_||count>world_.limits_.maxPendingPreparations-world_.pendingCount_||bytes>world_.limits_.nativeObjectBytes-world_.nativeBytes_)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Level.Admission");
+    CompositionRequirements requirements;r=content_->CompositionRequirements(slot,requirements);if(!r)return r;
+    auto count=world_.orderCount_,components=world_.components_.Count();auto bytes=world_.nativeBytes_;
+    if(!AddRequirements(requirements,world_.limits_,count,components,bytes)||requirements.owners>world_.limits_.maxPendingPreparations-world_.pendingCount_)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Level.Admission");
     r=content_->HoldLevel(slot,world_.levelAssets_[id.index]);if(!r)return r;
-    r=InvokeLevel(id,Stage::LevelSetup,[&]{PlayViewpoint ignored;auto populated=content_->Populate(slot,world_.LevelView(id),ignored);if(!populated)return populated;setupEntered_[slot]=true;return game_->OnLevelInstanceSetup(world_.LevelView(id),levelInfo_[slot]);});
+    r=InvokeLevel(id,Stage::LevelSetup,[&]{StartupViewSelection ignored;auto populated=content_->PopulateWithViewSelection(slot,world_.LevelView(id),ignored);if(!populated)return populated;setupEntered_[slot]=true;return game_->OnLevelInstanceSetup(world_.LevelView(id),levelInfo_[slot]);});
     if(!r)PlayDispatcher::Remember(world_,Recoverable(r),Hook::Setup);
     if(r)r=PlayDispatcher::Prepare(world_,true,id);if(r)r=PlayDispatcher::Start(world_,true,id);return Recoverable(r);
 }
@@ -158,6 +165,8 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialLevelGroups(World::World& nativ
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if(!content_||&native!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     auto levels=content_->InitialLevels();if(levels.count>16)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+    std::uint32_t owners=0,components=0;std::size_t bytes=0;
+    for(unsigned i=0;i<levels.count;++i)if(levels.levels[i].required){CompositionRequirements r;auto checked=content_->CompositionRequirements(i,r);if(!checked)return checked;if(!AddRequirements(r,world_.limits_,owners,components,bytes)||owners>world_.limits_.maxPendingPreparations)return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Initial.Admission");}
     for(std::uint32_t slot=0;slot<levels.count;++slot)if(levels.levels[slot].required){
         auto id=groups[slot];if(!native.IsLevelOpen(id)||levelInfo_[slot].instance.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
         auto result=world_.AddLevelScope(id);if(!result)return result;auto level=world_.LevelView(id);
@@ -172,7 +181,7 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialLevelOpening(World::World& nati
     if(!content_||&native!=world_.native_||slot>=16||!levelInfo_[slot].instance.IsValid()||world_.NativeLevel(levelInfo_[slot].instance)!=id||setupEntered_[slot])return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     auto level=world_.LevelView(id);
     return InvokeLevel(id,Stage::LevelSetup,[&]{
-        auto populated=content_->Populate(slot,level,startupViewpoint_);if(!populated)return populated;
+        auto populated=content_->PopulateWithViewSelection(slot,level,startupViewpoint_);if(!populated)return populated;
         setupEntered_[slot]=true;return game_->OnLevelInstanceSetup(level,levelInfo_[slot]);
     });
 }
@@ -180,13 +189,16 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationPrepared(World::World
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if(&native!=world_.native_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
     if(!content_)return Core::RuntimeResult::Success();
-    if(startupViewpoint_.object.IsValid()){auto selected=world_.SelectViewpoint(startupViewpoint_);if(!selected)return selected;}
+    if(startupViewpoint_.kind==StartupViewKind::LegacyOwner){if(!startupViewpoint_.component.Empty())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Startup.Selection");auto selected=world_.SelectViewpoint(startupViewpoint_.viewpoint);if(!selected)return selected;}
+    else if(startupViewpoint_.kind==StartupViewKind::ComponentKey){if(startupViewpoint_.component.Empty()||!startupViewpoint_.viewpoint.object.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Startup.Selection");}
+    else if(startupViewpoint_.kind!=StartupViewKind::None)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Startup.Selection");
     return PlayDispatcher::Prepare(world_,true);
 }
 Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationReady(World::World& native){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if(!content_)return Core::RuntimeResult::Success();
     if(&native!=world_.native_||world_.ready_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    if(startupViewpoint_.kind==StartupViewKind::ComponentKey){PlayComponentRef camera;auto r=world_.ReferenceByKey(startupViewpoint_.viewpoint.object,startupViewpoint_.component.View(),camera);if(r)r=world_.StageStartupCamera(camera);if(!r)return r;}
     auto levels=content_->InitialLevels();
     for(std::uint32_t i=0;i<levels.count;++i)if(setupEntered_[i]){
         if(levelReadyAttempted_[i])return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);

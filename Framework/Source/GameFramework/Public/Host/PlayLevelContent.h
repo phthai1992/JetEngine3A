@@ -3,7 +3,13 @@
 #include "AssetSessionService.h"
 #include "PlayTypeRegistry.h"
 #include "PlayLevel.h"
+#include "ComponentBuilder.h"
 namespace JetEngine::GameFramework {
+// Copied initial selection. Empty component means the compatible owner/lens
+// lane; a copied key is resolved only after composition and Start.
+enum class StartupViewKind : std::uint8_t {None,LegacyOwner,ComponentKey};
+struct StartupViewSelection {StartupViewKind kind=StartupViewKind::None;PlayViewpoint viewpoint{};ComponentKey component{};};
+struct CompositionRequirements {std::uint32_t owners=0,components=0;std::size_t ownerBytes=0,componentBytes=0;};
 // Application-owned storage, borrowed by a fresh provider until its checked
 // close. All plan/config/scratch blocks and their overhead fit this reservation.
 // No worker may retain this borrow after provider drain; owner thread only.
@@ -17,6 +23,11 @@ public:
     virtual std::string_view WorldName()const noexcept{return {};}
     virtual EngineRuntime::InitialLevelSet InitialLevels()const noexcept{return {};}
     virtual Core::RuntimeResult Populate(std::uint32_t,PlayLevel,PlayViewpoint&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Populate","No saved population.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult PopulateWithViewSelection(std::uint32_t slot,PlayLevel level,StartupViewSelection& selection){auto legacy=selection.viewpoint;auto r=Populate(slot,level,legacy);if(r){selection={};selection.kind=legacy.object.IsValid()?StartupViewKind::LegacyOwner:StartupViewKind::None;selection.viewpoint=legacy;}return r;}
+    virtual Core::RuntimeResult ComposeObject(PlayLevel,PlayObjectRef,ComponentBuilder&){return Core::RuntimeResult::Success();}
+    // Host-only checked codec boundary. Failure aborts initial composition and
+    // follows the ordinary certified rollback; it never publishes a partial graph.
+    static PlayComponentCreateResult ConstructComponent(ComponentBuilder&,const ObjectRuntime::ClassInfo&,const ComponentSpawnDesc&,PlayComponentCreateResult(*)(ComponentBuilder&,const ComponentSpawnDesc&,const void*),const void*);
     virtual void ReleaseStartup()noexcept{}
     virtual Core::RuntimeResult PrepareWorld(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){return PrepareStartup(a.world,access,status);}
     virtual EngineRuntime::GameCleanupResult FinishWorld(EngineRuntime::ContentOperationId,bool){ReleaseStartup();return {};}
@@ -36,6 +47,9 @@ public:
     virtual Core::RuntimeResult PrepareLevel(const PlayContentAttempt& a,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus&){return Prepare(a,access);}
     virtual EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId id){auto r=Cancel(id);return {r,bool(r)};}
     virtual Core::RuntimeResult PopulationRequirements(std::uint32_t,std::uint32_t& count,std::size_t& bytes)const{count=0;bytes=0;return Core::RuntimeResult::Success();}
+    // Declared components exclude roots. The adapter adds one mandatory root
+    // per owner exactly once, including for old providers.
+    virtual Core::RuntimeResult CompositionRequirements(std::uint32_t slot,GameFramework::CompositionRequirements& out)const{GameFramework::CompositionRequirements next;auto r=PopulationRequirements(slot,next.owners,next.ownerBytes);if(r)out=next;return r;}
     virtual Core::RuntimeResult Prepare(const PlayContentAttempt&,Asset::AssetAccess){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Prepare","No content preparation provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Cancel","No content attempt.",Core::RuntimeResultSeverity::Recoverable);}
     // Failed result and release safety are independent. False retains the

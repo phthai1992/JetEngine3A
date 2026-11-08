@@ -2,7 +2,7 @@
 
 Scope: persistent technical/semantic bytes and package selection. Owner: Asset/AssetCooker/SceneFramework/WorldLevelTool.
 Reviewed: 2026-11-07. Authority: ADR-0016, 0025, 0026 and 0027 in the [index](../Decisions/README.md).
-Wire behavior below is implemented; the final section separates the accepted v3 target.
+Wire behavior below is implemented; the final section separates v3 composition from pending migration.
 
 Source assets and sidecar AssetIds are authored input. Host tools alone parse
 TOML/INI and cook deterministic platform bytes. Runtime reads cooked content,
@@ -10,7 +10,7 @@ never source files. AssetCooker owns technical mesh/texture/material cooking;
 Framework tools own Level/World schemas, registered codecs and constructor settings.
 
 JETCOOK1 technical readers remain compatible. JETCOOK2 envelope version 2 and DVAL
-encoding version 1 are independent of Level semantic version 1/2. Kind 4 is
+encoding version 1 are independent of Level semantic version 1/2/3. Kind 4 is
 WorldDocument; kind 5 is LevelDocument. Validate bounds, endian/scalar encodings,
 digest, ID/key/kind and exact direct DEPS before publishing output. Unsupported
 semantics require recook, never reinterpretation of native memory.
@@ -165,16 +165,16 @@ header/chunk/dependency hashing and corrupt vectors in the registered native sui
 ## ContentKey recipe
 
 Hash length-prefixed components in order: ASCII JetWorldLevelCook/1, domain-kind
-u32, actual semantic-schema u32 (1 or 2), target UTF-8, canonical DVAL bytes,
+u32, actual semantic-schema u32 (1, 2 or 3), target UTF-8, canonical DVAL bytes,
 dependencyCount u32 and ordered DEPS bytes. Variable byte fields use u64 lengths;
 scalars are little endian. Include explicit zero DEPS length. Codec dataVersion
 is in DVAL. Formatting/comments/table source order do not change canonical keys;
 object/declaration array order and dependency keys do.
 
-## Accepted Level-v3 target (implementation pending)
+## Level-v3 composition and pending migration
 
 ADR-0027 adds Level semantic version 3 through SceneFramework codecs and
-WorldLevelTool source/cook/migration support. Ordered component declarations,
+WorldLevelTool source/cook support and a later explicit migration. Ordered component declarations,
 same-owner scene graphs and an explicit owner-UUID/camera-key viewpoint are
 semantic data, never Asset/ObjectRuntime reflection. V3 rejects legacy object
 visual fields; component mesh/custom direct dependencies must be explicitly
@@ -183,9 +183,10 @@ rounding arbitrary custom values.
 
 JETCOOK2 envelope 2, DVAL 1, JETCOOK1 technical payloads, AssetKind, project schema 3
 and manifest formats stay unchanged. The existing ContentKey recipe receives
-actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. V3 remains
-unsupported in the current decoder/cooker until Feature 014 implementation.
-Explicit LevelUpgradeV3 uses distinct schema-2 migration plans/receipts/journals;
+actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. T070–T079
+implement the decoder, codec/Host composition bridge and cooker foundation; see
+[scoped checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
+Explicit LevelUpgradeV3 remains pending and uses distinct schema-2 migration plans/receipts/journals;
 schema-1 World migration stays intact. Exact grammar/guards are in the
 [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md),
 with lifetime/accounting in [Level management](level-management.md).

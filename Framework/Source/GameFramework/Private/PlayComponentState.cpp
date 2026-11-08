@@ -5,6 +5,7 @@
 #include "StaticMeshComponent.h"
 #include "PlayComponentDispatcher.h"
 #include "EntityTransform.h"
+#include "PlaySessionAdapter.h"
 namespace JetEngine::GameFramework::Detail {
 Core::RuntimeResult PlayWorldState::ApplyOwnerVisibility(Record& owner,bool visible){
     auto result=ApplyVisual(owner,owner.visual,visible);if(!result)return result;
@@ -250,7 +251,7 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
     Invocation call(arena_,key_,Stage::Compose);if(!call.Result())return call.Result();CallbackIssuer issuer(arena_,owner.id);
     ComponentBuilder builder;builder.key_=arena_.Capture(streaming_?levelKeys_[owner.level.index]:key_);builder.key_.epoch=arena_.CurrentEpoch(key_);builder.owner_=Reference(owner);owner.composed=true;
     Core::RuntimeResult result=Core::RuntimeResult::Success();
-    try{result=owner.object->OnCompose(builder);}catch(...){result=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Play.Compose","Compose callback threw.");}
+    try{if(adapter_&&adapter_->content_)result=adapter_->content_->ComposeObject(LevelView(owner.level),Reference(owner),builder);if(result)result=owner.object->OnCompose(builder);}catch(...){result=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Play.Compose","Compose callback threw.");}
     if(!result)return result;
     auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));
     auto root=RootComponent(Reference(owner));auto* r=LocateComponent(root);if(!r)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Compose.Root");r->entity=owner.entity;
@@ -258,6 +259,15 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
         auto current=ComponentReference(i);std::uint32_t depth=0;
         while(current!=root){auto* n=LocateComponent(current);if(!n||!ObjectRuntime::ClassDescendsFrom(n->type,SceneComponent::StaticClass())||++depth>=links->count)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Compose.Graph");current=static_cast<SceneComponent&>(*n->object).parent_;}
     }return Core::RuntimeResult::Success();
+}
+PlayComponentCreateResult PlayWorldState::ConstructComponent(ComponentBuilder& builder,PlayObjectRef owner,const ObjectRuntime::ClassInfo& type,const ComponentSpawnDesc& desc,PlayComponentCreateResult(*construct)(ComponentBuilder&,const ComponentSpawnDesc&,const void*),const void* config){
+    auto fail=[](){return PlayComponentCreateResult{PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.Compose.Codec")};};
+    PlayComponentRef existing;if(!construct||ReferenceByKey(owner,desc.key,existing))return fail();
+    const auto count=components_.orderCount_;const auto sequence=nextSequence_;
+    auto created=construct(builder,desc,config);if(!created)return created;
+    auto* c=LocateComponent(created.component);
+    if(components_.orderCount_!=count+1||!c||created.component.Owner()!=owner||c->type!=&type||c->key.View()!=desc.key||c->phase!=ComponentPhase::Pending||(c->flags&ComponentRoot)||c->sequence!=sequence)return fail();
+    return created;
 }
 // Native detach follows managed Release. Unprepared members need no Release;
 // an entered lifecycle must never be certified without its Release attempt.

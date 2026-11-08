@@ -42,7 +42,8 @@ Renderer receives no component graph. These are accepted targets pending Feature
 014 story-specific implementation/evidence, with no new module edge. GameFramework
 now implements component dispatch/diagnostics, runtime mutation and lifecycle
 failure/certified close, checked scene placement/queued attachment and mesh/camera
-adapters; Level-v3 remains later work.
+adapters. SceneFramework/WorldLevelTool now implement Level-v3 decoding,
+composition and cooking (T070-T079); authoring/migration and delivery remain later work.
 
 ## Exact foundation surface
 

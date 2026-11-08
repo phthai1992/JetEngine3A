@@ -81,7 +81,8 @@ nearPlane = 0.1
 farPlane = 1000.0
 ~~~
 
-This is future v3 source syntax, not currently accepted input. Host normalization
+T070-T079 implement this v3 parse/cook/runtime syntax. Explicit starter generation
+and migration remain later tasks. Host normalization
 turns built-in binary32 fields into exact canonical values; source 0.1 is valid.
 Viewpoint remains main-only and local to this Level's owner graph. Initial
 streaming declarations retain v2 rules and also work in v3; no recursive/nested

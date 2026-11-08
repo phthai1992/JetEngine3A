@@ -11,7 +11,7 @@ JET_TEST("Source schema accepts empty Level and rejects unknown fields before pu
     JET_CHECK(!Host::ParseSource(valid+"unexpected=1\n",Asset::AssetKind::LevelDocument,{},out));
     JET_CHECK(out.body==original);
     JET_CHECK(!Host::ParseSource(valid+"name='Duplicate'\n",Asset::AssetKind::LevelDocument,{},out));
-    JET_CHECK(!Host::ParseSource("format='jetlevel'\nversion=3\nname='X'\ndependencies=[]\nobjects=[]",Asset::AssetKind::LevelDocument,{},out));
+    JET_CHECK(!Host::ParseSource("format='jetlevel'\nversion=4\nname='X'\ndependencies=[]\nobjects=[]",Asset::AssetKind::LevelDocument,{},out));
 }
 JET_TEST("Level v2 resolves zero through three initial Levels and rejects v1 extensions and duplicate identities") {
     Host::SourceDocument output;
@@ -87,4 +87,23 @@ JET_TEST("Level local viewpoint rejects cross-Level unknown missing nonfinite an
     for(auto text:{head+object+vp+"level='persistent'\n",head+"objects=[]\n"+vp,head+object+vp+"unknown=true\n"}){JET_CHECK(!Host::ParseSource(text,Asset::AssetKind::LevelDocument,{},out));JET_CHECK(out.body==before);}
     auto singular=object;singular.replace(singular.find("scale=[1,1,1]"),13,"scale=[0,1,1]");JET_CHECK(!Host::ParseSource(head+singular+vp,Asset::AssetKind::LevelDocument,{},out));
     auto nan=vp;nan.replace(nan.find("nearPlane=0.1"),13,"nearPlane=nan");JET_CHECK(!Host::ParseSource(head+object+nan,Asset::AssetKind::LevelDocument,{},out));
+}
+
+JET_TEST("Level v3 normalizes nested scene and camera floats while preserving custom numeric values") {
+    const std::string head="format='jetlevel'\nversion=3\nname='Rig'\ndependencies=[]\n";
+    const std::string owner="[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90001'\ntype='jet.scene.object'\ndataVersion=1\nname='Rig'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\nnumber=0.1\n";
+    const std::string camera="[[objects.components]]\nkey='camera'\ntype='jet.camera'\ndataVersion=1\n[objects.components.scene.transform]\ntranslation=[0.1,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.components.data]\nverticalFovRadians=1\nnearPlane=0.1\nfarPlane=1000\n";
+    const std::string custom="[[objects.components]]\nkey='custom'\ntype='project.custom'\ndataVersion=1\n[objects.components.data]\nnumber=0.1\ninteger=7\n";
+    const std::string vp="[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90001'\ncomponent='camera'\n";
+    Host::SourceDocument out;JET_CHECK(Host::ParseSource(head+owner+camera+custom+vp,Asset::AssetKind::LevelDocument,{},out));SceneFramework::WorldValue v;JET_CHECK(SceneFramework::DecodeWorldValue({out.body.data(),out.body.size()},v));
+    auto o=v.Get("objects").At(0),c=o.Get("components");double n=0;std::int64_t integer=0;
+    JET_CHECK(c.At(0).Get("scene").Get("transform").Get("translation").At(0).Number(n)&&n==double(.1f));
+    JET_CHECK(c.At(0).Get("data").Get("nearPlane").Number(n)&&n==double(.1f));
+    JET_CHECK(c.At(1).Get("data").Get("number").Number(n)&&n==.1&&n!=double(.1f));
+    JET_CHECK(c.At(1).Get("data").Get("integer").Integer(integer)&&integer==7);
+    JET_CHECK(o.Get("data").Get("number").Number(n)&&n==.1);
+    const auto before=out.body;auto bad=camera;bad.replace(bad.find("translation=[0.1,0,0]"),21,"translation=[nan,0,0]");JET_CHECK(!Host::ParseSource(head+owner+bad,Asset::AssetKind::LevelDocument,{},out));JET_CHECK(out.body==before);
+    auto resolve=[](std::string_view,Asset::AssetId& id){id={};id.bytes[0]=7;return Core::RuntimeResult::Success();};
+    JET_CHECK(Host::ParseSource(head+"objects=[]\ninitialStreamingLevels=['Content/Levels/Child.jetlevel']\n",Asset::AssetKind::LevelDocument,resolve,out));
+    for(unsigned version:{1u,2u,3u})JET_CHECK(Host::ParseSource("format='jetlevel'\nversion="+std::to_string(version)+"\nname='Empty'\ndependencies=[]\nobjects=[]\n",Asset::AssetKind::LevelDocument,{},out));
 }

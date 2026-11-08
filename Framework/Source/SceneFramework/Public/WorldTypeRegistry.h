@@ -3,9 +3,9 @@
 #include "PlanDecodeContext.h"
 #include "PlayLevel.h"
 #include "PlayObject.h"
+#include "ComponentTypeCodec.h"
 #include <array>
 namespace JetEngine::SceneFramework {
-struct CodecDependencies final {std::array<Asset::AssetId,64> ids{};std::uint32_t count=0;};
 // Functions/ClassInfo are process-lifetime borrows. Registration copies keys
 // and descriptors; no reflection, native symbols or provider pointers. Pure
 // decode/dependencies have no gameplay authority. Construct is owner-thread
@@ -22,6 +22,12 @@ public:
     WorldTypeRegistry(const WorldTypeRegistry&)=delete;WorldTypeRegistry& operator=(const WorldTypeRegistry&)=delete;
     Core::RuntimeResult Register(WorldTypeCodec);
     Core::RuntimeResult RegisterSceneObject();
+    Core::RuntimeResult RegisterComponent(ComponentTypeCodec);
+    Core::RuntimeResult RegisterBuiltinComponents();
+    const ComponentTypeCodec* FindComponent(std::string_view,std::uint32_t)const noexcept;
+    std::uint32_t ComponentCount()const noexcept{return componentCount_;}
+    const ComponentTypeCodec& ComponentAt(std::uint32_t i)const noexcept{return components_[i].codec;}
+    Core::RuntimeResult Decode(const LevelComponent&,const LevelDocument&,PlanDecodeContext&,const ComponentTypeCodec*&,const void*&)const;
     const WorldTypeCodec* Find(std::string_view,std::uint32_t)const noexcept;
     std::uint32_t Count()const noexcept{return count_;}
     const WorldTypeCodec& At(std::uint32_t index)const noexcept{return entries_[index].codec;}
@@ -29,6 +35,8 @@ public:
 private:
     struct Entry {std::array<char,97> key{};WorldTypeCodec codec{};};
     std::array<Entry,128> entries_{};std::uint32_t count_=0;
+    struct ComponentEntry {std::array<char,97> key{};ComponentTypeCodec codec{};};
+    std::array<ComponentEntry,128> components_{};std::uint32_t componentCount_=0;
 };
 class SceneObject final:public GameFramework::PlayObject {JET_OBJECT_BODY(SceneObject,GameFramework::PlayObject) public:SceneObject()=default;};
 }

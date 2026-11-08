@@ -538,7 +538,7 @@
         }
         @{
             Name='SceneFrameworkTests';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp')}
+            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/ComponentCompositionTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SceneFrameworkTests'};Android=@{Type='NativeExecutable';OutputName='SceneFrameworkTests';StableOutputKey='SceneFrameworkTests';AllowedReferences=@('SceneFramework')}}
         }
         @{

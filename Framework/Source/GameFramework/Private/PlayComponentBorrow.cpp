@@ -76,4 +76,7 @@ Core::RuntimeResult ComponentBuilder::ReferenceByKey(std::string_view key,PlayCo
 Core::RuntimeResult ComponentBuilder::SetScenePlacement(PlayComponentRef ref,const ScenePlacementDesc& p){
     auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(key_,Detail::Operation::Compose,r);return w?w->InitialPlacement(owner_,ref,p):r;
 }
+PlayComponentCreateResult IPlayLevelContentSession::ConstructComponent(ComponentBuilder& b,const ObjectRuntime::ClassInfo& t,const ComponentSpawnDesc& d,PlayComponentCreateResult(*f)(ComponentBuilder&,const ComponentSpawnDesc&,const void*),const void* config){
+    auto r=Core::RuntimeResult::Success();auto* w=ResolveComponent(b.key_,Detail::Operation::Compose,r);return w?w->ConstructComponent(b,b.owner_,t,d,f,config):PlayComponentCreateResult{r};
+}
 }

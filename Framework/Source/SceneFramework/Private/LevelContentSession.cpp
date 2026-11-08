@@ -2,7 +2,7 @@
 #include <cstring>
 namespace JetEngine::SceneFramework::Detail {
 LevelContentSession::LevelContentSession(GameFramework::PlayPlanStorage storage,const Asset::ProjectContentDesc& catalog,const WorldTypeRegistry& registry,GameFramework::PlayLimits limits):catalog_(catalog),registry_(registry),pool_(storage),limits_(limits){}
-Core::RuntimeResult LevelContentSession::Configure(GameFramework::PlayTypeRegistry& types){for(std::uint32_t i=0;i<registry_.Count();++i){auto r=types.RegisterClass(*registry_.At(i).type);if(!r)return r;}return Core::RuntimeResult::Success();}
+Core::RuntimeResult LevelContentSession::Configure(GameFramework::PlayTypeRegistry& types){for(std::uint32_t i=0;i<registry_.Count();++i){auto r=types.RegisterClass(*registry_.At(i).type);if(!r)return r;}for(unsigned i=0;i<registry_.ComponentCount();++i){auto r=types.RegisterComponentClass(*registry_.ComponentAt(i).type);if(!r)return r;}return Core::RuntimeResult::Success();}
 Core::RuntimeResult LevelContentSession::PrepareOpening(const EngineRuntime::ContentOpeningRequest& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
     if(!request.IsValid())return DocumentError("Invalid tagged opening root",Core::RuntimeResultCode::InvalidArgument);
     GameFramework::PlayContentAttempt attempt;attempt.rootKind=request.rootKind;attempt.world=request.world;attempt.level=request.level;attempt.operation=request.operation;return PrepareWorld(attempt,access,status);
@@ -52,16 +52,21 @@ Core::RuntimeResult LevelContentSession::PrepareStartup(Asset::AssetId id,Asset:
         for(std::uint32_t i=0;i<required_;++i){if(plans_[i]){total+=plans_[i]->ObjectCount();continue;}if(!demands_[i].IsValid()){auto r=access.Request(world_.levels[slots_[i]].asset,demands_[i]);if(!r)return r;}Asset::AssetRequestStatus polled;auto r=access.Poll(demands_[i],polled);if(!r)return r;if(polled.state==Asset::AssetRequestState::Pending){pending=true;continue;}if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Required Level bytes unavailable"):polled.result;
             auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;total+=plan->ObjectCount();plans_[i]=std::move(plan);(void)access.Release(demands_[i]);demands_[i]={};}
         if(total>limits_.maxObjects||total>limits_.maxPendingPreparations)return DocumentError("Initial aggregate object admission",Core::RuntimeResultCode::CapacityExceeded);if(pending)return Core::RuntimeResult::Success();
-        std::size_t nativeBytes=0;for(std::uint32_t i=0;i<required_;++i){auto r=plans_[i]->ValidateAdmission(limits_,nativeBytes);if(!r)return r;if(world_.viewpoint.present&&world_.viewpoint.slot==slots_[i]){r=plans_[i]->ValidateViewpoint(world_.viewpoint.object);if(!r)return r;}}
+        std::size_t nativeBytes=0;std::uint32_t components=0;for(std::uint32_t i=0;i<required_;++i){auto req=plans_[i]->Requirements();if(req.owners>limits_.maxComponents-components||req.components>limits_.maxComponents-components-req.owners)return DocumentError("Initial aggregate component admission",Core::RuntimeResultCode::CapacityExceeded);components+=req.owners+req.components;auto r=plans_[i]->ValidateAdmission(limits_,nativeBytes);if(!r)return r;if(rootKind_==EngineRuntime::ContentRootKind::WorldDocument&&world_.viewpoint.present&&world_.viewpoint.slot==slots_[i]){r=plans_[i]->ValidateViewpoint(world_.viewpoint.object);if(!r)return r;}}
         complete_=true;status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();
     };
     Core::RuntimeResult result=Core::RuntimeResult::Success();try{result=work();}catch(const std::bad_alloc&){result=DocumentError("Plan allocation",Core::RuntimeResultCode::CapacityExceeded);}catch(...){result=DocumentError("Startup decode exception");}
     if(!result){error_=result;failed_=true;ReleaseStartup();}return result;
 }
 Core::RuntimeResult LevelContentSession::Populate(std::uint32_t slot,GameFramework::PlayLevel level,GameFramework::PlayViewpoint& viewpoint){
-    if(!complete_||failed_)return DocumentError("Startup plan not ready",Core::RuntimeResultCode::InvalidTransition);
-    for(std::uint32_t i=0;i<plans_.size();++i)if(plans_[i]&&slots_[i]==slot){GameFramework::PlayObjectRef selected;const bool camera=!startupReleased_&&world_.viewpoint.present&&world_.viewpoint.slot==slot;auto r=plans_[i]->Populate(level,camera?world_.viewpoint.object:Asset::AssetId{},selected);if(!r)return r;if(camera){if(!selected.IsValid())return DocumentError("Startup viewpoint local UUID missing");viewpoint={selected,world_.viewpoint.verticalFovRadians,world_.viewpoint.nearPlane,world_.viewpoint.farPlane};}return Core::RuntimeResult::Success();}return DocumentError("Unknown prepared slot");
+    GameFramework::StartupViewSelection selection;auto r=PopulateWithViewSelection(slot,level,selection);if(r)viewpoint=selection.viewpoint;return r;
 }
+Core::RuntimeResult LevelContentSession::PopulateWithViewSelection(std::uint32_t slot,GameFramework::PlayLevel level,GameFramework::StartupViewSelection& selection){
+    if(!complete_||failed_)return DocumentError("Startup plan not ready",Core::RuntimeResultCode::InvalidTransition);
+    for(std::uint32_t i=0;i<plans_.size();++i)if(plans_[i]&&slots_[i]==slot){GameFramework::PlayObjectRef selected;const bool camera=!startupReleased_&&world_.viewpoint.present&&world_.viewpoint.slot==slot;auto r=plans_[i]->Populate(level,camera?world_.viewpoint.object:Asset::AssetId{},selected);if(!r)return r;if(camera){if(!selected.IsValid())return DocumentError("Startup viewpoint local UUID missing");selection.viewpoint={selected,world_.viewpoint.verticalFovRadians,world_.viewpoint.nearPlane,world_.viewpoint.farPlane};const auto key=rootKind_==EngineRuntime::ContentRootKind::LevelDocument?plans_[i]->Document().viewpoint.component:std::string_view{};if(!key.empty()&&!GameFramework::ComponentKey::TryCopy(key,selection.component))return DocumentError("Startup component key");selection.kind=key.empty()?GameFramework::StartupViewKind::LegacyOwner:GameFramework::StartupViewKind::ComponentKey;}return Core::RuntimeResult::Success();}return DocumentError("Unknown prepared slot");
+}
+Core::RuntimeResult LevelContentSession::ComposeObject(GameFramework::PlayLevel level,GameFramework::PlayObjectRef owner,GameFramework::ComponentBuilder& builder){for(auto& plan:plans_)if(plan){auto r=plan->ComposeObject(level,owner,builder);if(!r)return r;}return Core::RuntimeResult::Success();}
+Core::RuntimeResult LevelContentSession::CompositionRequirements(std::uint32_t slot,GameFramework::CompositionRequirements& out)const{for(unsigned i=0;i<4;++i)if(plans_[i]&&slots_[i]==slot){out=plans_[i]->Requirements();return Core::RuntimeResult::Success();}return DocumentError("Prepared composition missing",Core::RuntimeResultCode::NotFound);}
 namespace {
 bool SameAttempt(EngineRuntime::ContentOperationId a,EngineRuntime::ContentOperationId b){return a.domain==b.domain&&a.world==b.world&&a.attempt==b.attempt&&a.slot==b.slot&&a.generation==b.generation;}
 }
@@ -99,7 +104,7 @@ EngineRuntime::GameCleanupResult LevelContentSession::ReleaseLevel(EngineRuntime
     }return {};
 }
 Core::RuntimeResult LevelContentSession::PopulationRequirements(std::uint32_t slot,std::uint32_t& count,std::size_t& bytes)const{
-    for(unsigned i=0;i<4;++i)if(plans_[i]&&slots_[i]==slot){std::size_t required=0;auto r=plans_[i]->ValidateAdmission(limits_,required);if(!r)return r;count=plans_[i]->ObjectCount();bytes=required;return r;}
+    for(unsigned i=0;i<4;++i)if(plans_[i]&&slots_[i]==slot){auto r=plans_[i]->Requirements();count=r.owners;bytes=r.ownerBytes;return Core::RuntimeResult::Success();}
     return DocumentError("Prepared population missing",Core::RuntimeResultCode::NotFound);
 }
 }

@@ -25,7 +25,7 @@ JET_TEST("Level v2 accepts bounded opening references while v1 rejects extension
     LevelDocument output;
     for(auto initial:{WireArray({}),WireArray({a}),WireArray({a,b}),WireArray({a,b,c})}){auto bytes=EmptyLevel(2,initial);WorldValue value;JET_CHECK(DecodeWorldValue({bytes.data(),bytes.size()},value));JET_CHECK(DecodeLevelDocument(value,output));}
     output.name[0]='Z';
-    for(auto bytes:{EmptyLevel(1),EmptyLevel(3),EmptyLevel(2,WireArray({a,a})),EmptyLevel(2,WireArray({a,b,c,a})),EmptyLevel(2,WireArray({WireInt(1)}))}){WorldValue value;JET_CHECK(DecodeWorldValue({bytes.data(),bytes.size()},value));JET_CHECK(!DecodeLevelDocument(value,output));JET_CHECK(output.name[0]=='Z');}
+    for(auto bytes:{EmptyLevel(1),EmptyLevel(4),EmptyLevel(2,WireArray({a,a})),EmptyLevel(2,WireArray({a,b,c,a})),EmptyLevel(2,WireArray({WireInt(1)}))}){WorldValue value;JET_CHECK(DecodeWorldValue({bytes.data(),bytes.size()},value));JET_CHECK(!DecodeLevelDocument(value,output));JET_CHECK(output.name[0]=='Z');}
 }
 JET_TEST("Cooked Level v2 DEPS is the exact typed union while opening references never cover codec dependencies") {
     const char* text="79c77b44-ef79-4b40-a42a-5c1d29b90001";Asset::AssetId child;JET_CHECK(CanonicalId(text,child));Asset::ContentKey key;key.bytes[0]=4;

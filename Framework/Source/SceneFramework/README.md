@@ -48,7 +48,7 @@ governs the schema and deferred transaction. Existing eager compositions,
 ClassInfo/ObjectId/EntityId, technical JETCOOK1 bytes and Forge containment remain
 compatible. The host parser stays outside this Runtime module.
 
-## Accepted Level-v3 target (implementation pending)
+## Level-v3 decoding and composition (T070-T079)
 
 [ADR-0027](../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 places explicit component codecs, Level-v3 semantic validation and prepared
@@ -62,4 +62,11 @@ V3 keeps JETCOOK2/DVAL/DEPS and the semantic-qualified key recipe, with a defaul
 compatible Host composition/view-selection bridge. V1/v2/eager and old owner/lens
 selection retain their meanings; Asset gets no component semantics. See
 [Level management](../../../Docs/Architecture/Contracts/level-management.md).
-Codecs/schema-3 support and acceptance evidence remain unimplemented.
+Core v3 decoding/composition and built-in codecs are implemented. Runtime and source
+registrations remain separate. The Host copies project component descriptors, pure
+preflight checks spatial parents and declared camera types before constructors, and
+composition admits source order then binds forward parents before owner OnCompose.
+Each codec result must identify exactly one fresh matching owner/key/ClassInfo
+admission. Loaded preload retains charged plans without creating gameplay objects.
+Explicit authoring/migration, project checker extensions and full acceptance remain
+T080 onward; see the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).

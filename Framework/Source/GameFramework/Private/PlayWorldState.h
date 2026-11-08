@@ -95,6 +95,7 @@ public:
     void SnapshotScene(ComponentRecord&)noexcept;
     PlayRequestResult RemoveComponent(const AccessKey&,PlayObjectRef,PlayComponentRef,ComponentRemovalPolicy);
     Core::RuntimeResult Compose(Record&);
+    PlayComponentCreateResult ConstructComponent(ComponentBuilder&,PlayObjectRef,const ObjectRuntime::ClassInfo&,const ComponentSpawnDesc&,PlayComponentCreateResult(*)(ComponentBuilder&,const ComponentSpawnDesc&,const void*),const void*);
     void RememberComponent(PlayComponentRef,ComponentFailureStage,const Core::RuntimeResult&);
     Core::RuntimeResult ComponentDiagnostic(PlayObjectRef,PlayComponentRef,ComponentDiagnosticStatus&)const;
     Core::RuntimeResult InitialPlacement(PlayObjectRef,PlayComponentRef,const ScenePlacementDesc&);
