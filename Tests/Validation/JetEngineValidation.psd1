@@ -7,6 +7,8 @@
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        @{Id='ComponentCooker';Script='Tests/Integration/component-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
+        @{Id='ComponentCookerAndroid';Script='Tests/Integration/component-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android');RequiresHostTools=$true}
         @{Id='LevelMigration';Script='Tests/Integration/level-migration.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{Id='LevelCentricProductionFixtures';Script='Tests/Integration/level-centric-production-fixtures.ps1';Arguments=@()}
         @{Id='LevelCentricCooker';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}

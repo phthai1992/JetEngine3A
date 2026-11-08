@@ -1,6 +1,6 @@
 # Level authoring and migration
 
-Scope: host-only source workflows. Owner: project/Framework tools. Reviewed: 2026-11-07.
+Scope: host-only source workflows. Owner: project/Framework tools. Reviewed: 2026-11-08.
 Authority: [ADR-0026](../Architecture/Decisions/0026-level-centric-management.md).
 
 Author `.jetlevel` TOML 1.0 plus sibling `.meta` with stable AssetId. Schema 1 keeps
@@ -53,3 +53,27 @@ is per-file; interrupted writes require explicit mutually exclusive `--resume` o
 conflicts. Refuse overlap, existing destinations, stale receipts, ambiguous viewpoints
 and partial-success claims. Never delete source Worlds or silently undo committed
 journals. Both project checkers/host tests are in the shared build catalog.
+
+## Explicit component schema and in-place upgrade
+
+[ADR-0027](../Architecture/Decisions/0027-extensible-playobject-components.md) adds
+Level semantic schema 3. Use `--schema 3` with `new-level` or `create-starter`;
+omitting the flag retains schema 2. V3 declares keyed components and selects a
+camera by owner UUID/component key. Declare every component asset explicitly in
+Level.dependencies. See the [complete syntax](../../specs/014-playobject-components/contracts/level-format.md).
+
+For a v1/v2 Level, use `migrate-level --project-root <root> --source <relative.jetlevel>
+--schema 3 --dry-run --out <ignored-plan.json>`. Review the exact before/after bytes,
+then run [PrepareComponentMigration](../../Scripts/Build/PrepareComponentMigration.ps1)
+with `-Project`, `-ProjectRoot`, `-Plan` and a fresh ignored `-OutputDirectory`.
+The helper certifies an isolated candidate using the real selected codecs. Apply
+with the same source/schema plus `--apply --plan <plan> --validation <receipt>
+--journal <ignored-journal.json>`. For an interrupted transaction, pass only
+`--project-root` and `--resume <journal>` or `--rollback <journal>` to migrate-level.
+
+LevelUpgradeV3 schema-2 records cannot replay schema-1 World migrations. The Level
+AssetId/sidecar, owner UUIDs/data and opening references stay stable. Old visuals
+become legacy_visual with inferred assets materialized as explicit dependencies;
+the old viewpoint becomes legacy_camera with identity local placement. Conflicting
+keys or changed preimages/checker/codec artifacts reject. Apply never starts from
+load/cook, and this implementation's fixtures migrate only isolated source copies.

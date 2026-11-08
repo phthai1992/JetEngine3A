@@ -1,6 +1,6 @@
 # Module map
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-08.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -43,7 +43,8 @@ Renderer receives no component graph. These are accepted targets pending Feature
 now implements component dispatch/diagnostics, runtime mutation and lifecycle
 failure/certified close, checked scene placement/queued attachment and mesh/camera
 adapters. SceneFramework/WorldLevelTool now implement Level-v3 decoding,
-composition and cooking (T070-T079); authoring/migration and delivery remain later work.
+composition and cooking (T070-T079), followed by explicit v3 authoring/migration
+and pure real-project codec checkers (T080-T085). Production/device delivery remains later work.
 
 ## Exact foundation surface
 

@@ -56,8 +56,9 @@ content/types outside Renderer, backend and generic Launcher implementation. Aut
 assigns ValidationLifetimeComponent reused by ValidationMarker/ValidationProbe to
 this independent project. Explicit registration/codecs, callback-safe expiry/removal
 and opt-in production probes use generic public contracts. No engine type switch
-or copied dispatcher. Consumers/v3 fixtures/native/visual/resource observations
-remain later work beyond the initial sample below; existing content and
+or copied dispatcher. Runtime mutation/lifecycle and v3 codec/host fixtures are implemented; production
+visual/resource/device acceptance remains later work. The initial sample below
+records its earlier T024 scope; existing content and
 Windows/MuMu evidence keep their scope.
 
 ## Initial component sample (T024)
@@ -69,4 +70,16 @@ compositions explicitly enable component updates independently of owner flags.
 Elapsed time saturates at duration; expiry requests RequestRemove. That seat
 explicitly returns Unsupported until US2, so this checkpoint tests reuse and
 progress before expiry and does not claim working timed removal. Existing
-production scenes are unchanged; codecs and opt-in probes remain later work.
+production scenes were unchanged at T024; T083-T085 add the codec below, while
+opt-in production probes remain later work.
+
+## Authored component codec (T083-T085)
+
+The LevelStreaming application and host checker share the real `validation.lifetime`
+component codec, dataVersion 1, with exactly one `seconds` field (finite number in (0,60]).
+Pure decode reserves settings in PlanDecodeContext and declares no assets;
+construct copies the checked value into the project-owned component. Saved
+updateEnabled remains explicit. Checkers validate component/graph/camera and native
+admission through production preflight with gameplayConstructors=0.
+See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
+production component probes and their platform acceptance remain later tasks.

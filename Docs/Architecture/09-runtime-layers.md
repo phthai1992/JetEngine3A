@@ -1,6 +1,6 @@
 # Runtime layers
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-08.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -76,8 +76,8 @@ runtime removal/reaping and deferred update traversal are implemented by T032–
 component lifecycle failure containment and certified close are implemented by
 T038–T047; checked scene placement/queued attachment are implemented by T051–T058;
 mesh/camera adapters are implemented by T059-T069; Level-v3 decoding/composition
-and host cooking are implemented by T070-T079. Explicit migration, project codec
-checker integration and delivery remain later tasks. The general two-implemented-consumer gate for other
+and host cooking are implemented by T070-T079. T080-T085 add explicit v3 authoring/migration and project codec checker integration.
+Production/device delivery remains later work. The general two-implemented-consumer gate for other
 shared extraction remains binding.
 
 ## Accepted component target (ADR-0027; implementation pending)

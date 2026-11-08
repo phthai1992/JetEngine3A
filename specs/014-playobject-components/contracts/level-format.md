@@ -81,8 +81,8 @@ nearPlane = 0.1
 farPlane = 1000.0
 ~~~
 
-T070-T079 implement this v3 parse/cook/runtime syntax. Explicit starter generation
-and migration remain later tasks. Host normalization
+T070-T085 implement v3 parse/cook/runtime syntax, explicit starter generation,
+guarded migration and real project checker integration. Host normalization
 turns built-in binary32 fields into exact canonical values; source 0.1 is valid.
 Viewpoint remains main-only and local to this Level's owner graph. Initial
 streaming declarations retain v2 rules and also work in v3; no recursive/nested

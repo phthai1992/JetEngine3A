@@ -1,3 +1,5 @@
+#include "ContentValidationComponents.h"
+#include <cmath>
 #include "ContentValidationLevelStreamingApplication.h"
 #include "Host/LevelStreamingApplication.h"
 namespace JetEngine::ContentValidation {
@@ -18,16 +20,21 @@ Core::RuntimeResult DecodeMarker(SceneFramework::WorldValue data,SceneFramework:
 Core::RuntimeResult Dependencies(SceneFramework::WorldValue,const void*,SceneFramework::CodecDependencies& out){out={};return Core::RuntimeResult::Success();}
 GameFramework::PlayCreateResult Construct(GameFramework::PlayLevel level,const GameFramework::PlaySpawnDesc& spawn,const void* config){return level.Create<SavedMarker>(spawn,*static_cast<const MarkerConfig*>(config));}
 
+Core::RuntimeResult DecodeComponent(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){double value=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("seconds").Number(value)||!std::isfinite(value)||value<=0||value>60||static_cast<float>(value)<=0)return SceneFramework::DocumentError("validation.lifetime seconds");float* settings=nullptr;auto r=context.Create(settings,static_cast<float>(value));if(r)out=settings;return r;}
+GameFramework::PlayComponentCreateResult ConstructComponent(GameFramework::ComponentBuilder& builder,const GameFramework::ComponentSpawnDesc& spawn,const void* config){return builder.AddComponent<ValidationLifetimeComponent>(spawn,*static_cast<const float*>(config));}
+SceneFramework::ComponentTypeCodec ComponentCodec(){return {"validation.lifetime",1,&ValidationLifetimeComponent::StaticClass(),DecodeComponent,Dependencies,ConstructComponent};}
+
 }
 Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldTypeRegistry& registry){
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
-    auto r=registry.RegisterSceneObject();return r?registry.Register(codec):r;
+    auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
-    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame,{},*boot.catalog,boot,&codec,1,out);
+    auto component=ComponentCodec();
+    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame,{},*boot.catalog,boot,&codec,1,&component,1,out);
 }
 }

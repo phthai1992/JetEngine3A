@@ -1,3 +1,4 @@
+#include "Host/ContentCheck.h"
 #include "PreparedLevel.h"
 #include "SceneComponent.h"
 #include "CameraComponent.h"
@@ -70,5 +71,11 @@ Core::RuntimeResult PreparedLevel::ValidateAdmission(const GameFramework::PlayLi
 }
 Core::RuntimeResult PreparedLevel::ValidateViewpoint(Asset::AssetId id)const{
     for(unsigned i=0;i<level_.objects.Size();++i)if(objects_[i].source.localId==id){auto inverse=Math::Mat4::identity();return RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(objects_[i].source.spawn.transform),inverse);}return DocumentError("Viewpoint local UUID missing from required Level");
+}
+}
+
+namespace JetEngine::SceneFramework::Host {
+Core::RuntimeResult PreflightCookedLevel(const Asset::CookedPayloadView& view,const Asset::ProjectContentDesc& catalog,const WorldTypeRegistry& registry,PlanPool& pool,const GameFramework::PlayLimits& limits,GameFramework::CompositionRequirements& out){
+    Detail::PreparedLevel plan(pool);auto r=plan.Decode(view,catalog,registry);if(!r)return r;std::size_t aggregate=0;r=plan.ValidateAdmission(limits,aggregate);if(r)out=plan.Requirements();return r;
 }
 }

@@ -29,8 +29,10 @@ and explicit view selection; see [mesh/camera evidence](evidence/mesh-camera.md)
 T070-T079 add v3 codecs, pure charged preparation, Host composition/view selection,
 nested source normalization and wire controls; see
 [authored component foundation](evidence/authored-components-foundation.md).
-Explicit authoring/migration and production/device acceptance remain later work;
-no complete component runtime or feature closure is claimed.
+T080-T085 add explicit v3 authoring, operation-isolated in-place migration,
+real project component checkers and Windows/Android cooked fixtures; see
+[authored component evidence](evidence/authored-components.md). Production/device
+acceptance remains later work; no complete feature closure is claimed.
 
 ## Summary
 

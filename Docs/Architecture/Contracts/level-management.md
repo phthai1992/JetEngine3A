@@ -1,7 +1,7 @@
 # Level management
 
 Scope: direct main roots and bounded additive populations. Owner: GameFramework/SceneFramework/EngineRuntime/World.
-Reviewed: 2026-11-07. Authority: [ADR-0026](../Decisions/0026-level-centric-management.md)
+Reviewed: 2026-11-08. Authority: [ADR-0026](../Decisions/0026-level-centric-management.md)
 and retained lifecycle/resource clauses of ADR-0025, extended by
 [ADR-0027](../Decisions/0027-extensible-playobject-components.md) for the accepted
 component/Level-v3 target in the final section. Existing behavior below remains implemented.
@@ -93,9 +93,10 @@ terminal result per scene member, never extra Level history or Asset scopes.
 The 16-population/64-history and all aggregate budgets remain shared.
 
 T070-T079 implement the decoding/composition/cooking foundation above, including
-the default-compatible Host bridge and checked codec admission. Project-linked
-checker extensions, explicit authoring/migration and full evidence remain later
-tasks; see [checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
+the default-compatible Host bridge and checked codec admission. T080-T085 add project-linked
+pure component checkers and explicit authoring/in-place migration, with isolated
+cooker/wire/codec evidence. Full delivery remains later work; see
+[authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md).
 
 Level-v1/v2 and eager/Legacy profiles keep their bytes, identities and behavior.
 V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/manifest

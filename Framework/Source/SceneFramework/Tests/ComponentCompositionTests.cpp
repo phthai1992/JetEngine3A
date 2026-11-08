@@ -162,3 +162,13 @@ JET_TEST("V3 aggregate owner and component custom data cannot exceed the shared 
  auto data=T({{"a",S(std::string(4096,'x'))},{"b",S(std::string(4096,'x'))},{"c",S(std::string(4096,'x'))}});Bytes members{5};U32(members,43);for(unsigned i=0;i<43;++i){auto member=Member("part_"+std::to_string(i),"test.behavior",data);members.insert(members.end(),member.begin(),member.end());}
  auto bytes=Level(members);WorldValue value;LevelDocument d;JET_CHECK(bytes.size()<1024*1024&&DecodeWorldValue({bytes.data(),bytes.size()},value));JET_CHECK(!DecodeLevelDocument(value,d));
 }
+
+JET_TEST("Component preload cancellation releases validated plans without constructing gameplay"){
+ mode=0;codeComposition=false;Fixture main(T({{"format",S("jetlevel")},{"version",I(3)},{"name",S("Empty")},{"dependencies",A({})},{"objects",A({})}}));Fixture target(Level(A({Member("child","test.behavior")})));target.desc.id.bytes[0]=11;target.bytes[16]=11;target.desc.digest=Asset::ComputeSha256({target.bytes.data(),target.bytes.size()});
+ std::array<Asset::CookedFileDesc,2> files{{{"Cooked/main.jec",main.desc},{"Cooked/target.jec",target.desc}}};Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(files.data(),2,nullptr,0,catalog));MemoryBytes io;io.files[files[0].path]=&main.bytes;io.files[files[1].path]=&target.bytes;Tests::NullGraphicsDevice graphics;auto source=Source(catalog,main.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25401,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);
+ ownerConstructors=componentConstructors=0;EngineRuntime::LevelRequestReceipt loaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Loaded,loaded));EngineRuntime::LevelOperationStatus status;
+ for(unsigned i=0;i<32;++i){JET_CHECK(runtime.Tick(0,{})&&runtime.LevelStatus(loaded.operation,status));if(status.actual==EngineRuntime::LevelActualState::Loaded)break;}
+ JET_CHECK(status.actual==EngineRuntime::LevelActualState::Loaded&&runtime.ContentResources().memory.planCurrent>0);EngineRuntime::LevelRequestReceipt unloaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Unloaded,unloaded));
+ for(unsigned i=0;i<32;++i){JET_CHECK(runtime.Tick(0,{})&&runtime.LevelStatus(unloaded.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;}
+ JET_CHECK(status.state==EngineRuntime::ContentOperationState::Succeeded&&runtime.ContentResources().memory.planCurrent==0&&runtime.Objects().AliveCount()==0&&ownerConstructors==0&&componentConstructors==0);JET_CHECK(runtime.FinalizeShutdown());
+}

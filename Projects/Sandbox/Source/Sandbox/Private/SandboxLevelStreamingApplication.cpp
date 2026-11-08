@@ -1,6 +1,7 @@
+#include "SandboxComponents.h"
+#include <cmath>
 #include "SandboxLevelStreamingApplication.h"
 #include "Host/LevelStreamingApplication.h"
-#include <cmath>
 namespace JetEngine::Sandbox {
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingGame();
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingProbeGame();
@@ -20,16 +21,21 @@ Core::RuntimeResult DecodeMover(SceneFramework::WorldValue data,SceneFramework::
 Core::RuntimeResult Dependencies(SceneFramework::WorldValue,const void*,SceneFramework::CodecDependencies& out){out={};return Core::RuntimeResult::Success();}
 GameFramework::PlayCreateResult ConstructMover(GameFramework::PlayLevel level,const GameFramework::PlaySpawnDesc& spawn,const void* config){return level.Create<SavedMover>(spawn,*static_cast<const MoverConfig*>(config));}
 
+Core::RuntimeResult DecodeComponent(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){std::int64_t value=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("maximum").Integer(value)||value<1||value>10000)return SceneFramework::DocumentError("sandbox.health maximum");int* settings=nullptr;auto r=context.Create(settings,static_cast<int>(value));if(r)out=settings;return r;}
+GameFramework::PlayComponentCreateResult ConstructComponent(GameFramework::ComponentBuilder& builder,const GameFramework::ComponentSpawnDesc& spawn,const void* config){return builder.AddComponent<SandboxHealthComponent>(spawn,*static_cast<const int*>(config));}
+SceneFramework::ComponentTypeCodec ComponentCodec(){return {"sandbox.health",1,&SandboxHealthComponent::StaticClass(),DecodeComponent,Dependencies,ConstructComponent};}
+
 }
 Core::RuntimeResult RegisterSandboxContentTypes(SceneFramework::WorldTypeRegistry& registry){
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
-    auto r=registry.RegisterSceneObject();return r?registry.Register(codec):r;
+    auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateSandboxLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("Sandbox immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
-    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:CreateSandboxLevelStreamingGame,{},*boot.catalog,boot,&codec,1,out);
+    auto component=ComponentCodec();
+    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:CreateSandboxLevelStreamingGame,{},*boot.catalog,boot,&codec,1,&component,1,out);
 }
 }

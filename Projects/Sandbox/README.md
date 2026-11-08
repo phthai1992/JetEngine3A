@@ -48,3 +48,14 @@ Failed content/session startup propagates failure. Loading resources are not rep
 
 The project consumes the same engine as ContentValidation, selects assets by authored
 IDs and adds no project literals to generic Renderer/Launcher code. Authority: [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+
+## Authored component codec (T083-T085)
+
+The LevelStreaming application and host checker share the real `sandbox.health`
+component codec, dataVersion 1, with exactly one `maximum` field (integer 1..10000).
+Pure decode reserves settings in PlanDecodeContext and declares no assets;
+construct copies the checked value into the project-owned component. Saved
+updateEnabled remains explicit. Checkers validate component/graph/camera and native
+admission through production preflight with gameplayConstructors=0.
+See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
+production component probes and their platform acceptance remain later tasks.

@@ -32,8 +32,11 @@ outcomes and close cancellation, and execute those oracles in the ordinary suite
 see [scene attachment evidence](evidence/scene-attachment.md).
 T059–T069 implement mesh/camera adapters, shared tuples, visibility restoration
 and explicit camera selection; see [mesh/camera evidence](evidence/mesh-camera.md).
-Level-v3 and production/device acceptance remain later story work;
-no full feature closure is claimed.
+T070?T079 add the [v3 codec/composition foundation](evidence/authored-components-foundation.md).
+T080?T085 complete explicit v3 authoring, operation-isolated LevelUpgradeV3
+migration, both real project codecs/checkers and isolated Windows/Android cooked
+fixtures; see [authored component evidence](evidence/authored-components.md).
+Production/device acceptance remains later story work; no full feature closure is claimed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
@@ -190,12 +193,12 @@ limited to the completed tasks and their scoped evidence.
 - [X] T077 [US6] Register jet.scene/jet.mesh/jet.camera codecs and copied component descriptors in Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp, LevelStreamingApplication.cpp and Public/Host/LevelStreamingApplication.h; explicit Level.dependencies covers all new component assets. Depends on T076.
 - [X] T078 [US6] Update Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp and WorldLevelCooker.cpp for version dispatch, nested TRS/camera float normalization, v2/v3 initial streams and semanticVersion=3 hashing; preserve JETCOOK2/JETCOOK1 envelopes and old vectors. Depends on T077.
 - [X] T079 [US6] Extend Tests/Integration/WorldLevelWireOracle.py and Engine/Source/Runtime/Asset/Tests/WorldLevelEnvelopeTests.cpp with v3 golden/corrupt nested DVAL cases; keep component semantics out of Asset and retain exact old vectors. Depends on T078.
-- [ ] T080 [US6] Add optional --schema 3 to new-level/create-starter in Framework/Source/Programs/WorldLevelTool/Private/Main.cpp and AuthoringOperations.h and AuthoringOperations.cpp; no-flag output/default behavior stays unchanged. Depends on T079.
-- [ ] T081 [US6] Extend Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp for explicit in-place migrate-level dry-run/preimages/receipt/apply/resume/rollback, stable IDs, materialized visual dependencies, conflicting legacy_visual/legacy_camera keys, v1/v2 cross-operation replay rejection and user edit preservation. Depends on T080.
-- [ ] T082 [US6] Implement migrate-level --source --schema 3 using operation-isolated schema-2 LevelUpgradeV3 plans/receipts/journals in Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.h, AuthoringOperations.cpp and Main.cpp plus Scripts/Build/PrepareComponentMigration.ps1; retain v1 World validators, materialize legacy visual dependencies and never apply to production source automatically. Depends on T081.
-- [ ] T083 [US6] Add real pure health/lifetime component codecs to Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingApplication.cpp and Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingApplication.cpp; extend Host/ContentCheck.h so both project checkers remain gameplayConstructors=0. Depends on T082.
-- [ ] T084 [US6] Create Tests/Integration/component-cooker.ps1 with isolated valid/malformed/cancel/preload/migration cases and bind its Windows/Android fixture entries in Tests/Validation/JetEngineValidation.psd1; register all semantic/host test sources in Scripts/Build/JetEngineModules.psd1. Depends on T083.
-- [ ] T085 [US6] Run SceneFramework/WorldLevelTool/project codec/cooker/wire controls through Tests/Validation/run-validation.ps1 and component-cooker.ps1; record v1/v2/v3 and real-codec provenance in specs/014-playobject-components/evidence/authored-components.md. Depends on T084.
+- [X] T080 [US6] Add optional --schema 3 to new-level/create-starter in Framework/Source/Programs/WorldLevelTool/Private/Main.cpp and AuthoringOperations.h and AuthoringOperations.cpp; no-flag output/default behavior stays unchanged. Depends on T079.
+- [X] T081 [US6] Extend Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp for explicit in-place migrate-level dry-run/preimages/receipt/apply/resume/rollback, stable IDs, materialized visual dependencies, conflicting legacy_visual/legacy_camera keys, v1/v2 cross-operation replay rejection and user edit preservation. Depends on T080.
+- [X] T082 [US6] Implement migrate-level --source --schema 3 using operation-isolated schema-2 LevelUpgradeV3 plans/receipts/journals in Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.h, AuthoringOperations.cpp and Main.cpp plus Scripts/Build/PrepareComponentMigration.ps1; retain v1 World validators, materialize legacy visual dependencies and never apply to production source automatically. Depends on T081.
+- [X] T083 [US6] Add real pure health/lifetime component codecs to Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingApplication.cpp and Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingApplication.cpp; extend Host/ContentCheck.h so both project checkers remain gameplayConstructors=0. Depends on T082.
+- [X] T084 [US6] Create Tests/Integration/component-cooker.ps1 with isolated valid/malformed/cancel/preload/migration cases and bind its Windows/Android fixture entries in Tests/Validation/JetEngineValidation.psd1; register all semantic/host test sources in Scripts/Build/JetEngineModules.psd1. Depends on T083.
+- [X] T085 [US6] Run SceneFramework/WorldLevelTool/project codec/cooker/wire controls through Tests/Validation/run-validation.ps1 and component-cooker.ps1; record v1/v2/v3 and real-codec provenance in specs/014-playobject-components/evidence/authored-components.md. Depends on T084.
 
 ## Phase 9: User Story 7 — Independent consumers and platform delivery (P2)
 

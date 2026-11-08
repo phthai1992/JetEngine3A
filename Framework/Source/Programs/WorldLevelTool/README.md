@@ -57,9 +57,18 @@ binary32 fields without rounding arbitrary custom data. Preserve v1/v2 wire/key
 vectors, technical JETCOOK1 and project/manifest formats. Real project checkers
 still certify codecs/configuration before gameplay construction.
 
-Planned in-place LevelUpgradeV3 uses distinct schema-2 plans/receipts/journals and isolated
-candidates; schema-1 World migration guards keep their meaning. No implicit source
-migration or runtime parser is added. [V3 source syntax](../../../../specs/014-playobject-components/contracts/level-format.md)
-is accepted by source parse/cook. Optional --schema 3 starter generation and
-LevelUpgradeV3 migration remain T080-T082; existing default authoring output and
-schema-1 migration behavior are unchanged.
+Explicit `new-level` and `create-starter --schema 3` generate component source;
+no-flag output remains schema 2. `migrate-level --source <relative.jetlevel>
+--schema 3 --dry-run --out <ignored-plan.json>` plans an in-place upgrade.
+[PrepareComponentMigration](../../../../Scripts/Build/PrepareComponentMigration.ps1)
+cooks an isolated candidate and checks it with the selected project's real codecs.
+Apply requires matching `--apply --plan --validation --journal` and the same source/schema;
+recovery takes `--project-root` and either `--resume <journal>` or `--rollback <journal>`.
+
+LevelUpgradeV3 plans/receipts/journals use operation-isolated schema 2. They preserve
+Level AssetId/sidecar, owner UUIDs/data and opening references, convert old visual/viewpoint
+records to legacy_visual/legacy_camera and materialize missing visual dependencies in
+appearance order. Full preimages, checked artifact/codec hashes, guarded publication and
+explicit recovery preserve user edits. Schema-1 World migration keeps its original guards.
+Loading/cooking never migrates source. See the [source contract](../../../../specs/014-playobject-components/contracts/level-format.md)
+and [scoped evidence](../../../../specs/014-playobject-components/evidence/authored-components.md).

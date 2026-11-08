@@ -68,5 +68,10 @@ preflight checks spatial parents and declared camera types before constructors, 
 composition admits source order then binds forward parents before owner OnCompose.
 Each codec result must identify exactly one fresh matching owner/key/ClassInfo
 admission. Loaded preload retains charged plans without creating gameplay objects.
-Explicit authoring/migration, project checker extensions and full acceptance remain
-T080 onward; see the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
+Host content checkers now share production PreparedLevel preflight, including
+component codecs, graph/camera validation and owner/root/component admission.
+Sandbox health and ContentValidation lifetime descriptors are registered by both
+real applications and pure checkers. Explicit v3 authoring/migration is implemented;
+full production/platform acceptance remains later work. See
+[authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md)
+and the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).

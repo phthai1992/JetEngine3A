@@ -516,12 +516,12 @@
         }
         @{
             Name='SandboxLevelEntryTests';Owner='Sandbox';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp')}
+            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='SandboxLevelEntryTests';StableOutputKey='SandboxLevelEntryTests';AllowedReferences=@('Sandbox','SceneFramework','JetEngineRuntime')}}
         }
         @{
             Name='ContentValidationLevelEntryTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp')}
+            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelEntryTests';StableOutputKey='ContentValidationLevelEntryTests';AllowedReferences=@('ContentValidation','SceneFramework','JetEngineRuntime')}}
         }
         @{
