@@ -358,6 +358,7 @@ Core::RuntimeResult PlaySessionAdapter::ContentStatistics(PlayContentStatistics&
     value.nativeRequested=native.memory.nativeRequested;
     value.nativeReserved=native.memory.nativeReserved;
     value.frameworkMetadata=native.memory.frameworkMetadata;
+    world_.ComponentStatistics(value);
     out=value;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlaySessionAdapter::TrimContentCache(){auto key=world_.native_?world_.key_:sessionKey_;auto code=arena_.CheckCode(key,Operation::RequestLevel);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);auto* slot=arena_.OwnedSlot(key);if(!slot||!slot->active||slot->baseStage!=Stage::GameFrame||slot->ceilingSlot!=UINT32_MAX)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);return world_.engine_->TrimContentCache();}
@@ -373,11 +374,11 @@ Core::RuntimeResult PlaySessionAdapter::FlushLevel(){
     World::WorldDesc desc;desc.name=std::move(pendingLevel_->name);
     auto result=world_.engine_->RequestOpenWorld(std::move(desc));DiscardLevel();return result;
 }
-Core::RuntimeResult PlaySessionAdapter::Diagnostic(const char* stage,const char* message){
+Core::RuntimeResult PlaySessionAdapter::Diagnostic(const char* stage,const char* message,bool critical){
     if(!arena_.OnOwnerThread())return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation,"Play.Diagnostic");
     if(!stage||!message)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
     auto key=world_.native_?world_.key_:sessionKey_;auto code=arena_.CheckCode(key,Operation::Diagnostic);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
     std::array<char,49> label{};std::array<char,193> text{};std::strncpy(label.data(),stage,label.size()-1);std::strncpy(text.data(),message,text.size()-1);
-    if(world_.diagnostics_)world_.diagnostics_->Record(label.data(),text.data());return Core::RuntimeResult::Success();
+    if(world_.diagnostics_){if(critical)world_.diagnostics_->RecordCritical(label.data(),text.data());else world_.diagnostics_->Record(label.data(),text.data());}return Core::RuntimeResult::Success();
 }
 }

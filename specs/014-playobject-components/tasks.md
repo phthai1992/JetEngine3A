@@ -38,6 +38,11 @@ migration, both real project codecs/checkers and isolated Windows/Android cooked
 fixtures; see [authored component evidence](evidence/authored-components.md).
 Production/device acceptance remains later story work; no full feature closure is claimed.
 
+T086–T092 add independent consumer behavior controls, actual component census,
+default-false probe boot selection, two public-API scenarios and separately
+cataloged v3 Levels. See [consumer/probe evidence](evidence/consumer-probes.md).
+The remaining US7 production assessors/runners and matrix gates stay unchecked.
+
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
 behavior; preserve expected failures until the implementation makes them pass.
@@ -206,13 +211,13 @@ limited to the completed tasks and their scoped evidence.
 
 **Independent test / checkpoint**: Two independent custom types on two owner classes each, real 100-cycle/four-mesh/camera runs, exact census/capacity and selected Windows/Android observations.
 
-- [ ] T086 [P] [US7] Write reuse/default-composition/events/removal/limit tests in Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp using the project-owned health type and both owner classes. Depends on T085.
-- [ ] T087 [P] [US7] Write duration/self-removal/reuse/zero-delta/surface and owner-close tests in Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp using lifetime type and both owners. Depends on T085.
-- [ ] T088 [US7] Extend copied PlayContentStatistics and actual store census in Framework/Source/GameFramework/Public/PlayTypes.h, Private/PlayLevelManager.cpp and PlayComponentState.cpp; total includes roots/retiring, pending includes Prepared, old resource fields retain meaning. Depends on T086, T087.
-- [ ] T089 [US7] Append default-false componentProbe to Engine/Source/Runtime/EngineRuntime/Public/LevelTransitionTypes.h and propagate through Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.h and LauncherProjectBootstrap.cpp plus FoundationHost/JetEngineApp.cpp; use JETENGINE_COMPONENT_PROBE/debug.jetengine.component_probe, reject simultaneous legacy resource probe. Depends on T088.
-- [ ] T090 [P] [US7] Add opt-in Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp and select it in SandboxLevelStreamingApplication.cpp; implement public-API-only 100-cycle/four-parts/camera/Level/surface scenario and bounded actual census witnesses. Depends on T089.
-- [ ] T091 [P] [US7] Add opt-in Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp and select it in ContentValidationLevelStreamingApplication.cpp; use its different custom capability through the same public path, never copy dispatcher internals. Depends on T089.
-- [ ] T092 [US7] Add Projects/Sandbox/Content/Levels/ComponentsEntry.jetlevel and its .meta plus Projects/ContentValidation/Content/Levels/ComponentsEntry.jetlevel and its .meta; include them in each Project.psd1 AdditionalLevelRoots/catalogs while retaining original defaults and World migration inputs. Depends on T090, T091.
+- [X] T086 [P] [US7] Write reuse/default-composition/events/removal/limit tests in Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp using the project-owned health type and both owner classes. Depends on T085.
+- [X] T087 [P] [US7] Write duration/self-removal/reuse/zero-delta/surface and owner-close tests in Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp using lifetime type and both owners. Depends on T085.
+- [X] T088 [US7] Extend copied PlayContentStatistics and actual store census in Framework/Source/GameFramework/Public/PlayTypes.h, Private/PlayLevelManager.cpp and PlayComponentState.cpp; total includes roots/retiring, pending includes Prepared, old resource fields retain meaning. Depends on T086, T087.
+- [X] T089 [US7] Append default-false componentProbe to Engine/Source/Runtime/EngineRuntime/Public/LevelTransitionTypes.h and propagate through Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.h and LauncherProjectBootstrap.cpp plus FoundationHost/JetEngineApp.cpp; use JETENGINE_COMPONENT_PROBE/debug.jetengine.component_probe, reject simultaneous legacy resource probe. Depends on T088.
+- [X] T090 [P] [US7] Add opt-in Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp and select it in SandboxLevelStreamingApplication.cpp; implement public-API-only 100-cycle/four-parts/camera/Level/surface scenario and bounded actual census witnesses. Depends on T089.
+- [X] T091 [P] [US7] Add opt-in Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp and select it in ContentValidationLevelStreamingApplication.cpp; use its different custom capability through the same public path, never copy dispatcher internals. Depends on T089.
+- [X] T092 [US7] Add Projects/Sandbox/Content/Levels/ComponentsEntry.jetlevel and its .meta plus Projects/ContentValidation/Content/Levels/ComponentsEntry.jetlevel and its .meta; include them in each Project.psd1 AdditionalLevelRoots/catalogs while retaining original defaults and World migration inputs. Depends on T090, T091.
 - [ ] T093 [US7] Create Tests/Integration/ComponentEvidence.ps1 with positive/negative controls for duplicate hooks, incomplete cycles, identity rebinding, bogus final census, hash/profile drift, conflicting duplicate/cross-domain diagnostic parts, failure serial reuse and diagnostic loss; preserve existing PlayObjectEvidence/LevelStreamingEvidence behavior. Depends on T092.
 - [ ] T094 [US7] Create Tests/Integration/component-production-windows.ps1 with Debug default, fresh immutable output, selected artifact/profile binding, actual process/surface actions and property/env restore; synthetic controls and real run outcomes remain separate. Depends on T093.
 - [ ] T095 [US7] Create Tests/Integration/component-production-android.ps1 with explicit DeviceSerial/DeviceKind/AdbServerPort, package/ABI/bridge binding and property restore; never auto-select a device or infer physical hardware. Depends on T093.

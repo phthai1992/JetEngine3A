@@ -5,6 +5,7 @@
 namespace JetEngine::Sandbox {
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingGame();
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateSandboxComponentProbeGame();
 namespace {
 struct MoverConfig {float speed=0;};
 class SavedMover final:public GameFramework::PlayObject {
@@ -31,11 +32,18 @@ Core::RuntimeResult RegisterSandboxContentTypes(SceneFramework::WorldTypeRegistr
     auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateSandboxLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    if(boot.resourceProbe&&boot.componentProbe)return SceneFramework::DocumentError("Resource and component probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("Sandbox immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
     auto component=ComponentCodec();
-    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:CreateSandboxLevelStreamingGame,{},*boot.catalog,boot,&codec,1,&component,1,out);
+    auto selected=boot;
+    if(boot.componentProbe){
+        if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("Component probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
+        (void)Asset::TryParseAssetId("52e884c6-8a87-4284-975e-d1cf8031f086",selected.level);
+    }
+    auto game=boot.componentProbe?CreateSandboxComponentProbeGame:boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:CreateSandboxLevelStreamingGame;
+    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,selected,&codec,1,&component,1,out);
 }
 }

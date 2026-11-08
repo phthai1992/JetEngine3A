@@ -58,4 +58,21 @@ construct copies the checked value into the project-owned component. Saved
 updateEnabled remains explicit. Checkers validate component/graph/camera and native
 admission through production preflight with gameplayConstructors=0.
 See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
-production component probes and their platform acceptance remain later tasks.
+platform acceptance remains later work.
+
+## Opt-in component scenario (T086–T092)
+
+Set JETENGINE_COMPONENT_PROBE=1 on Windows or debug.jetengine.component_probe=1
+on Android diagnostic builds, using the LevelStreaming composition. The application
+opens the separately cataloged [ComponentsEntry](Content/Levels/ComponentsEntry.jetlevel)
+only for this opt-in. The original default Level and World migration inputs remain.
+Resource and component probe flags are mutually exclusive.
+
+The project-owned probe uses public component APIs with SandboxPlayer and
+SandboxDestructible: health events, 100 fresh keyed mutation cycles, four mesh
+parts, explicit camera selection/removal, streamed population cleanup and a real
+host surface reload. Actual hook counters and copied store/resource census are
+separate witnesses. It waits for observed readiness/reload/fence drain and cannot
+report completion merely because a frame count elapsed. Headless tests exercise
+the scenario with a graphics stand-in; production/device acceptance and its
+assessor/runners remain T093–T098.

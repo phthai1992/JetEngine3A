@@ -34,12 +34,22 @@ The upstream pin is untouched. Full acceptance markers have bounded host storage
 legacy events array remains and critical/counter export fields are additive. Authority:
 [accepted decision](../../../../Docs/Architecture/Decisions/0019-use-private-native-input-adapters.md).
 
-## Accepted component observation target (implementation pending)
+## Component observation selection (T089)
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
-permits routing opt-in JETENGINE_COMPONENT_PROBE / debug.jetengine.component_probe
+authorizes routing opt-in JETENGINE_COMPONENT_PROBE / debug.jetengine.component_probe
 through existing private diagnostics to project composition. Reject simultaneous
 resource/component probes; ordinary startup stays unchanged. The source still
 outlives sessions/checked views. No new native include, Forge capability, simulation
 owner or phase is authorized. Bounded export/loss semantics remain. Production
-component observations are future evidence, separate from existing reports.
+component observations remain separate from existing reports. The default-false
+SourceBootOptions::componentProbe now reaches both project factories through the
+bootstrap. Conflicting resource/component flags reject before factory entry;
+component selection requires LevelStreaming. Native flag reading uses the existing
+diagnostic-build guards and adds no native include or upstream change.
+
+In this opt-in, long existing opening/census context is retained as bounded
+Probe.ContextPart groups instead of truncated Core messages. Other probe modes
+and ordinary observer callbacks keep their original protocol. Group loss remains
+explicit; complete native/headless observations are separate from production
+acceptance.

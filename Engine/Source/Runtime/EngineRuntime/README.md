@@ -41,10 +41,11 @@ Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0021-sche
 retains the nine phases, single World and checked native release safe points.
 GameFramework dispatches components at the existing managed OnTick boundary;
 Runtime never traverses them. ViewpointDesc stays Entity plus lens. A default-
-compatible RecordCritical sink bridge will retain bounded correlated component
+compatible RecordCritical sink bridge retains bounded correlated component
 failures without enlarging Core buffers. An opt-in component probe value passes
 through composition and rejects simultaneous resource/component probes. These
-additions/evidence remain Feature 014 work; unsafe cleanup still blocks progress.
+source additions are implemented; full component production/device evidence
+remains Feature 014 work. Unsafe cleanup still blocks progress.
 
 ## Game diagnostic retention
 
@@ -52,3 +53,13 @@ IGameDiagnosticSink::RecordCritical defaults to Record for old implementations.
 The runtime override classifies required component witness parts as Critical,
 including Release builds, and forwards the critical seat to an optional observer.
 Core text/ring capacities and ordinary Record sampling remain unchanged.
+
+SourceBootOptions appends componentProbe=false. For this opt-in alone, complete
+ASCII Content.Operation and Play.Census messages that exceed 95 bytes are retained
+as critical Probe.ContextPart groups. The separate protocol namespace uses the
+registry domain and a session-monotonic nonwrapping serial, index/count and
+48-byte payload chunks (at most 12). Invalid/exhausted context emits
+Probe.ContextLoss. The original observer callback and other composition/probe
+protocols retain their bytes. No Core buffer, phase, gameplay traversal or module
+edge changes. See the [consumer checkpoint](../../../../specs/014-playobject-components/evidence/consumer-probes.md)
+for reconstruction controls and the distinction from production acceptance.

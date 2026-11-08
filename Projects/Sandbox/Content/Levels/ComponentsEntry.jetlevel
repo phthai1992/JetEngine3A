@@ -1,0 +1,50 @@
+format = 'jetlevel'
+version = 3
+name = 'Sandbox components'
+dependencies = [
+    '71b70d5a-30b8-49dc-bb48-97cc3c300001',
+    '71b70d5a-30b8-49dc-bb48-97cc3c300003'
+]
+
+[viewpoint]
+object = 'ea642127-92ea-40cf-90ef-71a39936a901'
+component = 'camera'
+
+[[objects]]
+id = 'ea642127-92ea-40cf-90ef-71a39936a901'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'Authored health and camera'
+updateEnabled = false
+visible = true
+[objects.data]
+
+[objects.transform]
+translation = [0.0, 0.0, 0.0]
+rotation = [0.0, 0.0, 0.0, 1.0]
+scale = [1.0, 1.0, 1.0]
+
+[[objects.components]]
+key = 'health'
+type = 'sandbox.health'
+dataVersion = 1
+[objects.components.data]
+maximum = 500
+
+# A forward parent exercises the same two-pass graph used by code composition.
+[[objects.components]]
+key = 'camera'
+type = 'jet.camera'
+dataVersion = 1
+[objects.components.scene]
+parent = 'mount'
+[objects.components.data]
+verticalFovRadians = 1.0
+nearPlane = 0.1
+farPlane = 1000.0
+
+[[objects.components]]
+key = 'mount'
+type = 'jet.scene'
+dataVersion = 1
+[objects.components.data]

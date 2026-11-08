@@ -5,6 +5,7 @@
 namespace JetEngine::ContentValidation {
 Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingGame();
 Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateContentValidationComponentProbeGame();
 namespace {
 struct MarkerConfig {std::int64_t code=0;};
 class SavedMarker final:public GameFramework::PlayObject {
@@ -30,11 +31,18 @@ Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldT
     auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    if(boot.resourceProbe&&boot.componentProbe)return SceneFramework::DocumentError("Resource and component probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
     if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
     auto component=ComponentCodec();
-    return SceneFramework::CreateLevelStreamingApplication(boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame,{},*boot.catalog,boot,&codec,1,&component,1,out);
+    auto selected=boot;
+    if(boot.componentProbe){
+        if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("Component probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
+        (void)Asset::TryParseAssetId("7efbcc78-19ef-4b57-a1b2-6bb13578f087",selected.level);
+    }
+    auto game=boot.componentProbe?CreateContentValidationComponentProbeGame:boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame;
+    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,selected,&codec,1,&component,1,out);
 }
 }

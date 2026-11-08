@@ -33,7 +33,7 @@ foreach($project in @('Sandbox','ContentValidation')){
     New-Item -ItemType Directory -Force $levelSource|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$part") -Destination $levelSource -Recurse -Force}
     $metadata=Join-Path $levelSource 'Project.psd1';$text=[IO.File]::ReadAllText($metadata).Replace('SchemaVersion=2','SchemaVersion=3')
-    $text=[regex]::Replace($text,'Additional(?:World|Level)Roots\s*=\s*@\([^)]*\)',"AdditionalLevelRoots=@('Content/Levels/AlternateMain.jetlevel','Content/Levels/Empty.jetlevel','Content/Levels/RoomB.jetlevel')")
+    $text=[regex]::Replace($text,'Additional(?:World|Level)Roots\s*=\s*@\([^)]*\)',"AdditionalLevelRoots=@('Content/Levels/AlternateMain.jetlevel','Content/Levels/Empty.jetlevel','Content/Levels/RoomB.jetlevel','Content/Levels/ComponentsEntry.jetlevel')")
     [IO.File]::WriteAllText($metadata,$text)
     $nestedRoom=Join-Path $levelSource 'Content/Levels/RoomA.jetlevel'
     $nestedBody=[IO.File]::ReadAllText($nestedRoom).Replace('version = 1','version = 2')

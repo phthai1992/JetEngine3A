@@ -32,6 +32,24 @@ JET_TEST("Components dynamic Prepare and Start finish before Frame on a zero del
     JET_CHECK(f.Host().Tick(0));JET_CHECK(s.ownerPrepares==1&&s.ownerStarts==1&&s.composes==1);
     JET_CHECK(f.Close()&&s.hooks[3]==1&&s.hooks[4]==1&&s.destroyed==1);
 }
+JET_TEST("Components copied census counts roots Prepared Ending Retiring and only tagged shared work"){
+    ComponentScenario s;GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
+    auto stats=[&](){PlayContentStatistics out;JET_CHECK(s.game->GetLevelManager().ContentStatistics(out));return out;};
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto base=stats();JET_CHECK(base.components==1&&!base.pendingComponents&&!base.componentCommands);
+        ComponentSpawnDesc d;d.key="census";auto made=s.receiver->AddComponent<TestComponent>(d,s);JET_CHECK(made);s.a=made.component;
+        auto pending=stats();JET_CHECK(pending.components==2&&pending.pendingComponents==1&&pending.componentCommands==1);
+        auto& member=A::Member(w,s.a);member.phase=ComponentPhase::Prepared;JET_CHECK(stats().pendingComponents==1);member.phase=ComponentPhase::Pending;
+        JET_CHECK(s.receiver->SetUpdateEnabled(true));JET_CHECK(stats().componentCommands==1); // owner command shares capacity, never component census
+    }
+    JET_CHECK(f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto ready=stats();JET_CHECK(ready.components==2&&!ready.pendingComponents&&!ready.componentCommands);
+        JET_CHECK(s.receiver->RequestRemoveComponent(s.a));auto ending=stats();JET_CHECK(ending.components==2&&ending.endingComponents==1&&!ending.retiringComponents&&ending.componentCommands==1);}
+    JET_CHECK(PlayDispatcher::Drain(w));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto retiring=stats();JET_CHECK(retiring.components==2&&!retiring.endingComponents&&retiring.retiringComponents==1);}
+    JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto reaped=stats();JET_CHECK(reaped.components==1&&!reaped.pendingComponents&&!reaped.endingComponents&&!reaped.retiringComponents&&!reaped.componentCommands);}
+    JET_CHECK(f.Close());
+}
 
 JET_TEST("Components created by Prepare Start Frame and Update cannot enter the frozen component cohort"){
     for(unsigned hook=0;hook<4;++hook){

@@ -39,6 +39,48 @@ class HealthLifecycleGame final:public PlayGame {
         }return Core::RuntimeResult::Success();}
 };
 Core::Owned<PlayGame> MakeHealthLifecycle(){return std::make_unique<HealthLifecycleGame>();}
+struct HealthMutationState {
+    std::array<PlayObjectRef,2> owners{};
+    std::array<PlayComponentRef,2> members{},previous{};
+    unsigned step=0,cycles=0;
+};
+HealthMutationState* mutation=nullptr;
+class HealthMutationGame final:public PlayGame {
+    Core::RuntimeResult OnConfigure(PlayTypeRegistry& t)override{return RegisterSandboxComponents(t);}
+    Core::RuntimeResult OnLevelSetup(PlayWorld w)override{
+        auto a=w.Create<SandboxPlayer>({});if(!a)return a.result;
+        auto b=w.Create<SandboxDestructible>({});mutation->owners={a.object,b.object};return b.result;
+    }
+    Core::RuntimeResult OnFrame(float)override{
+        auto& s=*mutation;
+        for(unsigned i=0;i<2;++i){auto owner=GetWorld().Find<PlayObject>(s.owners[i]);JET_CHECK(owner.borrow);
+            JET_CHECK(owner.borrow.Use([&](PlayObject& o){
+                auto health=o.FindComponentByKey<SandboxHealthComponent>("health");JET_CHECK(health.borrow);
+                JET_CHECK(health.borrow.Use([&](SandboxHealthComponent& c){JET_CHECK(c.Maximum()==(i?250:100));return Core::RuntimeResult::Success();}));
+                if(s.step==0){
+                    if(s.previous[i].IsValid())JET_CHECK(o.InspectComponent(s.previous[i]).state==PlayReferenceState::Expired);
+                    ComponentSpawnDesc d;d.key="event_health";auto made=o.AddComponent<SandboxHealthComponent>(d,17);
+                    JET_CHECK(made&&made.component!=s.previous[i]);s.members[i]=made.component;
+                    JET_CHECK(o.InspectComponent(made.component).state==PlayReferenceState::Pending);
+                    JET_CHECK(!o.AddComponent<SandboxHealthComponent>(d,17));
+                }else if(s.step==1){
+                    auto c=o.FindComponent<SandboxHealthComponent>(s.members[i]);JET_CHECK(c.borrow);
+                    JET_CHECK(c.borrow.Use([](SandboxHealthComponent& h){JET_CHECK(h.Current()==17);h.ApplyDamage(7);JET_CHECK(h.Current()==10);h.ApplyDamage(-9);JET_CHECK(h.Current()==10);h.ApplyDamage(INT_MAX);JET_CHECK(h.Current()==0);return Core::RuntimeResult::Success();}));
+                    JET_CHECK(o.RequestRemoveComponent(s.members[i]));
+                    JET_CHECK(o.InspectComponent(s.members[i]).state==PlayReferenceState::Ending);
+                    JET_CHECK(!c.borrow.Use([](SandboxHealthComponent&){return Core::RuntimeResult::Success();}));
+                    ComponentSpawnDesc d;d.key="event_health";JET_CHECK(!o.AddComponent<SandboxHealthComponent>(d));
+                }else if(s.step==3){ComponentSpawnDesc d;d.key="over_limit";
+                    auto made=o.AddComponent<SandboxHealthComponent>(d);JET_CHECK(!made&&made.result.Code()==Core::RuntimeResultCode::CapacityExceeded);
+                    PlayComponentRef refs[2];auto list=o.FindComponents<PlayComponent>(refs,2);JET_CHECK(list&&list.written==2);
+                }
+                return Core::RuntimeResult::Success();
+            }));
+        }
+        return Core::RuntimeResult::Success();
+    }
+};
+Core::Owned<PlayGame> MakeHealthMutation(){return std::make_unique<HealthMutationGame>();}
 }
 JET_TEST("Sandbox health is reused by two owners with public checked borrows and clamped damage"){
     maximum=1;visits=0;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeHealth,{},source));
@@ -58,4 +100,21 @@ JET_TEST("Sandbox component identity and state survive surface reload and owner 
     state.remove=true;JET_CHECK(host.Tick(0));JET_CHECK(!host.Runtime().Objects().Resolve(members[0].Object())&&!host.Runtime().Objects().Resolve(roots[0].Object()));
     JET_CHECK(host.Runtime().Objects().Resolve(members[1].Object())&&host.Runtime().Objects().Resolve(roots[1].Object()));JET_CHECK(host.Shutdown());
     JET_CHECK(!host.Runtime().Objects().Resolve(members[1].Object()));
+}
+JET_TEST("Sandbox health events removal and key reuse run one hundred cycles on both default owner classes"){
+    HealthMutationState state;mutation=&state;Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    JET_CHECK(CreatePlayApplication(&MakeHealthMutation,{},source));Tests::HeadlessHost host(*source,1413);JET_CHECK(host.Initialize({}));
+    const auto baseline=host.Runtime().Objects().AliveCount();
+    for(unsigned n=0;n<100;++n){state.step=0;JET_CHECK(host.Tick(0));state.step=1;JET_CHECK(host.Tick(0));
+        state.step=2;JET_CHECK(host.Tick(0)&&host.Tick(0));state.previous=state.members;
+        JET_CHECK(host.Runtime().Objects().AliveCount()==baseline);++state.cycles;
+    }
+    JET_CHECK(state.cycles==100&&host.Shutdown());
+}
+JET_TEST("Sandbox per owner and World component limits include both default health members and roots"){
+    for(bool perOwner:{false,true}){HealthMutationState state;mutation=&state;state.step=3;PlayLimits limits;
+        if(perOwner)limits.maxComponentsPerOwner=2;else limits.maxComponents=4;
+        Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeHealthMutation,limits,source));
+        Tests::HeadlessHost host(*source,1414);JET_CHECK(host.Initialize({})&&host.Tick(0)&&host.Shutdown());
+    }
 }

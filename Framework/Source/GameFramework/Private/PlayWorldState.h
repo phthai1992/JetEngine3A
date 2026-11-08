@@ -102,6 +102,7 @@ public:
     Core::RuntimeResult ReferenceByKey(PlayObjectRef,std::string_view,PlayComponentRef&)const;
     Core::RuntimeResult DetachComponents(Record&);
     void ReapComponents()noexcept;
+    void ComponentStatistics(PlayContentStatistics&)const noexcept;
     PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={},Factory rootFactory=nullptr);
     PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&,World::LevelId level={});
     bool AdmissionAllowed(const PlayObject&,ObjectRuntime::ObjectId)const noexcept;

@@ -26,6 +26,44 @@ class LifetimeGame final:public PlayGame {
     }
 };
 Core::Owned<PlayGame> MakeLifetime(){return std::make_unique<LifetimeGame>();}
+struct ExpiryState {std::array<PlayObjectRef,2> owners{};std::array<PlayComponentRef,2> members{},old{};unsigned step=0,endings=0;};
+ExpiryState* expiry=nullptr;
+class ExpiryObserver final:public PlayComponent {
+    JET_OBJECT_BODY(ExpiryObserver,PlayComponent)
+public:ExpiryObserver(PlayComponentRef member,unsigned& endings):member_(member),endings_(endings){}
+private:
+    Core::RuntimeResult OnUpdate(float)override{
+        auto state=InspectComponent(member_);JET_CHECK(state);
+        if(state.state==PlayReferenceState::Ending){++endings_;JET_CHECK(!FindComponent<ValidationLifetimeComponent>(member_).borrow);return RequestRemove().result;}
+        return Core::RuntimeResult::Success();
+    }
+    PlayComponentRef member_;unsigned& endings_;
+};
+JET_OBJECT_IMPL_NO_FACTORY(ExpiryObserver,PlayComponent)
+class ExpiryGame final:public PlayGame {
+    Core::RuntimeResult OnConfigure(PlayTypeRegistry& t)override{auto r=RegisterValidationComponents(t);return r?t.RegisterComponent<ExpiryObserver>():r;}
+    Core::RuntimeResult OnLevelSetup(PlayWorld w)override{auto a=w.Create<ValidationMarker>({});if(!a)return a.result;auto b=w.Create<ValidationProbe>({});expiry->owners={a.object,b.object};return b.result;}
+    Core::RuntimeResult OnFrame(float)override{
+        auto& s=*expiry;
+        for(unsigned i=0;i<2;++i){
+            if(s.step==5&&i==0){JET_CHECK(GetWorld().RequestDestroy(s.owners[i]));continue;}
+            auto owner=GetWorld().Find<PlayObject>(s.owners[i]);JET_CHECK(owner.borrow);
+            JET_CHECK(owner.borrow.Use([&](PlayObject& o){
+                if(s.step==0){if(s.old[i].IsValid())JET_CHECK(o.InspectComponent(s.old[i]).state==PlayReferenceState::Expired);
+                    ComponentSpawnDesc d;d.key="short_lifetime";d.updateEnabled=true;auto made=o.AddComponent<ValidationLifetimeComponent>(d,.05f);
+                    JET_CHECK(made&&made.component!=s.old[i]);s.members[i]=made.component;JET_CHECK(o.InspectComponent(made.component).state==PlayReferenceState::Pending);
+                    d.key="expiry_observer";JET_CHECK(o.AddComponent<ExpiryObserver>(d,made.component,s.endings));
+                }else if(s.step==1||s.step==2){auto found=o.FindComponent<ValidationLifetimeComponent>(s.members[i]);JET_CHECK(found.borrow);
+                    JET_CHECK(found.borrow.Use([&](ValidationLifetimeComponent& c){JET_CHECK(c.Duration()==.05f&&c.Elapsed()==0);return Core::RuntimeResult::Success();}));
+                }else if(s.step==3){JET_CHECK(o.InspectComponent(s.members[i]).state==PlayReferenceState::Expired);
+                }else if(s.step==4){JET_CHECK(o.InspectComponent(s.members[i]).state==PlayReferenceState::Expired);}
+                return Core::RuntimeResult::Success();
+            }));
+        }
+        return Core::RuntimeResult::Success();
+    }
+};
+Core::Owned<PlayGame> MakeExpiry(){return std::make_unique<ExpiryGame>();}
 }
 JET_TEST("Validation lifetime reuses public authoring on two owners and updates independently of owner flags"){
     duration=1;observations=0;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeLifetime,{},source));
@@ -52,4 +90,16 @@ JET_TEST("Validation components survive a surface gap while World and session re
     {Tests::HeadlessHost host(*source,1423);JET_CHECK(host.Initialize({})&&host.Tick(0));
         for(unsigned i=0;i<2;++i)JET_CHECK(lifetimeRefs[i].Object().domain!=previous[i].Object().domain&&!host.Runtime().Objects().Resolve(previous[i].Object()));
         JET_CHECK(host.Shutdown());}
+}
+JET_TEST("Validation lifetime self removal zero delta key reuse and owner close use both real owner classes"){
+    ExpiryState state;expiry=&state;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeExpiry,{},source));
+    Tests::HeadlessHost host(*source,1424);JET_CHECK(host.Initialize({}));const auto baseline=host.Runtime().Objects().AliveCount();
+    for(unsigned n=0;n<3;++n){state.step=0;JET_CHECK(host.Tick(0));state.step=1;JET_CHECK(host.Tick(0)&&host.Tick(0));
+        state.step=2;JET_CHECK(host.Tick(.1));state.step=3;JET_CHECK(host.Tick(0));
+        state.step=4;JET_CHECK(host.Tick(0));JET_CHECK(host.Runtime().Objects().AliveCount()==baseline);state.old=state.members;
+        JET_CHECK(state.endings==2*(n+1));
+    }
+    state.step=0;JET_CHECK(host.Tick(0));state.step=1;JET_CHECK(host.Tick(0));state.step=5;JET_CHECK(host.Tick(0));
+    JET_CHECK(!host.Runtime().Objects().Resolve(state.members[0].Object())&&host.Runtime().Objects().Resolve(state.members[1].Object()));
+    JET_CHECK(host.Shutdown()&&!host.Runtime().Objects().Resolve(state.members[1].Object()));
 }

@@ -284,3 +284,17 @@ the authored key bridge is implemented by T075-T076. Invalid/Ending/unpublished
 camera targets clear to an empty view with no fallback. Visibility and surface
 reload do not change camera identity/selection. Native Entity/lens and render
 snapshot contracts stay unchanged. See [scoped evidence](../../../specs/014-playobject-components/evidence/mesh-camera.md).
+
+## Component census and consumer probes (T086–T092)
+
+Copied PlayContentStatistics reports actual non-reaped component records, including
+roots. pendingComponents counts Pending and Prepared; endingComponents and
+retiringComponents distinguish logical close from retained native ownership.
+componentCommands counts tagged component work in the existing shared queue.
+Manager and game statistics use the same checked adapter path; old resource fields
+retain their meanings. No count is supplied by a project probe.
+
+PlayGame::RecordDiagnostic accepts an optional critical flag (default false).
+Required bounded probe witnesses use the existing RecordCritical sink bridge to
+survive Release sampling. Existing retention/export loss still invalidates an
+observation; neither Core text storage nor queue capacities grow.

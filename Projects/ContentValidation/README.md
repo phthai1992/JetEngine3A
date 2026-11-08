@@ -67,11 +67,11 @@ ContentValidationComponents.h/.cpp now provide ValidationLifetimeComponent,
 ValidationMarker (5 seconds) and ValidationProbe (10 seconds), registered through
 public GameFramework APIs. Duration must be finite and in (0,60]. Both default
 compositions explicitly enable component updates independently of owner flags.
-Elapsed time saturates at duration; expiry requests RequestRemove. That seat
-explicitly returns Unsupported until US2, so this checkpoint tests reuse and
-progress before expiry and does not claim working timed removal. Existing
-production scenes were unchanged at T024; T083-T085 add the codec below, while
-opt-in production probes remain later work.
+Elapsed time saturates at duration; expiry requests RequestRemove through the
+implemented deferred-removal path. T087 tests observe Ending in a later public
+component Update before native reaping, then Expired at the following Frame.
+Zero-delta ticks process lifecycle without advancing elapsed time. Both default
+owner classes also exercise key reuse and scoped owner close.
 
 ## Authored component codec (T083-T085)
 
@@ -82,4 +82,21 @@ construct copies the checked value into the project-owned component. Saved
 updateEnabled remains explicit. Checkers validate component/graph/camera and native
 admission through production preflight with gameplayConstructors=0.
 See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
-production component probes and their platform acceptance remain later tasks.
+platform acceptance remains later work.
+
+## Opt-in component scenario (T087–T092)
+
+Set JETENGINE_COMPONENT_PROBE=1 on Windows or debug.jetengine.component_probe=1
+on Android diagnostic builds, using LevelStreaming. The opt-in factory opens the
+separately cataloged [ComponentsEntry](Content/Levels/ComponentsEntry.jetlevel);
+ordinary default Levels and original World migration inputs retain their selection.
+Conflicting resource/component flags reject.
+
+ValidationMarker and ValidationProbe reuse the lifetime capability through the
+same public component path. One hundred short-lived members expire themselves;
+a later project-owned witness observes their actual Ending state and counts
+Prepare/Start/Stop/Release. The long-lived defaults are explicitly update-disabled
+for the surface identity observation. Four mesh parts, explicit camera changes,
+target-Level unload and copied actual census complete the scenario. It waits for
+an observed host reload and resource drain. Headless controls use a graphics
+stand-in; production/device acceptance and its assessor/runners remain T093–T098.

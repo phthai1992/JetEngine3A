@@ -1049,6 +1049,7 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -1195,11 +1196,13 @@
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentProbeTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentProbeTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelStartupTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
@@ -1869,6 +1872,7 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true

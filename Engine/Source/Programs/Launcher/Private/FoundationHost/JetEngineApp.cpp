@@ -183,9 +183,10 @@ public:
         if (!bootstrapInitialized_) {
             const auto built = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv, bootstrap_,
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
-                InputDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE","debug.jetengine.level_probe")
+                InputDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE","debug.jetengine.level_probe"),
+                InputDiagnosticFlag("JETENGINE_COMPONENT_PROBE","debug.jetengine.component_probe")
 #else
-                false
+                false,false
 #endif
             );
             if (!built) {

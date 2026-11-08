@@ -22,7 +22,9 @@ public:
     Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
     Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
     Core::RuntimeResult TrimContentCache();
-    Core::RuntimeResult RecordDiagnostic(const char* stage,const char* message);
+    // Critical bounded witnesses bypass Release sampling through the existing
+    // sink seat. Retention/export loss still invalidates the observation.
+    Core::RuntimeResult RecordDiagnostic(const char* stage,const char* message,bool critical=false);
 protected:
     PlayGame()=default;
     virtual Core::RuntimeResult OnConfigure(PlayTypeRegistry&) { return Core::RuntimeResult::Success(); }

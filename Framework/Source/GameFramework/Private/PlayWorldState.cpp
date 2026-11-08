@@ -156,7 +156,7 @@ Core::RuntimeResult PlayGame::StartupStatus(PlayStartupStatus& out)const{return 
 Core::RuntimeResult PlayGame::RequestStatus(PlayContentRequestId id,PlayLevelStatus& out)const{return owner_?owner_->RequestStatus(id,out):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult PlayGame::ContentStatistics(PlayContentStatistics& out)const{return owner_?owner_->ContentStatistics(out):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult PlayGame::TrimContentCache(){return owner_?owner_->TrimContentCache():Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);}
-Core::RuntimeResult PlayGame::RecordDiagnostic(const char* stage,const char* message) { return owner_?owner_->Diagnostic(stage,message):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
+Core::RuntimeResult PlayGame::RecordDiagnostic(const char* stage,const char* message,bool critical) { return owner_?owner_->Diagnostic(stage,message,critical):Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition); }
 
 PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object)const noexcept{
     if(!arena_.OnOwnerThread()||object.record_>=limits_.maxObjects)return {};

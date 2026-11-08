@@ -63,6 +63,15 @@ full target below and the
 distinguish the earlier slice from [US1 execution](../../../specs/014-playobject-components/evidence/us1.md).
 Compact component failures now emit bounded correlated critical parts with a
 session-owned serial; copied diagnostic inspection includes Ending members.
+
+PlayContentStatistics also copies actual component census: components includes
+roots and retained native records, pendingComponents includes Pending/Prepared,
+endingComponents counts Ending, retiringComponents counts Retiring, and
+componentCommands counts tagged work within the existing shared queue. These
+fields do not change the older content/resource counters or introduce storage.
+PlayGame::RecordDiagnostic has an optional critical=false argument; required
+bounded witnesses use the existing critical sink seat without changing sampling
+for ordinary callers or weakening retention/export loss semantics.
 Ordinary runtime additions now advance through frozen managed OnTick cohorts
 before game OnFrame, including zero-delta ticks. Reference/GetOwnerRef/GetKey
 copy immutable identity/settings; FindOwner remains Ready-only. Component World,

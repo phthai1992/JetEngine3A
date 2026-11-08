@@ -24,7 +24,10 @@ struct PlayContentRequestId {std::uint64_t domain=0,world=0,attempt=0;std::uint3
 enum class PlayStartupState : std::uint8_t {Preparing,Ready,Failed};
 struct PlayStartupStatus {PlayStartupState state=PlayStartupState::Preparing;Asset::AssetId world{};Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;Asset::AssetId level{};PlayContentRootKind rootKind=PlayContentRootKind::WorldDocument;};
 struct PlayVisualChoices {std::array<Asset::AssetId,64> meshes{},materials{};std::uint32_t meshCount=0,materialCount=0;};
-struct PlayContentStatistics {std::uint64_t planCurrent=0,planPeak=0,planReserved=0,nativeRequested=0,nativeReserved=0,frameworkMetadata=0,cpuAllocated=0,gpuAllocated=0,gpuRetiring=0,submitted=0,completed=0;std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,scopes=0,demands=0,requests=0,pending=0,heldPackets=0;};
+// Copied owner-thread census. Components includes roots and all non-reaped
+// records; pending includes Prepared. Commands counts tagged work in the shared
+// queue, never an additional allowance. Existing resource fields keep meaning.
+struct PlayContentStatistics {std::uint64_t planCurrent=0,planPeak=0,planReserved=0,nativeRequested=0,nativeReserved=0,frameworkMetadata=0,cpuAllocated=0,gpuAllocated=0,gpuRetiring=0,submitted=0,completed=0;std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,scopes=0,demands=0,requests=0,pending=0,heldPackets=0;std::uint32_t components=0,pendingComponents=0,endingComponents=0,retiringComponents=0,componentCommands=0;};
 struct PlayContentResult {Core::RuntimeResult result=Core::RuntimeResult::Success();PlayContentRequestId operation{};PlayContentDisposition disposition=PlayContentDisposition::Accepted;explicit operator bool()const noexcept{return result.Succeeded();}};
 struct PlayLevelStatus {PlayContentRequestId operation{};PlayLevelState actual=PlayLevelState::Unloaded,target=PlayLevelState::Unloaded;PlayContentState state=PlayContentState::Queued;Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;PlayContentOperationKind kind=PlayContentOperationKind::Unknown;Asset::AssetId asset{};};
 struct PlayLevelRef final {std::uint64_t world=0,worldGeneration=0;std::uint32_t index=UINT32_MAX,generation=0;bool IsValid()const noexcept{return world&&worldGeneration&&index<16&&generation;}};

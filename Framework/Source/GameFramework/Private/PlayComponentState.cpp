@@ -7,6 +7,19 @@
 #include "EntityTransform.h"
 #include "PlaySessionAdapter.h"
 namespace JetEngine::GameFramework::Detail {
+void PlayWorldState::ComponentStatistics(PlayContentStatistics& out)const noexcept{
+    out.components=out.pendingComponents=out.endingComponents=out.retiringComponents=out.componentCommands=0;
+    for(std::uint32_t i=0;i<components_.orderCount_;++i){const auto& c=components_.records_[components_.order_[i]];
+        if(!(c.flags&ComponentOccupied))continue;++out.components;
+        switch(c.phase){
+        case ComponentPhase::Pending:case ComponentPhase::Prepared:++out.pendingComponents;break;
+        case ComponentPhase::Ending:++out.endingComponents;break;
+        case ComponentPhase::Retiring:++out.retiringComponents;break;
+        default:break;
+        }
+    }
+    for(std::uint32_t i=0;i<commandCount_;++i)if(commands_[i].kind==WorkKind::Component)++out.componentCommands;
+}
 Core::RuntimeResult PlayWorldState::ApplyOwnerVisibility(Record& owner,bool visible){
     auto result=ApplyVisual(owner,owner.visual,visible);if(!result)return result;
     const auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));

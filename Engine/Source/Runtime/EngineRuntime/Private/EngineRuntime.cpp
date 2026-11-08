@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <optional>
 #if JETENGINE_ENABLE_THREAD_VALIDATION
@@ -118,7 +119,7 @@ public:
         }
         gameInstance_ = std::move(provisional);
 
-        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;
+        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;componentProbe_=source_&&source_->BootOptions().componentProbe;
         Record("Game.Init");
         try {
             result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
@@ -725,6 +726,25 @@ public:
     void RecordGameDiagnostic(const char* stage, const char* message,bool critical=false) noexcept {
         if(diagnosticObserver_){if(critical)diagnosticObserver_->RecordCritical(stage,message);else diagnosticObserver_->Record(stage,message);}
 
+        // The component opt-in also observes existing opening/census context.
+        // Those legacy single records exceed Core's 95-byte cap. Preserve their
+        // ordinary protocol outside this opt-in; retain complete ASCII context
+        // here in a separate, bounded group namespace. No Core capacity grows.
+        if(componentProbe_&&stage&&message&&std::strlen(message)>95&&
+            (!std::strcmp(stage,"Content.Operation")||!std::strcmp(stage,"Play.Census"))){
+            char payload[576]{};const auto length=std::snprintf(payload,sizeof(payload),"stage=%s;message=%s",stage,message);
+            bool valid=length>0&&length<static_cast<int>(sizeof(payload))&&nextProbeContext_!=UINT64_MAX;
+            if(valid)for(int i=0;i<length;++i)if(static_cast<unsigned char>(payload[i])<32||static_cast<unsigned char>(payload[i])>126){valid=false;break;}
+            if(!valid){Record("Probe.ContextLoss",Core::DiagnosticOutcome::Failure,"Unrepresentable or exhausted probe context");return;}
+            const auto serial=nextProbeContext_++;const auto count=(static_cast<unsigned>(length)+47)/48;
+            for(unsigned part=0;part<count;++part){char text[96]{};const auto offset=part*48;const auto bytes=std::min(48u,static_cast<unsigned>(length)-offset);
+                std::snprintf(text,sizeof(text),"g=%llx:%llx;p=%u/%u;%.*s",static_cast<unsigned long long>(objectTable_.Domain()),static_cast<unsigned long long>(serial),part,count,static_cast<int>(bytes),payload+offset);
+                diagnostics_.Record("Probe.ContextPart",Core::DiagnosticOutcome::Success,sessionGeneration_,surfaceGeneration_,text,
+                    currentPhase_?FramePhaseName(*currentPhase_):"",worldContext_.Generation(),true,Core::DiagnosticRetentionClass::Critical);
+            }
+            return;
+        }
+
         diagnostics_.Record(stage != nullptr ? stage : "Game.Diagnostic",
                             Core::DiagnosticOutcome::Success, sessionGeneration_,
                             surfaceGeneration_, message,
@@ -1067,7 +1087,7 @@ private:
     Asset::AssetScope worldPrepareScope_{};bool worldPreparationRetained_=false;
     bool worldFinishCommitted_=false;
     std::uint32_t lastHeldUnclaimed_=0,lastFencedUnclaimed_=0;
-    bool resourceProbe_=false;std::array<Private::FramePacketPool::Lease,2> heldPackets_{};
+    bool resourceProbe_=false,componentProbe_=false;std::uint64_t nextProbeContext_=1;std::array<Private::FramePacketPool::Lease,2> heldPackets_{};
     std::uint64_t candidateWorldCommit_=0;
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;

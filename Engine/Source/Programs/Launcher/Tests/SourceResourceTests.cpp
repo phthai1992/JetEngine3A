@@ -18,3 +18,11 @@ JET_TEST("Launcher forwards explicit Level boot identity and rejects mixed defer
     auto r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);JET_CHECK(r.Code()==Core::RuntimeResultCode::GameFailure&&bootCalls==1&&!output);JET_CHECK(observedBoot.rootKind==boot.rootKind&&observedBoot.level==boot.level&&!observedBoot.world.IsValid()&&observedBoot.catalog==&catalog&&observedBoot.resourceProbe);
     boot.world=boot.level;r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);JET_CHECK(r.Code()==Core::RuntimeResultCode::InvalidArgument&&bootCalls==1&&!output);
 }
+JET_TEST("Launcher component probe defaults off forwards independently and rejects conflicting probes before factory entry"){
+    EngineRuntime::SourceBootOptions boot;JET_CHECK(!boot.componentProbe&&!boot.resourceProbe);boot.componentProbe=true;bootCalls=0;
+    Core::Owned<EngineRuntime::IGameInstanceSource> output;
+    auto r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);
+    JET_CHECK(r.Code()==Core::RuntimeResultCode::GameFailure&&bootCalls==1&&observedBoot.componentProbe&&!observedBoot.resourceProbe&&!output);
+    boot.resourceProbe=true;r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);
+    JET_CHECK(r.Code()==Core::RuntimeResultCode::InvalidArgument&&bootCalls==1&&!output);
+}

@@ -46,7 +46,7 @@ public:
     Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
     Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
     Core::RuntimeResult TrimContentCache();
-    Core::RuntimeResult Diagnostic(const char*,const char*);
+    Core::RuntimeResult Diagnostic(const char*,const char*,bool critical=false);
     static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{
         MetadataLayout layout;layout.Array<PlaySessionAdapter>(1);layout.Add(1,PlayWorldState::ArrayBytes(limits),alignof(std::max_align_t));return layout.Bytes();
     }
