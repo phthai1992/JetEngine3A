@@ -7,6 +7,10 @@
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
+        # Assessor/runner controls are host fixtures on both selections. They
+        # never launch production, install packages or choose/contact a device.
+        @{Id='ComponentWindowsEvidence';Script='Tests/Integration/component-production-windows.ps1';Arguments=@('-RunSelfTests')}
+        @{Id='ComponentAndroidEvidence';Script='Tests/Integration/component-production-android.ps1';Arguments=@('-RunSelfTests')}
         @{Id='ComponentCooker';Script='Tests/Integration/component-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{Id='ComponentCookerAndroid';Script='Tests/Integration/component-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android');RequiresHostTools=$true}
         @{Id='LevelMigration';Script='Tests/Integration/level-migration.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}

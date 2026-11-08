@@ -1049,6 +1049,7 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxLevelStreamingGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxPlayGame.cpp'
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.cpp'
+                    # Feature 014 opt-in production probe; both native graphs.
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp'
                 )
                 'Type' = 'StaticLibrary'
@@ -1195,6 +1196,8 @@
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxContentTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
+                    # Feature 014 independent consumers and public probe paths.
+                    # Synthetic production assessors live in the fixture inventory.
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentProbeTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
@@ -1872,6 +1875,7 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.cpp'
+                    # Feature 014 opt-in production probe; both native graphs.
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp'
                 )
                 'Type' = 'StaticLibrary'

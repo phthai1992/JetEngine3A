@@ -37,7 +37,9 @@ acceptance remains later work; no complete feature closure is claimed.
 T086–T092 implement independent consumer controls, actual copied census,
 component-probe selection/scenarios and two cataloged v3 Levels. The
 [consumer checkpoint](evidence/consumer-probes.md) records scoped validation;
-US7 production assessors/runners and full platform acceptance remain T093–T098.
+T093–T096 implement the production assessor, Windows/Android runners and fixture
+inventory integration; see [production tooling](evidence/production-tooling.md).
+Full platform and production acceptance remain T097–T098.
 
 ## Summary
 

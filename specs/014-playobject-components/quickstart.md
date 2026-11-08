@@ -1,8 +1,9 @@
 # Component Feature Validation Quickstart
 
 This is the run guide for the implementation produced by [tasks](tasks.md).
-Component headers, fixtures, schema 3 and new production runners are not present
-merely because this guide exists. Do not report their expected results as passed.
+T093–T096 provide the production runners and synthetic assessor controls; their
+[tooling evidence](evidence/production-tooling.md) is separate from T097–T098's
+required platform/production observations.
 
 ## 1. Prerequisites and authority
 
@@ -65,9 +66,10 @@ Set componentCooked to the freshly generated selected fixture/staging
 path. Expect real-codec validation and gameplayConstructors=0, not just generic
 envelope acceptance.
 
-## 4. Proposed production scenarios
+## 4. Production scenarios
 
-The tasks add these runners with the following interface:
+The Windows runner defaults to Debug and both projects. Select one explicitly
+with `-Project Sandbox` or `-Project ContentValidation` when needed:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tests/Integration/component-production-windows.ps1 -Configuration Debug -OutputDirectory Saved/Validation/014/production-windows
@@ -79,8 +81,16 @@ removing selected camera never reuses stale view; surface recreation preserves
 component IDs and hook counts; unload expires only the target population.
 Bind real render/resource observations and final census to build/profile/source.
 
-Run -RunSelfTests separately for negative assessor controls. Those results do
-not replace real production/GPU observations. Do not repurpose old 011–013 logs.
+Run `-RunSelfTests` separately for positive/negative assessor, package, binding
+and restoration controls. Those results do not replace real production/GPU
+observations. Do not repurpose old 011–013 logs. Every run requires a fresh output
+directory, including after a failed/inconclusive attempt. Release disables native
+probe selection and is reported Inconclusive by these production runners;
+Release native/fixture matrices remain required separately.
+
+The assessor requires actual submitted four-part and empty-camera-view records.
+The existing observer samples Render.Content every 30 frames; an unobserved brief
+empty view remains Inconclusive even if the component scenario reaches done.
 
 ## 5. Android build and explicit execution
 
@@ -93,7 +103,7 @@ This builds/packages; it does not prove execution. For an authorized target:
 ~~~powershell
 $componentDevice = 'AUTHORIZED_DEVICE_SERIAL'
 $componentDeviceKind = 'MuMu' # choose MuMu or NativeArm64 for the actual target
-$componentAdbPort = 0        # set the actual explicit server port when needed
+$componentAdbPort = 5037     # replace with the actual explicit server port (e.g. 5061)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tests/Validation/run-validation.ps1 -Platform Android -Configuration Debug -Scope Native -CompositionProfile LevelStreaming -Project Sandbox -DeviceSerial $componentDevice -DeviceKind $componentDeviceKind -AdbServerPort $componentAdbPort
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tests/Integration/component-production-android.ps1 -Configuration Debug -DeviceSerial $componentDevice -DeviceKind $componentDeviceKind -AdbServerPort $componentAdbPort -OutputDirectory Saved/Validation/014/production-android
 ~~~

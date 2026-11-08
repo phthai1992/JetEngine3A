@@ -41,7 +41,11 @@ Production/device acceptance remains later story work; no full feature closure i
 T086–T092 add independent consumer behavior controls, actual component census,
 default-false probe boot selection, two public-API scenarios and separately
 cataloged v3 Levels. See [consumer/probe evidence](evidence/consumer-probes.md).
-The remaining US7 production assessors/runners and matrix gates stay unchecked.
+T093–T096 add the component assessor, Windows/Android production runners and
+cataloged fixture controls; see [production tooling evidence](evidence/production-tooling.md).
+T097–T098 retain the full matrix/production acceptance gates. The tooling
+checkpoint preserves its failed real Windows smoke observation without claiming
+production acceptance or changing that result to Passed.
 
 **Tests**: required by the spec's seven independent-test journeys, 42 acceptance
 scenarios and measurable outcomes. Write the stated tests before changing the
@@ -218,10 +222,10 @@ limited to the completed tasks and their scoped evidence.
 - [X] T090 [P] [US7] Add opt-in Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp and select it in SandboxLevelStreamingApplication.cpp; implement public-API-only 100-cycle/four-parts/camera/Level/surface scenario and bounded actual census witnesses. Depends on T089.
 - [X] T091 [P] [US7] Add opt-in Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp and select it in ContentValidationLevelStreamingApplication.cpp; use its different custom capability through the same public path, never copy dispatcher internals. Depends on T089.
 - [X] T092 [US7] Add Projects/Sandbox/Content/Levels/ComponentsEntry.jetlevel and its .meta plus Projects/ContentValidation/Content/Levels/ComponentsEntry.jetlevel and its .meta; include them in each Project.psd1 AdditionalLevelRoots/catalogs while retaining original defaults and World migration inputs. Depends on T090, T091.
-- [ ] T093 [US7] Create Tests/Integration/ComponentEvidence.ps1 with positive/negative controls for duplicate hooks, incomplete cycles, identity rebinding, bogus final census, hash/profile drift, conflicting duplicate/cross-domain diagnostic parts, failure serial reuse and diagnostic loss; preserve existing PlayObjectEvidence/LevelStreamingEvidence behavior. Depends on T092.
-- [ ] T094 [US7] Create Tests/Integration/component-production-windows.ps1 with Debug default, fresh immutable output, selected artifact/profile binding, actual process/surface actions and property/env restore; synthetic controls and real run outcomes remain separate. Depends on T093.
-- [ ] T095 [US7] Create Tests/Integration/component-production-android.ps1 with explicit DeviceSerial/DeviceKind/AdbServerPort, package/ABI/bridge binding and property restore; never auto-select a device or infer physical hardware. Depends on T093.
-- [ ] T096 [US7] Register component probe/project tests/sources and fixture assessor controls in Scripts/Build/JetEngineModules.psd1 and Tests/Validation/JetEngineValidation.psd1; keep existing selections and fixture applicability intact. Depends on T094, T095.
+- [X] T093 [US7] Create Tests/Integration/ComponentEvidence.ps1 with positive/negative controls for duplicate hooks, incomplete cycles, identity rebinding, bogus final census, hash/profile drift, conflicting duplicate/cross-domain diagnostic parts, failure serial reuse and diagnostic loss; preserve existing PlayObjectEvidence/LevelStreamingEvidence behavior. Depends on T092.
+- [X] T094 [US7] Create Tests/Integration/component-production-windows.ps1 with Debug default, fresh immutable output, selected artifact/profile binding, actual process/surface actions and property/env restore; synthetic controls and real run outcomes remain separate. Depends on T093.
+- [X] T095 [US7] Create Tests/Integration/component-production-android.ps1 with explicit DeviceSerial/DeviceKind/AdbServerPort, package/ABI/bridge binding and property restore; never auto-select a device or infer physical hardware. Depends on T093.
+- [X] T096 [US7] Register component probe/project tests/sources and fixture assessor controls in Scripts/Build/JetEngineModules.psd1 and Tests/Validation/JetEngineValidation.psd1; keep existing selections and fixture applicability intact. Depends on T094, T095.
 - [ ] T097 [US7] Run full selected Windows Debug/Release/Automation and Android Debug/Release native/fixture/compile-contract matrices through Tests/Validation/run-validation-matrix.ps1 and save actual scoped outcome index in specs/014-playobject-components/evidence/platform-matrix.md; stop for unavailable required device evidence rather than marking it passed. Depends on T096.
 - [ ] T098 [US7] Run both component production runners for both projects and assess real 100-cycle/mesh/camera/surface/unload/fence observations; record original hashed receipts and final census in specs/014-playobject-components/evidence/production.md, retaining all failed/inconclusive attempts. Depends on T097.
 
