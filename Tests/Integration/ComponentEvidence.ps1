@@ -158,14 +158,14 @@ function Assert-ComponentProduction([string]$Text,[string]$Project,[string]$Plat
     if($Platform -eq 'Windows'){$groups=@(Assert-ComponentExport $Export $events $stage)}
     $probe=@($events|Where-Object Stage -CEQ $stage)
     $owners=@{};$identities=@{};$states=@('Pending','Ready','Ending','Expired');$cycle=0;$stateIndex=0;$awaitHooks=$false;$current='';$domain=''
-    $census=@{};$camera=@();$surfaces=@{};$done=$false;$fences=$null;$stream=$null;$lastCensus=$null;$loading=$false;$closing=$false
+    $census=@{};$camera=@();$surfaces=@{};$done=$false;$fences=$null;$drainTarget=$null;$stream=$null;$lastCensus=$null;$loading=$false;$closing=$false
     foreach($event in $probe) {
         if($done){throw '[Component.Evidence.Order] component witness after done.'}
         if([Text.Encoding]::UTF8.GetByteCount($event.Message) -gt 95){throw '[Component.Evidence.Shape] oversized probe witness.'}
         $f=Get-ComponentFields $event.Message
         switch -CaseSensitive ($f.event) {
             owner {
-                $i=Get-ComponentNumber $f i 1
+                $i=[string](Get-ComponentNumber $f i 1)
                 if($owners.ContainsKey($i) -or $cycle -or $f.id -cnotmatch '^([1-9][0-9]*):[0-9]+:[1-9][0-9]*$' -or $f.id -in $owners.Values){throw '[Component.Evidence.Identity] invalid or rebound owner.'}
                 if($domain -and $domain -cne $Matches[1]){throw '[Component.Evidence.Identity] cross-domain owner.'}
                 $domain=$Matches[1];$owners[$i]=$f.id
@@ -226,10 +226,15 @@ function Assert-ComponentProduction([string]$Text,[string]$Project,[string]$Plat
                 if(!$loading -or $stream -or $f.id -cnotmatch ('^'+[regex]::Escape($domain)+':[0-9]+:[1-9][0-9]*$') -or $identities.ContainsKey($f.id) -or $f.id -in $owners.Values){throw '[Component.Evidence.Stream] rebound stream member.'};$stream=$f.id
             }
             owners_closing {if($closing -or !$census.surface_survived -or $census.final){throw '[Component.Evidence.Order] premature owner close.'};$closing=$true}
+            drain_target {
+                if(!$closing -or $drainTarget -or $census.final){throw '[Component.Evidence.Fence] duplicate/unbound drain target.'}
+                $drainTarget=Get-ComponentNumber $f submitted
+                if(!$drainTarget){throw '[Component.Evidence.Fence] missing native drain target.'}
+            }
             fences {
                 if($fences -or !$closing -or !$census.final){throw '[Component.Evidence.Fence] duplicate/unbound final fence.'}
                 $submitted=Get-ComponentNumber $f submitted;$completed=Get-ComponentNumber $f completed
-                if(!$submitted -or $completed -ne $submitted){throw '[Component.Evidence.Fence] outstanding native submissions.'};$fences=$f
+                if(!$drainTarget -or $submitted -ne $drainTarget -or $completed -lt $submitted){throw '[Component.Evidence.Fence] outstanding native drain target.'};$fences=$f
             }
             done {
                 if($done -or $cycle -ne 100 -or $stateIndex -or $awaitHooks -or $f.cycles -ne '100' -or $f.surface -ne '1' -or !$fences){throw '[Component.Evidence.Done] incomplete workload.'};$done=$true
@@ -294,16 +299,22 @@ function Get-ComponentFailureStatus([string]$Message) {
     return 'Failed'
 }
 function Assert-ComponentShutdown([string]$Text,$Export=$null) {
-    if($Export) {
-        $init=@($Export.events|Where-Object {$_.stage -eq 'session.init' -and $_.outcome -eq 'success'})
-        $closed=@($Export.events|Where-Object {$_.stage -eq 'session.shutdown' -and $_.outcome -eq 'success'})
-    } else {
-        $events=@([regex]::Matches($Text,'JetEngineLifecycle (\{(?:[^{}"\r\n]|"(?:\\.|[^"\\])*")*\})')|ForEach-Object {$_.Groups[1].Value|ConvertFrom-Json})
-        $init=@($events|Where-Object {$_.stage -eq 'session.init' -and $_.outcome -eq 'success'})
-        $closed=@($events|Where-Object {$_.stage -eq 'session.shutdown' -and $_.outcome -eq 'success'})
-    }
+    # Host lifecycle observations and Core runtime events have distinct names.
+    # Require the host's completed session and, on Windows, its native certificate.
+    $events=@([regex]::Matches($Text,'JetEngineLifecycle (\{(?:[^{}"\r\n]|"(?:\\.|[^"\\])*")*\})')|ForEach-Object {$_.Groups[1].Value|ConvertFrom-Json})
+    $init=@($events|Where-Object {$_.stage -ceq 'session.init' -and $_.outcome -ceq 'success'})
+    $closed=@($events|Where-Object {$_.stage -ceq 'session.shutdown' -and $_.outcome -ceq 'success'})
     if($init.Count -ne 1 -or $closed.Count -ne 1 -or !$init[0].sessionGeneration -or $init[0].sessionGeneration -ne $closed[0].sessionGeneration) {
         throw '[Component.Shutdown] actual initialized session lacks its certified native shutdown.'
+    }
+    if($Export) {
+        $nativeInit=@($Export.events|Where-Object {$_.stage -ceq 'Initialize' -and $_.outcome -ceq 'Success'})
+        $nativeClosed=@($Export.events|Where-Object {$_.stage -ceq 'FinalizeShutdown' -and $_.outcome -ceq 'Success'})
+        if($nativeInit.Count -ne 1 -or $nativeClosed.Count -ne 1 -or
+            $nativeInit[0].sessionGeneration -ne $init[0].sessionGeneration -or
+            $nativeClosed[0].sessionGeneration -ne $closed[0].sessionGeneration) {
+            throw '[Component.Shutdown] missing or mismatched native finalization certificate.'
+        }
     }
 }
 function Invoke-ComponentEnvironment([hashtable]$Values,[scriptblock]$Action) {
@@ -341,14 +352,20 @@ function Get-ComponentBinding([string]$Root,[string]$Platform,[string]$Configura
     $level=if($Project -eq 'Sandbox'){'52e884c6-8a87-4284-975e-d1cf8031f086'}else{'7efbcc78-19ef-4b57-a1b2-6bb13578f087'}
     if($manifest.SchemaVersion -ne 2 -or $manifest.Profile -cne "LevelStreaming-$Platform" -or $level -cnotin $manifest.LevelRoots -or
         @($manifest.Assets|Where-Object {$_.Id -ceq $level -and $_.Kind -eq 5}).Count -ne 1){throw '[Component.Binding] selected manifest lacks the component Level.'}
+    $packagedCookedRoot=Split-Path -Parent $manifestPath
+    if($Platform -eq 'Android') {
+        $packagedCookedRoot=Join-Path $Root ($graph.Outputs.StagingRoot+'/assets/Cooked')
+        Assert-ComponentPackagedCatalog $manifestPath $packagedCookedRoot $Project
+    }
     $paths=@($receipt.ProductionArtifact.Path,$receipt.Composition.Descriptor,$receipt.Composition.Header,$receipt.Composition.Generated,
         (Join-Path $Root 'Scripts/Build/JetEngineModules.psd1'),(Join-Path $Root 'Docs/Validation/resource-budgets.md'),
         (Get-JetBuildReceiptPath $Root $Platform $Configuration $graph))
     $paths+=@(Get-ChildItem -LiteralPath (Split-Path -Parent $manifestPath) -Recurse -File|ForEach-Object FullName)
+    if($Platform -eq 'Android'){$paths+=@(Get-ChildItem -LiteralPath $packagedCookedRoot -Recurse -File|ForEach-Object FullName)}
     $files=@($paths|Sort-Object -Unique|ForEach-Object {@{Path=$_;Hash=(Get-FileHash -LiteralPath $_).Hash}})
     @{Source=Get-JetSourceIdentity $Root;Platform=$Platform;Configuration=$Configuration;Project=$Project;Composition=$receipt.Composition;
         ProfileHash=(Get-FileHash -LiteralPath (Join-Path $Root 'Docs/Validation/resource-budgets.md')).Hash;
-        Artifact=$receipt.ProductionArtifact;Manifest=$manifestPath;ComponentLevel=$level;Files=$files;BuildReceipt=$receipt;Graph=$graph}
+        Artifact=$receipt.ProductionArtifact;Manifest=$manifestPath;PackagedCookedRoot=$packagedCookedRoot;ComponentLevel=$level;Files=$files;BuildReceipt=$receipt;Graph=$graph}
 }
 function Assert-ComponentBinding($Binding,$Source,[string]$ProfilePath) {
     foreach($key in @('Revision','BuildFingerprint','DirtyFingerprint')) {
@@ -362,6 +379,19 @@ function Assert-ComponentBinding($Binding,$Source,[string]$ProfilePath) {
             (Get-FileHash -LiteralPath $file.Path).Hash -cne $file.Hash){throw '[Component.Binding] hashed input/artifact drift.'}
     }
     if(@($Binding.Files|Where-Object {$_.Path -ceq $Binding.Artifact.Path -and $_.Hash -ceq $Binding.Artifact.Hash}).Count -ne 1){throw '[Component.Binding] selected production artifact is unbound.'}
+}
+function Assert-ComponentPackagedCatalog([string]$Manifest,[string]$CookedRoot,[string]$Project) {
+    # StageCookedFixtures publishes payloads, a runtime manifest and the exact
+    # selected project catalog. The cooker's diagnostic index is not packaged.
+    $catalog=Join-Path $CookedRoot ('Catalogs/'+$Project+'.json')
+    $runtime=Join-Path $CookedRoot 'manifest.json'
+    if(!(Test-Path -LiteralPath $catalog -PathType Leaf) -or !(Test-Path -LiteralPath $runtime -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $catalog).Hash -cne (Get-FileHash -LiteralPath $Manifest).Hash){
+        throw '[Component.Package] staged catalog does not match the selected composition.'
+    }
+    $selectedJson=Get-Content -LiteralPath $Manifest -Raw|ConvertFrom-Json|ConvertTo-Json -Depth 20 -Compress
+    $runtimeJson=Get-Content -LiteralPath $runtime -Raw|ConvertFrom-Json|ConvertTo-Json -Depth 20 -Compress
+    if($selectedJson -cne $runtimeJson){throw '[Component.Package] staged runtime manifest differs from the selected catalog.'}
 }
 function Assert-ComponentApkContent([string]$Apk,[string]$CookedRoot) {
     Add-Type -AssemblyName System.IO.Compression
@@ -414,7 +444,7 @@ function New-ComponentEvidenceFixture([string]$Project='Sandbox') {
     & $emit 'event=camera_selected;which=first'; & $emit 'event=stream_load'; & $emit 'event=stream_member;id=9:900:1'
     & $census stream_ready 16; & $census stream_gone 13
     & $emit 'event=surface;g=2;d=1;cycles=100'
-    & $census surface_survived 13; & $emit 'event=owners_closing'; & $census final 4
+    & $census surface_survived 13; & $emit 'event=owners_closing'; & $emit 'event=drain_target;submitted=300'; & $census final 4
     & $emit 'event=fences;submitted=300;completed=300'; & $emit 'event=done;cycles=100;surface=1'
     $lines.Add('JetEngineGpuLifetimeProbe outcome=Success;epoch=1;nativePending=1;retained=1;discardResolved=1')
     $lines.Add('JetEngineGpuUploadProbe outcome=Success;epoch=1;partialPending=1;finalResident=1')
@@ -433,6 +463,23 @@ function New-ComponentEvidenceFixture([string]$Project='Sandbox') {
     @{Text=$text;Export=@{diagnosticsInconclusive=$false;criticalDropped=0;coreRetention=@{criticalDropped=0;criticalTruncated=0};coreCritical=$critical}}
 }
 function Test-ComponentEvidence {
+    $lifecycle='JetEngineLifecycle {"stage":"session.init","outcome":"success","sessionGeneration":1}'+"`n"+
+        'JetEngineLifecycle {"stage":"session.shutdown","outcome":"success","sessionGeneration":1}'
+    $certificate=@{events=@(@{stage='Initialize';outcome='Success';sessionGeneration=1},@{stage='FinalizeShutdown';outcome='Success';sessionGeneration=1})}
+    Assert-ComponentShutdown $lifecycle
+    Assert-ComponentShutdown $lifecycle $certificate
+    foreach($control in @('HostMissing','HostForeign','NativeMissing','NativeForeign','NativeFailure')) {
+        $text=$lifecycle;$native=ConvertTo-JetHashtable ($certificate|ConvertTo-Json -Depth 6|ConvertFrom-Json)
+        switch($control) {
+            HostMissing {$text=$text.Replace('session.shutdown','session.pending')}
+            HostForeign {$text=$text.Replace('"stage":"session.shutdown","outcome":"success","sessionGeneration":1','"stage":"session.shutdown","outcome":"success","sessionGeneration":2')}
+            NativeMissing {$native.events=@($native.events|Select-Object -First 1)}
+            NativeForeign {$native.events[1].sessionGeneration=2}
+            NativeFailure {$native.events[1].outcome='Failure'}
+        }
+        $rejected=$false;try{Assert-ComponentShutdown $text $native}catch{$rejected=$_.Exception.Message -like '[[]Component.Shutdown]*'}
+        if(!$rejected){throw "[Component.SelfTest] accepted uncertified shutdown $control."}
+    }
     $failureEvent=@(Get-ComponentLogEvents 'JetEngineInputConsumer event=Frame;stage=Sandbox.ComponentProbe;message=failed;stage=Play.Failure')
     if($failureEvent.Count -ne 1 -or $failureEvent[0].Stage -cne 'Play.Failure'){throw '[Component.SelfTest] nested failure stage masked the actual sink stage.'}
     foreach($project in @('Sandbox','ContentValidation')) {
@@ -440,6 +487,10 @@ function Test-ComponentEvidence {
         foreach($platform in @('Windows','Android')) {
             $result=Assert-ComponentProduction $fixture.Text $project $platform ('A'*64) $fixture.Export
             if($result.Status -ne 'Passed' -or $result.Cycles -ne 100){throw '[Component.SelfTest] positive fixture failed.'}
+            $persisted=$result|ConvertTo-Json -Depth 24|ConvertFrom-Json
+            if($persisted.Owners.'0' -cne '9:10:1' -or $persisted.Owners.'1' -cne '9:11:1'){
+                throw '[Component.SelfTest] successful production observation cannot round-trip its owner identities.'
+            }
         }
         $desktop=[regex]::Replace($fixture.Text,'JetEngineGameDiagnostic (\{[^\r\n]+\})',{
             param($match)
@@ -449,6 +500,10 @@ function Test-ComponentEvidence {
         if((Assert-ComponentProduction $desktop $project Windows ('A'*64) $fixture.Export).Status -ne 'Passed'){throw '[Component.SelfTest] desktop text-channel fixture failed.'}
     }
     $fixture=New-ComponentEvidenceFixture
+    # Frames continue to submit after the recorded close watermark. Completion
+    # may pass that watermark without ever catching the newest submission.
+    $ahead=$fixture.Text.Replace('event=fences;submitted=300;completed=300','event=fences;submitted=300;completed=301')
+    if((Assert-ComponentProduction $ahead Sandbox Android ('A'*64)).Status -ne 'Passed'){throw '[Component.SelfTest] completed close watermark rejected.'}
     $badTexts=@{
         DuplicateHooks=$fixture.Text.Replace('event=hooks;n=1;p=1;s=1;t=1;r=1','event=hooks;n=1;p=2;s=1;t=1;r=1')
         IncompleteCycles=$fixture.Text.Replace('event=state;n=99;s=Expired','event=state;n=98;s=Expired')
@@ -457,6 +512,9 @@ function Test-ComponentEvidence {
         FinalCensus=$fixture.Text.Replace('event=final;c=4','event=final;c=5')
         ProfileDrift=$fixture.Text.Replace(('profile='+('A'*64)),('profile='+('B'*64)))
         CounterOverflow=$fixture.Text.Replace('submitted=300;completed=300','submitted=18446744073709551616;completed=300')
+        OutstandingFence=$fixture.Text.Replace('event=fences;submitted=300;completed=300','event=fences;submitted=300;completed=299')
+        ChangedDrainTarget=$fixture.Text.Replace('event=drain_target;submitted=300','event=drain_target;submitted=299')
+        MissingDrainTarget=$fixture.Text.Replace('event=drain_target;submitted=300','event=drain_target;submitted=0')
         Loss=$fixture.Text+"`nJetEngine diagnostics export Inconclusive: sink failure."
         DuplicateMarker=$fixture.Text+"`n"+(@($fixture.Text -split "`n"|Where-Object {$_ -match 'event=hooks;n=1;'})[0])
     }
@@ -557,7 +615,24 @@ function Test-ComponentRunnerControls([string]$Root) {
         switch($mutation){Source {$bad.Source.Revision='other'} Profile {$bad.ProfileHash='F'*64} Artifact {$bad.Files[0].Hash='F'*64} Composition {$bad.Composition.Profile='Legacy'}}
         $rejected=$false;try{Assert-ComponentBinding $bad $source $profile}catch{$rejected=$true};if(!$rejected){throw "[Component.SelfTest] accepted $mutation drift."}
     }
-    # APK selection is verified against exact cooked bytes, not just asset IDs.
+    # The published runtime inventory differs deliberately from cooker outputs.
+    $selectedManifest=Join-Path $output 'selected.json'
+    [IO.File]::WriteAllText($selectedManifest,'{"SchemaVersion":2,"Assets":[]}')
+    $published=Join-Path $output 'published';[void](New-Item -ItemType Directory -Path (Join-Path $published 'Catalogs'))
+    $catalog=Join-Path $published 'Catalogs/Sandbox.json';Copy-Item -LiteralPath $selectedManifest -Destination $catalog
+    $runtimeManifest=Join-Path $published 'manifest.json'
+    [IO.File]::WriteAllText($runtimeManifest,"{`n  `"SchemaVersion`": 2,`n  `"Assets`": []`n}")
+    Assert-ComponentPackagedCatalog $selectedManifest $published Sandbox
+    foreach($control in @('Catalog','Manifest','MissingCatalog')) {
+        Copy-Item -LiteralPath $selectedManifest -Destination $catalog -Force
+        Copy-Item -LiteralPath $selectedManifest -Destination $runtimeManifest -Force
+        if($control -eq 'Catalog'){[IO.File]::WriteAllText($catalog,'{"SchemaVersion":1,"Assets":[]}')}
+        if($control -eq 'Manifest'){[IO.File]::WriteAllText($runtimeManifest,'{"SchemaVersion":2,"Assets":[1]}')}
+        if($control -eq 'MissingCatalog'){Remove-Item -LiteralPath $catalog}
+        $rejected=$false;try{Assert-ComponentPackagedCatalog $selectedManifest $published Sandbox}catch{$rejected=$true}
+        if(!$rejected){throw "[Component.SelfTest] accepted staged catalog drift $control."}
+    }
+    # APK selection is verified against exact published bytes, not just asset IDs.
     $cooked=Join-Path $output 'cooked';[void](New-Item -ItemType Directory -Path $cooked)
     [IO.File]::WriteAllText((Join-Path $cooked 'manifest.json'),'fixture manifest')
     [IO.File]::WriteAllText((Join-Path $cooked 'part.jec'),'fixture cooked bytes')

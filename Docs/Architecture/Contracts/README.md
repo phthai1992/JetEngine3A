@@ -14,6 +14,7 @@ Accepted [decisions](../Decisions/README.md) remain binding under the constituti
 | Scoped asynchronous bytes and residency | [Assets and resources](assets-and-resources.md) |
 | Envelope, semantic versions, catalogs and keys | [Cooked content](cooked-content.md) |
 | Hooks, checked views, borrows and cleanup | [Gameplay lifecycle](gameplay-lifecycle.md) |
+| Owned components, composition, scene and adapters | [Components](components.md) |
 | Main replacement, stream admission, preload | [Level management](level-management.md) |
 | Failure severity, time and numerical rejection | [Errors and numerics](errors-and-numerics.md) |
 

@@ -6,7 +6,7 @@
 
 **Input**: specs/014-playobject-components/spec.md.
 
-**Status**: G0 and T001–T079 are complete within their stated scope. Actual
+**Status**: T001?T108 complete in the agreed Windows/MuMu scope; see [closure](closure.md). Earlier checkpoints retain their original narrower scope.
 ADR-0027 approval is recorded on 2026-11-07. Baseline/G1 receipts remain in
 [baseline](evidence/baseline.md) and [layout accounting](evidence/layout-accounting.md).
 Registration/admission/lookup retain their [original scoped record](evidence/admission-lookup.md).
@@ -32,7 +32,7 @@ nested source normalization and wire controls; see
 T080-T085 add explicit v3 authoring, operation-isolated in-place migration,
 real project component checkers and Windows/Android cooked fixtures; see
 [authored component evidence](evidence/authored-components.md). Production/device
-acceptance remains later work; no complete feature closure is claimed.
+acceptance was later work at that checkpoint; the final scoped closure is linked above.
 
 T086–T092 implement independent consumer controls, actual copied census,
 component-probe selection/scenarios and two cataloged v3 Levels. The

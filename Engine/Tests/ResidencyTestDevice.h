@@ -12,9 +12,10 @@ public:
     // Opt-in frame delivery for headless integration. Existing resource tests
     // retain skipped acquire and their explicitly controlled fence serials.
     bool acquireReady=false;
+    std::uint64_t completionLag=0;
     std::vector<std::vector<std::uint8_t>> updates;std::map<std::uint32_t,unsigned> buffers,deleted;unsigned released=0,pipelines=0,destroyedPipelines=0;
     Core::RuntimeResult QueryResourceStats(GraphicsRHI::GraphicsResourceStats& out)const override{out={};out.submittedSerial=submitted;out.completedSerial=completed;return Core::RuntimeResult::Success();}
-    Core::RuntimeResult Initialize()override{return Core::RuntimeResult::Success();}Core::RuntimeResult WaitIdle()override{return Core::RuntimeResult::Success();}void Shutdown()noexcept override{}
+    Core::RuntimeResult Initialize()override{return Core::RuntimeResult::Success();}Core::RuntimeResult WaitIdle()override{if(acquireReady)completed=submitted;return Core::RuntimeResult::Success();}void Shutdown()noexcept override{}
     Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface)override{surfaceGeneration_=surface.generation;if(acquireReady){surface.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surface.imageCount=2;}return Core::RuntimeResult::Success();}void UnloadRenderSurface(std::uint64_t)noexcept override{surfaceGeneration_=0;}
     Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&,const void*,std::size_t,GraphicsRHI::BufferHandle& out)override{out={next++,1};buffers[out.Index()]=1;return Core::RuntimeResult::Success();}
     void DestroyBuffer(GraphicsRHI::BufferHandle handle)noexcept override{if(handle.IsValid())++deleted[handle.Index()];}
@@ -39,7 +40,7 @@ public:
         if(!acquireReady||!surfaceGeneration_)return {GraphicsRHI::FrameAcquireStatus::Skipped,Core::RuntimeResult::Success()};
         frame.surfaceGeneration=surfaceGeneration_;frame.frameNumber=frameNumber;frame.commandList=&commands_;frame.renderTarget={1,1};return {GraphicsRHI::FrameAcquireStatus::Ready,Core::RuntimeResult::Success()};
     }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame)override{if(acquireReady)completed=++submitted;frame.Invalidate();return Core::RuntimeResult::Success();}void DiscardFrame(GraphicsRHI::FrameContext& frame)noexcept override{frame.Invalidate();}
+    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame)override{if(acquireReady){++submitted;completed=submitted>completionLag?submitted-completionLag:0;}frame.Invalidate();return Core::RuntimeResult::Success();}void DiscardFrame(GraphicsRHI::FrameContext& frame)noexcept override{frame.Invalidate();}
 private:
     class Commands final:public GraphicsRHI::ICommandList {
         void SetRenderTarget(GraphicsRHI::RenderTargetHandle)override{}

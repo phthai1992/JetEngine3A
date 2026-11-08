@@ -35,16 +35,14 @@ never enters shipping graphs. Planned Platform, PhysicsCore, AudioCore,
 CharacterFramework, ScriptingFramework, ProjectTool and ShaderCompiler are directory
 boundaries without implemented catalog modules. Dependency exceptions require ADRs.
 
-Accepted ADR-0027 adds future L6 components to GameFramework and Level-v3 semantics
-to SceneFramework/WorldLevelTool, using the existing edges above. World retains
-technical storage/extraction, ObjectRuntime identity and EngineRuntime sequencing;
-Renderer receives no component graph. These are accepted targets pending Feature
-014 story-specific implementation/evidence, with no new module edge. GameFramework
-now implements component dispatch/diagnostics, runtime mutation and lifecycle
-failure/certified close, checked scene placement/queued attachment and mesh/camera
-adapters. SceneFramework/WorldLevelTool now implement Level-v3 decoding,
-composition and cooking (T070-T079), followed by explicit v3 authoring/migration
-and pure real-project codec checkers (T080-T085). Production/device delivery remains later work.
+Accepted ADR-0027 implements L6 components in GameFramework and Level-v3
+semantics in SceneFramework/WorldLevelTool using the existing edges above. World
+retains technical slots/extraction, ObjectRuntime identity and EngineRuntime
+sequencing; Renderer receives no component graph. There is no new module edge.
+Supported composition, authority, lifecycle, adapters and pure codecs are in the
+[component contract](Contracts/components.md). Native/production acceptance keeps
+its actual Windows/MuMu scope in the
+[Feature 014 record](../../specs/014-playobject-components/evidence/traceability.md).
 
 ## Exact foundation surface
 

@@ -5,11 +5,19 @@ $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 . (Join-Path $PSScriptRoot 'ValidationEvidence.ps1')
 $profile='Docs/Validation/resource-budgets.md'
 $new=[IO.File]::ReadAllText((Join-Path $root $profile))
-$newRows=@([regex]::Matches($new,'(?m)^\|[^\r\n]+\|$')|ForEach-Object {$_.Value})
-# Frozen normative table from the pre-cleanup profile; no live history dependency.
+$sections=[regex]::Split($new,'(?m)^## Component admission \(ADR-0027\)\r?$')
+if($sections.Count -ne 2){throw '[Profile.Values] missing component admission profile.'}
+# Retain the original L3 table baseline independently of ADR-0027's added table.
+# Both exact tables are frozen; the component extension never raises old pools.
 $sha=[Security.Cryptography.SHA256]::Create()
-try{$tableHash=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($newRows -join "`n"))))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
-if($tableHash -ne '45e91dd3bc7de8a9db3de7a2983c51bed69139286dd13f1fb56d34957e087baa'){throw '[Profile.Values] normative limits changed.'}
+try{
+    $expected=@('45e91dd3bc7de8a9db3de7a2983c51bed69139286dd13f1fb56d34957e087baa','a25829d9ed8e7d905c0d14ce4a50b74ffc5a1d2a2681f2280de2082df3c4ac15')
+    for($index=0;$index -lt $sections.Count;++$index){
+        $rows=@([regex]::Matches($sections[$index],'(?m)^\|[^\r\n]+\|$')|ForEach-Object {$_.Value})
+        $tableHash=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($rows -join "`n"))))).Replace('-','').ToLowerInvariant()
+        if($tableHash -ne $expected[$index]){throw '[Profile.Values] normative limits changed.'}
+    }
+}finally{$sha.Dispose()}
 foreach($literal in @('1024','reserve','Cancellation','overflow','Retiring','alignment','CapacityExceeded')){
     if($new -notmatch [regex]::Escape($literal)){throw "[Profile.Semantics] missing $literal"}
 }

@@ -86,3 +86,8 @@ copies retained operation outcomes; it uses this same technical operation withou
 World knowing components. The owner fences captured work. @root borrows an existing Entity, ordinary scene
 members own Entities, behavior members need none. EntityId/layout, capture budget
 and extraction ownership remain; no Framework dependency or World:Object stage 3.
+
+Supported Framework composition and authority are described in the
+[component contract](../../../../Docs/Architecture/Contracts/components.md) and
+[authoring guide](../../../../Docs/Guides/component-authoring.md). The technical
+ownership and numerical contracts above are unchanged by that integration.

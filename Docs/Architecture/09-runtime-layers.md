@@ -10,7 +10,7 @@ Product folder and responsibility layer answer different questions.
 | Layer | Owner | Responsibility/status |
 | --- | --- | --- |
 | L7 Game | Sandbox, ContentValidation | independent rules/content/config; implemented |
-| L6 Gameplay | GameFramework, SceneFramework | hooks/access/manager; schemas/codecs/plans implemented; component authoring/Level-v3 accepted target |
+| L6 Gameplay | GameFramework, SceneFramework | hooks, components and checked Level management; v1/v2/v3 codecs/plans implemented |
 | L5 World | World | slot entities, hierarchy, technical Level groups, extraction; implemented |
 | L4 Application runtime | EngineRuntime, Launcher | session/one World, phases, admission/history; private host; implemented |
 | L3 Services | Asset, GraphicsRHI, ForgeBackend, RenderCore, Renderer | bytes/residency/GPU contracts/packets; implemented |
@@ -66,21 +66,15 @@ No native Level pointer enters L3 resource records. Details live in
 L2 supplies explicit typed objects, no GC/RC/reflection/property schema/codegen.
 Entities stay contiguous slot records, never Objects or per-entity virtual classes.
 World:Object stage 3 remains gated on a consumer referring through the object tier;
-WorldId survives and EntityId is still 12 bytes. ADR-0027 now authorizes the L6
+WorldId survives and EntityId is still 12 bytes. ADR-0027 implements the L6
 component feature from the explicit product requirement, superseding only
-ADR-0008's component deferral. Components and Level-v3 are accepted targets,
-with registration/admission/composition/lookup implemented as a limited slice in
-[GameFramework](../../Framework/Source/GameFramework/README.md); initial component Prepare/Start and independent updates are implemented by T022;
-ordinary-add cohorts and retained component access are implemented by T028–T031;
-runtime removal/reaping and deferred update traversal are implemented by T032–T036;
-component lifecycle failure containment and certified close are implemented by
-T038–T047; checked scene placement/queued attachment are implemented by T051–T058;
-mesh/camera adapters are implemented by T059-T069; Level-v3 decoding/composition
-and host cooking are implemented by T070-T079. T080-T085 add explicit v3 authoring/migration and project codec checker integration.
-Production/device delivery remains later work. The general two-implemented-consumer gate for other
-shared extraction remains binding.
+ADR-0008's component deferral. Components, adapters and Level-v3 authoring/cooking
+are implemented; [current contracts](Contracts/components.md) describe their scope.
+The [delivery evidence](../../specs/014-playobject-components/evidence/traceability.md)
+records Windows/MuMu separately from physical ARM64 and other unobserved behavior.
+The general two-implemented-consumer gate for other shared extraction remains binding.
 
-## Accepted component target (ADR-0027; implementation pending)
+## Component integration (ADR-0027)
 
 GameFramework owns PlayComponent, checked refs/borrows, immutable PlayObject
 ownership, composition and dispatch. PlayComponent and PlayObject are sibling

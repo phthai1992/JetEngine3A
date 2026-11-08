@@ -38,7 +38,7 @@ try {
     $apk=Join-Path $OutputDirectory 'selected.apk'
     Copy-Item -LiteralPath $binding.Artifact.Path -Destination $apk
     if((Get-FileHash -LiteralPath $apk).Hash -cne $binding.Artifact.Hash){throw '[Component.Package] package copy changed.'}
-    Assert-ComponentApkContent $apk (Split-Path -Parent $binding.Manifest)
+    Assert-ComponentApkContent $apk $binding.PackagedCookedRoot
     $inspection=Invoke-PlayCommand 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',
         (Join-Path $PSScriptRoot 'android-package-validation.ps1'),'-ApkPath',$apk,'-Configuration',$Configuration,'-Project',$Project,'-CompositionProfile','LevelStreaming') 120
     [IO.File]::WriteAllText((Join-Path $OutputDirectory 'package-inspection.log'),$inspection)

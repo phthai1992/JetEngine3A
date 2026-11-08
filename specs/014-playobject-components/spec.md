@@ -6,7 +6,7 @@
 
 **Created**: 2026-11-07
 
-**Status**: Chuẩn bị triển khai — chủ repository đã chấp thuận ADR-0027 cho toàn bộ phạm vi owner ngày 2026-11-07; chưa có nghiệm thu implementation.
+**Status**: ?? tri?n khai v? nghi?m thu trong ph?m vi Windows + MuMu ng?y 2026-11-08; xem [closure](closure.md). Thi?t b? ARM64 th?t thu?c ??t ki?m ch?ng sau.
 
 **Input**: User description: "Xây hệ thống component như Unreal để người dùng engine có thể viết loại component của mình, lắp ghép và thêm/gỡ động vào PlayObject; component thuộc tầng gameplay. Lên spec để thực hiện hệ thống đã thảo luận."
 

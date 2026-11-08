@@ -39,12 +39,14 @@ never retroactively excuses exceeding an admission cap.
 
 Device runtime, frame buffers, executable and other OS memory are outside this asset-specific pool and must be reported separately. Hardware selection checks available device headroom before acceptance; the profile can be lowered for the selected device while keeping all sample scenarios valid. No lower-capacity device is declared supported solely because APK installation succeeds.
 
-## Accepted component target (ADR-0027; layout/adoption pending)
+## Component admission (ADR-0027)
 
 [ADR-0027](../Architecture/Decisions/0027-extensible-playobject-components.md)
 extends existing aggregate admission, without raising asset or Framework pools.
-These are accepted target ceilings on both native graphs, not measured component
-allocations or executable defaults in the current implementation.
+These aggregate ceilings are implemented on both native graphs. Actual aligned
+layout and requested-byte observations are recorded in the
+[component accounting evidence](../../specs/014-playobject-components/evidence/layout-accounting.md);
+the ceilings themselves are not measured allocation or performance claims.
 
 | Aggregate limit | Windows / Android target |
 | --- | ---: |
@@ -79,8 +81,8 @@ include aligned configs/descriptors/graph scratch/destructor and mutable ref map
 Terminal reserve is R = 2*(maxObjects+maxComponents)+8+3*maxLevels with overflow
 checks; creation/boundary/operation/failure serials never wrap.
 
-Feature 014 G1 requires actual aligned sizeof/RequestedBytes reports and tiny-limit
-rejection controls on Windows MSVC and Android clang before enabling defaults.
-If aggregate fit fails, stop for a reviewed correction; silently lowering 8192/64
-or enlarging a budget does not satisfy this contract. No component layout or
-device acceptance is established by this documentation synchronization.
+Aligned sizeof/RequestedBytes guards and tiny-limit rejection controls enforce
+these defaults on Windows MSVC and Android clang. If aggregate fit fails, stop for
+a reviewed correction; silently lowering 8192/64 or enlarging a budget does not
+satisfy this contract. Native, production and device acceptance remain separate
+observations in the feature evidence; editing this profile establishes none of them.

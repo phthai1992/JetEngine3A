@@ -3,8 +3,9 @@
 Scope: decision index. Owner: repository maintainer. Reviewed: 2026-11-07.
 
 Records 0001–0027 are Accepted. ADR-0027 records the owner's explicit full-scope
-approval on 2026-11-07; its component/Level-v3 contracts are accepted targets,
-with implementation and layout/device evidence still separately gated.
+approval on 2026-11-07. Its component/Level-v3 implementation, aligned layout
+and selected Windows/MuMu observations are recorded in
+[Feature 014 evidence](../../../specs/014-playobject-components/evidence/traceability.md).
 Each linked decision contains its own approval/status and validation
 scope. Acceptance authorizes a boundary; implementation and device acceptance are
 separate evidence. Only accepted supersessions change current authority; partial
@@ -39,7 +40,7 @@ conflicts; never shorten or reinterpret accepted bodies to fit current source.
 | [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 (Level/publication/cleanup/resources), 0027 (D1/D4/D5/D6/D8 component extensions only) | Add a thin PlayObject and PlayWorld gameplay layer |
 | [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (D2 roots, D3 commands/admission, D6 slot interpretation), 0027 (component non-goal and D2/D4/D6 Level-v3 composition only) | Author Worlds and stream independently owned Levels |
 | [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (D2 Level-v3 component viewpoints only) | Open Levels into engine-managed Worlds through one checked manager |
-| [0027](0027-extensible-playobject-components.md) | Accepted 2026-11-07; exact partial supersessions above; implementation/evidence pending | Extensible PlayObject components, runtime composition and Level-v3 authoring |
+| [0027](0027-extensible-playobject-components.md) | Accepted 2026-11-07; exact partial supersessions above; implemented; Windows/MuMu evidence recorded separately | Extensible PlayObject components, runtime composition and Level-v3 authoring |
 
 The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
 `Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases

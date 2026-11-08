@@ -37,9 +37,9 @@ class ComponentProbeGame final:public PlayGame {
     PlayComponentRef streamMember_{};
     PlayContentRequestId operation_{};
     HookCensus hooks_{};
-    unsigned cycle_=0,waitFrames_=0,readyParts_=0;
+    unsigned cycle_=0,waitFrames_=0,readyParts_=0,emptyFrames_=0;
     std::uint32_t baseline_=0;
-    std::uint64_t baselineNative_=0,surface_=0,device_=0;
+    std::uint64_t baselineNative_=0,surface_=0,device_=0,drainSubmitted_=0;
     bool surfaceChanged_=false,mainBound_=false;
     const Asset::AssetId stream_=AssetId("1b4f5796-60c6-4237-9902-ad846eccee48");
 
@@ -125,7 +125,7 @@ class ComponentProbeGame final:public PlayGame {
         case Step::CameraAdd:{auto r=Owner(0,[&](PlayObject& o){ComponentSpawnDesc d;d.key="second_camera";d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(1,0,-3);auto made=o.AddComponent<CameraComponent>(d,CameraSettings{.8f,.1f,1000});secondCamera_=made.component;return made.result;});if(!r)return r;step_=Step::CameraReady;return Event("event=camera_added;selection=unchanged");}
         case Step::CameraReady:{auto r=GetWorld().SetCamera(secondCamera_);if(!r)return r;step_=Step::CameraRemove;return Event("event=camera_selected;which=second");}
         case Step::CameraRemove:{auto r=Owner(0,[&](PlayObject& o){return o.RequestRemoveComponent(secondCamera_).result;});if(!r)return r;step_=Step::CameraRestore;return Event("event=camera_removed;expected_view=empty");}
-        case Step::CameraRestore:{auto r=GetWorld().SetCamera(camera_);if(!r)return r;step_=Step::StreamLoad;return Event("event=camera_selected;which=first");}
+        case Step::CameraRestore:{if(++emptyFrames_<=32)return Core::RuntimeResult::Success();auto r=GetWorld().SetCamera(camera_);if(!r)return r;step_=Step::StreamLoad;return Event("event=camera_selected;which=first");}
         case Step::StreamLoad:{auto request=GetLevelManager().LoadStreamLevel(stream_);if(!request)return request.result;operation_=request.operation;step_=Step::StreamReady;return Event("event=stream_load");}
         case Step::StreamReady:{PlayLevelStatus status;auto r=GetLevelManager().RequestStatus(operation_,status);if(!r)return r;if(status.state==PlayContentState::Failed||status.state==PlayContentState::Cancelled)return Require(false,"Stream load failed");if(status.state!=PlayContentState::Succeeded)return Core::RuntimeResult::Success();
             auto owner=GetWorld().Find<PlayObject>(streamOwner_);if(!owner||!owner.borrow)return Require(false,"Stream owner missing");r=owner.borrow.Use([&](PlayObject& o){auto member=o.FindComponentByKey<ValidationLifetimeComponent>("lifetime");if(!member||!member.borrow)return Require(false,"Stream lifetime missing");streamMember_=member.component;return Core::RuntimeResult::Success();});if(!r)return r;auto id=streamMember_.Object();r=Emit("event=stream_member;id=%llu:%u:%u",(unsigned long long)id.domain,id.index,id.generation);if(!r)return r;step_=Step::StreamUnload;return Census("stream_ready");}
@@ -140,11 +140,14 @@ class ComponentProbeGame final:public PlayGame {
         case Step::Close:{auto r=GetWorld().ClearCamera();if(!r)return r;for(auto owner:owners_){auto request=GetWorld().RequestDestroy(owner);if(!request)return request.result;}step_=Step::Drain;return Event("event=owners_closing");}
         case Step::Drain:{auto r=GetLevelManager().TrimContentCache();if(!r)return r;PlayContentStatistics stats;r=GetLevelManager().ContentStatistics(stats);if(!r)return r;
             for(auto owner:owners_)if(GetWorld().Inspect(owner).state!=PlayReferenceState::Expired)return Core::RuntimeResult::Success();
-            if(stats.pendingComponents||stats.endingComponents||stats.retiringComponents||stats.componentCommands||stats.pending||stats.heldPackets||stats.gpuRetiring||stats.completed<stats.submitted)return Core::RuntimeResult::Success();
+            // Capture the close watermark once; later empty frames keep submitting.
+            // Packet/retiring checks below still require real ownership drain.
+            if(!drainSubmitted_){drainSubmitted_=stats.submitted;return Emit("event=drain_target;submitted=%llu",(unsigned long long)drainSubmitted_);}
+            if(stats.pendingComponents||stats.endingComponents||stats.retiringComponents||stats.componentCommands||stats.pending||stats.heldPackets||stats.gpuRetiring||stats.completed<drainSubmitted_)return Core::RuntimeResult::Success();
             // Two owners, their two roots/defaults, plus the live rig were owned
             // by this probe. Authored main members remain and are counted.
             if(stats.components!=baseline_-4||stats.nativeRequested>=baselineNative_)return Require(false,"Final actual census retained probe population");
-            r=Census("final");if(!r)return r;r=Emit("event=fences;submitted=%llu;completed=%llu",(unsigned long long)stats.submitted,(unsigned long long)stats.completed);if(!r)return r;step_=Step::Done;return Emit("event=done;cycles=%u;surface=1",cycle_);}
+            r=Census("final");if(!r)return r;r=Emit("event=fences;submitted=%llu;completed=%llu",(unsigned long long)drainSubmitted_,(unsigned long long)stats.completed);if(!r)return r;step_=Step::Done;return Emit("event=done;cycles=%u;surface=1",cycle_);}
         default:return Core::RuntimeResult::Success();
         }
     }

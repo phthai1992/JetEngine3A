@@ -1,6 +1,6 @@
 # Historical features and follow-ups
 
-Scope: delivery history and remaining observations. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: delivery history and remaining observations. Owner: repository maintainer. Reviewed: 2026-11-08.
 
 Original 001–013 paths, task markers, acceptance results and evidence remain intact.
 This is a history register, not an active execution tracker. New implementation
@@ -22,6 +22,7 @@ or device acceptance. Current contracts start at [Docs](../Docs/README.md).
 | [011-playobject-lifecycle](011-playobject-lifecycle/tasks.md) | 111/0 | Managed lifecycle complete in final closure, overriding stale implementation-pending spec prose. Release observability, selected MuMu and root-borrow limits remain. [Record](011-playobject-lifecycle/closure.md) |
 | [012-world-level-streaming](012-world-level-streaming/tasks.md) | 113/0 | Authored World/additive delivery complete in owner-approved Windows/MuMu scope. ADR-0026 partially supersedes roots/admission; physical/OS TERM/INIT remains outside scope. [Record](012-world-level-streaming/closure.md) |
 | [013-level-centric-management](013-level-centric-management/tasks.md) | 110/0 | Level-centric management complete T001–T110. Final closure/traceability records Windows/MuMu; no physical/FPS/thermal/whole-process-peak claim. [Record](013-level-centric-management/closure.md) |
+| [014-playobject-components](014-playobject-components/tasks.md) | 108/0 | Extensible components and Level-v3 complete in agreed Windows/MuMu scope. Full 32-cell matrix, four production cases, layout/traceability/quickstart recorded; physical ARM64, OS TERM/INIT, performance and manual Windows pixel inspection unclaimed. [Closure](014-playobject-components/closure.md) |
 
 ## Unchecked task reconciliation
 
@@ -82,7 +83,8 @@ limited to the named evidence; no historical checkbox is changed.
   scope. Physical/OS-native TERM/INIT remains unobserved outside that acceptance.
   No FPS/hitch, seamless travel or exact total-process heap guarantee follows.
 
-Stage 3, generic components, editor, spatial/nested/transformed streaming, save games,
+Components are delivered by Feature 014 in its recorded scope. Stage 3, editor,
+spatial/nested/transformed streaming, save games,
 seamless/network travel and runtime source hot reload remain future design scope.
 Original closure sections provide detailed rationale and retrieval paths.
 

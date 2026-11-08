@@ -206,3 +206,79 @@ this machine-readable hash inventory.
 | governance-final/Android-Debug/report.json | 24B5B4C6FB9E2EEBF0D3DA735DF8683F556D554473DF851BB44F975D3B5BD11B |
 | foundation-boundary-final.log | 5B31542815FFE55091D6955C554B23B03C014C6E91EE1A84E614D78030EB414D |
 | protected-history-check.json | F4360272246CAAF83C3D07B53AABB933D3A7DD3A4ED46F4A7029236A800B9201 |
+
+## Final implementation accounting (T100)
+
+This final table is measured by actual native GameFrameworkTests executions in
+[the complete platform matrix](platform-matrix.md). It supplements the original
+G1 measurements above without changing their historical values or hashes.
+
+| Quantity | Windows MSVC | Android clang / selected MuMu |
+| --- | ---: | ---: |
+| ComponentRecord / alignment | 160 / 8 | 160 / 8 |
+| SceneMutationRecord / alignment | 32 / 8 | 32 / 8 |
+| ComponentOwnerLinks | 12 | 12 |
+| Owner Record | 576 | 576 |
+| Tagged Command | 8 | 8 |
+| Issued AccessKey | 104 | 104 |
+| PlaySessionAdapter | 10768 | 10752 |
+| Aligned arrays | 2851840 | 2851840 |
+| RequestedBytes: adapter + arrays | 2862608 | 2862592 |
+| Application source / fixed arena | 7744 | 7744 |
+| Metadata ceiling | 4194304 | 4194304 |
+
+Windows original native log: `Saved/Validation/014/completion/final-matrix-a1/cells/Windows-LevelStreaming-Debug-Sandbox/0383b00d/Windows-Debug/GameFrameworkTests.log`; SHA-256 `DC5232C6D74AF9DBDE5619A23F444072820ACFCA2B0B4EA28A481BB29DFA3EC1`.
+
+Android original native log: `Saved/Validation/014/completion/final-matrix-a1/cells/Android-LevelStreaming-Debug-Sandbox/a8df73c0/Android-Debug/GameFrameworkTests.log`; SHA-256 `92A6D46AE2DF225B74E03DC3AC923BCFAB46F8FDE44AB9D2505CB98D7FD0FFB1`.
+
+The counted allocation includes keys, owner/component order/indices/links,
+scene operations, tagged commands and shared type/diagnostic bookkeeping. The
+application admission additionally charges source/provider/lease metadata before
+factory invocation. Native owner/root/component payloads share 8 MiB requested
+bytes and 64 KiB per native object; nested user allocations and allocator
+overhead are not claimed as part of that requested-size counter.
+
+## Observed final production census
+
+Values below come from the actual store/resource observations in the original
+[production reports](production.md), not counters inferred from the probe loop.
+The authored main remains alive with four components including its root.
+
+| Platform / project | Components | Pending / Ending / Retiring / commands | Native requested | Plan current | Framework metadata | Tuples / claims / held / retiring GPU |
+| --- | ---: | --- | ---: | ---: | ---: | --- |
+| Windows / Sandbox | 4 | 0 / 0 / 0 / 0 | 1216 | 0 | 2940280 | 0 / 0 / 0 / 0 |
+| Windows / ContentValidation | 4 | 0 / 0 / 0 / 0 | 1216 | 0 | 2940280 | 0 / 0 / 0 / 0 |
+| Android / Sandbox | 4 | 0 / 0 / 0 / 0 | 1200 | 0 | 2940272 | 0 / 0 / 0 / 0 |
+| Android / ContentValidation | 4 | 0 / 0 / 0 / 0 | 1200 | 0 | 2940272 | 0 / 0 / 0 / 0 |
+
+Final GPU allocated/resident and surviving main demands are not required to be
+zero while that main remains open. Each report separately records them and actual
+fence completion; subsequent certified shutdown drains the session. Sampled
+resource values and named high-water counters are not total-process heap peaks.
+
+## Configuration, capture and independent limits
+
+- Native admission includes roots in 8192/World and 64/owner; default ceilings
+  and aligned aggregate fit are checked, and independently lowered count,
+  shared-command, byte/type and counter limits reject before construction or
+  partial publication. No simultaneous arbitrary 64-KiB payload guarantee.
+- The unique 4-MiB plan pool charges immutable configs, graph/descriptors,
+  destructor/alignment overhead and created-ref maps. ComponentCompositionTests
+  observes retained multi-megabyte plan use, independent expansion rejection,
+  zero-constructor Loaded preload/cancellation and complete release. Blocks stay
+  within 16 KiB/depth 8 and owner+component data shares 512 KiB/Level; document
+  bounds remain 1 MiB/depth 16/131072 nodes.
+- Scene entities share the existing 4-MiB capture/settlement bound. Native
+  checked-reparent capture-budget exhaustion preserves logical placement;
+  sparse-capture integration verifies captured bytes below 4096 for its named
+  workload. No new per-component capture pool or unmeasured peak is inferred.
+- The arena remains fixed and shared, with checked terminal reserve
+  R=2*(maxObjects+maxComponents)+8+3*maxLevels; all normal/terminal counter
+  exhaustion controls execute. Level groups/history and L3 scopes/demands,
+  tuple/file and recipe limits retain their prior meanings.
+
+Named exact controls and native execution are linked in
+[traceability](traceability.md) and [case inventory](native-cases.md). The profile
+description was synchronized with implemented admission, while both normative
+table hashes and all limit values remain unchanged. The profile checker retains
+the original L3 baseline and separately verifies the accepted component table.

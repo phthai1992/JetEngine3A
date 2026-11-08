@@ -36,7 +36,8 @@ T070?T079 add the [v3 codec/composition foundation](evidence/authored-components
 T080?T085 complete explicit v3 authoring, operation-isolated LevelUpgradeV3
 migration, both real project codecs/checkers and isolated Windows/Android cooked
 fixtures; see [authored component evidence](evidence/authored-components.md).
-Production/device acceptance remains later story work; no full feature closure is claimed.
+Production/device acceptance was later work at that checkpoint; final scoped outcomes
+are now recorded in [production](evidence/production.md).
 
 T086–T092 add independent consumer behavior controls, actual component census,
 default-false probe boot selection, two public-API scenarios and separately
@@ -226,8 +227,8 @@ limited to the completed tasks and their scoped evidence.
 - [X] T094 [US7] Create Tests/Integration/component-production-windows.ps1 with Debug default, fresh immutable output, selected artifact/profile binding, actual process/surface actions and property/env restore; synthetic controls and real run outcomes remain separate. Depends on T093.
 - [X] T095 [US7] Create Tests/Integration/component-production-android.ps1 with explicit DeviceSerial/DeviceKind/AdbServerPort, package/ABI/bridge binding and property restore; never auto-select a device or infer physical hardware. Depends on T093.
 - [X] T096 [US7] Register component probe/project tests/sources and fixture assessor controls in Scripts/Build/JetEngineModules.psd1 and Tests/Validation/JetEngineValidation.psd1; keep existing selections and fixture applicability intact. Depends on T094, T095.
-- [ ] T097 [US7] Run full selected Windows Debug/Release/Automation and Android Debug/Release native/fixture/compile-contract matrices through Tests/Validation/run-validation-matrix.ps1 and save actual scoped outcome index in specs/014-playobject-components/evidence/platform-matrix.md; stop for unavailable required device evidence rather than marking it passed. Depends on T096.
-- [ ] T098 [US7] Run both component production runners for both projects and assess real 100-cycle/mesh/camera/surface/unload/fence observations; record original hashed receipts and final census in specs/014-playobject-components/evidence/production.md, retaining all failed/inconclusive attempts. Depends on T097.
+- [X] T097 [US7] Run full selected Windows Debug/Release/Automation and Android Debug/Release native/fixture/compile-contract matrices through Tests/Validation/run-validation-matrix.ps1 and save actual scoped outcome index in specs/014-playobject-components/evidence/platform-matrix.md; stop for unavailable required device evidence rather than marking it passed. Depends on T096.
+- [X] T098 [US7] Run both component production runners for both projects and assess real 100-cycle/mesh/camera/surface/unload/fence observations; record original hashed receipts and final census in specs/014-playobject-components/evidence/production.md, retaining all failed/inconclusive attempts. Depends on T097.
 
 ## Phase 10: Polish and cross-cutting closure
 
@@ -235,16 +236,16 @@ limited to the completed tasks and their scoped evidence.
 
 **Independent test / checkpoint**: All FR/SC/scenarios have real passing coverage in the agreed scope and no authored/generated/history boundary is weakened.
 
-- [ ] T099 Map FR-001–FR-044, SC-001–SC-010 and all 42 scenarios to named current cases/receipts in specs/014-playobject-components/evidence/traceability.md; distinguish targets, execution and device observations. Depends on T098.
-- [ ] T100 Complete actual Windows/Android aligned layout, RequestedBytes, config/capture/pool/census reports in specs/014-playobject-components/evidence/layout-accounting.md and verify unchanged aggregate budget semantics without raising limits. Depends on T099.
-- [ ] T101 Publish maintained component contract and integration descriptions in Docs/Architecture/Contracts/components.md, Docs/Architecture/Contracts/README.md, gameplay-lifecycle.md, rendering.md and level-management.md with current source authority links; do not rewrite accepted predecessor bodies. Depends on T100.
-- [ ] T102 Update Framework/Source/GameFramework/README.md, Framework/Source/SceneFramework/README.md, Engine/Source/Runtime/World/README.md and project READMEs for supported user authoring, root/v1 limitations, hooks and old compatibility. Depends on T101.
-- [ ] T103 Add a runnable user guide in Docs/Guides/component-authoring.md and link it from Docs/README.md; use checked Pending/Ready examples, explicit schema/camera/material limits and real project extension registration. Depends on T102.
-- [ ] T104 Execute specs/014-playobject-components/quickstart.md against a clean generated-output preparation and record actual repeatable command outcomes in specs/014-playobject-components/evidence/quickstart.md; no manual package mixing. Depends on T103.
-- [ ] T105 Run Tests/Documentation/verify-documentation.py, Tests/Architecture/verify-foundation-boundary.ps1 and verify-module-dependencies.ps1 with relevant negative controls; verify public headers/Forge/type/layout boundaries and ignored generated outputs. Depends on T104.
-- [ ] T106 Reconcile original eager/Legacy/LevelStreaming behaviors, v1/v2 vectors, new v3 receipts and accepted ADR scope in specs/014-playobject-components/evidence/compatibility.md; preserve historical Failed/Deferred/Inconclusive meanings. Depends on T105.
-- [ ] T107 Write specs/014-playobject-components/closure.md only after required gates really pass; list actual remaining exclusions/device limits and link source/profile/receipt provenance, with no invented FPS/thermal/peak claims. Depends on T106.
-- [ ] T108 After explicit feature closure, archive/remove only its ignored local selection .specify/feature.json using Docs/Guides/spec-kit-maintenance.md guidance and update specs/README.md history entry; preserve all other authored/local work. Depends on T107.
+- [X] T099 Map FR-001–FR-044, SC-001–SC-010 and all 42 scenarios to named current cases/receipts in specs/014-playobject-components/evidence/traceability.md; distinguish targets, execution and device observations. Depends on T098.
+- [X] T100 Complete actual Windows/Android aligned layout, RequestedBytes, config/capture/pool/census reports in specs/014-playobject-components/evidence/layout-accounting.md and verify unchanged aggregate budget semantics without raising limits. Depends on T099.
+- [X] T101 Publish maintained component contract and integration descriptions in Docs/Architecture/Contracts/components.md, Docs/Architecture/Contracts/README.md, gameplay-lifecycle.md, rendering.md and level-management.md with current source authority links; do not rewrite accepted predecessor bodies. Depends on T100.
+- [X] T102 Update Framework/Source/GameFramework/README.md, Framework/Source/SceneFramework/README.md, Engine/Source/Runtime/World/README.md and project READMEs for supported user authoring, root/v1 limitations, hooks and old compatibility. Depends on T101.
+- [X] T103 Add a runnable user guide in Docs/Guides/component-authoring.md and link it from Docs/README.md; use checked Pending/Ready examples, explicit schema/camera/material limits and real project extension registration. Depends on T102.
+- [X] T104 Execute specs/014-playobject-components/quickstart.md against a clean generated-output preparation and record actual repeatable command outcomes in specs/014-playobject-components/evidence/quickstart.md; no manual package mixing. Depends on T103.
+- [X] T105 Run Tests/Documentation/verify-documentation.py, Tests/Architecture/verify-foundation-boundary.ps1 and verify-module-dependencies.ps1 with relevant negative controls; verify public headers/Forge/type/layout boundaries and ignored generated outputs. Depends on T104.
+- [X] T106 Reconcile original eager/Legacy/LevelStreaming behaviors, v1/v2 vectors, new v3 receipts and accepted ADR scope in specs/014-playobject-components/evidence/compatibility.md; preserve historical Failed/Deferred/Inconclusive meanings. Depends on T105.
+- [X] T107 Write specs/014-playobject-components/closure.md only after required gates really pass; list actual remaining exclusions/device limits and link source/profile/receipt provenance, with no invented FPS/thermal/peak claims. Depends on T106.
+- [X] T108 After explicit feature closure, archive/remove only its ignored local selection .specify/feature.json using Docs/Guides/spec-kit-maintenance.md guidance and update specs/README.md history entry; preserve all other authored/local work. Depends on T107.
 
 ## Dependencies & Execution Order
 

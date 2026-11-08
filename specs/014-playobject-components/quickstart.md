@@ -39,7 +39,7 @@ Exact methods/settings are in [API](contracts/component-api.md) and
 
 ## 3. Authoring and pure checking
 
-Use the new component-cooker fixture after its inventory entry is implemented:
+Run the cataloged component-cooker fixture:
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tests/Integration/component-cooker.ps1 -Platform Windows -OutputDirectory Saved/Validation/014/cooker-windows
@@ -57,13 +57,13 @@ project content as part of this quickstart.
 Project checker binaries accept the cooked directory argument:
 
 ~~~powershell
-$componentCooked = 'PATH_TO_FRESH_COOKED_DIRECTORY'
-./Binaries/Win64/LevelStreaming/Debug/SandboxLevelStreamingContentCheck.exe $componentCooked
-./Binaries/Win64/LevelStreaming/Debug/ContentValidationLevelStreamingContentCheck.exe $componentCooked
+$componentCooker = 'Saved/Validation/014/cooker-windows'
+./Binaries/Win64/LevelStreaming/Debug/SandboxLevelStreamingContentCheck.exe (Join-Path $componentCooker 'Sandbox-cooked')
+./Binaries/Win64/LevelStreaming/Debug/ContentValidationLevelStreamingContentCheck.exe (Join-Path $componentCooker 'ContentValidation-cooked')
 ~~~
 
-Set componentCooked to the freshly generated selected fixture/staging
-path. Expect real-codec validation and gameplayConstructors=0, not just generic
+Use each project's freshly generated cooked directory from the preceding
+component-cooker command. Expect real-codec validation and gameplayConstructors=0, not just generic
 envelope acceptance.
 
 ## 4. Production scenarios

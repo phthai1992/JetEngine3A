@@ -236,7 +236,10 @@ foreach($selectedPlatform in $platforms) {
                         ProductionArtifact=(Get-JetProductionArtifact $repoRoot $selectedPlatform $config $graph);ToolchainArtifacts=$toolArtifacts
                         Artifacts=$artifactRecords;InputArtifacts=$fixtureInputs;FixtureDirectory=$fixtureDirectory;Toolchain=$toolchain
                         Preparation=@{Path=$preparation.Path;Hash=$preparation.Hash};ValidationToolchainKey=$tools.Key
-                        CompilerInputs=$(if($selectedPlatform -eq 'Windows'){@(Get-JetFileRecords @(Get-JetTrackedCompilerFiles @((Join-Path $repoRoot "$($graph.Paths.WindowsIntermediateRoot)/$config"))))}else{@()})}
+                        CompilerInputs=@()}
+                    if($selectedPlatform -eq 'Windows'){
+                        $receipt.CompilerInputs=@(Get-JetFileRecords @(Get-JetTrackedCompilerFiles @((Join-Path $repoRoot "$($graph.Paths.WindowsIntermediateRoot)/$config"))))
+                    }
                     $receiptPath=Get-JetBuildReceiptPath $repoRoot $selectedPlatform $config $graph
                     $receiptDir=Split-Path -Parent $receiptPath
                     New-Item -ItemType Directory -Force $receiptDir|Out-Null

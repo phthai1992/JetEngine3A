@@ -122,7 +122,7 @@ function Assert-JetBuildReceipt([string]$Root,[string]$Platform,[string]$Configu
             (Get-FileHash -LiteralPath $inputArtifact.Path -Algorithm SHA256).Hash -cne $inputArtifact.Hash){throw '[Evidence.Build] stale cooked fixture artifact.'}
     }
     foreach($compilerInput in @($receipt.CompilerInputs|Where-Object {$_})){
-        if(-not(Test-Path -LiteralPath $compilerInput.Path -PathType Leaf) -or
+        if(!$compilerInput.Path -or !$compilerInput.Hash -or -not(Test-Path -LiteralPath $compilerInput.Path -PathType Leaf) -or
             (Get-FileHash -LiteralPath $compilerInput.Path).Hash -cne $compilerInput.Hash){throw '[Evidence.Build] stale compiler-resolved input.'}
     }
     if($receipt.Preparation){

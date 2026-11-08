@@ -59,7 +59,7 @@ activation, transformed instances, seamless travel, save games and editor remain
 outside this contract. See [lifecycle](../04-runtime-lifecycle.md),
 [authoring](../../Guides/level-authoring-and-migration.md) and [validation](../../Validation/README.md).
 
-## Component/Level-v3 composition and remaining targets
+## Component/Level-v3 composition
 
 Components inherit their immutable owner's World/Level and publication/cleanup
 scope. Reacquired managers carry the component plus owner issuer and the current
@@ -92,11 +92,13 @@ does not change. Component topology has one pending operation and one retained
 terminal result per scene member, never extra Level history or Asset scopes.
 The 16-population/64-history and all aggregate budgets remain shared.
 
-T070-T079 implement the decoding/composition/cooking foundation above, including
-the default-compatible Host bridge and checked codec admission. T080-T085 add project-linked
-pure component checkers and explicit authoring/in-place migration, with isolated
-cooker/wire/codec evidence. Full delivery remains later work; see
-[authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md).
+The decoding/composition/cooking and explicit authoring/in-place upgrade paths
+are implemented. Both project checkers use real pure component codecs and report
+gameplayConstructors=0. The [component contract](components.md) and
+[authoring guide](../../Guides/component-authoring.md) describe supported use;
+[platform](../../../specs/014-playobject-components/evidence/platform-matrix.md) and
+[production](../../../specs/014-playobject-components/evidence/production.md)
+evidence retain actual project/profile/device scope.
 
 Level-v1/v2 and eager/Legacy profiles keep their bytes, identities and behavior.
 V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/manifest

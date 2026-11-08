@@ -33,9 +33,9 @@ Authority: [accepted decision](../../../../Docs/Architecture/Decisions/0022-publ
 ## Component adapter boundary
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
-leaves this technical boundary unchanged. L6 mesh/camera adapters produce existing
+leaves this technical boundary unchanged. L6 presentation adapters produce existing
 extracted values and Entity/lens selections; no component/Level pointer enters
 RenderCore. Shared tuples use existing claims/pins/budgets. Gameplay Ready never
 implies GPU/display readiness. GameFramework adapters now use these existing
-contracts; [T059–T069 evidence](../../../../specs/014-playobject-components/evidence/mesh-camera.md)
+contracts; the [validation guide](../../../../Docs/Validation/README.md)
 separates native/synthetic observations from production/device acceptance.

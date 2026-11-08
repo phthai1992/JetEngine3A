@@ -8,7 +8,7 @@ never TOML/INI. The application source singly owns one 4 MiB aggregate plan/conf
 pool shared across retained/cancelling providers; only certified close releases the
 lease.
 
-Direct Level-v2 roots and schema-1 leaf populations are supported alongside explicit
+Direct Level-v1/v2/v3 roots are supported alongside explicit
 World-root compatibility. Main-only opening references differ from streamed resident
 demands. Package closure is deterministic and checked before publication.
 
@@ -72,6 +72,10 @@ Host content checkers now share production PreparedLevel preflight, including
 component codecs, graph/camera validation and owner/root/component admission.
 Sandbox health and ContentValidation lifetime descriptors are registered by both
 real applications and pure checkers. Explicit v3 authoring/migration is implemented;
-full production/platform acceptance remains later work. See
+current behavior is described in the [component contract](../../../Docs/Architecture/Contracts/components.md)
+and [authoring guide](../../../Docs/Guides/component-authoring.md). Actual
+[platform](../../../specs/014-playobject-components/evidence/platform-matrix.md) and
+[production](../../../specs/014-playobject-components/evidence/production.md) scope is
+separate from the earlier checkpoints. See
 [authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md)
 and the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).

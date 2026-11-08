@@ -4,7 +4,8 @@ Scope: current engineering navigation. Owner: repository maintainer. Reviewed: 2
 
 JetEngine implements one engine-owned simulation World, explicit typed identities,
 bounded scoped content/GPU lifetimes, native input, checked gameplay and direct
-Level authoring/streaming. Sandbox and ContentValidation are independent consumers
+Level authoring/streaming with extensible components and Level-v3 composition.
+Sandbox and ContentValidation are independent consumers
 with Legacy, PlayObjects and LevelStreaming compositions on Windows/Android.
 
 | Task | Start here |
@@ -18,6 +19,7 @@ with Legacy, PlayObjects and LevelStreaming compositions on Windows/Android.
 | Find a binding decision | [ADR index](Architecture/Decisions/README.md) |
 | Build/run | [Windows](Build/Windows.md), [Android](Build/Android.md) |
 | Author/migrate content | [Level guide](Guides/level-authoring-and-migration.md) |
+| Author components | [Component guide](Guides/component-authoring.md) |
 | Interpret tests/receipts | [Validation](Validation/README.md), [resource profile](Validation/resource-budgets.md) |
 | Maintain Spec Kit | [Tooling guide](Guides/spec-kit-maintenance.md) |
 | Audit intent/acceptance/follow-ups | [Historical features](../specs/README.md) |

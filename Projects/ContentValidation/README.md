@@ -82,7 +82,8 @@ construct copies the checked value into the project-owned component. Saved
 updateEnabled remains explicit. Checkers validate component/graph/camera and native
 admission through production preflight with gameplayConstructors=0.
 See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
-platform acceptance remains later work.
+current [platform evidence](../../specs/014-playobject-components/evidence/platform-matrix.md)
+retains its actual scope.
 
 ## Opt-in component scenario (T087–T092)
 
@@ -99,4 +100,12 @@ Prepare/Start/Stop/Release. The long-lived defaults are explicitly update-disabl
 for the surface identity observation. Four mesh parts, explicit camera changes,
 target-Level unload and copied actual census complete the scenario. It waits for
 an observed host reload and resource drain. Headless controls use a graphics
-stand-in; production/device acceptance and its assessor/runners remain T093–T098.
+stand-in; separate [production evidence](../../specs/014-playobject-components/evidence/production.md)
+records actual application/GPU/surface observations. The probe waits for one fixed
+post-close submission watermark while newer empty frames may continue submitting;
+packet/retiring ownership must also drain. It never substitutes elapsed time or a
+logical census for fence completion.
+
+Use the [component authoring guide](../../Docs/Guides/component-authoring.md) for
+registration, checked Pending/Ready access, runtime removal and explicit Level-v3
+authoring. Root replacement and material sections/slots remain unsupported.

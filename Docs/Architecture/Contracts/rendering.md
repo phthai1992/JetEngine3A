@@ -48,6 +48,7 @@ Explicit Ready camera selection translates to the unchanged native Entity/lens
 ViewpointDesc. Adding a camera does not select it. Ending/unpublished/invalid
 camera targets clear to the empty scene; public candidate/cleanup view changes
 reject. Surface reload preserves gameplay identity. The private Host main
-startup helper is the sole before-publication camera path; Level-v3 key/provider
-integration remains T075–T076 work. See [GameFramework](../../../Framework/Source/GameFramework/README.md)
-and [scoped verification](../../../specs/014-playobject-components/evidence/mesh-camera.md).
+startup helper is the sole before-publication camera path; Level-v3 resolves the
+explicit owner/key only after component Start and commits with main publication.
+See [components](components.md), [GameFramework](../../../Framework/Source/GameFramework/README.md)
+and the separate [production observations](../../../specs/014-playobject-components/evidence/production.md).

@@ -4,9 +4,9 @@ Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
-ADR-0027's complete component lifecycle remains an accepted target. Initial
-component dispatch, frozen ordinary-add cohorts and runtime removal/reaping are
-implemented; complete failure/cleanup containment remains Feature 014 work. It uses
+ADR-0027's component lifecycle, frozen ordinary-add cohorts, removal/reaping and
+certified failure/cleanup containment are implemented. The
+[component contract](Contracts/components.md) defines the combined guarantees. It uses
 the existing managed OnTick and native safe points, without new frame phases or
 simulation ownership. Combined owner/component Stop-before-Release, issuer checks
 and root teardown are specified separately in [gameplay lifecycle](Contracts/gameplay-lifecycle.md);
