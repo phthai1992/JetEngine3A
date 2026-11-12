@@ -1,6 +1,6 @@
 # JetEngine documentation
 
-Scope: current engineering navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: current engineering navigation. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 JetEngine implements one engine-owned simulation World, explicit typed identities,
 bounded scoped content/GPU lifetimes, native input, checked gameplay and direct
@@ -41,3 +41,11 @@ rg --no-ignore -n --glob '*.md' 'ObjectId' specs/008-object-runtime-core
 Historical Windows/MuMu delivery is scoped evidence, not physical ARM64, TSan,
 thermal/battery or OS TERM/INIT acceptance. Follow the history register for remaining
 observations; never turn Deferred/Inconclusive into Passed during editorial work.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+Feature 015 mesh sections/material slots and prepared single-owner model composition now have accepted architecture. Existing component/Level-v3 delivery is the implemented baseline; the new mesh/model workflow is not delivered yet.
+
+Authority: [ADR-0028](Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

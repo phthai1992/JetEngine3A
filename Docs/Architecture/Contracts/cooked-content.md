@@ -1,8 +1,9 @@
 # Cooked content contract
 
 Scope: persistent technical/semantic bytes and package selection. Owner: Asset/AssetCooker/SceneFramework/WorldLevelTool.
-Reviewed: 2026-11-07. Authority: ADR-0016, 0025, 0026 and 0027 in the [index](../Decisions/README.md).
-Wire behavior below is implemented; the final section separates v3 composition from pending migration.
+Reviewed: 2026-11-12. Authority: ADR-0016, 0025, 0026 and 0027 in the [index](../Decisions/README.md).
+Existing wire sections describe the implemented baseline; the appended ADR-0028
+section is an accepted successor target whose implementation is pending.
 
 Source assets and sidecar AssetIds are authored input. Host tools alone parse
 TOML/INI and cook deterministic platform bytes. Runtime reads cooked content,
@@ -190,3 +191,11 @@ Explicit LevelUpgradeV3 remains pending and uses distinct schema-2 migration pla
 schema-1 World migration stays intact. Exact grammar/guards are in the
 [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md),
 with lifetime/accounting in [Level management](level-management.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The accepted successor adds JETMESH2 -> JETCOOK3 sectioned meshes, ModelDocument kind6/JETCOOK2/DVAL1/semantic1 and opt-in Level-v4. Model source uses .jetmodel.meta with jetasset/1 format. Old bytes/key recipes remain compatible; package closure differs from effective residency. No new reader/cooker/CLI support is implemented by this documentation change.
+
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

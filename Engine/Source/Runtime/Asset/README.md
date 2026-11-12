@@ -1,6 +1,6 @@
 # Asset
 
-Scope: implemented module contract. Owner: Asset. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: Asset. Reviewed: 2026-11-12.
 
 Asset remains Core-only. AssetId/key/digest differ from residency. Scope close
 suppresses delivery while IO/captured preparation stays charged until acknowledgement.
@@ -42,3 +42,11 @@ envelopes/DEPS and JETCOOK1 technical payloads retain their boundaries. Componen
 share current scopes/demands/pools, with no per-component Asset scope or pointer.
 Logical removal never frees bytes/pins before acknowledgement/fence completion.
 V3 consumer evidence remains future work; existing evidence keeps its meaning.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The accepted successor extends generic typed validation/catalog support to sectioned Mesh and ModelDocument kind6. Model/Level semantics remain in SceneFramework; Asset stays Core-only. The source implementation above is the baseline, and new sequential/captured-worker validation and demand behavior are pending.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,6 +1,6 @@
 # Sandbox
 
-Scope: independent game consumer. Owner: Sandbox. Reviewed: 2026-11-07.
+Scope: independent game consumer. Owner: Sandbox. Reviewed: 2026-11-12.
 
 Sandbox implements Legacy, eager PlayObjects and LevelStreaming with its own
 factories/types/codecs/content. Its technical scene has 194 drawables plus an
@@ -84,3 +84,11 @@ logical census for fence completion.
 Use the [component authoring guide](../../Docs/Guides/component-authoring.md) for
 registration, checked Pending/Ready access, runtime removal and explicit Level-v3
 authoring. Root replacement and material sections/slots remain unsupported.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+Sandbox must implement a real independently authored sectioned mesh/model consumer through the shared public path, then the new Windows/MuMu evidence protocol. Existing Sandbox component delivery is not that new consumer proof. Model-specific engine branches and old-log relabeling remain prohibited.
+
+Authority: [ADR-0028](../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

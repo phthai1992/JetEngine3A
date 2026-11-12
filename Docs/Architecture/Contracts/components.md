@@ -1,7 +1,7 @@
 # Components
 
 Scope: supported L6 authoring and composition. Owner: GameFramework/SceneFramework.
-Reviewed: 2026-11-08. Authority: [ADR-0027](../Decisions/0027-extensible-playobject-components.md).
+Reviewed: 2026-11-12. Authority: [ADR-0027](../Decisions/0027-extensible-playobject-components.md).
 
 ## Ownership and extension
 
@@ -162,3 +162,11 @@ parts and serial exhaustion invalidate observation; Core buffers do not grow.
 Actual ContentStatistics counts Pending/Prepared, Ending, Retiring and tagged work
 from occupied stores, preserving older resource counters. See the
 [resource profile](../../Validation/resource-budgets.md) and [validation](../../Validation/README.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor adds sectioned native mesh state, per-slot instance/node/default origins, bounded prepared model references and runtime creation through the lower-owned provider seat. Current lifecycle/root/checked-borrow rules remain binding. Fixed-layout prepared/sectioned state uses hide/show/removal, and legacy plain operations keep their old behavior.
+
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,6 +1,6 @@
 # EngineRuntime
 
-Scope: implemented module contract. Owner: EngineRuntime. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: EngineRuntime. Reviewed: 2026-11-12.
 
 EngineRuntime owns session/game/ObjectTable, one WorldContext, nine frame phases,
 bounded work and leased publication. It sequences technical operations without owning
@@ -63,3 +63,11 @@ Probe.ContextLoss. The original observer callback and other composition/probe
 protocols retain their bytes. No Core buffer, phase, gameplay traversal or module
 edge changes. See the [consumer checkpoint](../../../../specs/014-playobject-components/evidence/consumer-probes.md)
 for reconstruction controls and the distinction from production acceptance.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor adds a writable selection-admission facade, implemented privately by delegating downward to Renderer/RenderCore; the existing visual-status Query remains read-only. The facade/store must outlive checked component/World close and packet/native obligations. Phases, one World and current sequencing remain unchanged; source work is pending.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,7 +1,7 @@
 # Assets and resource lifetime
 
 Scope: L3 bytes/residency and L4 demand sequencing. Owner: Asset/RenderCore/Launcher/EngineRuntime.
-Reviewed: 2026-11-07. Authority: ADR-0015, 0016, 0021, 0022 and 0025 in the [index](../Decisions/README.md).
+Reviewed: 2026-11-12. Authority: ADR-0015, 0016, 0021, 0022 and 0025 in the [index](../Decisions/README.md).
 
 AssetId names content independently of CPU/GPU residency. ContentKey identifies
 the cooked recipe; digest verifies actual bytes. Asset owns generic catalog and
@@ -38,3 +38,11 @@ AssetSessionService sequences demand scopes; SceneFramework retains configuratio
 and technical dependency demands in one source-owned pool. Package closure can
 include manual targets that are not resident demands. See [cooked content](cooked-content.md),
 [Level management](level-management.md) and the [Asset module](../../../Engine/Source/Runtime/Asset/README.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+Generic envelope/catalog support will add JETCOOK3 Mesh and ModelDocument kind6 without gameplay semantics in Asset. Distinguish 64 desired logical choices from 64 resident entries and the independent claim/pin caps. Hidden choices may outlive GPU eviction; qualified sharing, acknowledgement and fence retirement remain mandatory.
+
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,6 +1,6 @@
 # Module map
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-08.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -56,3 +56,11 @@ contracts. This is an alias-only exception, not a directory-wide Forge allowance
 Private FoundationHost additionally owns approved lifecycle/input adaptation and
 read-only cooked bytes through public IFileSystem.h. ForgeBackend owns graphics
 translation; no other native capability follows from math visibility.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+There is no new module or compile edge. Asset/AssetCooker own technical bytes; SceneFramework/WorldLevelTool own model semantics and host authoring; GameFramework owns checked composition; EngineRuntime privately adapts its writable facade downward to Renderer/RenderCore. The table above remains the current implemented graph.
+
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

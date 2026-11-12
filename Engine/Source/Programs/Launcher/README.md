@@ -1,6 +1,6 @@
 # Launcher
 
-Scope: implemented module contract. Owner: Launcher. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: Launcher. Reviewed: 2026-11-12.
 
 Launcher is the one production composition/entry program. Private FoundationHost owns
 upstream IApp/entry adaptation, NativeInputAdapter, read-only cooked-byte worker and
@@ -53,3 +53,11 @@ Probe.ContextPart groups instead of truncated Core messages. Other probe modes
 and ordinary observer callbacks keep their original protocol. Group loss remains
 explicit; complete native/headless observations are separate from production
 acceptance.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor requires composition of future catalog/provider/runtime selection contracts, with no new FoundationHost capability. Cooked IO remains the exact accepted private read-only adapter. Old host lifecycle/input and source behavior remain intact; new model/content wiring and package evidence are pending.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

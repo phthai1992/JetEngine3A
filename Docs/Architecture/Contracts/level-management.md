@@ -1,7 +1,7 @@
 # Level management
 
 Scope: direct main roots and bounded additive populations. Owner: GameFramework/SceneFramework/EngineRuntime/World.
-Reviewed: 2026-11-08. Authority: [ADR-0026](../Decisions/0026-level-centric-management.md)
+Reviewed: 2026-11-12. Authority: [ADR-0026](../Decisions/0026-level-centric-management.md)
 and retained lifecycle/resource clauses of ADR-0025, extended by
 [ADR-0027](../Decisions/0027-extensible-playobject-components.md) for the accepted
 component/Level-v3 target in the final section. Existing behavior below remains implemented.
@@ -105,3 +105,11 @@ V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/ma
 versions. Explicit in-place Level upgrade uses separate schema-2
 LevelUpgradeV3 plans/receipts/journals; old schema-1 World-to-Level migration remains
 unchanged. Details: [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor will add Level-v4 model declarations and package-only alternatives, retained immutable definitions/layouts and finite runtime admission through the current Level authority. It does not add another World, change main/additive semantics, or create objects during data-only preload. Source-initial extras and post-Ready runtime behavior keep their distinct existing cohorts.
+
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

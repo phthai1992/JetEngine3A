@@ -1,6 +1,6 @@
 # Validation and acceptance
 
-Scope: selecting checks, executing matrices and interpreting evidence. Owner: validation maintainers. Reviewed: 2026-11-07.
+Scope: selecting checks, executing matrices and interpreting evidence. Owner: validation maintainers. Reviewed: 2026-11-12.
 
 Validate the behavior changed by a contribution, then execute the agreed acceptance
 matrix when the feature is ready. The [validation inventory](../../Tests/Validation/JetEngineValidation.psd1)
@@ -159,3 +159,11 @@ Windows and selected MuMu observations do not establish physical ARM64, OS-nativ
 TERM/INIT, thermal/battery, TSan/race-free or universal frame-time results.
 Requested/category/sample maxima are not total-process allocation peaks.
 [Historical features](../../specs/README.md) retain the exact remaining obligations.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+Feature 015 acceptance scope is Windows and explicitly selected MuMu, with physical ARM64 separate. New section/model native/cooker/production/visual protocols and compiler layout proof are future tasks. Existing Feature014 results keep their scope; accepted architecture or a passing documentation check does not satisfy the new execution matrix.
+
+Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

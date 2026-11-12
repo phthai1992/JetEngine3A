@@ -1,6 +1,6 @@
 # SceneFramework
 
-Scope: implemented module contract. Owner: SceneFramework. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: SceneFramework. Reviewed: 2026-11-12.
 
 SceneFramework owns World/Level semantic documents, explicit type codecs and charged
 prepared configuration. Host tools parse; Runtime consumes validated cooked values and
@@ -79,3 +79,11 @@ and [authoring guide](../../../Docs/Guides/component-authoring.md). Actual
 separate from the earlier checkpoints. See
 [authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md)
 and the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor owns Model-v1/Level-v4 semantics, pure mesh/graph validation, package-versus-demand projection and one retained PreparedModelStore inside the same unique 4 MiB pool. Definition/layout claims survive transient-plan disposal but public refs pin nothing. Two real consumer proof and exact aligned storage remain pending implementation gates.
+
+Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

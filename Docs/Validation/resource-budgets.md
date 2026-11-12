@@ -1,7 +1,7 @@
 # Resource admission and memory profile
 
 Scope: asset admission and allocator accounting for PC and Android.
-Owner: Asset, rendering and Launcher maintainers. Reviewed: 2026-11-07.
+Owner: Asset, rendering and Launcher maintainers. Reviewed: 2026-11-12.
 
 These engineering defaults cap the two sample consumers. They do not claim achieved
 performance or universal device capacity. Hardware selection and available headroom
@@ -86,3 +86,11 @@ these defaults on Windows MSVC and Android clang. If aggregate fit fails, stop f
 a reviewed correction; silently lowering 8192/64 or enlarging a budget does not
 satisfy this contract. Native, production and device acceptance remain separate
 observations in the feature evidence; editing this profile establishes none of them.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+All numeric tables and current limits above are unchanged. Accepted successor targets add at most32 sections/slots,63 model nodes plus the existing root,64 retained model/layout records and a native mesh target<=4096 B, all subject to the existing pools. No measured aligned fit is claimed. The 64 desired/resident selection meanings, separate claim/pin caps, retained plan bytes and appended packet field require new accounting/evidence; receipts must bind this actual document hash rather than relabel older profiles.
+
+Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

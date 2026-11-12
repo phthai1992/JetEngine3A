@@ -1,6 +1,6 @@
 # Dependency rules
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -65,3 +65,11 @@ catalog/source independently of context search exclusions. See [validation](../V
 New edges, persistent formats or lifecycle ownership require an accepted
 superseding ADR before implementation. A private refactor preserving contracts
 does not require an artificial architecture decision.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+No dependency exception is added. The writable selection facade is EngineRuntime-owned and implemented by its private downward adapter; Renderer does not include the higher layer. The semantic model provider remains GameFramework-owned and SceneFramework-implemented. Ordinary headers expose no native renderer or provider pointer.
+
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

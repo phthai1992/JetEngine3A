@@ -1,6 +1,6 @@
 # Renderer
 
-Scope: implemented module contract. Owner: Renderer. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: Renderer. Reviewed: 2026-11-12.
 
 Renderer consumes extracted immutable packets, declared shader bindings and technical
 content observations. It never traverses World or chooses gameplay viewpoints. Complete
@@ -37,3 +37,11 @@ Renderer consumes immutable technical packets, never components or Level pointer
 The first adapter is whole-mesh/single-material; sections/material slots remain
 outside scope. View selection and empty-view policy stay above Renderer.
 Native fence/pin contracts and observed production results retain separate scope.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor groups by complete selection and issues existing indexed draw ranges only after all required sections/resources/pipelines are ready. A loading/failed slot suppresses its complete component. No gameplay traversal, per-section Entity, new backend API or current source support is implied.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,6 +1,6 @@
 # Architecture overview
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -59,3 +59,11 @@ Unreal informs vocabulary/layering only, per [references](06-architecture-refere
 Windows and selected MuMu historical acceptance covers the two actual consumers.
 It does not establish physical ARM64, thermal/battery, TSan or OS TERM/INIT evidence.
 Use [validation](../Validation/README.md) and [history](../../specs/README.md) for scope.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The accepted successor supports named slots/triangle sections, immutable complete render selections and prepared model graphs. It preserves one World, handle-based ownership, the current layers and exact Forge containment. Existing source still exposes the predecessor feature set.
+
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

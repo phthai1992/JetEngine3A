@@ -1,6 +1,6 @@
 # Runtime lifecycle
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -90,3 +90,11 @@ Bounded private work prepares owned captures and is fenced before apply/replacem
 there is no render thread or fixed-step promise. Worker ownership, cancellation,
 callback affinity and join are part of each [current contract](Contracts/README.md).
 See [validation](../Validation/README.md) for historical platform limits.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The nine phases, finite managed cohorts and certified close remain unchanged. New runtime creation will reserve finite model credits before constructors and retain definition leases through cancellation/cleanup. Complete selection pins and real fences remain independent of logical owner/Level close; the new lifetime category is not implemented yet.
+
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

@@ -1,6 +1,6 @@
 # GameFramework
 
-Scope: implemented module contract. Owner: GameFramework. Reviewed: 2026-11-08.
+Scope: implemented module contract. Owner: GameFramework. Reviewed: 2026-11-12.
 
 GameFramework provides PlayGame, PlayObject, PlayComponent, PlayWorld, PlayLevel
 and PlayLevelManager over the Engine's single World and session ObjectTable.
@@ -114,3 +114,11 @@ types and checked Pending/Ready access. Native suites and ordinary-header contro
 are declared in the module/validation catalogs. Feature-specific source/profile,
 layout, production and Windows/MuMu scope are retained in the Feature 014 records;
 headless tests alone do not establish visual or physical-device acceptance.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor owns checked slot operations, copied origin masks, non-owning PreparedModelRef, finite model batch credits and the existing provider inversion. Source-initial extras participate initially; runtime-created spatial models gain behavior through a Ready owner in later normal cohorts. No new dispatcher/object table/root policy or ordinary-header native service pointer is added.
+
+Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

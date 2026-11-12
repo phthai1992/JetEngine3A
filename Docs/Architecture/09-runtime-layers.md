@@ -1,6 +1,6 @@
 # Runtime layers
 
-Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-08.
+Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-12.
 
 Status: maintained under the [accepted decisions](Decisions/README.md).
 
@@ -99,3 +99,11 @@ Platform becomes a module only when a second consumer justifies it.
 
 Unreal supplies layering/vocabulary as a [reference](06-architecture-references.md),
 never UObject/GC machinery. Scope and platform evidence are in [validation](../Validation/README.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+Future model semantics/preparation stay in L6; World L5 retains technical slots/transforms/extraction; L3 owns immutable complete selections and resource retirement. A retained definition store shares the existing 4 MiB plan/config pool. No World:Object stage3, Core policy, new layer or Forge capability follows.
+
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

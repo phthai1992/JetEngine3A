@@ -1,7 +1,7 @@
 # Rendering contract
 
 Scope: extracted values through actual GPU retirement. Owner: World/EngineRuntime/RenderCore/Renderer/GraphicsRHI.
-Reviewed: 2026-11-07. Authority: ADR-0009, 0010, 0015, 0018 and 0022 in the [index](../Decisions/README.md).
+Reviewed: 2026-11-12. Authority: ADR-0009, 0010, 0015, 0018 and 0022 in the [index](../Decisions/README.md).
 
 World owns drawable records and read-only extraction into a RenderCore builder.
 EngineRuntime owns phase order, snapshot storage and leased publication. RenderCore
@@ -52,3 +52,11 @@ startup helper is the sole before-publication camera path; Level-v3 resolves the
 explicit owner/key only after component Start and commits with main publication.
 See [components](components.md), [GameFramework](../../../Framework/Source/GameFramework/README.md)
 and the separate [production observations](../../../specs/014-playobject-components/evidence/production.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor keeps one item per drawable Entity and expands sections below World from complete immutable pinned selections. JETCOOK1 remains an explicit legacy pair, including model nodes; JETCOOK3 uses a checked technical selection ID; all-zero None remains nondrawable. Existing RHI indexed ranges suffice; actual source/layout/submission proof is pending.
+
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

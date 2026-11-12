@@ -1,6 +1,6 @@
 # RenderCore
 
-Scope: implemented module contract. Owner: RenderCore. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: RenderCore. Reviewed: 2026-11-12.
 
 RenderCore supplies technical scene/builder/view values and typed mesh/material GPU
 residency over Asset/GraphicsRHI. It receives no World pointer or gameplay graph.
@@ -39,3 +39,11 @@ RenderCore. Shared tuples use existing claims/pins/budgets. Gameplay Ready never
 implies GPU/display readiness. GameFramework adapters now use these existing
 contracts; the [validation guide](../../../../Docs/Validation/README.md)
 separates native/synthetic observations from production/device acceptance.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor generalizes resident tuples to64 complete immutable selections, retaining shared geometry and each distinct used material once. Desired logical state, resident entries, scope claims and packet pins are separate bounds. Shared slot/section metadata must fit the existing guard; new metadata/layout/native proof remains pending.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

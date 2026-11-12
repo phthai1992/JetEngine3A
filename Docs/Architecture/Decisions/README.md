@@ -1,8 +1,8 @@
 # Architecture decisions
 
-Scope: decision index. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: decision index. Owner: repository maintainer. Reviewed: 2026-11-12.
 
-Records 0001–0027 are Accepted. ADR-0027 records the owner's explicit full-scope
+Records 0001–0028 are Accepted. ADR-0027 records the owner's explicit full-scope
 approval on 2026-11-07. Its component/Level-v3 implementation, aligned layout
 and selected Windows/MuMu observations are recorded in
 [Feature 014 evidence](../../../specs/014-playobject-components/evidence/traceability.md).
@@ -11,6 +11,11 @@ scope. Acceptance authorizes a boundary; implementation and device acceptance ar
 separate evidence. Only accepted supersessions change current authority; partial
 supersession leaves all unnamed clauses binding. The constitution governs
 conflicts; never shorten or reinterpret accepted bodies to fit current source.
+
+ADR-0028 records the repository owner's review-and-finalize acceptance on
+2026-11-12 for all listed scopes. It applies only the partial supersessions named
+in that decision. Feature 015 mesh/model targets are accepted but not implemented;
+layout fit, native and Windows/MuMu acceptance remain separate future evidence.
 
 | ADR / acceptance record | Current status and exact supersession scope | Subject |
 | --- | --- | --- |
@@ -29,18 +34,19 @@ conflicts; never shorten or reinterpret accepted bodies to fit current source.
 | [0013](0013-scope-object-identities-to-registry-domains.md) | Accepted | Scope object identities to nonreused registry domains |
 | [0014](0014-normalize-input-events-for-pc-and-android.md) | Accepted; partially superseded by 0019 (acquisition/revision gate) | Normalize input events for PC and Android |
 | [0015](0015-gpu-resource-retirement-and-binding-contracts.md) | Accepted | Separate GPU retirement from CPU handles and declare shader bindings |
-| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/catalog/scopes) | Version cooked content and separate asset identity from residency |
+| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/catalog/scopes), 0028 (new sectioned-mesh/model formats only) | Version cooked content and separate asset identity from residency |
 | [0017](0017-declare-module-and-validation-catalogs.md) | Accepted | Declare module ownership and validation coverage once |
 | [0018](0018-reject-invalid-runtime-time-and-view-values.md) | Accepted | Reject invalid time and view construction explicitly |
 | [0019](0019-use-private-native-input-adapters.md) | Accepted; partially superseded by 0020 (physical keyboard acquisition) | Use private native input adapters with an unchanged upstream host |
 | [0020](0020-acquire-native-physical-keyboard-input.md) | Accepted | Acquire Windows physical keys through an exclusive native registration |
 | [0021](0021-schedule-private-work-with-owner-thread-apply.md) | Accepted | Schedule private preparation with owner-thread apply |
-| [0022](0022-publish-bounded-frame-packets-with-leases.md) | Accepted | Publish bounded frame packets with leases |
+| [0022](0022-publish-bounded-frame-packets-with-leases.md) | Accepted; partially superseded by 0028 (complete-selection entry and technical value only; leases/fences unchanged) | Publish bounded frame packets with leases |
 | [0023](0023-bound-diagnostic-retention-and-export.md) | Accepted | Bound diagnostics retention and export |
 | [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 (Level/publication/cleanup/resources), 0027 (D1/D4/D5/D6/D8 component extensions only) | Add a thin PlayObject and PlayWorld gameplay layer |
-| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (D2 roots, D3 commands/admission, D6 slot interpretation), 0027 (component non-goal and D2/D4/D6 Level-v3 composition only) | Author Worlds and stream independently owned Levels |
-| [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (D2 Level-v3 component viewpoints only) | Open Levels into engine-managed Worlds through one checked manager |
-| [0027](0027-extensible-playobject-components.md) | Accepted 2026-11-07; exact partial supersessions above; implemented; Windows/MuMu evidence recorded separately | Extensible PlayObject components, runtime composition and Level-v3 authoring |
+| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (D2 roots, D3 commands/admission, D6 slot interpretation), 0027 (component non-goal and D2/D4/D6 Level-v3 composition only), 0028 (D2/D4/D6 model/Level-v4 and retained preparation only) | Author Worlds and stream independently owned Levels |
+| [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (D2 Level-v3 component viewpoints only), 0028 (D2 Level-v4 admission only) | Open Levels into engine-managed Worlds through one checked manager |
+| [0027](0027-extensible-playobject-components.md) | Accepted 2026-11-07; partially superseded by 0028 (D8/D9/D10/D11 mesh/model extensions only); Feature 014 baseline implemented, successor implementation pending | Extensible PlayObject components, runtime composition and Level-v3 authoring |
+| [0028](0028-mesh-sections-and-model-composition.md) | Accepted 2026-11-12; exact partial supersessions recorded; target contracts authorized, implementation/evidence pending | Sectioned mesh selections, material slots and prepared single-owner model composition |
 
 The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
 `Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases

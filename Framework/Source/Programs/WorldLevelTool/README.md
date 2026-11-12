@@ -1,6 +1,6 @@
 # WorldLevelTool
 
-Scope: implemented module contract. Owner: WorldLevelTool. Reviewed: 2026-11-07.
+Scope: implemented module contract. Owner: WorldLevelTool. Reviewed: 2026-11-12.
 
 WorldLevelTool is an implemented Windows host program. It parses pinned TOML 1.0 and
 narrow INI, validates/cooks semantic definitions, manages source identities and guarded
@@ -72,3 +72,11 @@ appearance order. Full preimages, checked artifact/codec hashes, guarded publica
 explicit recovery preserve user edits. Schema-1 World migration keeps its original guards.
 Loading/cooking never migrates source. See the [source contract](../../../../specs/014-playobject-components/contracts/level-format.md)
 and [scoped evidence](../../../../specs/014-playobject-components/evidence/authored-components.md).
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+The successor owns .jetmodel + .jetmodel.meta parsing/identity/cooking and explicit schema4 authoring. It preserves no-flag schema2, explicit schema3, old keys/bytes, transactional publication and guarded source edits; no bulk migration/import is implied. All newly named commands remain implementation targets.
+
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.

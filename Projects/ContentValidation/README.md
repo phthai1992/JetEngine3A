@@ -1,6 +1,6 @@
 # ContentValidation
 
-Scope: independent game consumer. Owner: ContentValidation. Reviewed: 2026-11-07.
+Scope: independent game consumer. Owner: ContentValidation. Reviewed: 2026-11-12.
 
 ContentValidation implements Legacy, eager PlayObjects and LevelStreaming with its own
 factories/types/codecs/content. Its technical scene has 132 drawables plus an
@@ -109,3 +109,11 @@ logical census for fence completion.
 Use the [component authoring guide](../../Docs/Guides/component-authoring.md) for
 registration, checked Pending/Ready access, runtime removal and explicit Level-v3
 authoring. Root replacement and material sections/slots remain unsupported.
+
+## Accepted mesh/model target (ADR-0028)
+
+**Accepted target on 2026-11-12; implementation and verification pending.**
+
+ContentValidation must implement distinct authored assembly/model content through the same public path and its own new Windows/MuMu observations. It must not borrow Sandbox-private implementation or count its existing component results as new model evidence. No delivery claim follows from target acceptance.
+
+Authority: [ADR-0028](../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
