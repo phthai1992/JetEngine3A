@@ -5,7 +5,10 @@
 #include "ICommandList.h"
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <vector>
 using namespace JetEngine;
@@ -145,4 +148,159 @@ JET_TEST("Observation capacity retains one explicit rejected tuple without query
     RenderCore::RenderContentObservation out;JET_CHECK(f.renderer.QueryContent({f.scope,f.scene.items.back().content},out));
     JET_CHECK(out.state==RenderCore::RenderContentState::Failed&&out.code==Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(f.device.ticket==1&&f.device.uploadPolls==0);
+}
+JET_TEST("Sectioned mesh selection renders sorted DrawIndexed ranges across 130 instances and suppresses incomplete loads") {
+    struct IndexedDraw final {
+        std::uint32_t indexCount = 0;
+        std::uint32_t firstIndex = 0;
+        std::int32_t baseVertex = 0;
+        std::uint32_t instanceCount = 0;
+        GraphicsRHI::PipelineHandle pipeline{};
+        GraphicsRHI::BindingSetHandle binding{};
+    };
+    struct MultiSectionCommands final : GraphicsRHI::ICommandList {
+        std::vector<IndexedDraw> draws;
+        unsigned clears = 0;
+        GraphicsRHI::PipelineHandle currentPipeline{};
+        GraphicsRHI::BindingSetHandle currentBinding{};
+        void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
+        void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&, GraphicsRHI::RenderTargetHandle) override { ++clears; }
+        void BindGraphicsPipeline(GraphicsRHI::PipelineHandle p) override { currentPipeline = p; }
+        void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
+        void BindConstantBuffer(GraphicsRHI::BufferHandle) override { JET_CHECK(false); }
+        void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override { JET_CHECK(false); }
+        Core::RuntimeResult BindIndexBuffer(GraphicsRHI::BufferHandle, GraphicsRHI::IndexFormat, std::uint64_t) override { return Core::RuntimeResult::Success(); }
+        Core::RuntimeResult BindBindingSet(GraphicsRHI::BindingSetHandle b) override { currentBinding = b; return Core::RuntimeResult::Success(); }
+        Core::RuntimeResult DrawIndexed(std::uint32_t count, std::uint32_t first, std::int32_t baseVertex, std::uint32_t instances) override {
+            draws.push_back({count, first, baseVertex, instances, currentPipeline, currentBinding});
+            return Core::RuntimeResult::Success();
+        }
+    };
+
+    const char* env = std::getenv("JETENGINE_COOKED_FIXTURES");
+    const std::string root = env ? env : "DerivedData/CookedFixtures";
+    const char* targets[] = {
+        "MeshSections/tex_a.jec", "MeshSections/tex_b.jec",
+        "MeshSections/mat_a.jec", "MeshSections/mat_b.jec",
+        "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
+        "MeshSections/mesh_valid.jec"
+    };
+    std::array<std::string, 7> paths{};
+    std::array<Asset::CookedFileDesc, 7> files{};
+    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    std::size_t shaderCount = 0;
+    std::ifstream idx(root + "/MeshSections/index.txt");
+    JET_CHECK(idx.good());
+    std::string p, id, k, d;
+    unsigned kind = 0;
+    std::uint64_t sz = 0;
+    while (idx >> p >> kind >> id >> k >> d >> sz) {
+        for (std::size_t i = 0; i < 7; ++i) {
+            if (p != targets[i]) continue;
+            paths[i] = "Cooked/" + p;
+            files[i].path = paths[i].c_str();
+            JET_CHECK(Asset::TryParseAssetId(id, files[i].payload.id));
+            JET_CHECK(Asset::TryParseContentKey(k, files[i].payload.key));
+            JET_CHECK(Asset::TryParseContentKey(d, files[i].payload.digest));
+            files[i].payload.kind = static_cast<Asset::AssetKind>(kind);
+            files[i].payload.byteSize = sz;
+            if (kind == 3) {
+                std::ifstream f(root + "/" + p, std::ios::binary);
+                std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(f), {}};
+                Asset::CookedPayloadView view;
+                JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, files[i].payload, {}, view));
+                Asset::ContentKey sk;
+                std::copy_n(bytes.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                bool seen = false;
+                for (std::size_t s = 0; s < shaderCount; ++s) {
+                    if (shaders[s].key == sk) seen = true;
+                }
+                if (!seen) {
+                    auto& sh = shaders[shaderCount++];
+                    sh.key = sk;
+                    sh.variant = bytes[view.chunks[0].offset + 8];
+                    sh.layoutKey = sh.variant;
+                    sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                    sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                }
+            }
+        }
+    }
+    Asset::ProjectContentDesc catalog{};
+    JET_CHECK(Asset::SetProjectCatalog(files.data(), 7, shaders.data(), shaderCount, catalog));
+
+    Tests::CookedFixtureSource bytes;
+    Asset::AssetSessionService assets(&bytes, 81520, &catalog);
+    Asset::AssetScope scope{};
+    JET_CHECK(assets.Initialize() && assets.OpenScope(scope));
+
+    Device device;
+    MultiSectionCommands cmds;
+    Renderer::SceneRenderer renderer;
+    renderer.SetAssetService(&assets);
+    JET_CHECK(renderer.Initialize(device, Surface()));
+
+    RenderCore::GpuSelectionSpec spec{};
+    spec.mesh = files[6].payload.id;
+    spec.meshKey = files[6].payload.key;
+    spec.layoutRevision = Asset::kJetCook3MeshLayoutVersion;
+    spec.slotCount = 5;
+    spec.usedSlotMask = 0b00111u;
+    spec.materials[0] = files[3].payload.id;
+    spec.materials[1] = files[2].payload.id;
+    spec.materials[2] = files[4].payload.id;
+
+    // Exercise SceneRenderer selection reservation, incomplete suppression, sorted DrawIndexed partition, and >128 batching.
+    RenderCore::RenderSelectionId selId{};
+    RenderCore::GpuSelectionTicket tk{};
+    JET_CHECK(renderer.ReserveSelection(spec, scope, selId, tk));
+    JET_CHECK(renderer.CommitSelection(tk));
+
+    RenderCore::RenderScene scene{};
+    scene.scope = scope;
+    scene.items.resize(131);
+    for (std::size_t i = 0; i < 130; ++i) {
+        scene.items[i].objectId = i;
+        scene.items[i].content = {{}, {}, selId};
+        scene.items[i].world = Math::Mat4::translation(Math::Vec3(float(i), 1.0f, 2.0f));
+    }
+    // Append one None unbind item (must remain nondrawable without rejecting the frame)
+    scene.items[130].objectId = 130;
+    scene.items[130].content = {};
+
+    // Held upload suppresses whole multi-section component without partial section draws
+    device.holdUploads = true;
+    for (int pStep = 0; pStep < 10; ++pStep) {
+        JET_CHECK(assets.Pump());
+        cmds.draws.clear();
+        GraphicsRHI::FrameContext heldFrame{1, static_cast<std::uint64_t>(pStep + 1), &cmds, {0, 1}, {}};
+        JET_CHECK(renderer.Render(scene, heldFrame));
+        JET_CHECK(cmds.draws.empty() && renderer.LastContentStats().rendered == 0);
+    }
+
+    // Complete upload renders all 3 sorted sections per batch across 128 + 2 instances
+    device.holdUploads = false;
+    bool drawn = false;
+    for (int pStep = 0; pStep < 30 && !drawn; ++pStep) {
+        JET_CHECK(assets.Pump());
+        cmds.draws.clear();
+        device.updates.clear();
+        GraphicsRHI::FrameContext drawFrame{1, static_cast<std::uint64_t>(pStep + 20), &cmds, {0, 1}, {}};
+        JET_CHECK(renderer.Render(scene, drawFrame));
+        if (renderer.LastContentStats().rendered == 130) drawn = true;
+    }
+    JET_CHECK(drawn);
+    JET_CHECK(cmds.draws.size() == 6); // 3 sections * 2 batches
+    // Batch 0: 128 instances across sections [0,3), [3,6), [6,9)
+    JET_CHECK(cmds.draws[0].firstIndex == 0 && cmds.draws[0].indexCount == 3 && cmds.draws[0].instanceCount == 128);
+    JET_CHECK(cmds.draws[1].firstIndex == 3 && cmds.draws[1].indexCount == 3 && cmds.draws[1].instanceCount == 128);
+    JET_CHECK(cmds.draws[2].firstIndex == 6 && cmds.draws[2].indexCount == 3 && cmds.draws[2].instanceCount == 128);
+    // Batch 1: 2 instances across sections [0,3), [3,6), [6,9)
+    JET_CHECK(cmds.draws[3].firstIndex == 0 && cmds.draws[3].indexCount == 3 && cmds.draws[3].instanceCount == 2);
+    JET_CHECK(cmds.draws[4].firstIndex == 3 && cmds.draws[4].indexCount == 3 && cmds.draws[4].instanceCount == 2);
+    JET_CHECK(cmds.draws[5].firstIndex == 6 && cmds.draws[5].indexCount == 3 && cmds.draws[5].instanceCount == 2);
+    // Distinct pipelines/bindings across textured vs unlit color section
+    JET_CHECK(cmds.draws[0].binding != cmds.draws[1].binding);
+    JET_CHECK(cmds.draws[0].pipeline != cmds.draws[2].pipeline);
+    JET_CHECK(device.updates.size() == 2);
 }

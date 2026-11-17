@@ -222,3 +222,44 @@ JET_TEST("Four independent mesh parts extract existing content values without dr
     JET_CHECK(world.SetDrawable(parts[1],false));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==3);
     JET_CHECK(world.SetRenderContent(parts[1],content)&&world.SetDrawable(parts[1],true));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&scene.items[1].content.mesh==content.mesh);
 }
+
+JET_TEST("Sectioned RenderSelectionId and None unbind emit one item per Entity while mixed/partial content rejects") {
+    World world(WorldId{83}, 1);
+    JET_CHECK(WorldTestAccess::BeginPlay(world));
+
+    const EntityId sectioned = world.CreateEntity();
+    const EntityId plain = world.CreateEntity();
+    JET_CHECK(world.SetLocalTransform(sectioned, MakeTranslation(2.0f, 3.0f, 4.0f)));
+    JET_CHECK(world.SetLocalTransform(plain, MakeTranslation(-1.0f, 0.0f, 5.0f)));
+
+    JetEngine::RenderCore::RenderContent sel{};
+    sel.selection = {77ULL, 3U, 9U};
+    JET_CHECK(sel.IsSelection());
+    JET_CHECK(world.SetRenderContent(sectioned, sel) && world.SetDrawable(sectioned, true));
+
+    JetEngine::RenderCore::RenderContent legacy{};
+    legacy.mesh.bytes[0] = 3;
+    legacy.material.bytes[0] = 4;
+    JET_CHECK(world.SetRenderContent(plain, legacy) && world.SetDrawable(plain, true));
+
+    // Mixed/partial content must reject without clobbering existing content
+    JetEngine::RenderCore::RenderContent mixed = legacy;
+    mixed.selection = {1ULL, 0U, 1U};
+    JET_CHECK(mixed.IsMixedOrPartial());
+    JET_CHECK(!world.SetRenderContent(sectioned, mixed));
+
+    world.UpdateTransforms();
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 2);
+    JET_CHECK(scene.items[0].content == sel && static_cast<std::uint32_t>(scene.items[0].objectId) == sectioned.index);
+    JET_CHECK(scene.items[1].content == legacy && static_cast<std::uint32_t>(scene.items[1].objectId) == plain.index);
+
+    // Nondrawable None clear must succeed cleanly and clear previous binding without dropping Entity
+    JET_CHECK(world.SetRenderContent(sectioned, JetEngine::RenderCore::RenderContent{}));
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 2 && scene.items[0].content.IsNone() && scene.items[1].content == legacy);
+}

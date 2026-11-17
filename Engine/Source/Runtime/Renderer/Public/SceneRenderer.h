@@ -10,6 +10,7 @@
 #include "RenderContentObservation.h"
 #include <thread>
 #include <array>
+#include <tuple>
 #include <vector>
 
 #include <cstdint>
@@ -48,13 +49,21 @@ public:
                                              const RenderCore::ContentPin& pins={});
 
     Core::RuntimeResult PinFrame(const RenderCore::RenderScene&,RenderCore::ContentPin&,std::uint64_t frameNumber=0);
+    Core::RuntimeResult ReserveSelection(const RenderCore::GpuSelectionSpec&,Asset::AssetScope,RenderCore::RenderSelectionId&,RenderCore::GpuSelectionTicket&);
+    Core::RuntimeResult CommitSelection(RenderCore::GpuSelectionTicket);
+    Core::RuntimeResult CancelSelection(RenderCore::GpuSelectionTicket)noexcept;
+    Core::RuntimeResult ReleaseSelection(RenderCore::RenderSelectionId,Asset::AssetScope)noexcept;
+    Core::RuntimeResult ReacquireSelection(RenderCore::RenderSelectionId,Asset::AssetScope,RenderCore::GpuSelectionTicket&);
+    Core::RuntimeResult DescribeSelection(RenderCore::RenderSelectionId,RenderCore::GpuSelectionInfo&)const;
+    Core::RuntimeResult DescribeSelection(RenderCore::RenderSelectionId,Asset::AssetScope,RenderCore::GpuSelectionInfo&)const;
     // Owner-thread, unchanged output on invalid query; no Ensure/admission.
     Core::RuntimeResult QueryContent(const RenderCore::RenderContentQuery&,RenderCore::RenderContentObservation&)const;
     Core::RuntimeResult Submitted(const RenderCore::ContentPin&,std::uint64_t serial);
     void TrimContent()noexcept;
-    void CollectContent()noexcept{if(contentStore_)contentStore_->Collect();}
-    RenderCore::GpuContentStats ResidencyStats()const noexcept{return contentStore_?contentStore_->Stats():RenderCore::GpuContentStats{};}
+    void CollectContent()noexcept{if(auto* store=ActiveStore())store->Collect();}
+    RenderCore::GpuContentStats ResidencyStats()const noexcept{auto* store=ActiveStore();return store?store->Stats():RenderCore::GpuContentStats{};}
     void Shutdown() noexcept;
+    void BindDevice(GraphicsRHI::IGraphicsDevice& device)noexcept;
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
     struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
     ContentStats LastContentStats()const noexcept{return contentStats_;}
@@ -66,8 +75,20 @@ public:
 
 private:
     struct Constants; // the CPU mirror of the shader constant block (private)
-    struct ContentBatch final{GraphicsRHI::BufferHandle constants{};GraphicsRHI::BindingSetHandle bindings{};};
-    struct ContentGroup final{RenderCore::RenderContent content{};GraphicsRHI::PipelineHandle pipeline{};std::vector<ContentBatch> batches;GraphicsRHI::BindingLayoutHandle layout{};};
+    static constexpr std::size_t kMaxSections=std::tuple_size_v<decltype(RenderCore::GpuContentView::sections)>;
+    struct ContentBatch final{
+        GraphicsRHI::BufferHandle constants{};
+        std::array<GraphicsRHI::BindingSetHandle,kMaxSections> bindings{};
+    };
+    struct ContentGroup final{
+        RenderCore::RenderContent content{};
+        std::uint32_t sectionCount=0;
+        std::array<GraphicsRHI::PipelineHandle,kMaxSections> pipelines{};
+        std::vector<ContentBatch> batches;
+        std::array<GraphicsRHI::BindingLayoutHandle,kMaxSections> layouts{};
+    };
+    void DestroyGroup(ContentGroup&)noexcept;
+    RenderCore::GpuContentStore* ActiveStore()const noexcept{return contentStore_?contentStore_:(contentStores_?contentStores_->Current():nullptr);}
     Core::RuntimeResult RenderContentScene(const RenderCore::RenderScene&,GraphicsRHI::FrameContext&);
     void CloseContent()noexcept;
     Core::RuntimeResult SelectContentScope(Asset::AssetScope,const RenderCore::ContentPin* pins=nullptr);

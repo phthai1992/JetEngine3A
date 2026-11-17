@@ -1,0 +1,57 @@
+dependencies = [ '4f649258-f969-451e-96b9-e7b7f3110401' ]
+format = 'jetlevel'
+name = 'MeshSectionsEntry'
+version = 4
+
+[viewpoint]
+component = 'camera'
+object = '3b6f59cf-3439-436f-a842-b6c2b76927d1'
+
+[[objects]]
+dataVersion = 1
+id = '3b6f59cf-3439-436f-a842-b6c2b76927d1'
+name = 'MainCamera'
+type = 'jet.scene.object'
+updateEnabled = false
+visible = true
+
+    [objects.data]
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 0.0 ]
+
+    [[objects.components]]
+    dataVersion = 1
+    key = 'camera'
+    type = 'jet.camera'
+
+        [objects.components.data]
+        farPlane = 1000.0
+        nearPlane = 0.10000000149011612
+        verticalFovRadians = 1.0
+
+[[objects]]
+dataVersion = 1
+id = '3461338a-e47d-4f7d-b350-840393a46711'
+name = 'Tower'
+type = 'jet.scene.object'
+updateEnabled = false
+visible = true
+
+    [objects.data]
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 3.2 ]
+
+    [[objects.components]]
+    dataVersion = 2
+    key = 'shell'
+    type = 'jet.mesh'
+
+        [objects.components.data]
+        mesh = '4f649258-f969-451e-96b9-e7b7f3110401'
+        visible = true

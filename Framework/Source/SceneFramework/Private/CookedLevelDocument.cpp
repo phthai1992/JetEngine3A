@@ -22,9 +22,11 @@ Core::RuntimeResult DecodeLevelComponent(WorldValue v,LevelComponent& out){
     out=next;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult DecodeLevelObject(WorldValue v,LevelObject& out,std::uint32_t semanticVersion){
-    if(semanticVersion<1||semanticVersion>3)return DocumentError("Unsupported object schema",Core::RuntimeResultCode::Unsupported);
+    if(semanticVersion<1||semanticVersion>4)return DocumentError("Unsupported object schema",Core::RuntimeResultCode::Unsupported);
     using namespace Detail;LevelObject next;std::int64_t version=0;
-    if(!Fields(v,{"id","type","dataVersion","name","transform","updateEnabled","visible","data"},semanticVersion==3?std::initializer_list<std::string_view>{"components"}:std::initializer_list<std::string_view>{"visual"})||!Id(v.Get("id"),next.localId)||!Text(v.Get("type"),next.type,96)||!Key(next.type,true)||!v.Get("dataVersion").Integer(version)||version<=0||version>UINT32_MAX||!Text(v.Get("name"),next.name,128)||!v.Get("updateEnabled").Boolean(next.spawn.updateEnabled)||!v.Get("visible").Boolean(next.spawn.visible))return DocumentError("Level object id/type/dataVersion/name/flags");
+    const auto opt=semanticVersion==4?std::initializer_list<std::string_view>{"components","model","nodeOverrides"}:(semanticVersion==3?std::initializer_list<std::string_view>{"components"}:std::initializer_list<std::string_view>{"visual"});
+    if(!Fields(v,{"id","type","dataVersion","name","transform","updateEnabled","visible","data"},opt)||!Id(v.Get("id"),next.localId)||!Text(v.Get("type"),next.type,96)||!Key(next.type,true)||!v.Get("dataVersion").Integer(version)||version<=0||version>UINT32_MAX||!Text(v.Get("name"),next.name,128)||!v.Get("updateEnabled").Boolean(next.spawn.updateEnabled)||!v.Get("visible").Boolean(next.spawn.visible))return DocumentError("Level object id/type/dataVersion/name/flags");
+    if(semanticVersion==4&&(v.Get("model")||v.Get("nodeOverrides")))return DocumentError("Level object model declarations unsupported until US4",Core::RuntimeResultCode::Unsupported);
     next.dataVersion=static_cast<std::uint32_t>(version);next.data=v.Get("data");if(next.data.Kind()!=WorldValueKind::Table||next.data.Bytes().size>16*1024||!CustomDepth(next.data))return DocumentError("Level object data table/size/depth");
     auto placement=Placement(v.Get("transform"),next.spawn.transform);if(!placement)return placement;
     next.components=v.Get("components");if(next.components){if(next.components.Kind()!=WorldValueKind::Array||next.components.Size()>63)return DocumentError("Owner component array/cap",Core::RuntimeResultCode::CapacityExceeded);
@@ -35,9 +37,11 @@ Core::RuntimeResult DecodeLevelObject(WorldValue v,LevelObject& out,std::uint32_
     out=next;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult DecodeLevelDocument(WorldValue value,LevelDocument& out){
-    using namespace Detail;std::int64_t schema=0;if(value.Get("version").Integer(schema)&&schema!=1&&schema!=2&&schema!=3)return DocumentError("Level unsupported schema version "+std::to_string(schema),Core::RuntimeResultCode::Unsupported);LevelDocument next;std::string_view format,name;
-    const bool fields=schema>=2?Fields(value,{"format","version","name","dependencies","objects"},{"initialStreamingLevels","viewpoint"}):Fields(value,{"format","version","name","dependencies","objects"});
-    if(!fields||!value.Get("format").String(format)||format!="jetlevel"||(schema<1||schema>3)||!Text(value.Get("name"),name,128)||value.Get("dependencies").Kind()!=WorldValueKind::Array||value.Get("objects").Kind()!=WorldValueKind::Array)return DocumentError("Level root format/version/name/dependencies/objects");
+    using namespace Detail;std::int64_t schema=0;if(value.Get("version").Integer(schema)&&(schema<1||schema>4))return DocumentError("Level unsupported schema version "+std::to_string(schema),Core::RuntimeResultCode::Unsupported);LevelDocument next;std::string_view format,name;
+    const auto opt=schema==4?std::initializer_list<std::string_view>{"initialStreamingLevels","viewpoint","preparedModels","runtimeMaterials","models"}:std::initializer_list<std::string_view>{"initialStreamingLevels","viewpoint"};
+    const bool fields=schema>=2?Fields(value,{"format","version","name","dependencies","objects"},opt):Fields(value,{"format","version","name","dependencies","objects"});
+    if(!fields||!value.Get("format").String(format)||format!="jetlevel"||(schema<1||schema>4)||!Text(value.Get("name"),name,128)||value.Get("dependencies").Kind()!=WorldValueKind::Array||value.Get("objects").Kind()!=WorldValueKind::Array)return DocumentError("Level root format/version/name/dependencies/objects");
+    if(schema==4&&(value.Get("preparedModels")||value.Get("runtimeMaterials")||value.Get("models")))return DocumentError("Level model declarations unsupported until US4",Core::RuntimeResultCode::Unsupported);
     next.semanticVersion=static_cast<std::uint32_t>(schema);
     if(auto initial=value.Get("initialStreamingLevels")){if(initial.Kind()!=WorldValueKind::Array)return DocumentError("Level initialStreamingLevels array");if(initial.Size()>3)return DocumentError("Level <=3 initial streams",Core::RuntimeResultCode::CapacityExceeded);for(std::uint32_t i=0;i<initial.Size();++i){auto& id=next.initialStreamingLevels[i];if(!Id(initial.At(i),id))return DocumentError("Level initial stream UUID");for(std::uint32_t j=0;j<i;++j)if(id==next.initialStreamingLevels[j])return DocumentError("Level duplicate initial stream");++next.initialStreamingCount;}}
     next.nameBytes=static_cast<std::uint32_t>(name.size());std::memcpy(next.name.data(),name.data(),name.size());auto deps=value.Get("dependencies");if(deps.Size()>64)return DocumentError("Level dependency cap",Core::RuntimeResultCode::CapacityExceeded);
@@ -51,9 +55,9 @@ Core::RuntimeResult DecodeLevelDocument(WorldValue value,LevelDocument& out){
         for(unsigned j=0;j<object.components.Size();++j){LevelComponent c;result=DecodeLevelComponent(object.components.At(j),c);if(!result)return result;encoded+=c.data.Bytes().size;if(encoded>512*1024)return DocumentError("Level aggregate data cap",Core::RuntimeResultCode::CapacityExceeded);}
     }
     if(auto viewpoint=value.Get("viewpoint")){auto& vp=next.viewpoint;
-        if(schema==3){
+        if(schema>=3){
             if(!Fields(viewpoint,{"object","component"})||!Id(viewpoint.Get("object"),vp.object)||!Text(viewpoint.Get("component"),vp.component,64)||!Key(vp.component))return DocumentError("Level component viewpoint fields");
-            bool found=false;for(unsigned i=0;i<next.objects.Size();++i){LevelObject object;auto r=DecodeLevelObject(next.objects.At(i),object,3);if(!r)return r;if(object.localId==vp.object)for(unsigned j=0;j<object.components.Size();++j){LevelComponent c;r=DecodeLevelComponent(object.components.At(j),c);if(!r)return r;if(c.key==vp.component)found=true;}}
+            bool found=false;for(unsigned i=0;i<next.objects.Size();++i){LevelObject object;auto r=DecodeLevelObject(next.objects.At(i),object,static_cast<std::uint32_t>(schema));if(!r)return r;if(object.localId==vp.object)for(unsigned j=0;j<object.components.Size();++j){LevelComponent c;r=DecodeLevelComponent(object.components.At(j),c);if(!r)return r;if(c.key==vp.component)found=true;}}
             if(!found)return DocumentError("Level viewpoint must name declared component");vp.present=true;
         }else{
         if(!Fields(viewpoint,{"object","verticalFovRadians","nearPlane","farPlane"})||!Id(viewpoint.Get("object"),vp.object)||!Float(viewpoint.Get("verticalFovRadians"),vp.verticalFovRadians)||!Float(viewpoint.Get("nearPlane"),vp.nearPlane)||!Float(viewpoint.Get("farPlane"),vp.farPlane))return DocumentError("Level local viewpoint fields");

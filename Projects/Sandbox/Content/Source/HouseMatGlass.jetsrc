@@ -1,0 +1,13 @@
+JETSCENE1
+mesh 71b70d5a-30b8-49dc-bb48-97cc3c310301
+texture 71b70d5a-30b8-49dc-bb48-97cc3c310302
+material 71b70d5a-30b8-49dc-bb48-97cc3c310303
+vertices 3
+-0.5 -0.5 0 0 0 -1 0 1
+0.5 -0.5 0 0 0 -1 1 1
+0 0.5 0 0 0 -1 0.5 0
+indices 3
+0 1 2
+image 2 2 srgb
+64 236 244 255 128 248 255 255 128 248 255 255 64 236 244 255
+material_variant 2

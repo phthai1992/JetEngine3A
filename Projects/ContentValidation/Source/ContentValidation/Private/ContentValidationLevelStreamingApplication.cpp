@@ -1,5 +1,9 @@
 #include "ContentValidationComponents.h"
+#include "PlayLevelManager.h"
+#include "StaticMeshComponent.h"
+#include "CameraComponent.h"
 #include <cmath>
+#include <cstdio>
 #include "ContentValidationLevelStreamingApplication.h"
 #include "Host/LevelStreamingApplication.h"
 namespace JetEngine::ContentValidation {
@@ -25,6 +29,41 @@ Core::RuntimeResult DecodeComponent(SceneFramework::WorldValue data,SceneFramewo
 GameFramework::PlayComponentCreateResult ConstructComponent(GameFramework::ComponentBuilder& builder,const GameFramework::ComponentSpawnDesc& spawn,const void* config){return builder.AddComponent<ValidationLifetimeComponent>(spawn,*static_cast<const float*>(config));}
 SceneFramework::ComponentTypeCodec ComponentCodec(){return {"validation.lifetime",1,&ValidationLifetimeComponent::StaticClass(),DecodeComponent,Dependencies,ConstructComponent};}
 
+Asset::AssetId ParseId(const char* text){Asset::AssetId id;(void)Asset::TryParseAssetId(text,id);return id;}
+bool HasVisualId(const Asset::AssetId* items,std::uint32_t count,Asset::AssetId id){for(std::uint32_t i=0;i<count;++i)if(items[i]==id)return true;return false;}
+class ValidationMeshSectionsGame final:public GameFramework::PlayGame {
+    Core::RuntimeResult OnConfigure(GameFramework::PlayTypeRegistry& types)override{
+        auto r=RegisterValidationComponents(types);if(r)r=types.RegisterComponent<GameFramework::StaticMeshComponent>();
+        return r?types.RegisterComponent<GameFramework::CameraComponent>():r;
+    }
+    Core::RuntimeResult OnLevelInstanceSetup(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo&)override{
+        GameFramework::PlayVisualChoices choices;auto r=level.AvailableVisuals(choices);if(!r)return r;
+        const auto mesh=ParseId("4f649258-f969-451e-96b9-e7b7f3110401"),frame=ParseId("4f649258-f969-451e-96b9-e7b7f3110103"),
+            panel=ParseId("4f649258-f969-451e-96b9-e7b7f3110203"),beacon=ParseId("4f649258-f969-451e-96b9-e7b7f3110303");
+        if(!HasVisualId(choices.meshes.data(),choices.meshCount,mesh)||!HasVisualId(choices.materials.data(),choices.materialCount,frame)||
+           !HasVisualId(choices.materials.data(),choices.materialCount,panel)||!HasVisualId(choices.materials.data(),choices.materialCount,beacon)){
+            return SceneFramework::DocumentError("ContentValidation MeshSectionsEntry missing AssemblyShell/material catalog entries");
+        }
+        return RecordDiagnostic("ContentValidation.MeshSections","event=setup;mesh=AssemblyShell;usedSlots=3;unusedSlots=2",true);
+    }
+    Core::RuntimeResult OnFrame(float)override{
+        auto world=GetWorld();if(!world.IsOpen())return Core::RuntimeResult::Success();
+        GameFramework::PlayContentStatistics stats{};auto r=GetLevelManager().ContentStatistics(stats);if(!r)return r;
+        if(!settled_){
+            if(++frames_>36000)return SceneFramework::DocumentError("ContentValidation MeshSectionsEntry residency timeout",Core::RuntimeResultCode::GameFailure);
+            if(stats.pending||!stats.gpuAllocated||stats.meshes!=1||stats.materials!=3||stats.textures!=3||stats.claims!=1)return Core::RuntimeResult::Success();
+            settled_=true;char text[192]{};
+            std::snprintf(text,sizeof(text),"event=settled;meshes=%u;materials=%u;textures=%u;claims=%u;unusedResidency=0;gpu=%llu",
+                stats.meshes,stats.materials,stats.textures,stats.claims,(unsigned long long)stats.gpuAllocated);
+            return RecordDiagnostic("ContentValidation.MeshSections",text,true);
+        }
+        if(!stats.pending&&(stats.meshes!=1||stats.materials!=3||stats.textures!=3))return SceneFramework::DocumentError("ContentValidation MeshSectionsEntry leaked unused slot residency");
+        return Core::RuntimeResult::Success();
+    }
+    bool settled_=false;unsigned frames_=0;
+};
+Core::Owned<GameFramework::PlayGame> CreateContentValidationMeshSectionsGame(){return std::make_unique<ValidationMeshSectionsGame>();}
+
 }
 Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldTypeRegistry& registry){
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
@@ -42,7 +81,9 @@ Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const Engin
         if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("Component probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
         (void)Asset::TryParseAssetId("7efbcc78-19ef-4b57-a1b2-6bb13578f087",selected.level);
     }
-    auto game=boot.componentProbe?CreateContentValidationComponentProbeGame:boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:CreateContentValidationLevelStreamingGame;
+    const auto meshSectionsId=ParseId("f0909419-44c1-45fd-bfc7-43d8ae9a3253");
+    const bool meshSectionsMode=!boot.componentProbe&&!boot.resourceProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&selected.level==meshSectionsId;
+    auto game=boot.componentProbe?CreateContentValidationComponentProbeGame:boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:meshSectionsMode?CreateContentValidationMeshSectionsGame:CreateContentValidationLevelStreamingGame;
     return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,selected,&codec,1,&component,1,out);
 }
 }

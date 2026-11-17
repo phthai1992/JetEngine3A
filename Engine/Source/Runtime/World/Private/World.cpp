@@ -280,7 +280,7 @@ bool World::SetDrawable(EntityId id, bool drawable) {
     return true;
 }
 bool World::SetRenderContent(EntityId id,RenderCore::RenderContent content){
-    if(!FindAliveSlot(id)||!content.IsValid())return false;
+    if(!FindAliveSlot(id)||content.IsMixedOrPartial())return false;
     try{if(renderContent_.size()<slots_.size())renderContent_.resize(slots_.size());}catch(const std::bad_alloc&){return false;}
     Touch();
     renderContent_[id.index]={id.generation,content};return true;

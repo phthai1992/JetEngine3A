@@ -24,29 +24,60 @@ $backup=Assert-CookOutput ($requestedOutput+'.previous-'+$nonce)
 $OutputDirectory=$stage
 try{
 New-Item -ItemType Directory -Force $technical|Out-Null
-$assets=@();$shaders=@();$keys=@{}
+$assets=@();$assetsById=@{};$shaders=@();$keys=@{};$pass1=@();$pass2=@()
+$shaderRoot=Join-Path $RepositoryRoot $descriptor.ShaderRoot
+function Merge-TechnicalManifest($Manifest){
+    if($Manifest.SchemaVersion -ne 1 -or @($Manifest.Assets).Count -lt 1){throw '[Cooker.LevelStreaming] incomplete technical manifest.'}
+    foreach($asset in $Manifest.Assets){
+        $id=[string]$asset.Id
+        if($assetsById.ContainsKey($id)){
+            $prior=$assetsById[$id]
+            $priorDeps=(@($prior.Dependencies)|Sort-Object) -join ','
+            $newDeps=(@($asset.Dependencies)|Sort-Object) -join ','
+            if($prior.Key -cne $asset.Key -or $prior.Digest -cne $asset.Digest -or [int]$prior.Kind -ne [int]$asset.Kind -or $prior.Path -cne $asset.Path -or [uint64]$prior.ByteSize -ne [uint64]$asset.ByteSize -or $priorDeps -cne $newDeps){
+                throw '[Cooker.LevelStreaming] conflicting shared dependency asset in technical catalog.'
+            }
+        }else{$assetsById[$id]=$asset;$script:assets+=$asset}
+    }
+    foreach($shader in $Manifest.Shaders){
+        $prior=@($script:shaders|Where-Object Key -ceq $shader.Key)
+        if($prior.Count){if($prior[0].LayoutKey -ne $shader.LayoutKey -or $prior[0].Variant -ne $shader.Variant -or $prior[0].Vertex -cne $shader.Vertex -or $prior[0].Fragment -cne $shader.Fragment){throw '[Cooker.LevelStreaming] conflicting shader recipe.'}}
+        else{$shader|Add-Member -NotePropertyName Project -NotePropertyValue $Project;$script:shaders+=$shader}
+    }
+}
 foreach($inputSet in $descriptor.LevelStreamingCookSources){
     if($inputSet.Key -cnotmatch '^[a-z][a-z0-9_]{0,63}$' -or $keys.ContainsKey($inputSet.Key) -or $inputSet.Source -cnotmatch '^Content/Source/[^:]*\.jetsrc$' -or $inputSet.Source -match '(?:^|/)\.\.?(/|$)|\\|//'){throw '[Cooker.LevelStreaming] invalid/duplicate technical input.'}
     $keys[$inputSet.Key]=$true
     $source=[IO.Path]::GetFullPath((Join-Path $projectRoot $inputSet.Source))
     if(!$source.StartsWith([IO.Path]::GetFullPath($projectRoot)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '[Cooker.LevelStreaming] technical source escapes project.'}
-    $shaderRoot=Join-Path $RepositoryRoot $descriptor.ShaderRoot
+    $firstLine=(Get-Content -LiteralPath $source -TotalCount 1).Trim()
+    if($firstLine -ceq 'JETMESH2'){$pass2+=@(@{Key=$inputSet.Key;Source=$source})}
+    else{$pass1+=@(@{Key=$inputSet.Key;Source=$source})}
+}
+foreach($inputSet in $pass1){
     $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
-    try{$message=(& $assetTool --source $source --project $Project --asset-set $inputSet.Key --platform $Platform --out $technical --shader-root $shaderRoot 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
+    try{$message=(& $assetTool --source $inputSet.Source --project $Project --asset-set $inputSet.Key --platform $Platform --out $technical --shader-root $shaderRoot 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
     if($code){throw "[Cooker.LevelStreaming] $message"}
     $manifest=Get-Content -Raw (Join-Path $technical ($Project+'.'+$inputSet.Key+'.manifest.json'))|ConvertFrom-Json
-    if($manifest.SchemaVersion -ne 1 -or @($manifest.Assets).Count -ne 3){throw '[Cooker.LevelStreaming] incomplete technical manifest.'}
-    $assets+=@($manifest.Assets)
-    foreach($shader in $manifest.Shaders){
-        $prior=@($shaders|Where-Object Key -ceq $shader.Key)
-        if($prior.Count){if($prior[0].LayoutKey -ne $shader.LayoutKey -or $prior[0].Variant -ne $shader.Variant -or $prior[0].Vertex -cne $shader.Vertex -or $prior[0].Fragment -cne $shader.Fragment){throw '[Cooker.LevelStreaming] conflicting shader recipe.'}}
-        else{$shader|Add-Member -NotePropertyName Project -NotePropertyValue $Project;$shaders+=$shader}
-    }
+    if(@($manifest.Assets).Count -ne 3){throw '[Cooker.LevelStreaming] incomplete technical manifest.'}
+    Merge-TechnicalManifest $manifest
 }
 if($assets.Count -gt 64 -or @($assets.Id|Sort-Object -Unique).Count -ne $assets.Count -or $shaders.Count -gt 2){throw '[Cooker.LevelStreaming] duplicate IDs or merged catalog/shader cap exceeded.'}
 $manifestPath=Join-Path $technical 'manifest.json'
 $json=[ordered]@{SchemaVersion=1;Profile="cooker-v1-$Platform";Assets=@($assets|Sort-Object Id);Shaders=@($shaders|Sort-Object Key)}|ConvertTo-Json -Depth 10
 if(!(Test-Path $manifestPath) -or [IO.File]::ReadAllText($manifestPath) -cne $json){[IO.File]::WriteAllText($manifestPath,$json)}
+foreach($inputSet in $pass2){
+    $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
+    try{$message=(& $assetTool --source $inputSet.Source --project $Project --asset-set $inputSet.Key --platform $Platform --out $technical --shader-root $shaderRoot --asset-manifest $manifestPath 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
+    if($code){throw "[Cooker.LevelStreaming] $message"}
+    $manifest=Get-Content -Raw (Join-Path $technical ($Project+'.'+$inputSet.Key+'.manifest.json'))|ConvertFrom-Json
+    Merge-TechnicalManifest $manifest
+}
+if($pass2.Count){
+    if($assets.Count -gt 64 -or @($assets.Id|Sort-Object -Unique).Count -ne $assets.Count -or $shaders.Count -gt 2){throw '[Cooker.LevelStreaming] duplicate IDs or merged catalog/shader cap exceeded.'}
+    $json=[ordered]@{SchemaVersion=1;Profile="cooker-v1-$Platform";Assets=@($assets|Sort-Object Id);Shaders=@($shaders|Sort-Object Key)}|ConvertTo-Json -Depth 10
+    if([IO.File]::ReadAllText($manifestPath) -cne $json){[IO.File]::WriteAllText($manifestPath,$json)}
+}
 $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
 try{$message=(& $worldTool cook --project-root $projectRoot --platform $Platform --asset-manifest $manifestPath --out $OutputDirectory 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
 if($code){throw "[Cooker.LevelStreaming] $message"}

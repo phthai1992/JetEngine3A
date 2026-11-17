@@ -27,13 +27,20 @@ public:
     EngineRuntime::GameCleanupResult CloseChecked()override;
 private:
     void ReleaseDemands()noexcept;
+    struct MeshPreflight final {
+        std::array<Asset::AssetId,64> ids{};
+        std::array<Asset::AssetDemand,64> demands{};
+        std::uint32_t count=0;
+        std::uint64_t resolvedMask=0;
+    };
     const Asset::ProjectContentDesc& catalog_;const WorldTypeRegistry& registry_;PlanPool pool_;
     GameFramework::PlayLimits limits_{};
     WorldDocument world_{};Asset::AssetId worldId_{};Asset::AssetAccess access_{};
     Asset::AssetDemand rootDemand_{};std::array<Asset::AssetDemand,4> demands_{};
+    MeshPreflight startupMeshes_{};
     std::array<Core::Owned<PreparedLevel>,4> plans_{};std::array<std::uint32_t,4> slots_{};
     std::uint32_t required_=0;bool rootReady_=false,failed_=false,complete_=false;Core::RuntimeResult error_=Core::RuntimeResult::Success();
-    struct Attempt {EngineRuntime::ContentOperationId id{};Asset::AssetId asset{};Asset::AssetAccess access{};Asset::AssetDemand demand{};std::array<Asset::AssetDemand,64> dependencies{};};
+    struct Attempt {EngineRuntime::ContentOperationId id{};Asset::AssetId asset{};Asset::AssetAccess access{};Asset::AssetDemand demand{};std::array<Asset::AssetDemand,64> dependencies{};Core::Owned<PreparedLevel> pendingPlan{};MeshPreflight meshes{};};
     // Per-slot qualification only; never an asset tombstone or retained owner.
     std::array<EngineRuntime::ContentOperationId,16> latest_{};
     std::array<Attempt,4> attempts_{};bool startupReleased_=false;

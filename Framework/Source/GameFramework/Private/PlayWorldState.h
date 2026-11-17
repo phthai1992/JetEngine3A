@@ -141,6 +141,16 @@ public:
     Core::RuntimeResult SelectMesh(StaticMeshComponent&,PlayVisual);
     Core::RuntimeResult MeshVisibility(StaticMeshComponent&,bool);
     Core::RuntimeResult ReadMeshStatus(const StaticMeshComponent&,PlayVisualStatus&);
+    Core::RuntimeResult SetSectionedMesh(StaticMeshComponent&,const PlayMeshSectionsSettings&);
+    Core::RuntimeResult ReadSectionedMeshStatus(const StaticMeshComponent&,PlayMeshSectionsStatus&);
+    Core::RuntimeResult ReadMeshSlotCount(const StaticMeshComponent&,std::uint32_t&)const;
+    Core::RuntimeResult ReadMeshSlotState(const StaticMeshComponent&,std::uint32_t,PlayMaterialSlotState&)const;
+    Core::RuntimeResult FindMeshSlotState(const StaticMeshComponent&,std::string_view,PlayMaterialSlotState&)const;
+    Core::RuntimeResult SetMeshMaterialOverride(StaticMeshComponent&,std::string_view,Asset::AssetId);
+    Core::RuntimeResult SetMeshMaterialOverrides(StaticMeshComponent&,const PlayMaterialOverrideBatch&);
+    Core::RuntimeResult ResetMeshMaterialOverride(StaticMeshComponent&,std::string_view);
+    Core::RuntimeResult ClearMeshMaterialOverrides(StaticMeshComponent&);
+    void ReleaseMeshSelection(ComponentRecord&)noexcept;
     Core::RuntimeResult PrepareAdapter(ComponentRecord&);
     Core::RuntimeResult CheckPerspective(const CameraSettings&)const;
     Core::RuntimeResult SelectCamera(PlayComponentRef);
@@ -154,9 +164,16 @@ public:
 private:
     Core::RuntimeResult CheckVisual(PlayVisual)const;
     Core::RuntimeResult ReserveTuple(PlayVisual,bool commit);
+    Core::RuntimeResult CheckLogicalTupleCap(const StaticMeshComponent* skip,PlayVisual legacy,
+        Asset::AssetId meshId,Asset::ContentKey meshKey,std::uint32_t rev,std::uint32_t slotCount,
+        std::uint32_t usedMask,std::uint32_t overrideMask,
+        const std::array<Asset::AssetId,Asset::kMaxMeshSlots>& bases,
+        const std::array<Asset::AssetId,Asset::kMaxMeshSlots>& overrides)const;
+    Core::RuntimeResult ApplyMeshOverrides(StaticMeshComponent&,ComponentRecord&,std::uint32_t newMask,
+        const std::array<Asset::AssetId,Asset::kMaxMeshSlots>& newOverrides);
     Core::RuntimeResult ApplyVisual(Record&,PlayVisual,bool);
     Core::RuntimeResult ApplyOwnerVisibility(Record&,bool);
-    Core::RuntimeResult ApplyMesh(ComponentRecord&,const StaticMeshComponent&,PlayVisual,bool ownerVisible,bool localVisible);
+    Core::RuntimeResult ApplyMesh(ComponentRecord&,StaticMeshComponent&,PlayVisual,bool ownerVisible,bool localVisible);
     Core::RuntimeResult ObserveVisual(const Record&,PlayVisual,PlayVisualStatus&);
     // Host-only main startup bridge, resolved after the complete Start pass.
     // The public World facade never calls this before-publication path.
@@ -182,6 +199,7 @@ private:
     PlaySessionAdapter* adapter_=nullptr;
     EngineRuntime::IGameDiagnosticSink* diagnostics_=nullptr;
     EngineRuntime::IGameVisualStatus* visualStatus_=nullptr;
+    EngineRuntime::IGameMeshSelectionAccess* meshSelections_=nullptr;
     const Asset::ProjectContentDesc* content_=nullptr;
     World::World* native_=nullptr;Asset::AssetAccess assets_{};std::array<Asset::AssetAccess,16> levelAssets_{};
     AccessKey key_{};EngineRuntime::RuntimeSessionGeneration session_=0;

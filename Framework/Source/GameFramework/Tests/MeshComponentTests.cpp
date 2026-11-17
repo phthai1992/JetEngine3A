@@ -2,8 +2,13 @@
 #include "StaticMeshComponent.h"
 #include "CameraComponent.h"
 #include "CookedCatalogFixture.h"
+#include "EngineRuntime.h"
+#include "MeshSections.h"
 #include "RenderSceneBuilder.h"
+#include "ResidencyTestDevice.h"
 #include "TestFramework.h"
+#include <fstream>
+#include <iterator>
 #include <thread>
 using namespace JetEngine;
 using namespace GameFramework;
@@ -105,5 +110,220 @@ JET_TEST("Four managed mesh parts and one camera extract once and Ending parts c
     JET_CHECK(f.Host().Tick(0));JET_CHECK(!f.Host().RenderFrame()&&f.Host().Runtime().LastExtractedItemCount()==3);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->RequestRemoveComponent(assembly.camera));}
     JET_CHECK(f.Host().Tick(0)&&f.Host().RenderFrame()&&f.Host().Runtime().LastExtractedItemCount()==0);JET_CHECK(f.Close());
+}
+namespace {
+struct SectionedFixtureCatalog final {
+    std::array<std::string,7> paths{};
+    std::array<Asset::CookedFileDesc,7> files{};
+    std::array<Asset::CookedShaderVariant,2> shaders{};
+    Asset::ProjectContentDesc descriptor{};
+    Asset::MeshSectionsView validView{};
+    std::vector<std::uint8_t> meshBytes;
+
+    bool Load(){
+        const char* val=std::getenv("JETENGINE_COOKED_FIXTURES");
+        const std::string root=val?val:"DerivedData/CookedFixtures";
+        const char* targets[]={
+            "MeshSections/tex_a.jec","MeshSections/tex_b.jec","MeshSections/mat_a.jec",
+            "MeshSections/mat_b.jec","MeshSections/mat_c.jec","MeshSections/mat_unused.jec",
+            "MeshSections/mesh_valid.jec"
+        };
+        std::ifstream idx(root+"/MeshSections/index.txt");
+        if(!idx.good())return false;
+        std::string p,id,k,d;unsigned kind=0;std::uint64_t sz=0;std::size_t shaderCount=0;unsigned matched=0;
+        while(idx>>p>>kind>>id>>k>>d>>sz){
+            for(std::size_t i=0;i<7;++i){
+                if(p!=targets[i])continue;
+                paths[i]="Cooked/"+p;files[i].path=paths[i].c_str();
+                if(!Asset::TryParseAssetId(id,files[i].payload.id)||
+                   !Asset::TryParseContentKey(k,files[i].payload.key)||
+                   !Asset::TryParseContentKey(d,files[i].payload.digest))return false;
+                files[i].payload.kind=static_cast<Asset::AssetKind>(kind);files[i].payload.byteSize=sz;
+                ++matched;
+                if(kind==3){
+                    std::ifstream f(root+"/"+p,std::ios::binary);
+                    std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(f),{}};
+                    Asset::CookedPayloadView view{};
+                    if(!Asset::ValidateCookedPayload({bytes.data(),bytes.size()},files[i].payload,{},view))return false;
+                    Asset::ContentKey sk{};
+                    std::copy_n(bytes.data()+view.chunks[0].offset+16,32,sk.bytes.begin());
+                    bool seen=false;
+                    for(std::size_t s=0;s<shaderCount;++s)if(shaders[s].key==sk)seen=true;
+                    if(!seen&&shaderCount<shaders.size()){
+                        auto& sh=shaders[shaderCount++];sh.key=sk;
+                        sh.variant=bytes[view.chunks[0].offset+8];sh.layoutKey=sh.variant;
+                        sh.vertex=sh.variant==2?"UnlitTextured.vert":"UnlitColor.vert";
+                        sh.fragment=sh.variant==2?"UnlitTextured.frag":"UnlitColor.frag";
+                    }
+                }
+            }
+        }
+        if(matched!=7||!Asset::SetProjectCatalog(files.data(),7,shaders.data(),shaderCount,descriptor))return false;
+        std::ifstream mf(root+"/MeshSections/mesh_valid.jec",std::ios::binary);
+        meshBytes.assign(std::istreambuf_iterator<char>(mf),{});
+        Asset::CookedPayloadView mv{};
+        if(!Asset::ValidateCookedPayload({meshBytes.data(),meshBytes.size()},files[6].payload,Asset::CookedValidationLimits{},mv))return false;
+        return static_cast<bool>(Asset::DecodeMeshSections(mv,validView));
+    }
+
+    PlayMeshSectionsSettings MakeSettings()const{
+        PlayMeshSectionsSettings s{};
+        s.mesh=validView.assetId;s.meshKey=validView.contentKey;
+        s.layoutRevision=validView.layoutRevision;
+        s.slotCount=validView.slotCount;s.usedSlotMask=validView.usedSlotMask;
+        for(std::uint32_t i=0;i<s.slotCount;++i){
+            s.slotKeys[i]=validView.slots[i].key;
+            s.baseMaterials[i]=validView.slots[i].defaultMaterial;
+        }
+        return s;
+    }
+};
+}
+JET_TEST("Sectioned mesh settings validate constructor fields before Prepare and reject NullGraphicsDevice as Unsupported"){
+    SectionedFixtureCatalog cat;JET_CHECK(cat.Load());
+    JetEngine::Tests::CookedFixtureSource bytes;
+    // 1) Invalid constructor settings (missing used default) reject before owner Prepare
+    {
+        auto bad=cat.MakeSettings();
+        bad.baseMaterials[0]={};
+        ComponentScenario s;s.context=&bad;
+        s.compose=+[](ComponentBuilder& b,ComponentScenario& s){
+            return b.AddComponent<StaticMeshComponent>({"bad_sec"},*static_cast<PlayMeshSectionsSettings*>(s.context)).result;
+        };
+        GameFrameworkFixture f;
+        auto r=OpenMeshes(f,s,bytes,cat.descriptor);
+        JET_CHECK(!r&&r.Code()==Core::RuntimeResultCode::InvalidArgument&&s.ownerPrepares==0);
+        JET_CHECK(f.Close());
+    }
+    // 2) Valid constructor settings under NullGraphicsDevice reject as Unsupported
+    {
+        auto valid=cat.MakeSettings();
+        ComponentScenario s;s.context=&valid;
+        s.compose=+[](ComponentBuilder& b,ComponentScenario& s){
+            return b.AddComponent<StaticMeshComponent>({"sec"},*static_cast<PlayMeshSectionsSettings*>(s.context)).result;
+        };
+        GameFrameworkFixture f;
+        auto r=OpenMeshes(f,s,bytes,cat.descriptor);
+        JET_CHECK(!r&&r.Code()==Core::RuntimeResultCode::Unsupported&&s.ownerPrepares==0);
+        JET_CHECK(f.Close());
+    }
+    // 3) Empty component then SetSectionedMesh under NullGraphicsDevice rejects as Unsupported
+    {
+        ComponentScenario s;
+        s.compose=+[](ComponentBuilder& b,ComponentScenario& s){
+            auto made=b.AddComponent<StaticMeshComponent>({"sec"});s.a=made.component;return made.result;
+        };
+        GameFrameworkFixture f;JET_CHECK(OpenMeshes(f,s,bytes,cat.descriptor));
+        auto& w=A::State(*s.receiver);
+        const auto valid=cat.MakeSettings();
+        {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+            Mesh(s,s.a,[&](StaticMeshComponent& m){
+                JET_CHECK(m.SetSectionedMesh(valid).Code()==Core::RuntimeResultCode::Unsupported);
+                PlayMeshSectionsStatus st{};JET_CHECK(m.GetSectionedMeshStatus(st)&&st.mode==PlayMeshVisualMode::None);
+                return Core::RuntimeResult::Success();
+            });
+        }
+        JET_CHECK(f.Close());
+    }
+}
+JET_TEST("Sectioned StaticMeshComponent reserves selection, overrides slot, toggles visibility, and releases cleanly"){
+    SectionedFixtureCatalog cat;JET_CHECK(cat.Load());
+    JetEngine::Tests::CookedFixtureSource bytes;
+    const auto settings=cat.MakeSettings();
+    ComponentScenario s;s.context=const_cast<PlayMeshSectionsSettings*>(&settings);
+    s.configure=+[](PlayTypeRegistry& t){
+        auto r=t.RegisterComponent<StaticMeshComponent>();
+        return r?t.RegisterComponent<CameraComponent>():r;
+    };
+    s.compose=+[](ComponentBuilder& b,ComponentScenario& s){
+        auto cam=b.AddComponent<CameraComponent>({"cam"});if(!cam)return cam.result;s.b=cam.component;
+        auto made=b.AddComponent<StaticMeshComponent>({"sec"},*static_cast<PlayMeshSectionsSettings*>(s.context));
+        s.a=made.component;return made.result;
+    };
+    componentSeed=&s;
+    Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
+    JET_CHECK(CreatePlayApplication(&MakeComponentGame,PlayLimits{},appSource));
+    JetEngine::Tests::ResidencyTestDevice device;device.acquireReady=true;
+    EngineRuntime::EngineRuntime runtime(device,*appSource,81520,EngineRuntime::RuntimeFailureInjection{},&bytes,&cat.descriptor);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    auto& w=A::State(*s.receiver);auto& native=A::Native(w);
+    const auto countItems=[&](){
+        RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder b(scene);b.Begin();
+        native.UpdateTransforms();native.ExtractRenderScene(b);
+        return scene.items.size();
+    };
+    PlayMeshSelectionToken initialToken{};
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        JET_CHECK(s.world.SetCamera(s.b));
+        JET_CHECK(countItems()==1);
+        Mesh(s,s.a,[&](StaticMeshComponent& m){
+            // Reject legacy methods on sectioned component without mutating out
+            PlayVisual pv{cat.files[2].payload.id,cat.files[3].payload.id};
+            JET_CHECK(m.GetVisual(pv).Code()==Core::RuntimeResultCode::Unsupported&&pv.mesh==cat.files[2].payload.id);
+            JET_CHECK(m.SetVisual({cat.files[6].payload.id,cat.files[2].payload.id}).Code()==Core::RuntimeResultCode::Unsupported);
+            JET_CHECK(m.SetMesh(cat.files[6].payload.id).Code()==Core::RuntimeResultCode::Unsupported);
+            JET_CHECK(m.SetMaterial(cat.files[2].payload.id).Code()==Core::RuntimeResultCode::Unsupported);
+            JET_CHECK(m.ClearVisual().Code()==Core::RuntimeResultCode::Unsupported);
+            JET_CHECK(m.SetSectionedMesh(settings).Code()==Core::RuntimeResultCode::Unsupported);
+
+            PlayMeshSectionsStatus st{};
+            JET_CHECK(m.GetSectionedMeshStatus(st)&&st.mode==PlayMeshVisualMode::SectionedMesh&&st.selection.IsValid());
+            JET_CHECK(!st.ready&&st.slotCount==5&&st.usedSlotMask==0b00111u&&st.instanceOverrideMask==0u);
+            initialToken=st.selection;
+
+            std::uint32_t sc=0;JET_CHECK(m.GetSlotCount(sc)&&sc==5);
+            PlayMaterialSlotState slot{};
+            JET_CHECK(m.FindSlotState("accent_trim",slot)&&slot.used&&slot.origin==PlayMaterialOverrideOrigin::MeshDefault&&
+                      slot.baseMaterial==cat.files[3].payload.id&&slot.effectiveMaterial==cat.files[3].payload.id);
+            JET_CHECK(m.GetSlotState(4,slot)&&!slot.used&&slot.origin==PlayMaterialOverrideOrigin::None&&
+                      !slot.baseMaterial.IsValid()&&!slot.effectiveMaterial.IsValid());
+
+            // Pre-surface status stays Unavailable
+            PlayVisualStatus vs{};JET_CHECK(m.GetVisualStatus(vs)&&vs.state==PlayVisualState::Unavailable);
+            return Core::RuntimeResult::Success();
+        });
+    }
+    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
+    bool ready=false;
+    for(int f=0;f<40&&!ready;++f){
+        JET_CHECK(runtime.Tick(0.016,{}));
+        JET_CHECK(runtime.RenderFrame());
+        JET_CHECK(runtime.LastExtractedItemCount()==1);
+        Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        Mesh(s,s.a,[&](StaticMeshComponent& m){
+            PlayMeshSectionsStatus st{};JET_CHECK(m.GetSectionedMeshStatus(st));
+            ready=st.ready;return Core::RuntimeResult::Success();
+        });
+    }
+    JET_CHECK(ready);
+
+    // Unused slot override preserves selection ID; used slot override creates new complete selection
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        Mesh(s,s.a,[&](StaticMeshComponent& m){
+            JET_CHECK(m.SetMaterialOverride("unused_zero",cat.files[4].payload.id));
+            PlayMeshSectionsStatus st{};JET_CHECK(m.GetSectionedMeshStatus(st)&&st.selection==initialToken);
+            JET_CHECK(m.SetMaterialOverride("accent_trim",cat.files[4].payload.id));
+            JET_CHECK(m.GetSectionedMeshStatus(st)&&st.selection.IsValid()&&st.selection!=initialToken&&(st.instanceOverrideMask&1u)!=0u);
+            PlayMaterialSlotState slot{};
+            JET_CHECK(m.FindSlotState("accent_trim",slot)&&slot.origin==PlayMaterialOverrideOrigin::InstanceOverride&&
+                      slot.baseMaterial==cat.files[3].payload.id&&slot.effectiveMaterial==cat.files[4].payload.id);
+            JET_CHECK(m.SetVisible(false)&&countItems()==0);
+            JET_CHECK(m.SetVisible(true)&&countItems()==1);
+            return Core::RuntimeResult::Success();
+        });
+    }
+    ready=false;
+    for(int f=0;f<40&&!ready;++f){
+        JET_CHECK(runtime.Tick(0.016,{}));
+        JET_CHECK(runtime.RenderFrame());
+        Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
+        Mesh(s,s.a,[&](StaticMeshComponent& m){
+            PlayMeshSectionsStatus st{};JET_CHECK(m.GetSectionedMeshStatus(st));
+            ready=st.ready;return Core::RuntimeResult::Success();
+        });
+    }
+    JET_CHECK(ready);
+    JET_CHECK(runtime.FinalizeShutdown());
 }
 }

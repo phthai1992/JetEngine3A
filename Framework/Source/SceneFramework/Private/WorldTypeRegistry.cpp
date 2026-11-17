@@ -4,6 +4,7 @@
 #include "StaticMeshComponent.h"
 #include "CameraComponent.h"
 #include "ViewMatrices.h"
+#include <algorithm>
 #include <cstring>
 namespace JetEngine::SceneFramework {
 JET_OBJECT_IMPL(SceneObject,GameFramework::PlayObject)
@@ -19,6 +20,34 @@ Core::RuntimeResult DecodeMesh(WorldValue v,PlanDecodeContext& context,const voi
     GameFramework::StaticMeshSettings* config=nullptr;auto r=context.Create(config,settings);if(r)out=config;return r;
 }
 Core::RuntimeResult MeshDependencies(WorldValue,const void* config,CodecDependencies& out){out={};auto& v=static_cast<const GameFramework::StaticMeshSettings*>(config)->visual;if(v.mesh.IsValid()){out.ids[0]=v.mesh;out.ids[1]=v.material;out.count=2;}return Core::RuntimeResult::Success();}
+Core::RuntimeResult DecodeSectionedMesh(WorldValue v,PlanDecodeContext& context,const void*& out){
+    if(!Detail::Fields(v,{"mesh"},{"materials","visible"}))return DocumentError("jet.mesh v2 fields");
+    Detail::SectionedMeshConfig settings{};
+    if(!Detail::Id(v.Get("mesh"),settings.settings.mesh))return DocumentError("jet.mesh v2 mesh");
+    if(auto visible=v.Get("visible"))if(!visible.Boolean(settings.visible))return DocumentError("jet.mesh v2 visible");
+    if(auto materials=v.Get("materials")){
+        if(materials.Kind()!=WorldValueKind::Table)return DocumentError("jet.mesh v2 materials table");
+        if(materials.Size()>Asset::kMaxMeshSlots)return DocumentError("jet.mesh v2 materials slot cap",Core::RuntimeResultCode::CapacityExceeded);
+        for(std::uint32_t i=0;i<materials.Size();++i){
+            Asset::MeshSlotKey slotKey{};
+            if(!Asset::TryMakeMeshSlotKey(materials.Key(i),slotKey))return DocumentError("jet.mesh v2 slot key");
+            Asset::AssetId materialId{};
+            if(!Detail::Id(materials.At(i),materialId))return DocumentError("jet.mesh v2 material id");
+            for(std::uint32_t j=0;j<settings.settings.overrides.count;++j)if(settings.settings.overrides.entries[j].key==slotKey)return DocumentError("jet.mesh v2 duplicate slot key");
+            auto& entry=settings.settings.overrides.entries[settings.settings.overrides.count++];
+            entry.key=slotKey;entry.material=materialId;
+        }
+        std::sort(settings.settings.overrides.entries.begin(),settings.settings.overrides.entries.begin()+settings.settings.overrides.count,[](const auto& a,const auto& b){return a.key<b.key;});
+    }
+    Detail::SectionedMeshConfig* config=nullptr;auto r=context.Create(config,settings);if(r)out=config;return r;
+}
+Core::RuntimeResult SectionedMeshDependencies(WorldValue,const void* config,CodecDependencies& out){
+    out={};const auto& cfg=*static_cast<const Detail::SectionedMeshConfig*>(config);
+    auto push=[&](Asset::AssetId id){for(std::uint32_t i=0;i<out.count;++i)if(out.ids[i]==id)return true;if(out.count>=out.ids.size())return false;out.ids[out.count++]=id;return true;};
+    if(!push(cfg.settings.mesh))return DocumentError("jet.mesh v2 dependency cap",Core::RuntimeResultCode::CapacityExceeded);
+    for(std::uint32_t i=0;i<cfg.settings.overrides.count;++i)if(!push(cfg.settings.overrides.entries[i].material))return DocumentError("jet.mesh v2 dependency cap",Core::RuntimeResultCode::CapacityExceeded);
+    return Core::RuntimeResult::Success();
+}
 Core::RuntimeResult DecodeCamera(WorldValue v,PlanDecodeContext& context,const void*& out){
     GameFramework::CameraSettings settings;auto projection=Math::Mat4::identity();
     if(!Detail::Fields(v,{"verticalFovRadians","nearPlane","farPlane"})||!Detail::Float(v.Get("verticalFovRadians"),settings.verticalFovRadians)||!Detail::Float(v.Get("nearPlane"),settings.nearPlane)||!Detail::Float(v.Get("farPlane"),settings.farPlane))return DocumentError("jet.camera finite float32 lens");
@@ -30,6 +59,7 @@ Core::RuntimeResult WorldTypeRegistry::RegisterBuiltinComponents(){
     using namespace GameFramework;
     auto r=RegisterComponent({"jet.scene",1,&SceneComponent::StaticClass(),Empty,NoDependencies,+[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void*){return b.AddComponent<SceneComponent>(d);}});if(!r)return r;
     r=RegisterComponent({"jet.mesh",1,&StaticMeshComponent::StaticClass(),DecodeMesh,MeshDependencies,+[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void* c){return b.AddComponent<StaticMeshComponent>(d,*static_cast<const StaticMeshSettings*>(c));}});if(!r)return r;
+    r=RegisterComponent({"jet.mesh",2,&StaticMeshComponent::StaticClass(),DecodeSectionedMesh,SectionedMeshDependencies,+[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void* c){auto& cfg=*static_cast<const Detail::SectionedMeshConfig*>(c);return b.AddComponent<StaticMeshComponent>(d,cfg.settings,cfg.visible);}});if(!r)return r;
     return RegisterComponent({"jet.camera",1,&CameraComponent::StaticClass(),DecodeCamera,NoDependencies,+[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void* c){return b.AddComponent<CameraComponent>(d,*static_cast<const CameraSettings*>(c));}});
 }
 Core::RuntimeResult WorldTypeRegistry::RegisterComponent(ComponentTypeCodec d){

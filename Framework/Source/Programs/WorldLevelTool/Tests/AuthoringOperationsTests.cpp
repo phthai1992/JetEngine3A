@@ -5,6 +5,12 @@
 #include <chrono>
 #include "HostJson.h"
 #include "CookedPayload.h"
+#include "MeshSections.h"
+#include "WorldLevelCooker.h"
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 using namespace JetEngine;
 namespace Host=SceneFramework::Host;
 JET_TEST("Authoring pairs preserve save and move identity and duplicate with new identity") {
@@ -122,9 +128,14 @@ struct ComponentMigrationFixture:MigrationFixture {
 JET_TEST("Explicit schema three authoring preserves default schema two and creates declared mesh camera composition") {
     ComponentMigrationFixture f;Host::SourceDocument old;JET_CHECK(Host::ReadSource(f.root,f.source,old)&&old.canonical.find("version = 2")!=std::string::npos);
     JET_CHECK(Host::NewLevel(f.root,"Content/Levels/V3.jetlevel","V3",3));Host::SourceDocument v3;JET_CHECK(Host::ReadSource(f.root,"Content/Levels/V3.jetlevel",v3)&&v3.canonical.find("version = 3")!=std::string::npos);
-    JET_CHECK(!Host::NewLevel(f.root,"Content/Levels/Bad.jetlevel","Bad",4));JET_CHECK(!std::filesystem::exists(f.root/"Content/Levels/Bad.jetlevel"));
+    JET_CHECK(Host::NewLevel(f.root,"Content/Levels/V4.jetlevel","V4",4));Host::SourceDocument v4;JET_CHECK(Host::ReadSource(f.root,"Content/Levels/V4.jetlevel",v4)&&v4.canonical.find("version = 4")!=std::string::npos);
+    JET_CHECK(!Host::NewLevel(f.root,"Content/Levels/Bad.jetlevel","Bad",5));JET_CHECK(!std::filesystem::exists(f.root/"Content/Levels/Bad.jetlevel"));
     auto root=f.root/"Saved/starter";std::filesystem::create_directories(root);Asset::AssetId mesh,material;mesh.bytes[0]=1;material.bytes[0]=2;
     JET_CHECK(Host::CreateStarter(root,mesh,material,3));JET_CHECK(Host::ReadSource(root,f.source,v3)&&v3.canonical.find("version = 3")!=std::string::npos);SceneFramework::WorldValue value;JET_CHECK(SceneFramework::DecodeWorldValue({v3.body.data(),v3.body.size()},value));SceneFramework::LevelDocument level;JET_CHECK(SceneFramework::DecodeLevelDocument(value,level));JET_CHECK(level.dependencyCount==2&&level.viewpoint.component=="camera");
+    auto rootV4=f.root/"Saved/starter_v4";std::filesystem::create_directories(rootV4);Host::SourceDocument s4;
+    JET_CHECK(Host::CreateStarter(rootV4,mesh,material,4));JET_CHECK(Host::ReadSource(rootV4,f.source,s4)&&s4.canonical.find("version = 4")!=std::string::npos);
+    SceneFramework::WorldValue value4;JET_CHECK(SceneFramework::DecodeWorldValue({s4.body.data(),s4.body.size()},value4));SceneFramework::LevelDocument level4;JET_CHECK(SceneFramework::DecodeLevelDocument(value4,level4));JET_CHECK(level4.semanticVersion==4&&level4.dependencyCount==2&&level4.viewpoint.component=="camera");
+    SceneFramework::LevelObject obj4;JET_CHECK(SceneFramework::DecodeLevelObject(level4.objects.At(1),obj4,4)&&obj4.components.Size()==1);SceneFramework::LevelComponent c4;JET_CHECK(SceneFramework::DecodeLevelComponent(obj4.components.At(0),c4)&&c4.type=="jet.mesh"&&c4.dataVersion==2);
 }
 JET_TEST("LevelUpgradeV3 dry run preserves preimages IDs owner data and ordered materialized visual dependencies") {
     for(unsigned version:{1u,2u}){ComponentMigrationFixture f;auto before=f.Read(f.source),meta=f.Read(f.source+".meta");auto at=before.find("version = 2");JET_CHECK(at!=std::string::npos);before.replace(at,11,"version = "+std::to_string(version));if(version==1){auto table=toml::parse(before).table();table.erase("viewpoint");std::ostringstream formatted;formatted<<toml::toml_formatter{table};before=formatted.str();}f.Write(f.source,before);
@@ -154,4 +165,103 @@ JET_TEST("LevelUpgradeV3 preserves explicit dependency order custom owner data a
     ComponentMigrationFixture f;auto table=toml::parse(f.Read(f.source)).table();const std::string mesh="71b70d5a-30b8-49dc-bb48-97cc3c300001",material="71b70d5a-30b8-49dc-bb48-97cc3c300003";
     table.insert_or_assign("dependencies",toml::array{material});table.insert_or_assign("initialStreamingLevels",toml::array{"Content/Levels/A.jetlevel"});auto* objects=table["objects"].as_array();auto& first=*(*objects)[0].as_table();first.insert_or_assign("type","project.custom_owner");first.insert_or_assign("data",toml::table{{"precise",0.10000000000000002},{"label","preserved"}});auto duplicate=*(*objects)[1].as_table();duplicate.insert_or_assign("id","79c77b44-ef79-4b40-a42a-5c1d29b9000a");objects->push_back(std::move(duplicate));std::ostringstream text;text<<toml::toml_formatter{table};f.Write(f.source,text.str());
     auto plan=Json(f.Plan());auto after=toml::parse(plan.At("Outputs").array[0].At("After").String()).table();auto* deps=after["dependencies"].as_array();JET_CHECK(deps&&deps->size()==2&&(*deps)[0].value<std::string>()==material&&(*deps)[1].value<std::string>()==mesh);JET_CHECK(after["initialStreamingLevels"][0].value<std::string>()=="Content/Levels/A.jetlevel");JET_CHECK(after["objects"][0]["data"]["precise"].value<double>()==0.10000000000000002&&after["objects"][0]["data"]["label"].value<std::string>()=="preserved");
+}
+JET_TEST("WorldLevelCooker validates v4 jet.mesh v2 used slot defaults, overrides, and rejects bad slots/legacy meshes while preserving v3 output") {
+    const char* fixEnv=std::getenv("JETENGINE_COOKED_FIXTURES");
+    const std::filesystem::path fixRoot=fixEnv?fixEnv:"DerivedData/CookedFixtures";
+    std::ifstream idx(fixRoot/"MeshSections/index.txt");JET_CHECK(idx.good());
+    auto work=std::filesystem::temp_directory_path()/("jet-cook-v4-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ec;std::filesystem::remove_all(path,ec);}} cleanup{work};
+    const auto techRoot=work/"Intermediate/tech",cookedBase=techRoot/"Cooked";
+    std::filesystem::create_directories(cookedBase/"MeshSections");
+    struct Item {std::string p,id,k,d;unsigned kind=0;std::uint64_t sz=0;std::vector<std::uint8_t> bytes;std::vector<std::string> deps;};
+    std::vector<Item> items;
+    std::string p,id,k,d;unsigned kind=0;std::uint64_t sz=0;
+    std::string meshValidId,matCId,legacyMeshId;
+    while(idx>>p>>kind>>id>>k>>d>>sz){
+        if(p!="MeshSections/tex_a.jec"&&p!="MeshSections/tex_b.jec"&&p!="MeshSections/mat_a.jec"&&p!="MeshSections/mat_b.jec"&&p!="MeshSections/mat_c.jec"&&p!="MeshSections/mat_unused.jec"&&p!="MeshSections/mesh_valid.jec")continue;
+        std::ifstream in(fixRoot/p,std::ios::binary);JET_CHECK(in.good());
+        std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),{});
+        std::filesystem::create_directories((cookedBase/p).parent_path());
+        std::ofstream out(cookedBase/p,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+        Asset::CookedPayloadDesc desc{};JET_CHECK(SceneFramework::CanonicalId(id,desc.id)&&Asset::TryParseContentKey(k,desc.key)&&Asset::TryParseContentKey(d,desc.digest));
+        desc.kind=static_cast<Asset::AssetKind>(kind);desc.byteSize=bytes.size();
+        Asset::CookedPayloadView view{};JET_CHECK(Asset::ValidateCookedPayload({bytes.data(),bytes.size()},desc,{},view));
+        std::vector<std::string> deps;
+        if(desc.kind==Asset::AssetKind::Material){
+            const auto* data=bytes.data()+view.chunks[0].offset;
+            const auto count=std::uint32_t(data[12])|(std::uint32_t(data[13])<<8)|(std::uint32_t(data[14])<<16)|(std::uint32_t(data[15])<<24);
+            for(std::uint32_t i=0;i<count;++i){Asset::AssetId tid{};std::copy_n(data+48+i*16,16,tid.bytes.begin());deps.push_back(Asset::ToString(tid));}
+        }else if(desc.kind==Asset::AssetKind::Mesh&&view.chunkCount==5){
+            for(std::uint32_t i=0;i<view.chunks[4].count;++i){Asset::AssetId mid{};std::copy_n(bytes.data()+view.chunks[4].offset+std::size_t(i)*48,16,mid.bytes.begin());deps.push_back(Asset::ToString(mid));}
+        }
+        if(p=="MeshSections/mesh_valid.jec")meshValidId=id;
+        if(p=="MeshSections/mat_c.jec")matCId=id;
+        items.push_back({std::string("Cooked/")+p,id,k,d,kind,sz,std::move(bytes),std::move(deps)});
+    }
+    // Also grab a legacy JETCOOK1 mesh from root index.txt for negative test (v2 rejects JETCOOK1).
+    {
+        std::ifstream rIdx(fixRoot/"index.txt");
+        std::string rp,rid,rk,rd;unsigned rkind=0;std::uint64_t rsz=0;
+        while(rIdx>>rp>>rkind>>rid>>rk>>rd>>rsz){
+            if(rkind==1&&legacyMeshId.empty()){
+                std::ifstream in(fixRoot/rp,std::ios::binary);std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),{});
+                std::filesystem::create_directories((cookedBase/rp).parent_path());
+                std::ofstream out(cookedBase/rp,std::ios::binary);out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+                legacyMeshId=rid;items.push_back({std::string("Cooked/")+rp,rid,rk,rd,rkind,rsz,std::move(bytes),{}});break;
+            }
+        }
+    }
+    JET_CHECK(!meshValidId.empty()&&!matCId.empty()&&!legacyMeshId.empty());
+    std::string man="{\"SchemaVersion\":1,\"Shaders\":[],\"Assets\":[";
+    for(std::size_t i=0;i<items.size();++i){
+        const auto& it=items[i];if(i)man+=",";
+        man+="{\"Id\":\""+it.id+"\",\"Kind\":"+std::to_string(it.kind)+",\"Key\":\""+it.k+"\",\"Digest\":\""+it.d+"\",\"Path\":\""+it.p+"\",\"ByteSize\":"+std::to_string(it.sz)+",\"Dependencies\":[";
+        for(std::size_t j=0;j<it.deps.size();++j){if(j)man+=",";man+="\""+it.deps[j]+"\"";}
+        man+="]}";
+    }
+    man+="]}";
+    const auto manPath=techRoot/"manifest.json";
+    JET_CHECK(Host::WriteChanged(manPath,man));
+
+    const auto proj=work/"Proj";std::filesystem::create_directories(proj/"Content/Levels");std::filesystem::create_directories(proj/"Config");
+    JET_CHECK(Host::WriteChanged(proj/"Project.psd1","@{SchemaVersion=3;AdditionalLevelRoots=@()}"));
+    JET_CHECK(Host::WriteChanged(proj/"Config/DefaultEngine.ini","[Levels]\nGameDefaultLevel=Content/Levels/Main.jetlevel\n"));
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel.meta","format='jetasset'\nversion=1\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90901'\nkind='level'\n"));
+    const std::string camObj="[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ntype='jet.scene.object'\ndataVersion=1\nname='Cam'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='camera'\ntype='jet.camera'\ndataVersion=1\n[objects.components.data]\nverticalFovRadians=1.0\nnearPlane=0.1\nfarPlane=1000.0\n";
+    auto makeMain=[&](const std::string& deps,const std::string& meshRef,const std::string& slotKey){
+        return "format='jetlevel'\nversion=4\nname='Main'\ndependencies="+deps+"\n"+camObj+
+            "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90903'\ntype='jet.scene.object'\ndataVersion=1\nname='Shell'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,3]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='shell'\ntype='jet.mesh'\ndataVersion=2\n[objects.components.data]\nmesh='"+meshRef+"'\nvisible=true\n[objects.components.data.materials]\n"+slotKey+"='"+matCId+"'\n[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ncomponent='camera'\n";
+    };
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel",makeMain("['"+meshValidId+"','"+matCId+"']",meshValidId,"accent_trim")));
+    const auto outA=work/"Saved/cookA",outB=work/"Saved/cookB";
+    JET_CHECK(Host::CookProject(proj,"Windows",manPath,outA));
+    JET_CHECK(Host::CookProject(proj,"Windows",manPath,outB));
+    std::string manA,manB;JET_CHECK(Host::ReadText(outA/"manifest.json",manA)&&Host::ReadText(outB/"manifest.json",manB)&&manA==manB);
+    auto parsedMan=Json(manA);bool sawLevel=false;
+    for(const auto& a:parsedMan.At("Assets").array){
+        if(a.At("Id").String()=="79c77b44-ef79-4b40-a42a-5c1d29b90901"){
+            sawLevel=true;JET_CHECK(a.At("Kind").UInt()==5);
+            std::ifstream lin(outA/a.At("Path").String(),std::ios::binary);std::vector<std::uint8_t> lb((std::istreambuf_iterator<char>(lin)),{});
+            Asset::CookedPayloadDesc ldesc{};Asset::CookedPayloadView lview{};
+            JET_CHECK(SceneFramework::CanonicalId(a.At("Id").String(),ldesc.id)&&Asset::TryParseContentKey(a.At("Key").String(),ldesc.key)&&Asset::TryParseContentKey(a.At("Digest").String(),ldesc.digest));
+            ldesc.kind=Asset::AssetKind::LevelDocument;ldesc.byteSize=a.At("ByteSize").UInt();
+            JET_CHECK(Asset::ValidateCookedPayload({lb.data(),lb.size()},ldesc,{},lview));
+            SceneFramework::WorldValue wv{};JET_CHECK(SceneFramework::DecodeWorldValue({lb.data()+lview.chunks[0].offset,static_cast<std::size_t>(lview.chunks[0].length)},wv));
+            SceneFramework::LevelDocument ld{};JET_CHECK(SceneFramework::DecodeLevelDocument(wv,ld)&&ld.semanticVersion==4);
+        }
+    }
+    JET_CHECK(sawLevel);
+
+    // Negative cases: missing override dep, unknown slot key, legacy JETCOOK1 mesh on jet.mesh v2
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel",makeMain("['"+meshValidId+"']",meshValidId,"accent_trim")));
+    JET_CHECK(!Host::CookProject(proj,"Windows",manPath,work/"Saved/badDep"));
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel",makeMain("['"+meshValidId+"','"+matCId+"']",meshValidId,"unknown_slot")));
+    JET_CHECK(!Host::CookProject(proj,"Windows",manPath,work/"Saved/badSlot"));
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel",makeMain("['"+legacyMeshId+"','"+matCId+"']",legacyMeshId,"accent_trim")));
+    JET_CHECK(!Host::CookProject(proj,"Windows",manPath,work/"Saved/badLegacyMesh"));
+
+    // Preserve v3 cook output intact
+    JET_CHECK(Host::WriteChanged(proj/"Content/Levels/Main.jetlevel","format='jetlevel'\nversion=3\nname='Main'\ndependencies=['"+legacyMeshId+"','"+matCId+"']\n"+camObj+"[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90903'\ntype='jet.scene.object'\ndataVersion=1\nname='V3'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,3]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='body'\ntype='jet.mesh'\ndataVersion=1\n[objects.components.data]\nmesh='"+legacyMeshId+"'\nmaterial='"+matCId+"'\n[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ncomponent='camera'\n"));
+    JET_CHECK(Host::CookProject(proj,"Windows",manPath,work/"Saved/cookV3"));
 }

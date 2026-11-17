@@ -1,6 +1,7 @@
 #pragma once
 #include "PlayTypes.h"
 #include "PlayObjectBorrow.h"
+#include "PreparedModel.h"
 #include <tuple>
 #include <string_view>
 namespace JetEngine::GameFramework {
@@ -22,6 +23,9 @@ public:
         return CreateErased(T::StaticClass(),sizeof(T),desc,+[](void* state)->Core::Owned<ObjectRuntime::Object>{return std::apply([](auto&&... values)->Core::Owned<ObjectRuntime::Object>{return Core::Owned<ObjectRuntime::Object>(new T(std::forward<decltype(values)>(values)...));},std::move(*static_cast<Arguments*>(state)));},&arguments);
     }
     PlayCreateResult CreateByName(std::string_view,const PlaySpawnDesc&)const;
+    Core::RuntimeResult FindPreparedModel(Asset::AssetId,PreparedModelRef&)const;
+    Core::RuntimeResult GetPreparedModelInfo(PreparedModelRef,PreparedModelInfo&)const;
+    PlayModelCreateResult CreateModel(PreparedModelRef,const PlayModelDesc& ={ })const;
     PlayInspectResult Inspect(PlayObjectRef)const;
     PlayRequestResult RequestDestroy(PlayObjectRef)const;
     template<class T> PlayLookup<T> Find(PlayObjectRef ref)const{

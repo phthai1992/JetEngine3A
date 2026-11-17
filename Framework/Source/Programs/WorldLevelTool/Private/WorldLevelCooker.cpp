@@ -1,6 +1,7 @@
 #include "WorldLevelCooker.h"
 #include "HostFilePath.h"
 #include "HostJson.h"
+#include "MeshSections.h"
 #include <algorithm>
 #include <fstream>
 #include <map>
@@ -46,6 +47,21 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
             auto& deps=asset.At("Dependencies");if(deps.type!=Json::Array||deps.array.size()>64)throw std::runtime_error("technical dependency array");for(auto& dep:deps.array){Asset::AssetId id;if(!CanonicalId(dep.String(),id))throw std::runtime_error("technical dependency UUID");r.dependencies.push_back(id);}if(!records.emplace(Asset::ToString(r.desc.id),std::move(r)).second)throw std::runtime_error("duplicate technical AssetId");}
         for(auto& pair:records){auto& record=pair.second;std::vector<Asset::AssetId> actual;
             if(record.desc.kind==Asset::AssetKind::Material){Asset::CookedPayloadView view;Check(Asset::ValidateCookedPayload({record.bytes.data(),record.bytes.size()},record.desc,{},view));auto data=record.bytes.data()+view.chunks[0].offset;auto count=std::uint32_t(data[12])|(std::uint32_t(data[13])<<8)|(std::uint32_t(data[14])<<16)|(std::uint32_t(data[15])<<24);for(std::uint32_t i=0;i<count;++i){Asset::AssetId id;std::copy_n(data+48+i*16,16,id.bytes.begin());auto dependency=records.find(Asset::ToString(id));if(dependency==records.end()||dependency->second.desc.kind!=Asset::AssetKind::Texture)throw std::runtime_error("material texture kind/closure");actual.push_back(id);}}
+            else if(record.desc.kind==Asset::AssetKind::Mesh){
+                Asset::CookedPayloadView view;Check(Asset::ValidateCookedPayload({record.bytes.data(),record.bytes.size()},record.desc,{},view));
+                if(view.chunkCount==5&&view.chunks[4].tag==Asset::kChunkTagDeps){
+                    const auto& depsChunk=view.chunks[4];
+                    for(std::uint32_t i=0;i<depsChunk.count;++i){
+                        const auto* row=record.bytes.data()+depsChunk.offset+std::size_t(i)*48;
+                        Asset::AssetId depId{};Asset::ContentKey depKey{};
+                        std::copy_n(row,16,depId.bytes.begin());std::copy_n(row+16,32,depKey.bytes.begin());
+                        auto dependency=records.find(Asset::ToString(depId));
+                        if(dependency==records.end()||dependency->second.desc.kind!=Asset::AssetKind::Material||dependency->second.desc.key!=depKey)
+                            throw std::runtime_error("mesh slot material kind/closure");
+                        actual.push_back(depId);
+                    }
+                }
+            }
             if(actual!=record.dependencies)throw std::runtime_error("technical manifest direct edges differ from payload");
         }
         // Cook the opening graph recursively, retaining exact direct edges in
@@ -57,9 +73,54 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
             if(!cooking.insert(key).second)throw std::runtime_error("Level opening dependency cycle");
             auto source=sourceById.find(key);if(source==sourceById.end()||source->second.kind!=Asset::AssetKind::LevelDocument)throw std::runtime_error("missing referenced Level");
             SourceDocument levelSource;Check(ReadSource(root,source->second.path,levelSource));WorldValue lv;Check(DecodeWorldValue({levelSource.body.data(),levelSource.body.size()},lv));LevelDocument level;Check(DecodeLevelDocument(lv,level));
-            for(std::uint32_t o=0;o<level.objects.Size();++o){LevelObject object;Check(DecodeLevelObject(level.objects.At(o),object,level.semanticVersion));if(object.spawn.visual.mesh.IsValid()){auto mesh=records.find(Asset::ToString(object.spawn.visual.mesh)),material=records.find(Asset::ToString(object.spawn.visual.material));if(mesh==records.end()||material==records.end()||mesh->second.desc.kind!=Asset::AssetKind::Mesh||material->second.desc.kind!=Asset::AssetKind::Material)throw std::runtime_error("visual mesh/material kind");}}
             std::vector<Asset::AssetId> direct{level.dependencies.begin(),level.dependencies.begin()+level.dependencyCount};
             for(auto dep:direct){auto at=records.find(Asset::ToString(dep));if(at==records.end()||static_cast<unsigned>(at->second.desc.kind)>3)throw std::runtime_error("Level population dependencies must be technical kinds 1..3");}
+            auto hasDirectDep=[&](Asset::AssetId dep){return std::find(direct.begin(),direct.end(),dep)!=direct.end();};
+            for(std::uint32_t o=0;o<level.objects.Size();++o){
+                LevelObject object;Check(DecodeLevelObject(level.objects.At(o),object,level.semanticVersion));
+                if(object.spawn.visual.mesh.IsValid()){auto mesh=records.find(Asset::ToString(object.spawn.visual.mesh)),material=records.find(Asset::ToString(object.spawn.visual.material));if(mesh==records.end()||material==records.end()||mesh->second.desc.kind!=Asset::AssetKind::Mesh||material->second.desc.kind!=Asset::AssetKind::Material)throw std::runtime_error("visual mesh/material kind");}
+                for(std::uint32_t c=0;c<object.components.Size();++c){
+                    LevelComponent comp;Check(DecodeLevelComponent(object.components.At(c),comp));
+                    if(comp.type=="jet.mesh"&&comp.dataVersion==2){
+                        if(level.semanticVersion<4)throw std::runtime_error("jet.mesh dataVersion 2 requires Level version 4");
+                        if(comp.data.Kind()!=WorldValueKind::Table)throw std::runtime_error("jet.mesh dataVersion 2 requires table data");
+                        for(std::uint32_t k=0;k<comp.data.Size();++k){const auto keyName=comp.data.Key(k);if(keyName!="mesh"&&keyName!="visible"&&keyName!="materials")throw std::runtime_error("jet.mesh dataVersion 2 unknown field");}
+                        if(auto vis=comp.data.Get("visible")){bool b=true;if(!vis.Boolean(b))throw std::runtime_error("jet.mesh dataVersion 2 visible boolean");}
+                        std::string_view meshText;Asset::AssetId meshId{};
+                        if(!comp.data.Get("mesh").String(meshText)||!CanonicalId(meshText,meshId)||!hasDirectDep(meshId))
+                            throw std::runtime_error("jet.mesh v2 mesh missing/undeclared");
+                        auto meshRec=records.find(Asset::ToString(meshId));
+                        if(meshRec==records.end()||meshRec->second.desc.kind!=Asset::AssetKind::Mesh)
+                            throw std::runtime_error("jet.mesh v2 mesh kind");
+                        Asset::CookedPayloadView mv{};Check(Asset::ValidateCookedPayload({meshRec->second.bytes.data(),meshRec->second.bytes.size()},meshRec->second.desc,{},mv));
+                        Asset::MeshSectionsView sections{};Check(Asset::DecodeMeshSections(mv,sections));
+                        for(std::uint32_t s=0;s<sections.slotCount;++s){
+                            if((sections.usedSlotMask&(1u<<s))==0u)continue;
+                            const auto defId=sections.slots[s].defaultMaterial;
+                            auto defRec=defId.IsValid()?records.find(Asset::ToString(defId)):records.end();
+                            if(defRec==records.end()||defRec->second.desc.kind!=Asset::AssetKind::Material)
+                                throw std::runtime_error("jet.mesh v2 used slot default material missing/kind");
+                        }
+                        if(auto mats=comp.data.Get("materials")){
+                            if(mats.Kind()!=WorldValueKind::Table||mats.Size()>Asset::kMaxMeshSlots)
+                                throw std::runtime_error("jet.mesh v2 materials overrides must be a bounded table");
+                            for(std::uint32_t m=0;m<mats.Size();++m){
+                                Asset::MeshSlotKey parsedKey{};const auto slotText=mats.Key(m);
+                                if(!Asset::TryMakeMeshSlotKey(slotText,parsedKey))throw std::runtime_error("jet.mesh v2 invalid slot key");
+                                bool knownSlot=false;
+                                for(std::uint32_t s=0;s<sections.slotCount;++s)if(sections.slots[s].key.View()==parsedKey.View()){knownSlot=true;break;}
+                                if(!knownSlot)throw std::runtime_error("jet.mesh v2 override references unknown slot key");
+                                std::string_view matText;Asset::AssetId matId{};
+                                if(!mats.At(m).String(matText)||!CanonicalId(matText,matId)||!hasDirectDep(matId))
+                                    throw std::runtime_error("jet.mesh v2 override material missing/undeclared");
+                                auto matRec=records.find(Asset::ToString(matId));
+                                if(matRec==records.end()||matRec->second.desc.kind!=Asset::AssetKind::Material)
+                                    throw std::runtime_error("jet.mesh v2 override material kind");
+                            }
+                        }
+                    }
+                }
+            }
             for(unsigned i=0;i<level.initialStreamingCount;++i){cookLevel(level.initialStreamingLevels[i]);direct.push_back(level.initialStreamingLevels[i]);}
             records.emplace(key,Envelope(id,Asset::AssetKind::LevelDocument,levelSource.body,direct,records,platform,level.semanticVersion));cooking.erase(key);
         };

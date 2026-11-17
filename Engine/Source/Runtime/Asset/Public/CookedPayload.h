@@ -10,7 +10,11 @@ struct ByteView final {
     const std::uint8_t* data=nullptr;
     std::size_t size=0;
 };
-enum class AssetKind : std::uint32_t { Mesh=1,Texture=2,Material=3,WorldDocument=4,LevelDocument=5 };
+enum class AssetKind : std::uint32_t { Mesh=1,Texture=2,Material=3,WorldDocument=4,LevelDocument=5,ModelDocument=6 };
+inline constexpr std::uint32_t kCookedEnvelopeVersion3=3;
+inline constexpr std::uint32_t kChunkTagMeshSlots=6;
+inline constexpr std::uint32_t kChunkTagMeshSections=7;
+inline constexpr std::uint32_t kChunkTagDeps=0x53504544u;
 struct CookedPayloadDesc final {
     AssetId id;
     ContentKey key;

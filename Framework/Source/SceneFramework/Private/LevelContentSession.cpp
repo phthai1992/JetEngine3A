@@ -1,6 +1,52 @@
 #include "LevelContentSession.h"
+#include "DocumentValidation.h"
 #include <cstring>
 namespace JetEngine::SceneFramework::Detail {
+namespace {
+template<typename Preflight>
+Core::RuntimeResult ReleaseMeshPreflight(Preflight& preflight,Asset::AssetAccess access)noexcept{
+    Core::RuntimeResult first=Core::RuntimeResult::Success();
+    for(std::uint32_t i=0;i<preflight.count;++i){
+        if(preflight.demands[i].IsValid()){
+            auto r=access.Release(preflight.demands[i]);
+            if(!r&&first)first=r;
+            if(r)preflight.demands[i]={};
+        }
+    }
+    if(first){preflight.ids={};preflight.count=0;preflight.resolvedMask=0;}
+    return first;
+}
+template<typename Preflight>
+Core::RuntimeResult PumpMeshPreflight(Preflight& preflight,Asset::AssetAccess access,const Asset::ProjectContentDesc& catalog,PreparedLevel* const* plans,std::uint32_t planCount,bool& pending){
+    if(preflight.count==0){
+        for(std::uint32_t p=0;p<planCount;++p){
+            if(!plans[p])continue;
+            for(std::uint32_t k=0;k<plans[p]->SectionedMeshCount();++k){
+                const auto id=plans[p]->SectionedMeshAt(k);
+                bool dup=false;
+                for(std::uint32_t j=0;j<preflight.count;++j)if(preflight.ids[j]==id){dup=true;break;}
+                if(dup)continue;
+                if(preflight.count>=preflight.ids.size())return DocumentError("Sectioned mesh preflight limit",Core::RuntimeResultCode::CapacityExceeded);
+                preflight.ids[preflight.count++]=id;
+            }
+        }
+    }
+    for(std::uint32_t i=0;i<preflight.count;++i){
+        if((preflight.resolvedMask&(1ull<<i))!=0ull)continue;
+        if(!preflight.demands[i].IsValid()){auto r=access.Request(preflight.ids[i],preflight.demands[i]);if(!r)return r;}
+        Asset::AssetRequestStatus polled;auto r=access.Poll(preflight.demands[i],polled);if(!r)return r;
+        if(polled.state==Asset::AssetRequestState::Pending){pending=true;continue;}
+        if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Sectioned mesh bytes unavailable"):polled.result;
+        Asset::MeshSectionsView sections{};r=Asset::DecodeMeshSections(*polled.payload,sections);if(!r)return r;
+        for(std::uint32_t p=0;p<planCount;++p){
+            if(!plans[p])continue;
+            r=plans[p]->ResolveSectionedMesh(preflight.ids[i],sections,catalog);if(!r)return r;
+        }
+        preflight.resolvedMask|=(1ull<<i);
+    }
+    return Core::RuntimeResult::Success();
+}
+}
 LevelContentSession::LevelContentSession(GameFramework::PlayPlanStorage storage,const Asset::ProjectContentDesc& catalog,const WorldTypeRegistry& registry,GameFramework::PlayLimits limits):catalog_(catalog),registry_(registry),pool_(storage),limits_(limits){}
 Core::RuntimeResult LevelContentSession::Configure(GameFramework::PlayTypeRegistry& types){for(std::uint32_t i=0;i<registry_.Count();++i){auto r=types.RegisterClass(*registry_.At(i).type);if(!r)return r;}for(unsigned i=0;i<registry_.ComponentCount();++i){auto r=types.RegisterComponentClass(*registry_.ComponentAt(i).type);if(!r)return r;}return Core::RuntimeResult::Success();}
 Core::RuntimeResult LevelContentSession::PrepareOpening(const EngineRuntime::ContentOpeningRequest& request,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
@@ -30,7 +76,7 @@ Core::RuntimeResult LevelContentSession::HoldLevel(std::uint32_t slot,Asset::Ass
 }
 void LevelContentSession::ReleaseResident(std::uint32_t slot)noexcept{if(slot>=16)return;auto& owner=resident_[slot];for(auto& demand:owner.demands)if(demand.IsValid()){(void)owner.access.Release(demand);demand={};}owner={};}
 EngineRuntime::InitialLevelSet LevelContentSession::InitialLevels()const noexcept{EngineRuntime::InitialLevelSet set;set.count=world_.count;for(std::uint32_t i=0;i<world_.count;++i){set.levels[i].key=world_.levels[i].key;set.levels[i].asset=world_.levels[i].asset;set.levels[i].required=world_.levels[i].initial;}return set;}
-void LevelContentSession::ReleaseDemands()noexcept{if(rootDemand_.IsValid()){(void)access_.Release(rootDemand_);rootDemand_={};}for(auto& demand:demands_)if(demand.IsValid()){(void)access_.Release(demand);demand={};}}
+void LevelContentSession::ReleaseDemands()noexcept{(void)ReleaseMeshPreflight(startupMeshes_,access_);if(rootDemand_.IsValid()){(void)access_.Release(rootDemand_);rootDemand_={};}for(auto& demand:demands_)if(demand.IsValid()){(void)access_.Release(demand);demand={};}}
 void LevelContentSession::ReleaseStartup()noexcept{if(startupReleased_)return;for(auto& plan:plans_)plan.reset();ReleaseDemands();required_=0;startupReleased_=true;}
 EngineRuntime::GameCleanupResult LevelContentSession::CloseChecked(){ReleaseStartup();for(auto& attempt:attempts_)if(attempt.id.IsValid()){auto r=ReleaseLevel(attempt.id);if(!r.releaseReady)return r;}for(unsigned i=0;i<16;++i)ReleaseResident(i);return {};}
 Core::RuntimeResult LevelContentSession::PrepareStartup(Asset::AssetId id,Asset::AssetAccess access,EngineRuntime::LevelOperationStatus& status){
@@ -52,7 +98,9 @@ Core::RuntimeResult LevelContentSession::PrepareStartup(Asset::AssetId id,Asset:
         for(std::uint32_t i=0;i<required_;++i){if(plans_[i]){total+=plans_[i]->ObjectCount();continue;}if(!demands_[i].IsValid()){auto r=access.Request(world_.levels[slots_[i]].asset,demands_[i]);if(!r)return r;}Asset::AssetRequestStatus polled;auto r=access.Poll(demands_[i],polled);if(!r)return r;if(polled.state==Asset::AssetRequestState::Pending){pending=true;continue;}if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Required Level bytes unavailable"):polled.result;
             auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;total+=plan->ObjectCount();plans_[i]=std::move(plan);(void)access.Release(demands_[i]);demands_[i]={};}
         if(total>limits_.maxObjects||total>limits_.maxPendingPreparations)return DocumentError("Initial aggregate object admission",Core::RuntimeResultCode::CapacityExceeded);if(pending)return Core::RuntimeResult::Success();
-        std::size_t nativeBytes=0;std::uint32_t components=0;for(std::uint32_t i=0;i<required_;++i){auto req=plans_[i]->Requirements();if(req.owners>limits_.maxComponents-components||req.components>limits_.maxComponents-components-req.owners)return DocumentError("Initial aggregate component admission",Core::RuntimeResultCode::CapacityExceeded);components+=req.owners+req.components;auto r=plans_[i]->ValidateAdmission(limits_,nativeBytes);if(!r)return r;if(rootKind_==EngineRuntime::ContentRootKind::WorldDocument&&world_.viewpoint.present&&world_.viewpoint.slot==slots_[i]){r=plans_[i]->ValidateViewpoint(world_.viewpoint.object);if(!r)return r;}}
+        PreparedLevel* activePlans[4]{};for(std::uint32_t i=0;i<required_;++i)activePlans[i]=plans_[i].get();
+        bool meshesPending=false;auto mr=PumpMeshPreflight(startupMeshes_,access_,catalog_,activePlans,required_,meshesPending);if(!mr)return mr;if(meshesPending)return Core::RuntimeResult::Success();
+        std::size_t nativeBytes=0;std::uint32_t components=0;for(std::uint32_t i=0;i<required_;++i){auto r=plans_[i]->VerifySectionedMeshesResolved();if(!r)return r;auto req=plans_[i]->Requirements();if(req.owners>limits_.maxComponents-components||req.components>limits_.maxComponents-components-req.owners)return DocumentError("Initial aggregate component admission",Core::RuntimeResultCode::CapacityExceeded);components+=req.owners+req.components;r=plans_[i]->ValidateAdmission(limits_,nativeBytes);if(!r)return r;if(rootKind_==EngineRuntime::ContentRootKind::WorldDocument&&world_.viewpoint.present&&world_.viewpoint.slot==slots_[i]){r=plans_[i]->ValidateViewpoint(world_.viewpoint.object);if(!r)return r;}}
         complete_=true;status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();
     };
     Core::RuntimeResult result=Core::RuntimeResult::Success();try{result=work();}catch(const std::bad_alloc&){result=DocumentError("Plan allocation",Core::RuntimeResultCode::CapacityExceeded);}catch(...){result=DocumentError("Startup decode exception");}
@@ -86,20 +134,37 @@ Core::RuntimeResult LevelContentSession::PrepareLevel(const GameFramework::PlayC
     attempt.access=access;status.operation=id;status.actual=EngineRuntime::LevelActualState::Loading;
     if(plans_[index]){status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();}
     auto decode=[&]()->Core::RuntimeResult{
-        if(!attempt.demand.IsValid()){auto r=access.Request(request.level,attempt.demand);if(!r)return r;}
-        Asset::AssetRequestStatus polled;auto r=access.Poll(attempt.demand,polled);if(!r)return r;
-        if(polled.state==Asset::AssetRequestState::Pending)return Core::RuntimeResult::Success();
-        if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Level bytes unavailable"):polled.result;
-        auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;
-        std::size_t bytes=0;r=plan->ValidateAdmission(limits_,bytes);if(!r)return r;
-        for(unsigned i=0;i<plan->Document().dependencyCount;++i){r=access.Request(plan->Document().dependencies[i],attempt.dependencies[i]);if(!r)return r;}
-        plans_[index]=std::move(plan);status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();
+        if(!attempt.pendingPlan){
+            if(!attempt.demand.IsValid()){auto r=access.Request(request.level,attempt.demand);if(!r)return r;}
+            Asset::AssetRequestStatus polled;auto r=access.Poll(attempt.demand,polled);if(!r)return r;
+            if(polled.state==Asset::AssetRequestState::Pending)return Core::RuntimeResult::Success();
+            if(polled.state!=Asset::AssetRequestState::Ready)return polled.result?DocumentError("Level bytes unavailable"):polled.result;
+            auto plan=std::make_unique<PreparedLevel>(pool_);r=plan->Decode(*polled.payload,catalog_,registry_);if(!r)return r;
+            std::size_t bytes=0;r=plan->ValidateAdmission(limits_,bytes);if(!r)return r;
+            attempt.pendingPlan=std::move(plan);
+        }
+        PreparedLevel* pendingPtr=attempt.pendingPlan.get();bool meshesPending=false;
+        auto r=PumpMeshPreflight(attempt.meshes,access,catalog_,&pendingPtr,1,meshesPending);if(!r)return r;
+        if(meshesPending)return Core::RuntimeResult::Success();
+        r=attempt.pendingPlan->VerifySectionedMeshesResolved();if(!r)return r;
+        std::size_t bytes=0;r=attempt.pendingPlan->ValidateAdmission(limits_,bytes);if(!r)return r;
+        for(unsigned i=0;i<attempt.pendingPlan->Document().dependencyCount;++i){
+            r=access.Request(attempt.pendingPlan->Document().dependencies[i],attempt.dependencies[i]);
+            if(!r){for(unsigned k=0;k<i;++k)if(attempt.dependencies[k].IsValid()){(void)access.Release(attempt.dependencies[k]);attempt.dependencies[k]={};}return r;}
+        }
+        (void)ReleaseMeshPreflight(attempt.meshes,access);
+        plans_[index]=std::move(attempt.pendingPlan);status.actual=EngineRuntime::LevelActualState::Loaded;return Core::RuntimeResult::Success();
     };
-    try{return decode();}catch(const std::bad_alloc&){return DocumentError("Level plan allocation",Core::RuntimeResultCode::CapacityExceeded);}catch(...){return DocumentError("Level plan decode exception");}
+    Core::RuntimeResult result=Core::RuntimeResult::Success();
+    try{result=decode();}catch(const std::bad_alloc&){result=DocumentError("Level plan allocation",Core::RuntimeResultCode::CapacityExceeded);}catch(...){result=DocumentError("Level plan decode exception");}
+    if(!result){attempt.pendingPlan.reset();(void)ReleaseMeshPreflight(attempt.meshes,access);}
+    return result;
 }
 EngineRuntime::GameCleanupResult LevelContentSession::ReleaseLevel(EngineRuntime::ContentOperationId id){
     for(std::uint32_t i=0;i<4;++i)if(SameAttempt(attempts_[i].id,id)){
-        auto& attempt=attempts_[i];for(auto& demand:attempt.dependencies)if(demand.IsValid()){auto r=attempt.access.Release(demand);if(!r)return {r,false};demand={};}if(attempt.demand.IsValid()){auto r=attempt.access.Release(attempt.demand);if(!r)return {r,false};}
+        auto& attempt=attempts_[i];attempt.pendingPlan.reset();
+        auto mr=ReleaseMeshPreflight(attempt.meshes,attempt.access);if(!mr)return {mr,false};
+        for(auto& demand:attempt.dependencies)if(demand.IsValid()){auto r=attempt.access.Release(demand);if(!r)return {r,false};demand={};}if(attempt.demand.IsValid()){auto r=attempt.access.Release(attempt.demand);if(!r)return {r,false};}
         plans_[i].reset();attempt={};slots_[i]=UINT32_MAX;return {};
     }return {};
 }

@@ -30,6 +30,7 @@ namespace JetEngine::EngineRuntime {
 class EngineRuntime;
 class IGameDiagnosticSink;
 class IGameVisualStatus;
+class IGameMeshSelectionAccess;
 
 enum class WorldCloseReason { Replaced, SessionEnded, StartupFailed };
 struct GameCleanupResult final {
@@ -77,6 +78,7 @@ struct GameInstanceContext final {
     std::uint64_t objectDomain = 0;
     IGameDiagnosticSink* diagnostics = nullptr;
     IGameVisualStatus* visualStatus = nullptr;
+    IGameMeshSelectionAccess* meshSelections = nullptr;
 };
 
 // Narrow, graphics-free seat for game-authored diagnostic events. A game owns

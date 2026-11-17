@@ -1,6 +1,8 @@
 #include "../Private/PlaySessionAdapter.h"
 #include "ComponentBuilder.h"
+#include "PreparedModel.h"
 #include "SceneComponent.h"
+#include "StaticMeshComponent.h"
 #include "GameFrameworkTestFixture.h"
 #include "TestFramework.h"
 #include <cstdio>
@@ -23,6 +25,7 @@ private:std::size_t bytes_;unsigned& calls_;
 }
 
 static_assert(sizeof(ComponentRecord)<=160&&sizeof(SceneMutationRecord)<=64,"Both native graphs must pass G1.");
+static_assert(sizeof(StaticMeshComponent)<=4096,"ADR-0028 StaticMeshComponent native byte ceiling.");
 static_assert(!std::is_base_of<PlayObject,PlayComponent>::value,"Components are native siblings, never population owners.");
 static_assert(!std::is_copy_constructible<PlayComponentBorrow<SceneComponent>>::value,"Component borrows cannot copy authority.");
 static_assert(sizeof(ObjectRuntime::ObjectId)==16&&sizeof(World::EntityId)==12,"Native identities remain unchanged.");
@@ -137,4 +140,24 @@ JET_TEST("Components factory and arena agree at the exact terminal reserve bound
         PlayAccessArena arena(limits);AccessKey key;const auto acquired=arena.Acquire(ScopeKind::World,1,1,1,key);JET_CHECK(bool(acquired)==bool(r));
         if(acquired){JET_CHECK(arena.OwnedSlot(key)->terminalReserve==reserve);arena.Release(key);}
     }
+}
+JET_TEST("Mesh section and model composition initial layout census preserves 4 MiB metadata and 8 MiB native gates"){
+    const PlayLimits defaults{};
+    const auto requested=PlaySessionAdapter::RequestedBytes(defaults);
+    std::printf("[015.Layout] ComponentRecord=%zu SceneMutationRecord=%zu StaticMeshComponent=%zu PlaySessionAdapter=%zu AdapterRequestedBytes=%zu PlayMeshSectionsSettings=%zu PreparedModelRef=%zu PlayModelDesc=%zu\n",
+        sizeof(ComponentRecord),sizeof(SceneMutationRecord),sizeof(StaticMeshComponent),sizeof(PlaySessionAdapter),requested,
+        sizeof(PlayMeshSectionsSettings),sizeof(PreparedModelRef),sizeof(PlayModelDesc));
+    JET_CHECK(sizeof(ComponentRecord)<=160);
+    JET_CHECK(sizeof(SceneMutationRecord)<=64);
+    JET_CHECK(sizeof(StaticMeshComponent)<=4096);
+    JET_CHECK(defaults.maxComponents==8192&&defaults.maxComponentsPerOwner==64);
+    JET_CHECK(defaults.metadataBytes==4u*1024u*1024u&&defaults.nativeObjectBytes==8u*1024u*1024u);
+    JET_CHECK(sizeof(StaticMeshComponent)<=defaults.maxObjectBytes);
+    JET_CHECK(requested<=defaults.metadataBytes);
+    PlayLimits tiny=defaults;
+    tiny.maxComponents=4;tiny.maxObjects=2;tiny.maxLevels=2;
+    const auto tinyRequested=PlaySessionAdapter::RequestedBytes(tiny);
+    JET_CHECK(tinyRequested<requested);
+    JET_CHECK(PlayMeshVisualMode::None!=PlayMeshVisualMode::SectionedMesh);
+    JET_CHECK(!PreparedModelRef{}.IsValid());
 }

@@ -293,6 +293,7 @@ Core::RuntimeResult PlayWorldState::DetachComponents(Record& owner){
         try{if(!(c.flags&ComponentRoot)&&c.entity.IsValid()&&native_->IsAlive(c.entity)){
                 if(!native_->DestroyEntity(c.entity))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach.Entity");
         }}catch(...){return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Component.Detach.Entity");}
+        ReleaseMeshSelection(c);
         c.entity={};
         if(c.object){c.object->nativeReleaseReady_=true;c.object->ending_=c.reason;}
         if(!objects_->Destroy(c.id))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Component.Detach");

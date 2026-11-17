@@ -89,6 +89,7 @@ public:
         worldContext_.SetOperationDomain(objectTable_.Domain());
         worldContext_.SetDiagnostics(&gameDiagnosticSink_);
         sceneRenderer_.SetAssetService(assets_.get());
+        sceneRenderer_.BindDevice(graphics_);
         // The session's one snapshot buffer: capacity reserved to the cap
         // here and never released, so no frame -- including the first --
         // allocates to build the snapshot (research R6).
@@ -122,7 +123,7 @@ public:
         deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;componentProbe_=source_&&source_->BootOptions().componentProbe;
         Record("Game.Init");
         try {
-            result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_});
+            result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_,&gameMeshSelectionSink_});
         } catch (...) {
             result = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Game.Init", "Game initialization threw.");
         }
@@ -548,6 +549,7 @@ public:
             // graphics device is shut down.
             sceneRenderer_.Shutdown();
             sceneRendererLoaded_ = false;
+            selectionTickets_ = {};
             Record("EngineServices.Finalize");
         if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
             sceneRenderer_.SetAssetService(nullptr);
@@ -774,6 +776,17 @@ public:
         Core::RuntimeResult Query(const GameVisualQuery& query,GameVisualObservation& out)override{return impl_.QueryVisual(query,out);}
     private:Impl& impl_;
     };
+    class GameMeshSelectionSink final : public IGameMeshSelectionAccess {
+    public:
+        explicit GameMeshSelectionSink(Impl& impl):impl_(impl){}
+        Core::RuntimeResult ReserveSelection(const GameMeshSelectionRequest& req,RenderCore::RenderSelectionId& outSel,GameMeshSelectionTicket& outTicket)override{return impl_.ReserveSelection(req,outSel,outTicket);}
+        Core::RuntimeResult CommitSelection(GameMeshSelectionTicket ticket)override{return impl_.CommitSelection(ticket);}
+        Core::RuntimeResult CancelSelection(GameMeshSelectionTicket ticket)override{return impl_.CancelSelection(ticket);}
+        Core::RuntimeResult ReleaseSelection(Asset::AssetScope scope,RenderCore::RenderSelectionId id)override{return impl_.ReleaseSelection(scope,id);}
+        Core::RuntimeResult ReacquireSelection(Asset::AssetScope scope,RenderCore::RenderSelectionId id,GameMeshSelectionTicket& outTicket)override{return impl_.ReacquireSelection(scope,id,outTicket);}
+        Core::RuntimeResult QuerySelection(const GameVisualQuery& query,GameVisualObservation& out)const override{return impl_.QuerySelection(query,out);}
+    private:Impl& impl_;
+    };
 
     void SetOwner(EngineRuntime* owner) noexcept { owner_ = owner; }
     void SetSource(IGameInstanceSource& source) noexcept { source_ = &source; }
@@ -804,6 +817,143 @@ private:
             observed.deviceEpoch=lower.deviceEpoch;observed.surfaceGeneration=lower.surfaceGeneration;
         }
         output=observed;return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult ReserveSelection(const GameMeshSelectionRequest& req,RenderCore::RenderSelectionId& outSel,GameMeshSelectionTicket& outTicket){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Reserve","Owner thread required.");
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reserve","Session unavailable.");
+        const auto cap=graphics_.Capabilities();
+        if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.bindingSets||!cap.trackedUploads)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Engine.Selection.Reserve","Graphics capabilities unsupported.");
+        if(graphics_.DeviceEpoch()==0)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reserve","Graphics device unavailable.");
+        if(!req.scope.IsValid()||!worldContext_.OwnsContentScope(req.scope))
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Reserve","Invalid or unowned content scope.");
+        if(!assets_->Access(req.scope).IsOpen())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reserve","Content scope is closed.");
+        PurgeClosedSelectionTickets();
+        std::uint32_t slot=UINT32_MAX;
+        for(std::uint32_t i=0;i<selectionTickets_.size();++i)if(!selectionTickets_[i].active){slot=i;break;}
+        if(slot==UINT32_MAX)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"Engine.Selection.Reserve","Selection reservation bridge full.");
+        RenderCore::GpuSelectionSpec spec{};
+        spec.mesh=req.mesh;spec.meshKey=req.meshKey;spec.layoutRevision=req.layoutRevision;
+        spec.slotCount=req.slotCount;spec.usedSlotMask=req.usedSlotMask;spec.materials=req.materials;spec.layout=req.layout;
+        RenderCore::RenderSelectionId tempSel{};RenderCore::GpuSelectionTicket gpuTicket{};
+        auto r=sceneRenderer_.ReserveSelection(spec,req.scope,tempSel,gpuTicket);
+        if(!r)return r;
+        if(nextSelectionTicketGen_==0)nextSelectionTicketGen_=1;
+        selectionTickets_[slot]={true,nextSelectionTicketGen_++,req.scope,gpuTicket};
+        outSel=tempSel;
+        outTicket={reinterpret_cast<std::uintptr_t>(this),slot,selectionTickets_[slot].generation};
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult CommitSelection(GameMeshSelectionTicket ticket){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Commit","Owner thread required.");
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Commit","Session or World closing.");
+        if(!ticket.IsValid()||ticket.domain!=reinterpret_cast<std::uintptr_t>(this)||ticket.slot>=selectionTickets_.size())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Commit","Invalid selection ticket.");
+        auto& entry=selectionTickets_[ticket.slot];
+        if(!entry.active||entry.generation!=ticket.generation)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Engine.Selection.Commit","Selection ticket not found.");
+        const auto scope=entry.scope;const auto gpu=entry.gpu;entry={};
+        if(!worldContext_.OwnsContentScope(scope)||!assets_->Access(scope).IsOpen()){
+            (void)sceneRenderer_.CancelSelection(gpu);
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Commit","Selection scope closed.");
+        }
+        return sceneRenderer_.CommitSelection(gpu);
+    }
+    Core::RuntimeResult CancelSelection(GameMeshSelectionTicket ticket){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Cancel","Owner thread required.");
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Cancel","Session unavailable.");
+        if(!ticket.IsValid()||ticket.domain!=reinterpret_cast<std::uintptr_t>(this)||ticket.slot>=selectionTickets_.size())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Cancel","Invalid selection ticket.");
+        auto& entry=selectionTickets_[ticket.slot];
+        if(!entry.active||entry.generation!=ticket.generation)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Engine.Selection.Cancel","Selection ticket not found.");
+        const auto gpu=entry.gpu;entry={};
+        return sceneRenderer_.CancelSelection(gpu);
+    }
+    Core::RuntimeResult ReleaseSelection(Asset::AssetScope scope,RenderCore::RenderSelectionId id){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Release","Owner thread required.");
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Release","Session unavailable.");
+        if(!id.IsValid()||!scope.IsValid())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Release","Invalid selection or scope.");
+        if(!worldContext_.OwnsContentScope(scope))
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Release","Unowned content scope.");
+        return sceneRenderer_.ReleaseSelection(id,scope);
+    }
+    Core::RuntimeResult ReacquireSelection(Asset::AssetScope scope,RenderCore::RenderSelectionId id,GameMeshSelectionTicket& outTicket){
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Reacquire","Owner thread required.");
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld()||graphics_.DeviceEpoch()==0)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reacquire","Session or device unavailable.");
+        if(!id.IsValid()||!scope.IsValid()||!worldContext_.OwnsContentScope(scope))
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Reacquire","Invalid selection or scope.");
+        if(!assets_->Access(scope).IsOpen())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reacquire","Content scope is closed.");
+        PurgeClosedSelectionTickets();
+        std::uint32_t slot=UINT32_MAX;
+        for(std::uint32_t i=0;i<selectionTickets_.size();++i)if(!selectionTickets_[i].active){slot=i;break;}
+        if(slot==UINT32_MAX)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"Engine.Selection.Reacquire","Selection reservation bridge full.");
+        RenderCore::GpuSelectionTicket gpuTicket{};
+        auto r=sceneRenderer_.ReacquireSelection(id,scope,gpuTicket);
+        if(!r)return r;
+        if(nextSelectionTicketGen_==0)nextSelectionTicketGen_=1;
+        selectionTickets_[slot]={true,nextSelectionTicketGen_++,scope,gpuTicket};
+        outTicket={reinterpret_cast<std::uintptr_t>(this),slot,selectionTickets_[slot].generation};
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult QuerySelection(const GameVisualQuery& query,GameVisualObservation& output)const{
+        if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Query","Owner thread required.");
+        const auto* world=worldContext_.PopulationWorld();
+        if(worldContext_.HasRetainedWorld())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Query","World is closing.");
+        const auto scope=query.sceneScope;
+        if(!world||query.sessionGeneration!=sessionGeneration_||query.world!=world->Id()||query.worldGeneration!=world->Generation()||
+           !scope.IsValid()||!worldContext_.OwnsContentScope(scope)||!assets_||!assets_->Access(scope).IsOpen()||!query.selection.IsValid())
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Query","Query does not match the current population scope.");
+        RenderCore::GpuSelectionInfo info{};
+        auto descRes=sceneRenderer_.DescribeSelection(query.selection,scope,info);
+        if(!descRes)return descRes;
+        GameVisualObservation observed;observed.sessionGeneration=sessionGeneration_;observed.world=query.world;
+        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=graphics_.DeviceEpoch();
+        if(info.observation.state==RenderCore::RenderResidencyState::Failed){
+            observed.state=GameVisualState::Failed;observed.code=info.observation.code;
+            observed.stage=static_cast<std::uint32_t>(info.observation.stage);
+        }
+        if(surfaceState_==SurfaceState::Loaded&&sceneRendererLoaded_&&observed.deviceEpoch!=0){
+            RenderCore::RenderContentObservation lower{};
+            auto result=sceneRenderer_.QueryContent({scope,{{},{},query.selection}},lower);if(!result)return result;
+            if(lower.state==RenderCore::RenderContentState::Ready||lower.state==RenderCore::RenderContentState::Failed||lower.state==RenderCore::RenderContentState::Unavailable){
+                switch(lower.state){
+                case RenderCore::RenderContentState::Ready:observed.state=GameVisualState::Ready;break;
+                case RenderCore::RenderContentState::Failed:observed.state=GameVisualState::Failed;break;
+                case RenderCore::RenderContentState::Unavailable:observed.state=GameVisualState::Unavailable;break;
+                default:break;
+                }
+                observed.code=lower.code;observed.stage=static_cast<std::uint32_t>(lower.stage);observed.frame=lower.frame;
+                observed.deviceEpoch=lower.deviceEpoch;observed.surfaceGeneration=lower.surfaceGeneration;
+            }else if(info.observation.state!=RenderCore::RenderResidencyState::Failed){
+                switch(info.observation.state){
+                case RenderCore::RenderResidencyState::NotRequested:observed.state=GameVisualState::NotRequested;break;
+                case RenderCore::RenderResidencyState::Loading:
+                case RenderCore::RenderResidencyState::Resident:observed.state=GameVisualState::Loading;break;
+                case RenderCore::RenderResidencyState::Unavailable:observed.state=GameVisualState::Unavailable;break;
+                default:break;
+                }
+                observed.code=info.observation.code;observed.stage=static_cast<std::uint32_t>(info.observation.stage);
+                observed.deviceEpoch=info.observation.deviceEpoch;
+            }
+        }
+        output=observed;return Core::RuntimeResult::Success();
+    }
+    void PurgeClosedSelectionTickets()noexcept{
+        if(!assets_)return;
+        for(auto& entry:selectionTickets_)if(entry.active&&(!worldContext_.OwnsContentScope(entry.scope)||!assets_->Access(entry.scope).IsOpen())){
+            (void)sceneRenderer_.CancelSelection(entry.gpu);
+            entry={};
+        }
     }
 
     void RememberCleanupFailure(const Core::RuntimeResult& failure) {
@@ -910,7 +1060,11 @@ private:
             objectTable_.Control().CloseRegistrations();
         }
         gameInitialized_ = false;
+        sceneRenderer_.Shutdown();
+        sceneRendererLoaded_ = false;
+        selectionTickets_ = {};
         if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
+        sceneRenderer_.SetAssetService(nullptr);
         if (graphicsInitialized_) {
             Record("EngineServices.Finalize");
             graphics_.Shutdown();
@@ -1072,6 +1226,15 @@ private:
     RuntimeFailureInjection failureInjection_{};
     GameDiagnosticSink gameDiagnosticSink_{*this};
     GameVisualSink gameVisualSink_{*this};
+    GameMeshSelectionSink gameMeshSelectionSink_{*this};
+    struct SelectionTicketSlot final {
+        bool active=false;
+        std::uint32_t generation=0;
+        Asset::AssetScope scope{};
+        RenderCore::GpuSelectionTicket gpu{};
+    };
+    std::array<SelectionTicketSlot,64> selectionTickets_{};
+    std::uint32_t nextSelectionTicketGen_=1;
     const std::thread::id visualThread_=std::this_thread::get_id();
     EngineRuntime* owner_ = nullptr;
 #if JETENGINE_ENABLE_THREAD_VALIDATION

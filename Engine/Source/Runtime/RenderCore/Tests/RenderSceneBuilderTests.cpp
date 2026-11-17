@@ -106,3 +106,35 @@ JET_TEST("A frame with no SetView leaves the identity view, and Begin resets a p
     CheckMatrixIsIdentity(scene.view.view);
     CheckMatrixIsIdentity(scene.view.projection);
 }
+
+JET_TEST("RenderContent enforces mutually exclusive legacy pair, selection token and None variants") {
+    JetEngine::Asset::AssetId meshId{}; meshId.bytes[0] = 1;
+    JetEngine::Asset::AssetId matId{}; matId.bytes[0] = 2;
+
+    JetEngine::RenderCore::RenderContent legacy{meshId, matId};
+    JET_CHECK(legacy.IsValid() && legacy.IsLegacyPair() && !legacy.IsSelection() && !legacy.IsNone() && !legacy.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent selected{};
+    selected.selection = JetEngine::RenderCore::RenderSelectionId{1u, 0u, 1u};
+    JET_CHECK(selected.IsValid() && selected.IsSelection() && !selected.IsLegacyPair() && !selected.IsNone() && !selected.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent none{};
+    JET_CHECK(!none.IsValid() && none.IsNone() && !none.IsLegacyPair() && !none.IsSelection() && !none.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent partialMesh{meshId, {}};
+    JET_CHECK(!partialMesh.IsValid() && partialMesh.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent partialMat{{}, matId};
+    JET_CHECK(!partialMat.IsValid() && partialMat.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent mixedBoth{meshId, matId, JetEngine::RenderCore::RenderSelectionId{1u, 0u, 1u}};
+    JET_CHECK(!mixedBoth.IsValid() && mixedBoth.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent badGen{};
+    badGen.selection = JetEngine::RenderCore::RenderSelectionId{1u, 0u, 0u};
+    JET_CHECK(!badGen.IsValid() && badGen.IsMixedOrPartial());
+
+    JetEngine::RenderCore::RenderContent badDomain{};
+    badDomain.selection = JetEngine::RenderCore::RenderSelectionId{0u, 2u, 1u};
+    JET_CHECK(!badDomain.IsValid() && badDomain.IsMixedOrPartial());
+}

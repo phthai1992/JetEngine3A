@@ -1,5 +1,7 @@
 #pragma once
 #include "LevelDocument.h"
+#include "MeshSections.h"
+#include "PlayTypes.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -20,4 +22,39 @@ inline Core::RuntimeResult CheckedPayload(const Asset::CookedPayloadView& candid
     if(candidate.descriptor.kind!=kind)return DocumentError("Document envelope kind");Asset::CookedValidationLimits limits;limits.maxPayloadBytes=1024*1024;return Asset::ValidateCookedPayload(candidate.bytes,candidate.descriptor,limits,out);
 }
 Core::RuntimeResult ExactDependencies(const Asset::CookedPayloadView&,const Asset::ProjectContentDesc&,const Asset::AssetId*,std::size_t,Asset::AssetKind,bool includeOpening=false);
+struct SectionedMeshConfig final {
+    GameFramework::PlayMeshSectionsSettings settings{};
+    bool visible=true;
+    bool sectionsResolved=false;
+};
+inline bool HasCatalogKind(const Asset::ProjectContentDesc& catalog,Asset::AssetId id,Asset::AssetKind kind)noexcept{
+    for(const auto& file:catalog.Files())if(file.payload.id==id)return file.payload.kind==kind;
+    return false;
+}
+inline Core::RuntimeResult ApplyMeshSectionsToConfig(SectionedMeshConfig& cfg,const Asset::MeshSectionsView& view,const Asset::ProjectContentDesc& catalog)noexcept{
+    if(view.assetId!=cfg.settings.mesh)return DocumentError("Sectioned mesh AssetId mismatch");
+    if(!view.slotCount||view.slotCount>Asset::kMaxMeshSlots)return DocumentError("Sectioned mesh slot count");
+    for(std::uint32_t s=0;s<view.slotCount;++s){
+        if(!Asset::TryMakeMeshSlotKey(view.slots[s].key.View(),cfg.settings.slotKeys[s]))return DocumentError("Sectioned mesh slot key");
+        if((view.usedSlotMask&(1u<<s))!=0u){
+            if(!view.slots[s].defaultMaterial.IsValid()||!HasCatalogKind(catalog,view.slots[s].defaultMaterial,Asset::AssetKind::Material))
+                return DocumentError("Used mesh slot missing valid Material catalog default");
+        }
+        cfg.settings.baseMaterials[s]=view.slots[s].defaultMaterial;
+    }
+    cfg.settings.meshKey=view.contentKey;
+    cfg.settings.layoutRevision=view.layoutRevision;
+    cfg.settings.slotCount=view.slotCount;
+    cfg.settings.usedSlotMask=view.usedSlotMask;
+    cfg.settings.modelNodeMask=0u;
+    for(std::uint32_t o=0;o<cfg.settings.overrides.count;++o){
+        const auto& ov=cfg.settings.overrides.entries[o];
+        if(!HasCatalogKind(catalog,ov.material,Asset::AssetKind::Material))return DocumentError("Sectioned mesh override material missing from catalog");
+        bool found=false;
+        for(std::uint32_t s=0;s<view.slotCount;++s)if(view.slots[s].key.View()==ov.key.View()){found=true;break;}
+        if(!found)return DocumentError("Sectioned mesh override names unknown slot key");
+    }
+    cfg.sectionsResolved=true;
+    return Core::RuntimeResult::Success();
+}
 }

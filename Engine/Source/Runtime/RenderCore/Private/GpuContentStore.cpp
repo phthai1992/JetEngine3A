@@ -1,4 +1,5 @@
 #include "GpuContentStore.h"
+#include "MeshSections.h"
 #include <algorithm>
 #include <array>
 #include <thread>
@@ -6,7 +7,7 @@ namespace JetEngine::RenderCore {
 namespace {
 Core::RuntimeResult Fail(Core::RuntimeResultCode c){return GraphicsRHI::ContentFailure(c,"RenderCore.Residency");}
 bool Same(Asset::AssetScope a,Asset::AssetScope b){return a.domain==b.domain&&a.index==b.index&&a.generation==b.generation;}
-bool Same(RenderContent a,RenderContent b){return a.mesh==b.mesh&&a.material==b.material;}
+bool Same(RenderContent a,RenderContent b){return a==b;}
 std::uint32_t U32(const std::uint8_t* p){return std::uint32_t(p[0])|(std::uint32_t(p[1])<<8)|(std::uint32_t(p[2])<<16)|(std::uint32_t(p[3])<<24);}
 std::uint64_t U64(const std::uint8_t* p){return U32(p)|(std::uint64_t(U32(p+4))<<32);}
 constexpr GraphicsRHI::BindingDesc ColorBindings[]={{1,0,1,GraphicsRHI::BindingKind::UniformBuffer,GraphicsRHI::ShaderStages::Vertex}};
@@ -19,10 +20,39 @@ struct GpuContentStore::Impl {
   std::array<GraphicsRHI::UploadTicket,2> uploads{};unsigned textureIndex=64,indexCount=0,indexStride=2;bool textured=false;Asset::CookedShaderVariant shader{};
   Core::RuntimeResultCode error=Core::RuntimeResultCode::Success;
  };
- struct Tuple {bool active=false,retiring=false;RenderContent content{};unsigned mesh=64,material=64;std::uint64_t generation=0;RenderResidencyObservation observation{};};
- struct Claim {bool active=false;unsigned entry=64;Asset::AssetAccess access{};ContentClaim token{};};
- GraphicsRHI::IGraphicsDevice& device;Asset::AssetSessionService* assets=nullptr;Asset::AssetScope uploadScope{};std::uint64_t epoch=0,peak=0,nextGeneration=1;
- std::array<Resource,64> meshes{},materials{},textures{};std::array<Tuple,64> tuples{};std::array<Claim,64> claims{};ContentPinLedger ledger;
+ struct Tuple {
+    bool active=false,retiring=false,isSelection=false;
+    RenderContent content{};
+    unsigned mesh=64,material=64;
+    std::uint32_t layoutRevision=0,slotCount=0,usedSlotMask=0;
+    Asset::AssetId selectionMesh{};
+    Asset::ContentKey selectionMeshKey{};
+    std::array<Asset::AssetId,Asset::kMaxMeshSlots> slotMaterials{};
+    std::array<Asset::ContentKey,Asset::kMaxMeshSlots> slotMaterialKeys{};
+    std::array<std::uint8_t,Asset::kMaxMeshSlots> slotMaterialIdx{};
+    std::uint8_t uniqueMaterialCount=0;
+    std::array<std::uint8_t,Asset::kMaxMeshSlots> uniqueMaterials{};
+    std::uint32_t committedRefs=0,provisionalRefs=0;
+    std::uint64_t generation=0;
+    RenderResidencyObservation observation{};
+};
+ struct MeshSectionsData {
+  bool valid=false;
+  std::uint32_t layoutRevision=0,slotCount=0,usedSlotMask=0,sectionCount=0;
+  std::array<Asset::MeshSectionDesc,Asset::kMaxMeshSections> sections{};
+ };
+ struct Claim {bool active=false;unsigned entry=64;std::uint32_t committedSelectionRefs=0,provisionalSelectionRefs=0;Asset::AssetAccess access{};ContentClaim token{};};
+ struct Reservation {
+  bool active=false;
+  std::uint64_t generation=0;
+  unsigned tuple=64,claim=64;
+  Asset::AssetAccess access{};
+  bool provisionalTuple=false,provisionalClaim=false,provisionalMesh=false;
+  std::uint8_t provisionalMaterialCount=0;
+  std::array<std::uint8_t,Asset::kMaxMeshSlots> provisionalMaterials{};
+ };
+ GraphicsRHI::IGraphicsDevice& device;Asset::AssetSessionService* assets=nullptr;Asset::AssetScope uploadScope{};std::uint64_t epoch=0,peak=0,nextGeneration=1,nextReservation=1;
+ std::array<Resource,64> meshes{},materials{},textures{};std::array<MeshSectionsData,64> meshSections{};std::array<Tuple,64> tuples{};std::array<Claim,64> claims{};std::array<Reservation,64> reservations{};ContentPinLedger ledger;
  const std::thread::id owner=std::this_thread::get_id();bool collecting=false,closing=false;
  bool rejected=false;RenderContent rejectedContent{};RenderResidencyObservation rejection{};RenderObservationStage stage=RenderObservationStage::Admission;
  explicit Impl(GraphicsRHI::IGraphicsDevice& d):device(d),epoch(d.DeviceEpoch()){}
@@ -30,18 +60,36 @@ struct GpuContentStore::Impl {
  std::uint64_t Completed()const{GraphicsRHI::GraphicsResourceStats stats;return device.QueryResourceStats(stats)?stats.completedSerial:UINT64_MAX;}
  unsigned Find(RenderContent c)const{for(unsigned i=0;i<64;++i)if(tuples[i].active&&Same(tuples[i].content,c))return i;return 64;}
  Claim* Scoped(unsigned index,Asset::AssetScope scope){for(auto& c:claims)if(c.active&&c.entry==index&&Same(c.access.Scope(),scope)&&ledger.Valid(c.token))return &c;return nullptr;}
- Core::RuntimeResult ResourceFor(std::array<Resource,64>& pool,Asset::AssetId id,Asset::AssetKind kind,Asset::AssetAccess caller,unsigned& out){
+ Core::RuntimeResult ResourceFor(std::array<Resource,64>& pool,Asset::AssetId id,Asset::AssetKind kind,Asset::AssetAccess caller,unsigned& out,bool requestImmediately=true){
   Asset::CookedPayloadDesc descriptor;auto r=caller.Descriptor(id,descriptor);if(!r)return r;if(descriptor.kind!=kind)return Fail(Core::RuntimeResultCode::DataInvalid);
   for(unsigned i=0;i<64;++i)if(pool[i].active&&pool[i].descriptor.id==id&&pool[i].descriptor.key==descriptor.key){++pool[i].users;out=i;return Core::RuntimeResult::Success();}
-  for(unsigned i=0;i<64;++i)if(!pool[i].active){auto& value=pool[i];value={};value.active=true;value.users=1;value.descriptor=descriptor;r=UploadAccess().Request(id,value.demand);if(!r){value={};return r;}out=i;return r;}
+  for(unsigned i=0;i<64;++i)if(!pool[i].active){auto& value=pool[i];value={};value.active=true;value.users=1;value.descriptor=descriptor;if(requestImmediately){r=UploadAccess().Request(id,value.demand);if(!r){value={};return r;}}out=i;return Core::RuntimeResult::Success();}
   return Fail(Core::RuntimeResultCode::CapacityExceeded);
  }
- Core::RuntimeResult Payload(Resource& r,Asset::AssetRequestStatus& out){if(r.error!=Core::RuntimeResultCode::Success)return Fail(r.error);stage=RenderObservationStage::CpuPoll;auto result=UploadAccess().Poll(r.demand,out);if(!result)return result;if(out.state==Asset::AssetRequestState::Failed||out.state==Asset::AssetRequestState::Cancelled)return out.result?Fail(Core::RuntimeResultCode::DataInvalid):out.result;return result;}
+ Core::RuntimeResult EnsureRequested(Resource& r){
+  if(!r.decoded&&!r.demand.IsValid()&&r.error==Core::RuntimeResultCode::Success)return UploadAccess().Request(r.descriptor.id,r.demand);
+  return Core::RuntimeResult::Success();
+ }
+ Core::RuntimeResult Payload(Resource& r,Asset::AssetRequestStatus& out){if(r.error!=Core::RuntimeResultCode::Success)return Fail(r.error);auto req=EnsureRequested(r);if(!req)return req;stage=RenderObservationStage::CpuPoll;auto result=UploadAccess().Poll(r.demand,out);if(!result)return result;if(out.state==Asset::AssetRequestState::Failed||out.state==Asset::AssetRequestState::Cancelled)return out.result?Fail(Core::RuntimeResultCode::DataInvalid):out.result;return result;}
  void ReleaseCpu(Resource& r){if(r.demand.IsValid()){(void)UploadAccess().Release(r.demand);r.demand={};}}
  Core::RuntimeResult PollUploads(Resource& r,bool& pending){stage=RenderObservationStage::UploadCompletion;for(auto& t:r.uploads)if(t.IsValid()){GraphicsRHI::UploadStatus s;auto result=device.PollUpload(t,s);if(!result)return result;if(s.state==GraphicsRHI::UploadState::Pending){pending=true;continue;}if(s.state!=GraphicsRHI::UploadState::Completed)return s.result?Fail(Core::RuntimeResultCode::GraphicsFailure):s.result;result=device.ReleaseUpload(t);if(!result)return result;t={};}return Core::RuntimeResult::Success();}
  bool Cancelled(Resource& r){for(auto& t:r.uploads)if(t.IsValid()){(void)device.CancelUpload(t);GraphicsRHI::UploadStatus s;auto result=device.PollUpload(t,s);if(!result||s.state==GraphicsRHI::UploadState::Pending)return false;if(!device.ReleaseUpload(t))return false;t={};}return true;}
- Core::RuntimeResult Mesh(Resource& mesh){
-  if(mesh.decoded)return Core::RuntimeResult::Success();Asset::AssetRequestStatus payload;auto r=Payload(mesh,payload);if(!r||payload.state!=Asset::AssetRequestState::Ready)return r;stage=RenderObservationStage::Upload;
+ Core::RuntimeResult Mesh(Resource& mesh,unsigned meshIndex,const Tuple* selection){
+  if(mesh.decoded){
+   if(selection){
+    const auto& ms=meshSections[meshIndex];
+    if(!ms.valid||ms.layoutRevision!=selection->layoutRevision||ms.slotCount!=selection->slotCount||ms.usedSlotMask!=selection->usedSlotMask)return Fail(Core::RuntimeResultCode::DataInvalid);
+   }
+   return Core::RuntimeResult::Success();
+  }
+  Asset::AssetRequestStatus payload;auto r=Payload(mesh,payload);if(!r||payload.state!=Asset::AssetRequestState::Ready)return r;stage=RenderObservationStage::Upload;
+  if(selection){
+   Asset::MeshSectionsView decoded{};
+   auto secRes=Asset::DecodeMeshSections(*payload.payload,decoded);
+   if(!secRes)return Fail(Core::RuntimeResultCode::DataInvalid);
+   if(decoded.layoutRevision!=selection->layoutRevision||decoded.slotCount!=selection->slotCount||decoded.usedSlotMask!=selection->usedSlotMask)return Fail(Core::RuntimeResultCode::DataInvalid);
+   auto& ms=meshSections[meshIndex];ms.valid=true;ms.layoutRevision=decoded.layoutRevision;ms.slotCount=decoded.slotCount;ms.usedSlotMask=decoded.usedSlotMask;ms.sectionCount=decoded.sectionCount;ms.sections=decoded.sections;
+  }
   const auto& v=payload.payload->chunks[0];const auto& i=payload.payload->chunks[1];
   if(!mesh.vertices.IsValid()){r=device.UploadBuffer({std::size_t(v.length),32,GraphicsRHI::BufferUsage::Vertex},payload.payload->bytes.data+v.offset,std::size_t(v.length),mesh.vertices,mesh.uploads[0]);if(!r)return r;}
   if(!mesh.indices.IsValid()){r=device.UploadBuffer({std::size_t(i.length),i.stride,GraphicsRHI::BufferUsage::Index},payload.payload->bytes.data+i.offset,std::size_t(i.length),mesh.indices,mesh.uploads[1]);if(!r)return r;}
@@ -63,15 +111,75 @@ struct GpuContentStore::Impl {
   if(!material.layout.IsValid()){GraphicsRHI::BindingLayoutDesc desc=material.textured?GraphicsRHI::BindingLayoutDesc{2,1,TexturedBindings,3}:GraphicsRHI::BindingLayoutDesc{1,1,ColorBindings,1};r=device.CreateBindingLayout(desc,material.layout);if(!r)return r;}
   material.decoded=true;ReleaseCpu(material);return Core::RuntimeResult::Success();
  }
- bool CanDrop(const Tuple& t){if(t.mesh<64&&meshes[t.mesh].users==1&&!Cancelled(meshes[t.mesh]))return false;if(t.material<64&&materials[t.material].users==1){auto& m=materials[t.material];if(m.textureIndex<64&&textures[m.textureIndex].users==1&&!Cancelled(textures[m.textureIndex]))return false;}return true;}
+ bool CanDrop(const Tuple& t){
+  if(t.mesh<64&&meshes[t.mesh].users==1&&!Cancelled(meshes[t.mesh]))return false;
+  if(!t.isSelection){
+   if(t.material<64&&materials[t.material].users==1){auto& m=materials[t.material];if(m.textureIndex<64&&textures[m.textureIndex].users==1&&!Cancelled(textures[m.textureIndex]))return false;}
+   return true;
+  }
+  for(std::uint8_t u=0;u<t.uniqueMaterialCount;++u){
+   const unsigned mi=t.uniqueMaterials[u];
+   if(mi<64&&materials[mi].users==1){auto& m=materials[mi];if(m.textureIndex<64&&textures[m.textureIndex].users==1&&!Cancelled(textures[m.textureIndex]))return false;}
+  }
+  return true;
+ }
  void DropResource(Resource& r){ReleaseCpu(r);device.DestroyBuffer(r.vertices);device.DestroyBuffer(r.indices);device.DestroyTexture(r.texture);device.DestroySampler(r.sampler);device.DestroyBindingLayout(r.layout);r={};}
- void Drop(unsigned index){auto& t=tuples[index];if(t.mesh<64&&!--meshes[t.mesh].users)DropResource(meshes[t.mesh]);if(t.material<64&&!--materials[t.material].users){auto& material=materials[t.material];if(material.textureIndex<64&&!--textures[material.textureIndex].users)DropResource(textures[material.textureIndex]);DropResource(material);}t={};}
+ void Drop(unsigned index){
+  auto& t=tuples[index];
+  if(t.mesh<64&&!--meshes[t.mesh].users){meshSections[t.mesh]={};DropResource(meshes[t.mesh]);}
+  if(!t.isSelection){
+   if(t.material<64&&!--materials[t.material].users){auto& material=materials[t.material];if(material.textureIndex<64&&!--textures[material.textureIndex].users)DropResource(textures[material.textureIndex]);DropResource(material);}
+  }else{
+   for(std::uint8_t u=0;u<t.uniqueMaterialCount;++u){
+    const unsigned mi=t.uniqueMaterials[u];
+    if(mi<64&&!--materials[mi].users){auto& material=materials[mi];if(material.textureIndex<64&&!--textures[material.textureIndex].users)DropResource(textures[material.textureIndex]);DropResource(material);}
+   }
+  }
+  t={};
+ }
  Core::RuntimeResult Progress(unsigned index,GpuContentView& out){
-  auto& t=tuples[index];auto& mesh=meshes[t.mesh];auto& material=materials[t.material];auto r=Mesh(mesh);if(r)r=Material(material);if(r&&material.decoded&&material.textureIndex<64)r=Texture(textures[material.textureIndex]);
-  GpuContentView view;bool pending=!mesh.decoded||!material.decoded||(material.textureIndex<64&&!textures[material.textureIndex].decoded);
-  if(r)r=PollUploads(mesh,pending);if(r&&material.textureIndex<64)r=PollUploads(textures[material.textureIndex],pending);
-  if(r){view.vertices=mesh.vertices;view.indices=mesh.indices;view.indexCount=mesh.indexCount;view.indexFormat=mesh.indexStride==2?GraphicsRHI::IndexFormat::UInt16:GraphicsRHI::IndexFormat::UInt32;view.layout=material.layout;view.shaderInterface=material.textured?GraphicsRHI::BindingLayoutDesc{2,1,TexturedBindings,3}:GraphicsRHI::BindingLayoutDesc{1,1,ColorBindings,1};view.vertexShader=material.shader.vertex;view.fragmentShader=material.shader.fragment;if(material.textureIndex<64){view.texture=textures[material.textureIndex].texture;view.sampler=textures[material.textureIndex].sampler;}if(!pending)view.state=GpuResidency::Resident;out=view;}
-  t.observation={r?(pending?RenderResidencyState::Loading:RenderResidencyState::Resident):RenderResidencyState::Failed,r.Code(),stage,epoch,t.generation};return r;
+  auto& t=tuples[index];auto& mesh=meshes[t.mesh];
+  if(!t.isSelection){
+   auto& material=materials[t.material];auto r=Mesh(mesh,t.mesh,nullptr);if(r)r=Material(material);if(r&&material.decoded&&material.textureIndex<64)r=Texture(textures[material.textureIndex]);
+   GpuContentView view;bool pending=!mesh.decoded||!material.decoded||(material.textureIndex<64&&!textures[material.textureIndex].decoded);
+   if(r)r=PollUploads(mesh,pending);if(r&&material.textureIndex<64)r=PollUploads(textures[material.textureIndex],pending);
+   if(r){view.vertices=mesh.vertices;view.indices=mesh.indices;view.indexCount=mesh.indexCount;view.indexFormat=mesh.indexStride==2?GraphicsRHI::IndexFormat::UInt16:GraphicsRHI::IndexFormat::UInt32;view.layout=material.layout;view.shaderInterface=material.textured?GraphicsRHI::BindingLayoutDesc{2,1,TexturedBindings,3}:GraphicsRHI::BindingLayoutDesc{1,1,ColorBindings,1};view.vertexShader=material.shader.vertex;view.fragmentShader=material.shader.fragment;if(material.textureIndex<64){view.texture=textures[material.textureIndex].texture;view.sampler=textures[material.textureIndex].sampler;}if(!pending)view.state=GpuResidency::Resident;out=view;}
+   t.observation={r?(pending?RenderResidencyState::Loading:RenderResidencyState::Resident):RenderResidencyState::Failed,r.Code(),stage,epoch,t.generation};return r;
+  }
+  auto r=Mesh(mesh,t.mesh,&t);
+  for(std::uint8_t u=0;u<t.uniqueMaterialCount&&r;++u){
+   auto& mat=materials[t.uniqueMaterials[u]];
+   r=Material(mat);
+   if(r&&mat.decoded&&mat.textureIndex<64)r=Texture(textures[mat.textureIndex]);
+  }
+  bool pending=!mesh.decoded||!meshSections[t.mesh].valid;
+  if(r)r=PollUploads(mesh,pending);
+  for(std::uint8_t u=0;u<t.uniqueMaterialCount&&r;++u){
+   const auto& mat=materials[t.uniqueMaterials[u]];
+   if(!mat.decoded||(mat.textureIndex<64&&!textures[mat.textureIndex].decoded))pending=true;
+   if(mat.textureIndex<64)r=PollUploads(textures[mat.textureIndex],pending);
+  }
+  if(r){
+   const auto& ms=meshSections[t.mesh];
+   GpuContentView view{};
+   view.vertices=mesh.vertices;view.indices=mesh.indices;view.indexCount=mesh.indexCount;
+   view.indexFormat=mesh.indexStride==2?GraphicsRHI::IndexFormat::UInt16:GraphicsRHI::IndexFormat::UInt32;
+   view.isSectioned=true;view.layoutRevision=t.layoutRevision;view.slotCount=t.slotCount;
+   view.usedSlotMask=t.usedSlotMask;view.sectionCount=ms.sectionCount;view.slotMaterials=t.slotMaterialIdx;
+   for(std::uint32_t s=0;s<ms.sectionCount;++s){
+    const auto& src=ms.sections[s];const auto& mat=materials[t.slotMaterialIdx[src.slotIndex]];
+    auto& dst=view.sections[s];
+    dst.firstIndex=src.firstIndex;dst.indexCount=src.indexCount;dst.slotIndex=src.slotIndex;
+    dst.layout=mat.layout;
+    dst.shaderInterface=mat.textured?GraphicsRHI::BindingLayoutDesc{2,1,TexturedBindings,3}:GraphicsRHI::BindingLayoutDesc{1,1,ColorBindings,1};
+    dst.vertexShader=mat.shader.vertex;dst.fragmentShader=mat.shader.fragment;
+    if(mat.textureIndex<64){dst.texture=textures[mat.textureIndex].texture;dst.sampler=textures[mat.textureIndex].sampler;}
+   }
+   if(!pending)view.state=GpuResidency::Resident;
+   out=view;
+  }
+  t.observation={r?(pending?RenderResidencyState::Loading:RenderResidencyState::Resident):RenderResidencyState::Failed,r.Code(),stage,epoch,t.generation};
+  return r;
  }
 };
 GpuContentStore::GpuContentStore(GraphicsRHI::IGraphicsDevice& device):impl_(std::make_unique<Impl>(device)){static_assert(sizeof(Impl)<1024*1024,"Residency service fits the existing metadata reservation.");impl_->ledger.SetDefaultResource(this);impl_->ledger.SetReleaseObserver(+[](void* p)noexcept{static_cast<GpuContentStore*>(p)->Collect();},this);}
@@ -85,19 +193,56 @@ bool GpuContentStore::IsClosed()const noexcept{return !impl_->assets;}
 GpuContentStats GpuContentStore::Stats()const noexcept{GpuContentStats out;auto& s=*impl_;for(unsigned i=0;i<64;++i)if(s.tuples[i].active){++out.tuples;out.heldUnclaimed+=s.ledger.HeldWithoutClaim(i);out.fencedUnclaimed+=s.ledger.FenceWithoutClaim(i,s.Completed());}for(const auto& m:s.meshes)out.meshes+=m.active;for(const auto& m:s.materials)out.materials+=m.active;for(const auto& t:s.textures)out.textures+=t.active;for(const auto& c:s.claims)out.claims+=c.active;out.peakTuples=s.peak;return out;}
 void GpuContentStore::Collect()noexcept{
  auto& s=*impl_;if(s.owner!=std::this_thread::get_id()||s.collecting)return;s.collecting=true;
- for(auto& c:s.claims)if(c.active&&(s.closing||!c.access.IsOpen())){c.active=false;(void)s.ledger.ReleaseClaim(c.token);}
- auto completed=s.Completed();for(unsigned i=0;i<64;++i){auto& t=s.tuples[i];if(t.active&&t.observation.state!=RenderResidencyState::Resident&&s.ledger.Unused(i,UINT64_MAX))t.retiring=true;if(!t.active||!t.retiring||!s.ledger.Unused(i,completed))continue;s.ledger.Retire(i);if(s.CanDrop(t)&&s.ledger.ReleaseEntry(i,completed))s.Drop(i);}
+ for(auto& c:s.claims)if(c.active&&(s.closing||!c.access.IsOpen())){
+  if(c.entry<64){
+   auto& t=s.tuples[c.entry];
+   if(t.committedRefs>=c.committedSelectionRefs)t.committedRefs-=c.committedSelectionRefs;else t.committedRefs=0;
+   if(t.provisionalRefs>=c.provisionalSelectionRefs)t.provisionalRefs-=c.provisionalSelectionRefs;else t.provisionalRefs=0;
+  }
+  for(auto& r:s.reservations)if(r.active&&(&s.claims[r.claim]==&c))r={};
+  auto tk=c.token;c={};(void)s.ledger.ReleaseClaim(tk);
+ }
+ auto completed=s.Completed();for(unsigned i=0;i<64;++i){
+  auto& t=s.tuples[i];
+  if(t.provisionalRefs>0&&!s.closing)continue;
+  if(t.active&&t.isSelection&&t.committedRefs==0&&t.provisionalRefs==0&&t.observation.state!=RenderResidencyState::Resident&&s.ledger.Unused(i,UINT64_MAX))t.retiring=true;
+  if(t.active&&!t.isSelection&&t.observation.state!=RenderResidencyState::Resident&&s.ledger.Unused(i,UINT64_MAX))t.retiring=true;
+  if(!t.active||!t.retiring||!s.ledger.Unused(i,completed))continue;
+  s.ledger.Retire(i);if(s.CanDrop(t)&&s.ledger.ReleaseEntry(i,completed))s.Drop(i);
+ }
  if(s.closing&&!HasPins()&&!Stats().tuples&&s.assets){(void)s.assets->CloseScope(s.uploadScope);s.uploadScope={};s.assets=nullptr;}
  s.collecting=false;
 }
-void GpuContentStore::Trim()noexcept{auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return;for(unsigned i=0;i<64;++i)if(s.tuples[i].active&&s.ledger.Unused(i,UINT64_MAX))s.tuples[i].retiring=true;Collect();}
-void GpuContentStore::Reconcile(const RenderContent* contents,const Asset::AssetScope* scopes,std::size_t count)noexcept{auto& s=*impl_;if(s.owner!=std::this_thread::get_id()||count>64||(count&&(!contents||!scopes)))return;for(auto& claim:s.claims)if(claim.active){bool live=false;for(std::size_t i=0;i<count;++i)if(Same(claim.access.Scope(),scopes[i])&&Same(s.tuples[claim.entry].content,contents[i])){live=true;break;}if(!live){claim.active=false;(void)s.ledger.ReleaseClaim(claim.token);}}Collect();}
-void GpuContentStore::DropScope(Asset::AssetScope scope)noexcept{auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return;for(auto& c:s.claims)if(c.active&&Same(c.access.Scope(),scope)){c.active=false;(void)s.ledger.ReleaseClaim(c.token);}Trim();}
+void GpuContentStore::Trim()noexcept{auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return;for(unsigned i=0;i<64;++i)if(s.tuples[i].active&&s.tuples[i].provisionalRefs==0&&s.ledger.Unused(i,UINT64_MAX))s.tuples[i].retiring=true;Collect();}
+void GpuContentStore::Reconcile(const RenderContent* contents,const Asset::AssetScope* scopes,std::size_t count)noexcept{auto& s=*impl_;if(s.owner!=std::this_thread::get_id()||count>64||(count&&(!contents||!scopes)))return;for(auto& claim:s.claims)if(claim.active){if(claim.committedSelectionRefs||claim.provisionalSelectionRefs)continue;bool live=false;for(std::size_t i=0;i<count;++i)if(Same(claim.access.Scope(),scopes[i])&&Same(s.tuples[claim.entry].content,contents[i])){live=true;break;}if(!live){claim.active=false;(void)s.ledger.ReleaseClaim(claim.token);}}Collect();}
+void GpuContentStore::DropScope(Asset::AssetScope scope)noexcept{
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return;
+ for(auto& c:s.claims)if(c.active&&Same(c.access.Scope(),scope)){
+  if(c.entry<64){
+   auto& t=s.tuples[c.entry];
+   if(t.committedRefs>=c.committedSelectionRefs)t.committedRefs-=c.committedSelectionRefs;else t.committedRefs=0;
+   if(t.provisionalRefs>=c.provisionalSelectionRefs)t.provisionalRefs-=c.provisionalSelectionRefs;else t.provisionalRefs=0;
+  }
+  for(auto& r:s.reservations)if(r.active&&(&s.claims[r.claim]==&c))r={};
+  auto tk=c.token;c={};(void)s.ledger.ReleaseClaim(tk);
+ }
+ Trim();
+}
 void GpuContentStore::Close()noexcept{auto& s=*impl_;s.closing=true;for(auto& t:s.tuples)if(t.active)t.retiring=true;Collect();}
 Core::RuntimeResult GpuContentStore::Ensure(RenderContent content,Asset::AssetAccess access,GpuContentView& out){auto result=EnsureInternal(content,access,out);if(!result){auto& s=*impl_;if(s.Find(content)==64){s.rejected=true;s.rejectedContent=content;s.rejection={RenderResidencyState::Failed,result.Code(),s.stage,s.epoch};}}return result;}
 Core::RuntimeResult GpuContentStore::EnsureInternal(RenderContent content,Asset::AssetAccess access,GpuContentView& out){
  auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);s.stage=RenderObservationStage::Admission;if(!content.IsValid()||!access.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);if(!access.IsOpen())return Fail(Core::RuntimeResultCode::Cancelled);if(s.closing||!s.assets||s.epoch!=s.device.DeviceEpoch())return Fail(Core::RuntimeResultCode::Cancelled);
- auto cap=s.device.Capabilities();if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.bindingSets||!cap.trackedUploads)return Fail(Core::RuntimeResultCode::Unsupported);Collect();unsigned index=s.Find(content);
+ auto cap=s.device.Capabilities();if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.bindingSets||!cap.trackedUploads)return Fail(Core::RuntimeResultCode::Unsupported);Collect();
+ if(content.IsSelection()){
+  const unsigned index=s.Find(content);
+  if(index==64)return Fail(Core::RuntimeResultCode::NotFound);
+  const auto& t=s.tuples[index];
+  if(!t.isSelection||t.retiring||t.committedRefs==0)return Fail(Core::RuntimeResultCode::InvalidTransition);
+  auto* c=s.Scoped(index,access.Scope());
+  if(!c||c->committedSelectionRefs==0)return Fail(Core::RuntimeResultCode::Cancelled);
+  return s.Progress(index,out);
+ }
+ unsigned index=s.Find(content);
  if(index==64){for(unsigned i=0;i<64;++i)if(!s.tuples[i].active){index=i;break;}if(index==64){Trim();for(unsigned i=0;i<64;++i)if(!s.tuples[i].active){index=i;break;}}if(index==64)return Fail(Core::RuntimeResultCode::CapacityExceeded);}
  auto& t=s.tuples[index];if(!t.active&&s.nextGeneration==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);if(t.retiring)return Fail(Core::RuntimeResultCode::CapacityExceeded);
  if(!s.Scoped(index,access.Scope())){Impl::Claim* claim=nullptr;for(auto& c:s.claims)if(!c.active){claim=&c;break;}if(!claim)return Fail(Core::RuntimeResultCode::CapacityExceeded);ContentClaim token;auto r=s.ledger.Claim(index,access.Scope(),token);if(!r)return r;claim->active=true;claim->entry=index;claim->access=access;claim->token=token;
@@ -118,4 +263,235 @@ GpuContentStore* GpuContentStorePool::Resolve(const ContentPin& pin)const noexce
 void GpuContentStorePool::DropScope(Asset::AssetScope scope)noexcept{if(store_){store_->DropScope(scope);if(!store_->Stats().tuples)store_->Close();}if(Same(scope,scope_))scope_={};}
 bool GpuContentStorePool::Shutdown()noexcept{if(!store_)return true;store_->Close();return !store_->HasPins()&&!store_->Stats().tuples;}
 std::size_t GpuContentStorePool::MetadataBytes()const noexcept{return sizeof(*this)+(store_?store_->MetadataBytes():0);}
+Core::RuntimeResult GpuContentStore::ReserveSelection(const GpuSelectionSpec& spec,Asset::AssetAccess access,RenderSelectionId& outSelection,GpuSelectionTicket& outTicket){
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!access.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+ if(!access.IsOpen()||s.closing||!s.assets||s.epoch!=s.device.DeviceEpoch())return Fail(Core::RuntimeResultCode::Cancelled);
+ auto cap=s.device.Capabilities();if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.bindingSets||!cap.trackedUploads)return Fail(Core::RuntimeResultCode::Unsupported);
+ if(!spec.mesh.IsValid()||!spec.meshKey.IsValid()||spec.layoutRevision!=Asset::kJetCook3MeshLayoutVersion||
+     spec.slotCount==0||spec.slotCount>Asset::kMaxMeshSlots||spec.usedSlotMask==0||
+     (spec.slotCount<32&&(spec.usedSlotMask>>spec.slotCount)!=0u)){
+  return Fail(Core::RuntimeResultCode::InvalidArgument);
+ }
+ if(spec.layout&&(spec.layout->assetId!=spec.mesh||spec.layout->contentKey!=spec.meshKey||
+     spec.layout->layoutRevision!=spec.layoutRevision||spec.layout->slotCount!=spec.slotCount||
+     spec.layout->usedSlotMask!=spec.usedSlotMask)){
+  return Fail(Core::RuntimeResultCode::DataInvalid);
+ }
+ Asset::CookedPayloadDesc meshDesc{};
+ {auto mr=access.Descriptor(spec.mesh,meshDesc);if(!mr)return mr;}
+ if(meshDesc.kind!=Asset::AssetKind::Mesh||meshDesc.key!=spec.meshKey)return Fail(Core::RuntimeResultCode::DataInvalid);
+
+ std::array<Asset::ContentKey,Asset::kMaxMeshSlots> matKeys{};
+ std::array<Asset::AssetId,Asset::kMaxMeshSlots> uniqueIds{};
+ std::array<Asset::ContentKey,Asset::kMaxMeshSlots> uniqueKeys{};
+ unsigned uniqueCount=0;
+ for(std::uint32_t i=0;i<spec.slotCount;++i){
+  if((spec.usedSlotMask&(1u<<i))==0)continue;
+  if(!spec.materials[i].IsValid())return Fail(Core::RuntimeResultCode::DataInvalid);
+  Asset::CookedPayloadDesc matDesc{};
+  auto mr=access.Descriptor(spec.materials[i],matDesc);if(!mr)return mr;
+  if(matDesc.kind!=Asset::AssetKind::Material)return Fail(Core::RuntimeResultCode::DataInvalid);
+  matKeys[i]=matDesc.key;
+  bool seen=false;
+  for(unsigned u=0;u<uniqueCount;++u){
+   if(uniqueIds[u]==spec.materials[i]){
+    if(uniqueKeys[u]!=matDesc.key)return Fail(Core::RuntimeResultCode::DataInvalid);
+    seen=true;break;
+   }
+  }
+  if(!seen){uniqueIds[uniqueCount]=spec.materials[i];uniqueKeys[uniqueCount]=matDesc.key;++uniqueCount;}
+ }
+ Collect();
+
+ unsigned resIdx=64;for(unsigned i=0;i<64;++i)if(!s.reservations[i].active){resIdx=i;break;}
+ if(resIdx==64||s.nextReservation==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+
+ unsigned tupleIdx=64;
+ for(unsigned i=0;i<64;++i){
+  const auto& t=s.tuples[i];
+  if(!t.active||t.retiring||!t.isSelection||t.selectionMesh!=spec.mesh||t.selectionMeshKey!=spec.meshKey||
+      t.layoutRevision!=spec.layoutRevision||t.slotCount!=spec.slotCount||t.usedSlotMask!=spec.usedSlotMask)continue;
+  bool sameSlots=true;
+  for(std::uint32_t slot=0;slot<spec.slotCount;++slot){
+   if((spec.usedSlotMask&(1u<<slot))==0)continue;
+   if(t.slotMaterials[slot]!=spec.materials[slot]||t.slotMaterialKeys[slot]!=matKeys[slot]){sameSlots=false;break;}
+  }
+  if(sameSlots){tupleIdx=i;break;}
+ }
+
+ const bool needNewTuple=(tupleIdx==64);
+ if(needNewTuple){
+  for(unsigned i=0;i<64;++i)if(!s.tuples[i].active){tupleIdx=i;break;}
+  if(tupleIdx==64){Trim();for(unsigned i=0;i<64;++i)if(!s.tuples[i].active){tupleIdx=i;break;}}
+  if(tupleIdx==64||s.nextGeneration==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+ }
+
+ unsigned claimIdx=64;
+ if(auto* existingClaim=s.Scoped(tupleIdx,access.Scope())){claimIdx=static_cast<unsigned>(existingClaim-s.claims.data());}
+ else{for(unsigned i=0;i<64;++i)if(!s.claims[i].active){claimIdx=i;break;}}
+ if(claimIdx==64)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+
+ if(needNewTuple){
+  bool meshFound=false;for(unsigned i=0;i<64;++i)if(s.meshes[i].active&&s.meshes[i].descriptor.id==spec.mesh&&s.meshes[i].descriptor.key==spec.meshKey){meshFound=true;break;}
+  unsigned freeMeshes=0;for(unsigned i=0;i<64;++i)if(!s.meshes[i].active)++freeMeshes;
+  if(!meshFound&&freeMeshes==0)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+  unsigned neededNewMats=0;
+  for(unsigned u=0;u<uniqueCount;++u){
+   bool matFound=false;for(unsigned i=0;i<64;++i)if(s.materials[i].active&&s.materials[i].descriptor.id==uniqueIds[u]&&s.materials[i].descriptor.key==uniqueKeys[u]){matFound=true;break;}
+   if(!matFound)++neededNewMats;
+  }
+  unsigned freeMats=0;for(unsigned i=0;i<64;++i)if(!s.materials[i].active)++freeMats;
+  if(freeMats<neededNewMats)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+ }
+
+ const bool needNewClaim=!s.claims[claimIdx].active;
+ if(needNewClaim){
+  ContentClaim token{};
+  auto r=s.ledger.Claim(tupleIdx,access.Scope(),token);
+  if(!r)return r;
+  auto& cl=s.claims[claimIdx];
+  cl={};cl.active=true;cl.entry=tupleIdx;cl.access=access;cl.token=token;
+ }
+
+ auto& res=s.reservations[resIdx];
+ res={};res.active=true;res.generation=s.nextReservation++;res.tuple=tupleIdx;res.claim=claimIdx;res.access=access;
+ res.provisionalTuple=needNewTuple;res.provisionalClaim=needNewClaim;
+
+ auto& t=s.tuples[tupleIdx];
+ if(needNewTuple){
+  t={};t.active=true;t.isSelection=true;t.generation=s.nextGeneration++;
+  const RenderSelectionId id{reinterpret_cast<std::uintptr_t>(this),tupleIdx,static_cast<std::uint32_t>(t.generation)};
+  t.content={{},{},id};t.layoutRevision=spec.layoutRevision;t.slotCount=spec.slotCount;t.usedSlotMask=spec.usedSlotMask;
+  t.selectionMesh=spec.mesh;t.selectionMeshKey=spec.meshKey;t.slotMaterialIdx.fill(64);
+  const auto mr=s.ResourceFor(s.meshes,spec.mesh,Asset::AssetKind::Mesh,access,t.mesh,false);
+  if(!mr){if(needNewClaim){auto tk=s.claims[claimIdx].token;s.claims[claimIdx]={};(void)s.ledger.ReleaseClaim(tk);}t={};res={};return mr;}
+  res.provisionalMesh=true;
+  for(unsigned u=0;u<uniqueCount;++u){
+   unsigned matIdx=64;
+   const auto r=s.ResourceFor(s.materials,uniqueIds[u],Asset::AssetKind::Material,access,matIdx,false);
+   if(!r){
+    --s.meshes[t.mesh].users;if(s.meshes[t.mesh].users==0){s.meshSections[t.mesh]={};s.DropResource(s.meshes[t.mesh]);}
+    for(unsigned p=0;p<u;++p){const auto pm=t.uniqueMaterials[p];if(!--s.materials[pm].users)s.DropResource(s.materials[pm]);}
+    if(needNewClaim){auto tk=s.claims[claimIdx].token;s.claims[claimIdx]={};(void)s.ledger.ReleaseClaim(tk);}
+    t={};res={};return r;
+   }
+   t.uniqueMaterials[u]=static_cast<std::uint8_t>(matIdx);
+   res.provisionalMaterials[u]=static_cast<std::uint8_t>(matIdx);
+   ++t.uniqueMaterialCount;++res.provisionalMaterialCount;
+  }
+  for(std::uint32_t slot=0;slot<spec.slotCount;++slot){
+   if((spec.usedSlotMask&(1u<<slot))==0)continue;
+   t.slotMaterials[slot]=spec.materials[slot];t.slotMaterialKeys[slot]=matKeys[slot];
+   for(unsigned u=0;u<uniqueCount;++u)if(uniqueIds[u]==spec.materials[slot]){t.slotMaterialIdx[slot]=t.uniqueMaterials[u];break;}
+  }
+  t.observation={RenderResidencyState::Loading,Core::RuntimeResultCode::Success,RenderObservationStage::Admission,s.epoch,t.generation};
+  s.ledger.SetResource(tupleIdx,this);
+  s.peak=std::max<std::uint64_t>(s.peak,Stats().tuples);
+ }
+ ++t.provisionalRefs;
+ ++s.claims[claimIdx].provisionalSelectionRefs;
+ outSelection=t.content.selection;
+ outTicket={reinterpret_cast<std::uintptr_t>(this),tupleIdx,t.generation,res.generation};
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::CommitSelection(GpuSelectionTicket ticket){
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!ticket.IsValid()||ticket.domain!=reinterpret_cast<std::uintptr_t>(this))return Fail(Core::RuntimeResultCode::InvalidArgument);
+ Impl::Reservation* found=nullptr;
+ for(auto& res:s.reservations)if(res.active&&res.generation==ticket.ticketGeneration&&res.tuple==ticket.entry){found=&res;break;}
+ if(!found)return Fail(Core::RuntimeResultCode::NotFound);
+ auto& t=s.tuples[found->tuple];auto& cl=s.claims[found->claim];
+ if(!t.active||t.generation!=ticket.entryGeneration)return Fail(Core::RuntimeResultCode::NotFound);
+ if(t.provisionalRefs>0)--t.provisionalRefs;++t.committedRefs;
+ if(cl.provisionalSelectionRefs>0)--cl.provisionalSelectionRefs;++cl.committedSelectionRefs;
+ *found={};
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::CancelSelection(GpuSelectionTicket ticket)noexcept{
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!ticket.IsValid()||ticket.domain!=reinterpret_cast<std::uintptr_t>(this))return Fail(Core::RuntimeResultCode::InvalidArgument);
+ Impl::Reservation* found=nullptr;
+ for(auto& res:s.reservations)if(res.active&&res.generation==ticket.ticketGeneration&&res.tuple==ticket.entry){found=&res;break;}
+ if(!found)return Fail(Core::RuntimeResultCode::NotFound);
+ auto& cl=s.claims[found->claim];auto& t=s.tuples[found->tuple];
+ if(!t.active||t.generation!=ticket.entryGeneration)return Fail(Core::RuntimeResultCode::NotFound);
+ if(cl.provisionalSelectionRefs>0)--cl.provisionalSelectionRefs;
+ if(t.provisionalRefs>0)--t.provisionalRefs;
+ if(cl.active&&cl.provisionalSelectionRefs==0&&cl.committedSelectionRefs==0){
+  auto tk=cl.token;cl={};(void)s.ledger.ReleaseClaim(tk);
+ }
+ if(t.active&&t.provisionalRefs==0&&t.committedRefs==0){
+  s.ledger.Retire(found->tuple);
+  if(s.CanDrop(t)&&s.ledger.ReleaseEntry(found->tuple,s.Completed()))s.Drop(found->tuple);
+  else t.retiring=true;
+ }
+ *found={};
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::ReleaseSelection(RenderSelectionId id,Asset::AssetScope scope)noexcept{
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!id.IsValid()||!scope.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+ const unsigned idx=s.Find({{},{},id});if(idx==64)return Fail(Core::RuntimeResultCode::NotFound);
+ auto* cl=s.Scoped(idx,scope);if(!cl||cl->committedSelectionRefs==0)return Fail(Core::RuntimeResultCode::NotFound);
+ --cl->committedSelectionRefs;
+ auto& t=s.tuples[idx];if(t.committedRefs>0)--t.committedRefs;
+ if(cl->committedSelectionRefs==0&&cl->provisionalSelectionRefs==0){
+  auto tk=cl->token;*cl={};(void)s.ledger.ReleaseClaim(tk);
+ }
+ Collect();
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::ReacquireSelection(RenderSelectionId id,Asset::AssetAccess access,GpuSelectionTicket& outTicket){
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!id.IsValid()||!access.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+ if(!access.IsOpen()||s.closing||!s.assets||s.epoch!=s.device.DeviceEpoch())return Fail(Core::RuntimeResultCode::Cancelled);
+ Collect();
+ const unsigned tupleIdx=s.Find({{},{},id});
+ if(tupleIdx==64)return Fail(Core::RuntimeResultCode::NotFound);
+ auto& t=s.tuples[tupleIdx];
+ if(!t.active||t.retiring||!t.isSelection)return Fail(Core::RuntimeResultCode::InvalidTransition);
+ unsigned resIdx=64;for(unsigned i=0;i<64;++i)if(!s.reservations[i].active){resIdx=i;break;}
+ if(resIdx==64||s.nextReservation==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+ unsigned claimIdx=64;bool newClaim=false;
+ if(auto* existing=s.Scoped(tupleIdx,access.Scope()))claimIdx=static_cast<unsigned>(existing-s.claims.data());
+ else{
+  for(unsigned i=0;i<64;++i)if(!s.claims[i].active){claimIdx=i;break;}
+  if(claimIdx==64)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+  ContentClaim token{};auto r=s.ledger.Claim(tupleIdx,access.Scope(),token);if(!r)return r;
+  auto& cl=s.claims[claimIdx];cl={};cl.active=true;cl.entry=tupleIdx;cl.access=access;cl.token=token;newClaim=true;
+ }
+ auto& res=s.reservations[resIdx];
+ res={};res.active=true;res.generation=s.nextReservation++;res.tuple=tupleIdx;res.claim=claimIdx;res.access=access;res.provisionalClaim=newClaim;
+ ++t.provisionalRefs;++s.claims[claimIdx].provisionalSelectionRefs;
+ outTicket={reinterpret_cast<std::uintptr_t>(this),tupleIdx,t.generation,res.generation};
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::DescribeSelection(RenderSelectionId id,GpuSelectionInfo& out)const{
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!id.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+ const unsigned idx=s.Find({{},{},id});if(idx==64)return Fail(Core::RuntimeResultCode::NotFound);
+ const auto& t=s.tuples[idx];if(!t.isSelection)return Fail(Core::RuntimeResultCode::NotFound);
+ GpuSelectionInfo info{};info.id=id;info.mesh=t.selectionMesh;info.meshKey=t.selectionMeshKey;
+ info.meshResource=t.mesh;info.layoutRevision=t.layoutRevision;info.slotCount=t.slotCount;info.usedSlotMask=t.usedSlotMask;
+ info.materialResources.fill(64);
+ for(std::uint32_t i=0;i<t.slotCount;++i){
+  if((t.usedSlotMask&(1u<<i))!=0){
+   info.materialIds[i]=t.slotMaterials[i];
+   info.materialKeys[i]=t.slotMaterialKeys[i];
+   info.materialResources[i]=t.slotMaterialIdx[i];
+  }
+ }
+ info.observation=t.observation;info.observation.deviceEpoch=s.device.DeviceEpoch();
+ if(s.epoch!=info.observation.deviceEpoch)info.observation.state=RenderResidencyState::Unavailable;
+ out=info;
+ return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::DescribeSelection(RenderSelectionId id,Asset::AssetScope scope,GpuSelectionInfo& out)const{
+ auto& s=*impl_;if(s.owner!=std::this_thread::get_id())return Fail(Core::RuntimeResultCode::ThreadViolation);
+ if(!id.IsValid()||!scope.IsValid())return Fail(Core::RuntimeResultCode::InvalidArgument);
+ const unsigned idx=s.Find({{},{},id});if(idx==64)return Fail(Core::RuntimeResultCode::NotFound);
+ const auto* cl=s.Scoped(idx,scope);if(!cl||!cl->access.IsOpen())return Fail(Core::RuntimeResultCode::NotFound);
+ return DescribeSelection(id,out);
+}
 }

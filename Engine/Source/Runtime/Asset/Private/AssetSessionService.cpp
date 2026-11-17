@@ -1,4 +1,5 @@
 #include "AssetSessionService.h"
+#include "MeshSections.h"
 #include "PayloadPages.h"
 #include <algorithm>
 #include <array>
@@ -14,6 +15,23 @@ namespace {
 Core::RuntimeResult Fail(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"Asset.Session","Asset operation rejected.",Core::RuntimeResultSeverity::Recoverable);}
 std::uint64_t Domain(){static std::atomic<std::uint64_t> next{1};auto value=next.load();for(;;){if(!value||value==UINT64_MAX)return 0;if(next.compare_exchange_weak(value,value+1))return value;}}
 bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDesc* entries,std::size_t count){
+    if(view.descriptor.kind==AssetKind::Mesh){
+        if(view.chunkCount!=5||view.chunks[4].tag!=kChunkTagDeps)return view.chunkCount==2;
+        const auto& deps=view.chunks[4];
+        if(deps.stride!=48||deps.length!=std::uint64_t(deps.count)*48)return false;
+        for(std::uint32_t i=0;i<deps.count;++i){
+            const auto* row=view.bytes.data+deps.offset+std::uint64_t(i)*48;
+            AssetId id{};ContentKey key{};
+            std::copy_n(row,16,id.bytes.begin());
+            std::copy_n(row+16,32,key.bytes.begin());
+            bool matched=false;
+            for(std::size_t e=0;e<count;++e){
+                if(entries[e].id==id&&entries[e].key==key&&entries[e].kind==AssetKind::Material){matched=true;break;}
+            }
+            if(!matched)return false;
+        }
+        return true;
+    }
     if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument)return true;
     const auto& deps=view.chunks[1];for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;bool found=false;
         for(std::size_t j=0;j<count;++j)if(std::equal(entries[j].id.bytes.begin(),entries[j].id.bytes.end(),row)&&std::equal(entries[j].key.bytes.begin(),entries[j].key.bytes.end(),row+16)){

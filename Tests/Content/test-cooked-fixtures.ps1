@@ -41,4 +41,30 @@ $otherPath=Join-Path $inputRoot 'Projects/ContentValidation/Content/Fixtures/Sce
 $source=Import-PowerShellDataFile $sourcePath;$other=Import-PowerShellDataFile $otherPath
 [IO.File]::WriteAllText($otherPath,[IO.File]::ReadAllText($otherPath).Replace($other.MeshId,$source.MeshId))
 Generate 'duplicate-control' $true
-Write-Host '[PASS] cooked fixtures: deterministic bytes, independent keys, dependency invalidation and duplicate identities'
+
+# Verify MeshSections JETCOOK3 / JETMESH2 fixtures alongside preserved legacy checks
+foreach($file in Get-ChildItem -LiteralPath (Join-Path $first 'MeshSections') -File -Recurse){
+    $rel=$file.FullName.Substring($first.Length+1)
+    if((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path $second $rel)).Hash){throw "Nondeterministic MeshSections fixture: $rel"}
+}
+$vBytes=[IO.File]::ReadAllBytes((Join-Path $first 'MeshSections/mesh_valid.jec'))
+$rBytes=[IO.File]::ReadAllBytes((Join-Path $first 'MeshSections/mesh_reordered.jec'))
+if($vBytes.Length -ne $rBytes.Length -or [BitConverter]::ToString($vBytes) -cne [BitConverter]::ToString($rBytes)){throw 'Reordered JETMESH2 did not canonicalize byte-identically.'}
+$msManifest=Get-Content -Raw (Join-Path $first 'MeshSections/manifest.json')|ConvertFrom-Json
+$kValid=($msManifest.Assets|Where-Object Path -eq 'MeshSections/mesh_valid.jec').Key
+$kReord=($msManifest.Assets|Where-Object Path -eq 'MeshSections/mesh_reordered.jec').Key
+$kDep=($msManifest.Assets|Where-Object Path -eq 'MeshSections/mesh_dep_changed.jec').Key
+if($kValid -cne $kReord){throw 'Canonical reorder altered JetMeshSectionsCook/1 ContentKey.'}
+if($kValid -ceq $kDep){throw 'Dependency material key change did not alter JETCOOK3 ContentKey.'}
+$slotOff=[BitConverter]::ToInt32($vBytes,96+2*32+8)
+$found64=$false;$foundZero=$false;$foundNonZeroUnused=$false
+for($s=0;$s -lt 5;++$s){
+    $o=$slotOff+$s*80
+    $kBytes=$vBytes[$o..($o+63)]
+    if($kBytes[63] -ne 0){$found64=$true}
+    $mBytes=$vBytes[($o+64)..($o+79)]
+    $allZero=@($mBytes|Where-Object {$_ -ne 0}).Count -eq 0
+    if($allZero){$foundZero=$true}elseif(([Text.Encoding]::ASCII.GetString($kBytes).TrimEnd([char]0)) -eq 'unused_nonzero'){$foundNonZeroUnused=$true}
+}
+if(-not ($found64 -and $foundZero -and $foundNonZeroUnused)){throw 'MeshSections fixture missing 64-byte non-NUL key, unused zero default, or unused nonzero default.'}
+Write-Host '[PASS] cooked fixtures: deterministic bytes, independent keys, dependency invalidation, duplicate identities, and MeshSections JETCOOK3/JETMESH2 vectors'

@@ -35,7 +35,7 @@ PlaySessionAdapter::~PlaySessionAdapter(){
 }
 Core::RuntimeResult PlayWorldState::Initialize(const EngineRuntime::GameInstanceContext& context){
     engine_=&context.engine;objects_=EngineRuntime::SessionObjects(context.engine);
-    diagnostics_=context.diagnostics;visualStatus_=context.visualStatus;content_=context.startupContent;session_=context.sessionGeneration;
+    diagnostics_=context.diagnostics;visualStatus_=context.visualStatus;meshSelections_=context.meshSelections;content_=context.startupContent;session_=context.sessionGeneration;
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayWorldState::Bind(World::World& world,Asset::AssetAccess assets){

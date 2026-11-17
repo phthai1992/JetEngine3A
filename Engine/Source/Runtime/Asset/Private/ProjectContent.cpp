@@ -1,4 +1,5 @@
 #include "ProjectContent.h"
+#include "MeshSections.h"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -63,7 +64,21 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
         result=Load(files[index],candidate.payloads[index]);if(!result){break;}
     }
     if(result)for(std::size_t i=0;i<candidate.count;++i){
-        const auto& material=candidate.payloads[i].View();if(material.descriptor.kind!=AssetKind::Material)continue;
+        const auto& view=candidate.payloads[i].View();
+        if(view.descriptor.kind==AssetKind::Mesh && view.chunkCount==5 && view.chunks[4].tag==kChunkTagDeps){
+            const auto& deps=view.chunks[4];
+            for(std::uint32_t d=0;d<deps.count;++d){
+                const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
+                bool matched=false;
+                for(std::size_t j=0;j<candidate.count;++j){
+                    const auto& target=candidate.payloads[j].View().descriptor;
+                    if(target.kind==AssetKind::Material&&std::equal(target.id.bytes.begin(),target.id.bytes.end(),row)&&std::equal(target.key.bytes.begin(),target.key.bytes.end(),row+16)){matched=true;break;}
+                }
+                if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+            }
+            if(!result)break;
+        }
+        const auto& material=view;if(material.descriptor.kind!=AssetKind::Material)continue;
         const auto& chunk=material.chunks[0];if(chunk.length!=64)continue;bool found=false;
         for(std::size_t j=0;j<candidate.count;++j){const auto& texture=candidate.payloads[j].View();if(texture.descriptor.kind==AssetKind::Texture&&std::equal(texture.descriptor.id.bytes.begin(),texture.descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48))found=true;}
         if(!found){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}

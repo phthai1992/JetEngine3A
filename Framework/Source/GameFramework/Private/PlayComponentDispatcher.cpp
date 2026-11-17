@@ -140,6 +140,7 @@ void PlayComponentDispatcher::End(PlayWorldState& w,ComponentRecord& c,PlayEndRe
     c.phase=ComponentPhase::Ending;if(c.reason==PlayEndReason::None)c.reason=reason;
     if(w.camera_.Object()==c.id)w.camera_={};
     if(c.entity.IsValid()&&ObjectRuntime::ClassDescendsFrom(c.type,StaticMeshComponent::StaticClass()))(void)w.native_->SetDrawable(c.entity,false);
+    w.ReleaseMeshSelection(c);
     c.flags&=static_cast<std::uint16_t>(~(ComponentUpdate|ComponentDesiredUpdate|ComponentPendingPreparation));
     if(c.object)c.object->ending_=c.reason;
     auto& mutation=w.components_.mutations_[static_cast<std::uint32_t>(&c-w.components_.records_.get())];

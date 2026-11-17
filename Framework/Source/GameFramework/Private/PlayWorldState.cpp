@@ -248,6 +248,22 @@ PlayInspectResult PlayLevel::FindErased(PlayObjectRef ref,const ObjectRuntime::C
 PlayRequestResult PlayLevel::RequestDestroy(PlayObjectRef ref)const{
     auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Destroy,result);if(!world)return {result};if(!world->Belongs(ref,ref_))return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument)};return world->RequestDestroy(ref);
 }
+Core::RuntimeResult PlayLevel::FindPreparedModel(Asset::AssetId,PreparedModelRef&)const{
+    auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Inspect,result);
+    if(!world)return result;
+    return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Find");
+}
+Core::RuntimeResult PlayLevel::GetPreparedModelInfo(PreparedModelRef,PreparedModelInfo&)const{
+    auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Inspect,result);
+    if(!world)return result;
+    return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Info");
+}
+PlayModelCreateResult PlayLevel::CreateModel(PreparedModelRef,const PlayModelDesc&)const{
+    auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Create,result);
+    PlayModelCreateResult out{};
+    out.result=world?Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Create"):result;
+    return out;
+}
 bool Detail::PlayWorldState::SameScope(PlayObjectRef ref)const noexcept{
     return ref.IsValid()&&ref.Object().domain==key_.domain&&ref.WorldId()==key_.world&&ref.WorldGeneration()==key_.worldGeneration;
 }

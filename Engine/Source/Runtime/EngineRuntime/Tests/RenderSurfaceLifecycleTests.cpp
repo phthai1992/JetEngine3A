@@ -1,19 +1,31 @@
 #include "TestFramework.h"
 
 #include "ApplicationLaunchDesc.h"
+#include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
 #include "EntityId.h"
 #include "EntityTransform.h"
 #include "FrameTime.h"
+#include "GameContentStatus.h"
 #include "ICommandList.h"
 #include "InputSnapshot.h"
+#include "MeshSections.h"
+#include "NullGraphicsDevice.h"
 #include "ReloadReason.h"
+#include "ResidencyTestDevice.h"
+#include "World.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -813,6 +825,302 @@ JET_TEST("A surface replaced between Extract and Render abandons the frame safel
     JET_CHECK(runtime.RenderFrame());
     JET_CHECK(graphics.submitCalls == 2);
 
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+struct MeshSectionsFixtureCatalog final {
+    std::array<std::string, 7> paths{};
+    std::array<Asset::CookedFileDesc, 7> files{};
+    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    Asset::ProjectContentDesc descriptor{};
+
+    static bool Load(MeshSectionsFixtureCatalog& out) {
+        const char* env = std::getenv("JETENGINE_COOKED_FIXTURES");
+        const std::string root = env ? env : "DerivedData/CookedFixtures";
+        const char* targets[] = {
+            "MeshSections/tex_a.jec", "MeshSections/tex_b.jec",
+            "MeshSections/mat_a.jec", "MeshSections/mat_b.jec",
+            "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
+            "MeshSections/mesh_valid.jec"
+        };
+        std::size_t shaderCount = 0;
+        std::ifstream idx(root + "/MeshSections/index.txt");
+        if (!idx.good()) return false;
+        std::string p, id, k, d;
+        unsigned kind = 0;
+        std::uint64_t sz = 0;
+        unsigned matched = 0;
+        while (idx >> p >> kind >> id >> k >> d >> sz) {
+            for (std::size_t i = 0; i < 7; ++i) {
+                if (p != targets[i]) continue;
+                out.paths[i] = "Cooked/" + p;
+                out.files[i].path = out.paths[i].c_str();
+                if (!Asset::TryParseAssetId(id, out.files[i].payload.id) ||
+                    !Asset::TryParseContentKey(k, out.files[i].payload.key) ||
+                    !Asset::TryParseContentKey(d, out.files[i].payload.digest)) {
+                    return false;
+                }
+                out.files[i].payload.kind = static_cast<Asset::AssetKind>(kind);
+                out.files[i].payload.byteSize = sz;
+                ++matched;
+                if (kind == 3) {
+                    std::ifstream f(root + "/" + p, std::ios::binary);
+                    std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(f), {}};
+                    Asset::CookedPayloadView view;
+                    if (!Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, out.files[i].payload, {}, view)) {
+                        return false;
+                    }
+                    Asset::ContentKey sk{};
+                    std::copy_n(bytes.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                    bool seen = false;
+                    for (std::size_t s = 0; s < shaderCount; ++s) {
+                        if (out.shaders[s].key == sk) seen = true;
+                    }
+                    if (!seen && shaderCount < out.shaders.size()) {
+                        auto& sh = out.shaders[shaderCount++];
+                        sh.key = sk;
+                        sh.variant = bytes[view.chunks[0].offset + 8];
+                        sh.layoutKey = sh.variant;
+                        sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                        sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                    }
+                }
+            }
+        }
+        return matched == 7 && Asset::SetProjectCatalog(out.files.data(), 7, out.shaders.data(), shaderCount, out.descriptor);
+    }
+
+    EngineRuntime::GameMeshSelectionRequest MakeRequest(Asset::AssetScope scope, bool alternateMat = false) const {
+        EngineRuntime::GameMeshSelectionRequest req{};
+        req.scope = scope;
+        req.mesh = files[6].payload.id;
+        req.meshKey = files[6].payload.key;
+        req.layoutRevision = Asset::kJetCook3MeshLayoutVersion;
+        req.slotCount = 5u;
+        req.usedSlotMask = 0b00111u;
+        req.materials[0] = alternateMat ? files[5].payload.id : files[3].payload.id;
+        req.materials[1] = files[2].payload.id;
+        req.materials[2] = files[4].payload.id;
+        return req;
+    }
+};
+
+struct MeshSelectionProbe final {
+    const MeshSectionsFixtureCatalog* catalog = nullptr;
+    bool reserveOnFirstOpen = true;
+    EngineRuntime::RuntimeSessionGeneration session = 0;
+    EngineRuntime::IGameMeshSelectionAccess* selections = nullptr;
+    Asset::AssetAccess worldAssets{};
+    Asset::AssetScope prevScope{};
+    World::WorldId worldId{};
+    World::WorldGeneration worldGen = 0;
+    RenderCore::RenderSelectionId prevSel{};
+    EngineRuntime::GameMeshSelectionTicket abandoned{};
+    bool closingObserved = false;
+    bool closingChecksOk = false;
+    unsigned openCount = 0;
+};
+
+MeshSelectionProbe* gMeshSelectionProbe = nullptr;
+
+class MeshSelectionGame final : public EngineRuntime::IGameInstance {
+public:
+    Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override {
+        gMeshSelectionProbe->session = context.sessionGeneration;
+        gMeshSelectionProbe->selections = context.meshSelections;
+        if (!context.meshSelections) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "Test.MeshSel", "Missing meshSelections.");
+        }
+        // Session asset scope is not a World/Level selection scope.
+        RenderCore::RenderSelectionId badId{};
+        EngineRuntime::GameMeshSelectionTicket badTk{};
+        auto r = context.meshSelections->ReserveSelection(
+            gMeshSelectionProbe->catalog->MakeRequest(context.assets.Scope()), badId, badTk);
+        if (r) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, "Test.MeshSel", "Expected non-world scope rejection in OnInit.");
+        }
+        return Core::RuntimeResult::Success();
+    }
+    World::WorldDesc StartupWorld() const override {
+        World::WorldDesc desc;
+        desc.name = "MeshSelectionWorld1";
+        return desc;
+    }
+    void OnWorldAssetScope(Asset::AssetAccess access) override {
+        if (gMeshSelectionProbe->worldAssets.Scope().IsValid()) {
+            gMeshSelectionProbe->prevScope = gMeshSelectionProbe->worldAssets.Scope();
+        }
+        gMeshSelectionProbe->worldAssets = access;
+    }
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+        ++gMeshSelectionProbe->openCount;
+        gMeshSelectionProbe->worldId = world.Id();
+        gMeshSelectionProbe->worldGen = world.Generation();
+        if (gMeshSelectionProbe->openCount == 1u && gMeshSelectionProbe->reserveOnFirstOpen) {
+            auto* sel = gMeshSelectionProbe->selections;
+            const auto scope = gMeshSelectionProbe->worldAssets.Scope();
+            RenderCore::RenderSelectionId idA{};
+            EngineRuntime::GameMeshSelectionTicket tkA{};
+            auto r = sel->ReserveSelection(gMeshSelectionProbe->catalog->MakeRequest(scope), idA, tkA);
+            if (!r || !idA.IsValid() || !tkA.IsValid()) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, "Test.MeshSel", "Reserve A failed.");
+            if (!sel->CancelSelection(tkA)) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, "Test.MeshSel", "Cancel A failed.");
+            if (sel->CommitSelection(tkA).Code() != Core::RuntimeResultCode::NotFound) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, "Test.MeshSel", "Stale ticket A committed.");
+        }
+        return Core::RuntimeResult::Success();
+    }
+    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept override {
+        auto* p = gMeshSelectionProbe;
+        if (!p || !p->selections || !p->worldAssets.Scope().IsValid()) return;
+        if (p->openCount == 1u) {
+            p->closingObserved = true;
+            RenderCore::RenderSelectionId id{};
+            EngineRuntime::GameMeshSelectionTicket tk{};
+            EngineRuntime::GameVisualQuery q{};
+            q.sessionGeneration = p->session;
+            q.world = p->worldId;
+            q.worldGeneration = p->worldGen;
+            q.sceneScope = p->worldAssets.Scope();
+            q.selection = p->prevSel;
+            EngineRuntime::GameVisualObservation out{};
+            p->closingChecksOk =
+                p->selections->ReserveSelection(p->catalog->MakeRequest(p->worldAssets.Scope()), id, tk).Code() == Core::RuntimeResultCode::Cancelled &&
+                p->selections->QuerySelection(q, out).Code() == Core::RuntimeResultCode::Cancelled;
+        }
+    }
+    Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
+        return Core::RuntimeResult::Success();
+    }
+    void OnShutdown() noexcept override {}
+};
+
+std::unique_ptr<EngineRuntime::IGameInstance> CreateMeshSelectionGame() {
+    return std::make_unique<MeshSelectionGame>();
+}
+
+JET_TEST("Runtime mesh selections reject NullGraphicsDevice as Unsupported") {
+    MeshSectionsFixtureCatalog catalog;
+    JET_CHECK(MeshSectionsFixtureCatalog::Load(catalog));
+    MeshSelectionProbe probe;
+    probe.catalog = &catalog;
+    probe.reserveOnFirstOpen = false;
+    gMeshSelectionProbe = &probe;
+    Tests::CookedFixtureSource bytes;
+    Tests::NullGraphicsDevice graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1701,
+                                         EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(probe.selections != nullptr && probe.worldAssets.IsOpen());
+
+    RenderCore::RenderSelectionId id{};
+    EngineRuntime::GameMeshSelectionTicket tk{};
+    const auto beforeSurface = probe.selections->ReserveSelection(
+        catalog.MakeRequest(probe.worldAssets.Scope()), id, tk);
+    JET_CHECK(!beforeSurface && beforeSurface.Code() == Core::RuntimeResultCode::Unsupported && !id.IsValid() && !tk.IsValid());
+
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(640, 480, 1)));
+    const auto afterSurface = probe.selections->ReserveSelection(
+        catalog.MakeRequest(probe.worldAssets.Scope(), true), id, tk);
+    JET_CHECK(!afterSurface && afterSurface.Code() == Core::RuntimeResultCode::Unsupported);
+
+    JET_CHECK(runtime.FinalizeShutdown());
+}
+
+JET_TEST("Runtime mesh selections operate before surface load, across surface gaps, and validate scope and threads") {
+    MeshSectionsFixtureCatalog catalog;
+    JET_CHECK(MeshSectionsFixtureCatalog::Load(catalog));
+    MeshSelectionProbe probe;
+    probe.catalog = &catalog;
+    gMeshSelectionProbe = &probe;
+    Tests::CookedFixtureSource bytes;
+    Tests::ResidencyTestDevice graphics;
+    graphics.acquireReady = true;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1702,
+                                         EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(probe.selections != nullptr && probe.worldAssets.IsOpen());
+
+    const auto scope1 = probe.worldAssets.Scope();
+    RenderCore::RenderSelectionId sel1{};
+    EngineRuntime::GameMeshSelectionTicket tk1{};
+    JET_CHECK(probe.selections->ReserveSelection(catalog.MakeRequest(scope1), sel1, tk1));
+    JET_CHECK(probe.selections->CommitSelection(tk1));
+
+    EngineRuntime::GameVisualQuery query{};
+    query.sessionGeneration = probe.session;
+    query.world = probe.worldId;
+    query.worldGeneration = probe.worldGen;
+    query.sceneScope = scope1;
+    query.selection = sel1;
+
+    // Admission-free QuerySelection before LoadRenderSurface.
+    const auto statsBefore = runtime.AssetStats();
+    EngineRuntime::GameVisualObservation obs{};
+    JET_CHECK(probe.selections->QuerySelection(query, obs));
+    JET_CHECK(obs.state == EngineRuntime::GameVisualState::Unavailable);
+    JET_CHECK(obs.sceneScope.index == scope1.index && obs.sceneScope.generation == scope1.generation);
+    JET_CHECK(runtime.AssetStats().demands == statsBefore.demands && runtime.AssetStats().requests == statsBefore.requests);
+
+    // Invalid argument leaves output unchanged.
+    auto badQuery = query;
+    badQuery.world = World::WorldId{query.world.Value() + 1u};
+    obs.frame = 777u;
+    JET_CHECK(probe.selections->QuerySelection(badQuery, obs).Code() == Core::RuntimeResultCode::InvalidArgument);
+    JET_CHECK(obs.frame == 777u);
+
+    // Owner-thread enforcement on selection entry points.
+    Core::RuntimeResultCode threadQuery = Core::RuntimeResultCode::Success;
+    Core::RuntimeResultCode threadReserve = Core::RuntimeResultCode::Success;
+    std::thread offThread([&] {
+        EngineRuntime::GameVisualObservation offObs{};
+        RenderCore::RenderSelectionId offSel{};
+        EngineRuntime::GameMeshSelectionTicket offTk{};
+        threadQuery = probe.selections->QuerySelection(query, offObs).Code();
+        threadReserve = probe.selections->ReserveSelection(catalog.MakeRequest(scope1, true), offSel, offTk).Code();
+    });
+    offThread.join();
+    JET_CHECK(threadQuery == Core::RuntimeResultCode::ThreadViolation);
+    JET_CHECK(threadReserve == Core::RuntimeResultCode::ThreadViolation);
+
+    // Load surface -> QuerySelection remains admission-free and reflects admitted Loading prior to render.
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1280, 720, 1)));
+    EngineRuntime::GameVisualObservation loadedObs{};
+    JET_CHECK(probe.selections->QuerySelection(query, loadedObs));
+    JET_CHECK(loadedObs.state == EngineRuntime::GameVisualState::Loading);
+    JET_CHECK(runtime.AssetStats().demands == statsBefore.demands && runtime.AssetStats().requests == statsBefore.requests);
+
+    // Unload surface (resize gap) -> Reacquire, Commit, Reacquire+Cancel, Release still work cleanly.
+    JET_CHECK(runtime.UnloadRenderSurface(Application::ReloadReason::Resize));
+    EngineRuntime::GameMeshSelectionTicket reTk1{};
+    JET_CHECK(probe.selections->ReacquireSelection(scope1, sel1, reTk1));
+    JET_CHECK(probe.selections->CommitSelection(reTk1));
+    EngineRuntime::GameMeshSelectionTicket reTk2{};
+    JET_CHECK(probe.selections->ReacquireSelection(scope1, sel1, reTk2));
+    JET_CHECK(probe.selections->CancelSelection(reTk2));
+    JET_CHECK(probe.selections->ReleaseSelection(scope1, sel1));
+    JET_CHECK(probe.selections->ReleaseSelection(scope1, sel1));
+    JET_CHECK(probe.selections->ReleaseSelection(scope1, sel1).Code() == Core::RuntimeResultCode::NotFound);
+
+    // Reload surface, commit another selection and leave one ticket uncommitted across world replacement.
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::Resize, Surface(1280, 720, 2)));
+    JET_CHECK(probe.selections->ReserveSelection(catalog.MakeRequest(scope1), probe.prevSel, reTk1));
+    JET_CHECK(probe.selections->CommitSelection(reTk1));
+    RenderCore::RenderSelectionId tempSel{};
+    JET_CHECK(probe.selections->ReserveSelection(catalog.MakeRequest(scope1, true), tempSel, probe.abandoned));
+
+    JET_CHECK(runtime.RequestOpenWorld({"MeshSelectionWorld2"}));
+    JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
+    JET_CHECK(probe.closingObserved && probe.closingChecksOk);
+    JET_CHECK(probe.openCount == 2u);
+    JET_CHECK(probe.selections->CommitSelection(probe.abandoned).Code() == Core::RuntimeResultCode::Cancelled);
+    JET_CHECK(probe.selections->CommitSelection(probe.abandoned).Code() == Core::RuntimeResultCode::NotFound);
+    JET_CHECK(probe.selections->QuerySelection(query, loadedObs).Code() == Core::RuntimeResultCode::InvalidArgument);
+    JET_CHECK(probe.selections->ReleaseSelection(probe.prevScope, probe.prevSel).Code() == Core::RuntimeResultCode::Cancelled);
+
+    // Reserve + commit inside new world, then verify clean teardown before DeviceShutdown.
+    RenderCore::RenderSelectionId sel2{};
+    EngineRuntime::GameMeshSelectionTicket tk2{};
+    JET_CHECK(probe.selections->ReserveSelection(catalog.MakeRequest(probe.worldAssets.Scope(), true), sel2, tk2));
+    JET_CHECK(probe.selections->CommitSelection(tk2));
     JET_CHECK(runtime.FinalizeShutdown());
 }
 

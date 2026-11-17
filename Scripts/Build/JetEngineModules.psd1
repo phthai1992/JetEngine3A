@@ -1354,6 +1354,7 @@
                     'Engine/Source/Runtime/RenderCore/Tests/RenderSceneBuilderTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ContentPinTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/LevelResidencyTests.cpp'
+                    'Engine/Source/Runtime/RenderCore/Tests/MeshSelectionTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
                 )
                 'UsesFoundationMath' = $true
@@ -1788,6 +1789,7 @@
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/Asset/Tests/CookedPayloadTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/MeshSectionsTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/WorldLevelEnvelopeTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp'

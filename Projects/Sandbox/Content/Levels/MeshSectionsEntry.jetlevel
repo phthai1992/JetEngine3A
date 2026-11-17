@@ -1,0 +1,57 @@
+dependencies = [ '71b70d5a-30b8-49dc-bb48-97cc3c310401' ]
+format = 'jetlevel'
+name = 'MeshSectionsEntry'
+version = 4
+
+[viewpoint]
+component = 'camera'
+object = '6de0166f-e775-44df-a02c-fb570664b561'
+
+[[objects]]
+dataVersion = 1
+id = '6de0166f-e775-44df-a02c-fb570664b561'
+name = 'MainCamera'
+type = 'jet.scene.object'
+updateEnabled = false
+visible = true
+
+    [objects.data]
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 0.0 ]
+
+    [[objects.components]]
+    dataVersion = 1
+    key = 'camera'
+    type = 'jet.camera'
+
+        [objects.components.data]
+        farPlane = 1000.0
+        nearPlane = 0.10000000149011612
+        verticalFovRadians = 1.0
+
+[[objects]]
+dataVersion = 1
+id = '8e472e25-b43a-49a0-a6d9-02cddee98c66'
+name = 'House'
+type = 'jet.scene.object'
+updateEnabled = false
+visible = true
+
+    [objects.data]
+
+    [objects.transform]
+    rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+    scale = [ 1.0, 1.0, 1.0 ]
+    translation = [ 0.0, 0.0, 3.2 ]
+
+    [[objects.components]]
+    dataVersion = 2
+    key = 'shell'
+    type = 'jet.mesh'
+
+        [objects.components.data]
+        mesh = '71b70d5a-30b8-49dc-bb48-97cc3c310401'
+        visible = true

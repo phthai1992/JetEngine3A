@@ -1,12 +1,21 @@
 #pragma once
 #include "RenderContent.h"
+#include "MeshSections.h"
 #include "ContentPin.h"
 #include "AssetSessionService.h"
 #include "IGraphicsDevice.h"
 #include "RenderContentObservation.h"
+#include <array>
 #include <memory>
 namespace JetEngine::RenderCore {
 enum class GpuResidency:std::uint8_t{Loading,Resident};
+struct GpuSectionView final {
+    std::uint32_t firstIndex=0,indexCount=0,slotIndex=0;
+    std::uint32_t materialResource=64;
+    GraphicsRHI::TextureHandle texture{};GraphicsRHI::SamplerHandle sampler{};GraphicsRHI::BindingLayoutHandle layout{};
+    GraphicsRHI::BindingLayoutDesc shaderInterface{};
+    const char* vertexShader=nullptr;const char* fragmentShader=nullptr;
+};
 struct GpuContentView final {
     GpuResidency state=GpuResidency::Loading;
     GraphicsRHI::BufferHandle vertices{},indices{};
@@ -15,6 +24,38 @@ struct GpuContentView final {
     GraphicsRHI::TextureHandle texture{};GraphicsRHI::SamplerHandle sampler{};GraphicsRHI::BindingLayoutHandle layout{};
     GraphicsRHI::BindingLayoutDesc shaderInterface{};
     const char* vertexShader=nullptr;const char* fragmentShader=nullptr;
+    bool isSectioned=false;
+    std::uint32_t layoutRevision=0,slotCount=0,usedSlotMask=0,sectionCount=0;
+    std::array<std::uint8_t,Asset::kMaxMeshSlots> slotMaterials{};
+    std::array<GpuSectionView,Asset::kMaxMeshSections> sections{};
+};
+struct GpuSelectionSpec final {
+    Asset::AssetId mesh{};
+    Asset::ContentKey meshKey{};
+    std::uint32_t layoutRevision=Asset::kJetCook3MeshLayoutVersion;
+    std::uint32_t slotCount=0,usedSlotMask=0;
+    std::array<Asset::AssetId,Asset::kMaxMeshSlots> materials{};
+    const Asset::MeshSectionsView* layout=nullptr;
+};
+struct GpuSelectionTicket final {
+    std::uint64_t domain=0;
+    std::uint32_t entry=UINT32_MAX;
+    std::uint64_t entryGeneration=0,ticketGeneration=0;
+    [[nodiscard]] constexpr bool IsValid()const noexcept{return domain!=0&&entry<64&&entryGeneration!=0&&ticketGeneration!=0;}
+    [[nodiscard]] constexpr bool operator==(const GpuSelectionTicket& o)const noexcept{
+        return domain==o.domain&&entry==o.entry&&entryGeneration==o.entryGeneration&&ticketGeneration==o.ticketGeneration;
+    }
+    [[nodiscard]] constexpr bool operator!=(const GpuSelectionTicket& o)const noexcept{return !(*this==o);}
+};
+struct GpuSelectionInfo final {
+    RenderSelectionId id{};
+    Asset::AssetId mesh{};
+    Asset::ContentKey meshKey{};
+    std::uint32_t meshResource=64,layoutRevision=0,slotCount=0,usedSlotMask=0;
+    std::array<Asset::AssetId,Asset::kMaxMeshSlots> materialIds{};
+    std::array<Asset::ContentKey,Asset::kMaxMeshSlots> materialKeys{};
+    std::array<std::uint8_t,Asset::kMaxMeshSlots> materialResources{};
+    RenderResidencyObservation observation{};
 };
 struct GpuContentStats {std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,heldUnclaimed=0,fencedUnclaimed=0;std::uint64_t peakTuples=0;};
 // Scoped GPU residency over Asset CPU requests. Owner-thread typed resources
@@ -27,9 +68,16 @@ public:
     Core::RuntimeResult InitializeLifetime(Asset::AssetSessionService&);
     std::uint64_t DeviceEpoch()const noexcept;
     Core::RuntimeResult Ensure(RenderContent,Asset::AssetAccess,GpuContentView&);
+    Core::RuntimeResult ReserveSelection(const GpuSelectionSpec&,Asset::AssetAccess,RenderSelectionId&,GpuSelectionTicket&);
+    Core::RuntimeResult CommitSelection(GpuSelectionTicket);
+    Core::RuntimeResult CancelSelection(GpuSelectionTicket)noexcept;
+    Core::RuntimeResult ReleaseSelection(RenderSelectionId,Asset::AssetScope)noexcept;
+    Core::RuntimeResult ReacquireSelection(RenderSelectionId,Asset::AssetAccess,GpuSelectionTicket&);
     // Owner-thread read of normal Ensure progress only; admits no IO/uploads.
     Core::RuntimeResult Observe(RenderContent,RenderResidencyObservation&)const;
     Core::RuntimeResult Observe(RenderContent,Asset::AssetScope,RenderResidencyObservation&)const;
+    Core::RuntimeResult DescribeSelection(RenderSelectionId,GpuSelectionInfo&)const;
+    Core::RuntimeResult DescribeSelection(RenderSelectionId,Asset::AssetScope,GpuSelectionInfo&)const;
     Core::RuntimeResult Pin(const RenderContent*,const Asset::AssetScope*,std::size_t,Asset::AssetScope,ContentPin&);
     Core::RuntimeResult EnsurePinned(RenderContent,const ContentPin&,GpuContentView&);
     Core::RuntimeResult Submitted(const ContentPin&,std::uint64_t);
@@ -59,6 +107,7 @@ public:
     Core::RuntimeResult PinCurrent(ContentPin&);
     Core::RuntimeResult Retain(const ContentPin& from,ContentPin& out){return store_?store_->Retain(from,out):GraphicsRHI::ContentFailure(Core::RuntimeResultCode::Cancelled,"RenderCore.Pin");}
     GpuContentStore* Resolve(const ContentPin&)const noexcept;
+    [[nodiscard]] GpuContentStore* Current()const noexcept{return store_.get();}
     void DropScope(Asset::AssetScope)noexcept;
     bool Shutdown()noexcept;
     bool HasPins()const noexcept{return store_&&store_->HasPins();}

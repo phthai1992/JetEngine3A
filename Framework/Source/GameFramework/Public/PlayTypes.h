@@ -1,4 +1,5 @@
 #pragma once
+#include "MeshSections.h"
 #include "Core/Public/Math.h"
 #include "ObjectId.h"
 #include "AssetId.h"
@@ -54,6 +55,57 @@ private:
     std::uint64_t world_=0, worldGeneration_=0;
 };
 struct PlayVisual final { Asset::AssetId mesh{}, material{}; };
+enum class PlayMeshVisualMode : std::uint8_t { None=0, LegacyPair=1, SectionedMesh=2 };
+enum class PlayMaterialOverrideOrigin : std::uint8_t { None=0, MeshDefault=1, ModelNode=2, InstanceOverride=3 };
+struct PlayMeshSelectionToken final {
+    std::uint64_t domain=0;
+    std::uint32_t index=0;
+    std::uint32_t generation=0;
+    [[nodiscard]] constexpr bool IsValid()const noexcept { return domain!=0&&generation!=0; }
+    [[nodiscard]] constexpr bool IsZero()const noexcept { return domain==0&&index==0&&generation==0; }
+    [[nodiscard]] constexpr bool operator==(const PlayMeshSelectionToken& o)const noexcept {
+        return domain==o.domain&&index==o.index&&generation==o.generation;
+    }
+    [[nodiscard]] constexpr bool operator!=(const PlayMeshSelectionToken& o)const noexcept { return !(*this==o); }
+};
+struct PlayMaterialOverride final {
+    Asset::MeshSlotKey key{};
+    Asset::AssetId material{};
+};
+struct PlayMaterialOverrideBatch final {
+    std::array<PlayMaterialOverride,Asset::kMaxMeshSlots> entries{};
+    std::uint32_t count=0;
+};
+struct PlayMaterialSlotState final {
+    Asset::MeshSlotKey key{};
+    Asset::AssetId baseMaterial{};
+    Asset::AssetId effectiveMaterial{};
+    PlayMaterialOverrideOrigin origin=PlayMaterialOverrideOrigin::None;
+    bool used=false;
+};
+struct PlayMeshSectionsSettings final {
+    Asset::AssetId mesh{};
+    Asset::ContentKey meshKey{};
+    std::uint32_t layoutRevision=0;
+    std::uint32_t slotCount=0;
+    std::uint32_t usedSlotMask=0;
+    std::uint32_t modelNodeMask=0;
+    std::array<Asset::MeshSlotKey,Asset::kMaxMeshSlots> slotKeys{};
+    std::array<Asset::AssetId,Asset::kMaxMeshSlots> baseMaterials{};
+    PlayMaterialOverrideBatch overrides{};
+};
+struct PlayMeshSectionsStatus final {
+    PlayMeshVisualMode mode=PlayMeshVisualMode::None;
+    PlayMeshSelectionToken selection{};
+    Asset::AssetId mesh{};
+    Asset::ContentKey meshKey{};
+    std::uint32_t layoutRevision=0;
+    std::uint32_t slotCount=0;
+    std::uint32_t usedSlotMask=0;
+    std::uint32_t modelNodeMask=0;
+    std::uint32_t instanceOverrideMask=0;
+    bool ready=false;
+};
 enum class PlayVisualState : std::uint8_t { None, NotRequested, Loading, Ready, Failed, Unavailable };
 struct PlayVisualStatus final {
     PlayVisualState state=PlayVisualState::None;

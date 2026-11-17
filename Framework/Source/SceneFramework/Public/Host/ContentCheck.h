@@ -1,10 +1,14 @@
 #pragma once
+#include "MeshSections.h"
 #include "WorldTypeRegistry.h"
 namespace JetEngine::SceneFramework::Host {
+using MeshSectionsVisitor = Core::RuntimeResult (*)(void* ctx,const Asset::MeshSectionsView&);
+using MeshSectionsProvider = Core::RuntimeResult (*)(void* user,const Asset::AssetId& meshId,void* ctx,MeshSectionsVisitor visit);
 // Pure owner-thread preflight shares production PreparedLevel validation and
 // charged storage. Retains no configuration, constructs no gameplay, preserves
 // output on failure. Catalog/registry/pool are call borrows.
 Core::RuntimeResult PreflightCookedLevel(const Asset::CookedPayloadView&,const Asset::ProjectContentDesc&,const WorldTypeRegistry&,PlanPool&,const GameFramework::PlayLimits&,GameFramework::CompositionRequirements&);
+Core::RuntimeResult PreflightCookedLevel(const Asset::CookedPayloadView&,const Asset::ProjectContentDesc&,const WorldTypeRegistry&,PlanPool&,const GameFramework::PlayLimits&,GameFramework::CompositionRequirements&,MeshSectionsProvider,void* user);
 }
 // Filesystem implementation is available only to explicit host tool targets.
 #if defined(JETENGINE_HOST_CONTENT_CHECK)
@@ -32,7 +36,26 @@ inline Core::RuntimeResult CheckCookedContent(const std::string& root,const Worl
     auto poolBytes=std::make_unique<std::uint8_t[]>(4*1024*1024);PlanPool pool({poolBytes.get(),4*1024*1024});unsigned levels=0,worlds=0,objects=0,components=0;
     struct LevelInfo {Asset::AssetId id{};std::uint32_t count=0,components=0;std::uint64_t native=0;std::array<Asset::AssetId,2048> locals{};std::array<bool,2048> invertible{};};
     auto levelInfo=std::make_unique<LevelInfo[]>(64);
-    for(std::size_t i=0;i<count;++i){std::vector<std::uint8_t> data;Asset::CookedPayloadView view;r=read(i,data,view);if(!r)return r;if(files[i].payload.kind!=Asset::AssetKind::LevelDocument)continue;if(levels==64)return DocumentError("Content checker Level bound");LevelDocument level;r=DecodeCookedLevel(view,catalog,level);if(!r)return r;GameFramework::CompositionRequirements requirements;GameFramework::PlayLimits limits;r=PreflightCookedLevel(view,catalog,registry,pool,limits,requirements);if(!r)return r;auto& info=levelInfo[levels++];info.id=files[i].payload.id;info.count=level.objects.Size();info.components=requirements.owners+requirements.components;info.native=requirements.ownerBytes+requirements.componentBytes+requirements.owners*sizeof(GameFramework::SceneComponent);components+=requirements.components;
+    struct MeshReadState {const std::string& root;const Asset::CookedFileDesc* files;std::size_t count;};
+    MeshReadState meshReadState{root,files.data(),count};
+    auto meshProvider=+[](void* user,const Asset::AssetId& meshId,void* ctx,MeshSectionsVisitor visit)->Core::RuntimeResult{
+        auto* s=static_cast<const MeshReadState*>(user);
+        for(std::size_t k=0;k<s->count;++k){
+            const auto& d=s->files[k].payload;
+            if(d.id!=meshId)continue;
+            if(d.kind!=Asset::AssetKind::Mesh)return DocumentError("Content checker sectioned mesh kind");
+            if(d.byteSize>Asset::CookedValidationLimits{}.maxPayloadBytes)return DocumentError("Content checker mesh cap",Core::RuntimeResultCode::CapacityExceeded);
+            std::ifstream in(s->root+"/"+s->files[k].path,std::ios::binary|std::ios::ate);
+            if(!in||in.tellg()!=static_cast<std::streamoff>(d.byteSize))return DocumentError("Content checker missing/stale mesh bytes");
+            in.seekg(0);std::vector<std::uint8_t> bytes(static_cast<std::size_t>(d.byteSize));
+            if(!bytes.empty()&&!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return DocumentError("Content checker mesh IO",Core::RuntimeResultCode::IoFailure);
+            Asset::CookedPayloadView view;auto r=Asset::ValidateCookedPayload({bytes.data(),bytes.size()},d,{},view);if(!r)return r;
+            Asset::MeshSectionsView sections;r=Asset::DecodeMeshSections(view,sections);if(!r)return r;
+            return visit(ctx,sections);
+        }
+        return DocumentError("Content checker missing sectioned mesh");
+    };
+    for(std::size_t i=0;i<count;++i){std::vector<std::uint8_t> data;Asset::CookedPayloadView view;r=read(i,data,view);if(!r)return r;if(files[i].payload.kind!=Asset::AssetKind::LevelDocument)continue;if(levels==64)return DocumentError("Content checker Level bound");LevelDocument level;r=DecodeCookedLevel(view,catalog,level);if(!r)return r;GameFramework::CompositionRequirements requirements;GameFramework::PlayLimits limits;r=PreflightCookedLevel(view,catalog,registry,pool,limits,requirements,meshProvider,&meshReadState);if(!r)return r;auto& info=levelInfo[levels++];info.id=files[i].payload.id;info.count=level.objects.Size();info.components=requirements.owners+requirements.components;info.native=requirements.ownerBytes+requirements.componentBytes+requirements.owners*sizeof(GameFramework::SceneComponent);components+=requirements.components;
         if(info.count>2048)return DocumentError("Content checker object limit",Core::RuntimeResultCode::CapacityExceeded);
         for(unsigned n=0;n<level.objects.Size();++n){LevelObject object;r=DecodeLevelObject(level.objects.At(n),object,level.semanticVersion);if(!r)return r;info.locals[n]=object.localId;Math::Mat4 inverse=Math::Mat4::identity();info.invertible[n]=bool(RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(object.spawn.transform),inverse));++objects;}
     }

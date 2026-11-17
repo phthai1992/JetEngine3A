@@ -2,8 +2,8 @@
     SchemaVersion = 1
     # Compiled separately by the ordinary-header checker; never shipping sources.
     GameFrameworkCompileContracts = @{
-        Positive=@('level-manager-authoring.cpp','component-authoring.cpp')
-        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp','invalid-component-inherited-metadata.cpp','invalid-component-native.cpp','invalid-component-unbound.cpp')
+        Positive=@('level-manager-authoring.cpp','component-authoring.cpp','mesh-model-authoring.cpp')
+        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp','invalid-component-inherited-metadata.cpp','invalid-component-native.cpp','invalid-component-unbound.cpp','invalid-mesh-model-native.cpp','invalid-mesh-model-provider.cpp')
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
@@ -21,6 +21,7 @@
         @{Id='LevelStreamingAndroidEvidence';Script='Tests/Integration/level-streaming-production-android.ps1';Arguments=@('-RunSelfTests')}
         @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{Id='WorldLevelStartup';Script='Tests/Integration/world-level-startup.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
+        @{Id='MeshSectionsOptIn';Script='Tests/Integration/mesh-sections-optin.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{ Id='PlayWindowsProductionEvidence'; Script='Tests/Integration/playobject-production-windows.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='PlayAndroidProductionEvidence'; Script='Tests/Integration/playobject-production-android.ps1'; Arguments=@('-RunSelfTests') }
         @{ Id='P2LiveEvidence'; Script='Tests/Validation/test-p2-live-evidence.ps1'; Arguments=@() }
