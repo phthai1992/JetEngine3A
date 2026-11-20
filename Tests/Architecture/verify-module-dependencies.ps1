@@ -40,6 +40,7 @@ function Owner([string]$Path) {
 $hostCapabilities=if($graph.HostCapabilities){$graph.HostCapabilities}else{@{}}
 $publicRoots=@($modules | ForEach-Object { $_.PublicRoots } | ForEach-Object { Full $_ })
 $inactiveSources=@($graph.InactiveSources | ForEach-Object { Full $_ })
+$excluded=@($graph.Projects | ForEach-Object { $_.ExcludedSources } | Where-Object { $_ } | ForEach-Object { Full $_ })
 $scanFiles=@()
 foreach ($module in $modules) {
     # A declared Windows host tool is outside the Android compilation graph.
@@ -51,7 +52,7 @@ foreach ($module in $modules) {
     }
     $moduleFiles=@(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object {
         $_.Extension -in @('.h','.hpp','.c','.cc','.cpp','.cxx') -and
-        $_.FullName -notin $inactiveSources -and $_.FullName -notmatch '[\\/]Tests[\\/]Contracts[\\/]'
+        $_.FullName -notin $inactiveSources -and $_.FullName -notin $excluded -and $_.FullName -notmatch '[\\/]Tests[\\/]Contracts[\\/]'
     })
     foreach($generatedRoot in $module.GeneratedRoots){
         $generated=Full $generatedRoot

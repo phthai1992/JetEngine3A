@@ -32,6 +32,7 @@
             'SandboxPublicContractCompile'
             'AssetFormatTests'
             'ForgeRetirementTests'
+            'PlatformTests'
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
@@ -100,6 +101,8 @@
             'ForgeGpuBudgetProbe'
             'ContentValidation'
             'JetEngineContentValidation'
+            'Platform'
+            'PlatformTests'
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
@@ -216,11 +219,13 @@
             'Name' = 'Platform'
             'Platforms' = @(
                 'Windows'
+                'Android'
             )
             'PrivateDependencies' = @()
             'PrivateRoots' = @(
                 'Engine/Source/Runtime/Platform/Private'
                 'Engine/Source/Runtime/Platform/Private/Windows'
+                'Engine/Source/Runtime/Platform/Private/Android'
             )
             'PublicDependencies' = @(
                 'Core'
@@ -780,25 +785,62 @@
                     'Engine/Source/Runtime/Application/Public'
                     'Engine/Source/Runtime/Platform/Public'
                     'Engine/Source/Runtime/Platform/Private'
-                    'Engine/Source/Runtime/Platform/Private/Windows'
                 )
                 'Sources' = @(
                     'Engine/Source/Runtime/Platform/Private/PlatformByteReadWorker.cpp'
-                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Window.cpp'
-                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Application.cpp'
-                    'Engine/Source/Runtime/Platform/Private/Windows/Win32NativeInput.cpp'
-                    'Engine/Source/Runtime/Platform/Private/Windows/Win32PackagedByteSource.cpp'
-                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Log.cpp'
                 )
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'Platform'
             'Owner' = 'Platform'
             'Platform' = @{
-                'Windows' = @{}
+                'Android' = @{
+                    'AddIncludes' = @(
+                        'Engine/Source/Runtime/Platform/Private/Android'
+                    )
+                    'AddSources' = @(
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidWindow.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidNativeInput.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidApplication.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidPackagedByteSource.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidLog.cpp'
+                    )
+                    'ExcludedSources' = @(
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Window.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Application.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32NativeInput.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32PackagedByteSource.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Log.cpp'
+                    )
+                    'SystemLibraries' = @(
+                        'android'
+                        'log'
+                    )
+                    'UsesNativeAppGlue' = $true
+                }
+                'Windows' = @{
+                    'AddIncludes' = @(
+                        'Engine/Source/Runtime/Platform/Private/Windows'
+                    )
+                    'AddSources' = @(
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Window.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Application.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32NativeInput.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32PackagedByteSource.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Windows/Win32Log.cpp'
+                    )
+                    'ExcludedSources' = @(
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidWindow.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidNativeInput.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidApplication.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidPackagedByteSource.cpp'
+                        'Engine/Source/Runtime/Platform/Private/Android/AndroidLog.cpp'
+                    )
+                }
             }
             'Platforms' = @(
                 'Windows'
+                'Android'
             )
         }
         @{
@@ -818,20 +860,39 @@
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/Platform/Tests/PlatformLifecyclePolicyTests.cpp'
                     'Engine/Source/Runtime/Platform/Tests/PlatformByteReadWorkerTests.cpp'
-                    'Engine/Source/Runtime/Platform/Tests/Win32PackagedByteSourceTests.cpp'
                     'Engine/Source/Runtime/Platform/Tests/PlatformInputTests.cpp'
                 )
             }
             'Name' = 'PlatformTests'
             'Owner' = 'Platform'
             'Platform' = @{
+                'Android' = @{
+                    'AllowedReferences' = @(
+                        'JetEngineCore'
+                        'Platform'
+                    )
+                    'ExcludedSources' = @(
+                        'Engine/Source/Runtime/Platform/Tests/Win32PackagedByteSourceTests.cpp'
+                    )
+                    'OutputName' = 'PlatformTests'
+                    'StableOutputKey' = 'PlatformTests'
+                    'SystemLibraries' = @(
+                        'android'
+                        'log'
+                    )
+                    'Type' = 'NativeExecutable'
+                }
                 'Windows' = @{
+                    'AddSources' = @(
+                        'Engine/Source/Runtime/Platform/Tests/Win32PackagedByteSourceTests.cpp'
+                    )
                     'OutputName' = 'JetEngineSandboxPlatformTests'
                     'Type' = 'Application'
                 }
             }
             'Platforms' = @(
                 'Windows'
+                'Android'
             )
         }
         @{

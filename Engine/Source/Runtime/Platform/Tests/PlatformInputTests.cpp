@@ -1,7 +1,12 @@
 #include "TestFramework.h"
 
 #include "PlatformInput.h"
+#if defined(_WIN32)
 #include "Windows/Win32NativeInput.h"
+#elif defined(__ANDROID__)
+#include "Android/AndroidNativeInput.h"
+#include <android/keycodes.h>
+#endif
 
 namespace {
 
@@ -13,7 +18,11 @@ using Platform::InputAssemblyLimits;
 using Platform::InputFocusTracker;
 using Platform::InputSampleAssembler;
 using Platform::NativeInputBuffer;
+#if defined(_WIN32)
 using Platform::Private::Win32NativeInput;
+#elif defined(__ANDROID__)
+using Platform::Private::AndroidNativeInput;
+#endif
 
 DeviceEventBatch EventBaseline(std::uint64_t epoch = 1) {
     DeviceEventBatch batch{};
@@ -40,6 +49,7 @@ void AddDeviceEvent(DeviceEventBatch& batch,
     event.y = y;
 }
 
+#if defined(_WIN32)
 int gForwardedLegacyKeyMessages = 0;
 LRESULT CALLBACK TestPriorWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_KEYDOWN || message == WM_KEYUP) {
@@ -74,6 +84,7 @@ struct Win32TestWindow final {
         }
     }
 };
+#endif
 
 JET_TEST("Platform NativeInputBuffer preserves short edges and enforces 10-contact / 256-event caps") {
     NativeInputBuffer buffer;
@@ -145,6 +156,7 @@ JET_TEST("Platform InputFocusTracker reports Unchanged, Lost, and Regained trans
     JET_CHECK(tracker.IsFocused());
 }
 
+#if defined(_WIN32)
 JET_TEST("Platform Win32NativeInput decodes physical scancodes including extended keys") {
     JET_CHECK(Win32NativeInput::PhysicalKeyFromScanCode(0x01, false) == InputButton::Escape);
     JET_CHECK(Win32NativeInput::PhysicalKeyFromScanCode(0x1c, false) == InputButton::Enter);
@@ -200,5 +212,23 @@ JET_TEST("Platform Win32NativeInput subclass forwards legacy keys, enforces excl
     JET_CHECK(contender.IsClosed());
     contender.Shutdown();
 }
+#elif defined(__ANDROID__)
+JET_TEST("Platform AndroidNativeInput decodes Android keycodes to InputButton") {
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ESCAPE) == InputButton::Escape);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_BACK) == InputButton::Escape);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ENTER) == InputButton::Enter);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_NUMPAD_ENTER) == InputButton::Enter);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_SPACE) == InputButton::Space);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_LEFT) == InputButton::Left);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_RIGHT) == InputButton::Right);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_UP) == InputButton::Up);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_DOWN) == InputButton::Down);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_W) == InputButton::W);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_A) == InputButton::A);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_S) == InputButton::S);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_D) == InputButton::D);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_UNKNOWN) == InputButton::Count);
+}
+#endif
 
 } // namespace

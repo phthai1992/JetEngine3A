@@ -286,8 +286,9 @@ foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' |
     if ($name -in @('ForgeBackend')) {
         [void]$engineLines.Add("target_compile_options($name PRIVATE -include `"$(ConvertTo-CMakePath $foundationOverrideHeader)`")")
     }
-    if (@($project.References).Count) {
-        [void]$engineLines.Add("target_link_libraries($name PRIVATE $(@($project.References) -join ' '))")
+    $staticLinks = @($project.References | Where-Object { $_ }) + @($project.SystemLibraries | Where-Object { $_ })
+    if ($staticLinks.Count) {
+        [void]$engineLines.Add("target_link_libraries($name PRIVATE $($staticLinks -join ' '))")
     }
     [void]$engineLines.Add('')
 }

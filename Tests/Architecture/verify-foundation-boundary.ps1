@@ -144,7 +144,7 @@ foreach ($file in $files) {
     if($ordinaryGameplay -and $codeOnly -match '#\s*include\s*[<"](?:[^>"\r\n]*[/\\])?(?:EngineRuntime|IGameInstance|IGameInstanceSource|World|EntityId|LevelTransitionTypes|IGraphicsDevice|RenderScene|PlaySessionAdapter|PlayWorldState|SourceDocumentParser|StartupConfigParser)\.h[>"]'){
         $violations.Add("Native integration or Private implementation include in ordinary gameplay: $path")
     }
-    if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|windowsx\.h|commctrl\.h|jni\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
+    if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|windowsx\.h|commctrl\.h|jni\.h|android_native_app_glue\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
         $violations.Add("Native SDK include leaked into a public header: $path")
     }
     if ($isPublic -and $codeOnly -match $publicForbiddenSymbol) {

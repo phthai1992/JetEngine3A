@@ -121,6 +121,10 @@
             'Debug' = 'Binaries/Android/arm64-v8a/Debug/ObjectRuntimeTests'
             'Release' = 'Binaries/Android/arm64-v8a/Release/ObjectRuntimeTests'
         }
+        'PlatformTests' = @{
+            'Debug' = 'Binaries/Android/arm64-v8a/Debug/PlatformTests'
+            'Release' = 'Binaries/Android/arm64-v8a/Release/PlatformTests'
+        }
         'PackagingRoot' = 'Intermediate/Android/Packaging'
         'RenderCoreTests' = @{
             'Debug' = 'Binaries/Android/arm64-v8a/Debug/RenderCoreTests'
@@ -162,6 +166,7 @@
     'SystemLibraries' = @(
         'vulkan'
         'android'
+        'log'
     )
     'Target' = @{
         'BuildSystem' = 'GradleExternalNativeBuildCMake'

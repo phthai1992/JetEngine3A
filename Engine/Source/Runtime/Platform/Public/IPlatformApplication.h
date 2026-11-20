@@ -51,4 +51,9 @@ public:
 [[nodiscard]] Core::Owned<IPlatformApplication> CreateWin32Application(
     const PlatformWindowDesc& desc);
 
+/// Creates the Android NDK native application host. Available on Android builds.
+/// `nativeAndroidApp` is an opaque borrowed native application state pointer.
+[[nodiscard]] Core::Owned<IPlatformApplication> CreateAndroidApplication(
+    void* nativeAndroidApp);
+
 } // namespace JetEngine::Platform
