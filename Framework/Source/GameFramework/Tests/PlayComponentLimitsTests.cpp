@@ -48,7 +48,7 @@ JET_TEST("Components copied keys reject invalid ASCII and retain output on failu
     const auto full=key;JET_CHECK(!ComponentKey::TryCopy(std::string_view(input,65),key)&&key==full);
     JET_CHECK(!ComponentKey::TryCopy(std::string_view("a\0b",3),key));JET_CHECK(ComponentKey::Root().View()=="@root");
     ComponentSpawnDesc desc;JET_CHECK(!desc.updateEnabled&&!desc.scene);ScenePlacementDesc scene;
-    JET_CHECK(scene.local.translation.getX()==0&&scene.local.scale.getX()==1&&scene.local.rotation.getW()==1);
+    JET_CHECK(scene.local.translation.x==0&&scene.local.scale.x==1&&scene.local.rotation.w==1);
     JET_CHECK(!PlayComponentRef{}.IsValid()&&!ComponentOperationToken{}.IsValid());
     JET_CHECK(PublicComponentPhase(ComponentPhase::Prepared)==PlayReferenceState::Pending);
     JET_CHECK(PublicComponentPhase(ComponentPhase::Retiring)==PlayReferenceState::Ending);
@@ -255,7 +255,7 @@ JET_TEST("T074 Model reservations enforce exact-limit, one-over, and unsafe-clos
         Core::RuntimeResult ComposePreparedModelNode(std::uint64_t, std::uint32_t nodeIndex, ModelNodeKey& outKey,
                                                      std::int32_t& outParent, Math::Transform& outTx, bool& outIsMesh,
                                                      bool& outVisible, PlayMeshSectionsSettings& outMesh) const override {
-            outTx = Math::Transform::identity();
+            outTx = Math::Transform::Identity();
             outIsMesh = false;
             outVisible = true;
             outMesh = {};

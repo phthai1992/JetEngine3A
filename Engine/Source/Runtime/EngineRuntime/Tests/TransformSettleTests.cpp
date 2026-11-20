@@ -24,15 +24,15 @@ void CheckScalar(float actual, float expected) {
 }
 
 void CheckWorldTranslation(const Math::Mat4& world, float x, float y, float z) {
-    CheckScalar(world.getElem(3, 0), x);
-    CheckScalar(world.getElem(3, 1), y);
-    CheckScalar(world.getElem(3, 2), z);
+    CheckScalar(world.Elem(3, 0), x);
+    CheckScalar(world.Elem(3, 1), y);
+    CheckScalar(world.Elem(3, 2), z);
 }
 
 // Every math value is built explicitly from identity: the SIMD-aligned types
 // default-construct to garbage on purpose.
 Math::Transform MakeTranslation(float x, float y, float z) {
-    Math::Transform value = Math::Transform::identity();
+    Math::Transform value = Math::Transform::Identity();
     value.translation = Math::Vec3(x, y, z);
     return value;
 }
@@ -148,7 +148,7 @@ public:
 };
 
 Math::Mat4 WorldMatrixOf(EngineRuntime::EngineRuntime& runtime, World::EntityId entity) {
-    Math::Mat4 world = Math::Mat4::identity();
+    Math::Mat4 world = Math::Mat4::Identity();
     JET_CHECK(runtime.CurrentWorld() != nullptr);
     JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(entity, world));
     return world;

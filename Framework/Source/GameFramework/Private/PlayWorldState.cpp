@@ -442,7 +442,7 @@ Core::RuntimeResult Detail::PlayWorldState::WriteTransform(PlayObject& object,co
     if(record.phase==RecordPhase::Ending||record.phase==RecordPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     if(!PlayAdmission::ValidPlacement(local))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Transform");
     if(viewpoint_.object==Reference(record)){
-        auto view=Math::Mat4::identity();auto inverse=RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(local),view);
+        auto view=Math::Mat4::Identity();auto inverse=RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(local),view);
         if(!inverse)return inverse;
     }
     if(record.entity.IsValid()&&!native_->SetLocalTransform(record.entity,local))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Transform");

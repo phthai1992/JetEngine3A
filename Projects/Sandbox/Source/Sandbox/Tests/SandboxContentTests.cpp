@@ -26,13 +26,13 @@ JET_TEST("Sandbox concrete mover and target have independent input time and plac
     Application::FrameTime time{}; time.deltaSeconds = 0.25;
     JET_CHECK(mover.Step(world, input, time));
     JET_CHECK(target.Step(world, time));
-    Math::Transform local = Math::Transform::identity();
+    Math::Transform local = Math::Transform::Identity();
     JET_CHECK(world.GetLocalTransform(mover.Entity(), local));
-    JET_CHECK(std::fabs(static_cast<float>(local.translation.getX()) - 0.75f) < 0.0001f);
+    JET_CHECK(std::fabs(static_cast<float>(local.translation.x) - 0.75f) < 0.0001f);
     JET_CHECK(world.GetLocalTransform(untouched.Entity(), local));
-    JET_CHECK(static_cast<float>(local.translation.getX()) == 0);
+    JET_CHECK(static_cast<float>(local.translation.x) == 0);
     JET_CHECK(world.GetLocalTransform(target.Entity(), local));
-    JET_CHECK(std::fabs(static_cast<float>(local.translation.getY()) - 0.5f) < 0.0001f);
+    JET_CHECK(std::fabs(static_cast<float>(local.translation.y) - 0.5f) < 0.0001f);
     JET_CHECK(target.Elapsed() == 0.25); JET_CHECK(otherTarget.Elapsed() == 0);
     time.paused = true;
     JET_CHECK(mover.Step(world, input, time)); JET_CHECK(target.Step(world, time));
@@ -40,7 +40,7 @@ JET_TEST("Sandbox concrete mover and target have independent input time and plac
     time.paused = false; time.deltaSeconds = 0;
     JET_CHECK(mover.Step(world, input, time)); JET_CHECK(target.Step(world, time));
     JET_CHECK(world.GetLocalTransform(mover.Entity(), local));
-    JET_CHECK(std::fabs(static_cast<float>(local.translation.getX()) - 0.75f) < 0.0001f);
+    JET_CHECK(std::fabs(static_cast<float>(local.translation.x) - 0.75f) < 0.0001f);
 }
 
 JET_TEST("Sandbox prototypes expose manual removal and stale World coordination needs") {

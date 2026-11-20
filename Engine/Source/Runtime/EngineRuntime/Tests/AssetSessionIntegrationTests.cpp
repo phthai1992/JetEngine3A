@@ -111,11 +111,11 @@ JET_TEST("Measured preparation modes keep real Asset and World results identical
         EngineRuntime::EngineRuntime runtime(graphics,&Make,701,EngineRuntime::RuntimeFailureInjection{},&bytes,&project.descriptor,{},nullptr,workers);
         JET_CHECK(runtime.Initialize(Launch()));
         std::vector<World::EntityId> ids;
-        for(unsigned i=0;i<256;++i){ids.push_back(runtime.CurrentWorld()->CreateEntity());auto local=Math::Transform::identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(ids.back(),local));if(i)JET_CHECK(runtime.CurrentWorld()->SetParent(ids.back(),ids[i-1]));}
+        for(unsigned i=0;i<256;++i){ids.push_back(runtime.CurrentWorld()->CreateEntity());auto local=Math::Transform::Identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(ids.back(),local));if(i)JET_CHECK(runtime.CurrentWorld()->SetParent(ids.back(),ids[i-1]));}
         for(unsigned i=0;i<20;++i)JET_CHECK(runtime.Tick(0.01,{}));
         std::array<double,200> samples{};
         for(auto& sample:samples){const auto start=std::chrono::steady_clock::now();JET_CHECK(runtime.Tick(0.01,{}));sample=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();
-            auto matrix=Math::Mat4::identity();JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(ids.back(),matrix));JET_CHECK(float(matrix.getCol3().getX())==256.f);}
+            auto matrix=Math::Mat4::Identity();JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(ids.back(),matrix));JET_CHECK(float(matrix.Col(3).x)==256.f);}
         std::sort(samples.begin(),samples.end());const auto stats=runtime.AssetStats();
         std::printf("P2Preparation workers=%u entities=256 samples=200 p95_us=%.3f p99_us=%.3f asset_current=%llu asset_peak=%llu oracle=passed\n",workers,samples[189],samples[197],static_cast<unsigned long long>(stats.allocatedBytes),static_cast<unsigned long long>(stats.peakBytes));
         JET_CHECK(probe.ready==220);

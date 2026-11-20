@@ -166,7 +166,7 @@ struct PlayMeshSectionsStatus final {
     PlayVisualStatus visual{};
 };
 struct PlaySpawnDesc final {
-    Math::Transform transform=Math::Transform::identity();
+    Math::Transform transform=Math::Transform::Identity();
     bool updateEnabled=false, visible=true;
     PlayVisual visual{};
 };

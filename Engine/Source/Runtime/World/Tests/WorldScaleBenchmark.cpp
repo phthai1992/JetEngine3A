@@ -84,7 +84,7 @@ int main(int argc,char** argv) {
                 for(unsigned i=0;i<count;++i) ids.push_back(world.CreateEntity());
             }
             const unsigned dirty=mode[0]=='a'?count:mode[0]=='1'?count/100:mode[0]=='d'?1:0;
-            auto local=Math::Transform::identity();
+            auto local=Math::Transform::Identity();
             local.translation=Math::Vec3(float(sample+1),0,0);
             for(unsigned i=0;i<dirty;++i) if(!world.SetLocalTransform(ids[i],local)) return 3;
             if(mode[0]=='m') for(auto id:ids) if(!world.DestroyEntity(id)) return 4;
@@ -100,13 +100,13 @@ int main(int argc,char** argv) {
             } else {
                 const unsigned alive=mode[0]=='s'?1:count;
                 for(unsigned index=0;index<alive;++index) {
-                    auto matrix=Math::Mat4::identity();
+                    auto matrix=Math::Mat4::Identity();
                     if(!world.GetWorldMatrix(ids[index],matrix)) return 6;
                     const float expected=(mode[0]=='d'||index<dirty)?float(sample+1):0.f;
-                    if(std::abs(float(matrix.getCol3().getX())-expected)>0.001f) return 7;
-                    if(std::abs(float(matrix.getCol0().getX())-1.f)>0.001f ||
-                       std::abs(float(matrix.getCol1().getY())-1.f)>0.001f ||
-                       std::abs(float(matrix.getCol2().getZ())-1.f)>0.001f) return 10;
+                    if(std::abs(float(matrix.Col(3).x)-expected)>0.001f) return 7;
+                    if(std::abs(float(matrix.Col(0).x)-1.f)>0.001f ||
+                       std::abs(float(matrix.Col(1).y)-1.f)>0.001f ||
+                       std::abs(float(matrix.Col(2).z)-1.f)>0.001f) return 10;
                 }
             }
         }

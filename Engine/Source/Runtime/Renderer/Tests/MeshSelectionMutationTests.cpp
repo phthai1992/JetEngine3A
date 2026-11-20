@@ -335,7 +335,7 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
 
     RenderCore::RenderScene scene{};
     scene.scope = scope;
-    scene.items.push_back({1, Math::Mat4::identity(), {{}, {}, sel1}, scope});
+    scene.items.push_back({1, Math::Mat4::Identity(), {{}, {}, sel1}, scope});
     GraphicsRHI::FrameContext frame{1, 1, &cmds, {0, 1}, {}};
     for (int i = 0; i < 40; ++i) {
         JET_CHECK(assets.Pump());
@@ -469,7 +469,7 @@ JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across
 
         RenderCore::RenderScene scene{};
         scene.scope = scope;
-        scene.items.push_back({1, Math::Mat4::identity(), {{}, {}, sel}, scope});
+        scene.items.push_back({1, Math::Mat4::Identity(), {{}, {}, sel}, scope});
         GraphicsRHI::FrameContext frame{1, 1, &cmds, {0, 1}, {}};
         RenderCore::RenderContentObservation obs{};
         for (int i = 0; i < 40; ++i) {
@@ -520,7 +520,7 @@ JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across
 
         RenderCore::RenderScene scene{};
         scene.scope = scope;
-        scene.items.push_back({1, Math::Mat4::identity(), {{}, {}, sel}, scope});
+        scene.items.push_back({1, Math::Mat4::Identity(), {{}, {}, sel}, scope});
         GraphicsRHI::FrameContext frame{1, 1, &cmds, {0, 1}, {}};
         RenderCore::RenderContentObservation obs{};
         for (int i = 0; i < 40; ++i) {
@@ -563,7 +563,7 @@ JET_TEST("US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without pois
     const RenderCore::RenderContent coldLegacy{cat.files[6].payload.id, cat.files[2].payload.id};
     RenderCore::RenderScene scene{};
     scene.scope = scope;
-    scene.items.push_back({1, Math::Mat4::identity(), coldLegacy, scope});
+    scene.items.push_back({1, Math::Mat4::Identity(), coldLegacy, scope});
     GraphicsRHI::FrameContext frame{1, 1, &cmds, {0, 1}, {}};
 
     RenderCore::RenderContentObservation coldObs{};
@@ -585,7 +585,7 @@ JET_TEST("US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without pois
     JET_CHECK(renderer.CommitSelection(tk));
 
     scene.items.clear();
-    scene.items.push_back({2, Math::Mat4::identity(), {{}, {}, validSel}, scope});
+    scene.items.push_back({2, Math::Mat4::Identity(), {{}, {}, validSel}, scope});
     for (int i = 0; i < 40; ++i) {
         JET_CHECK(assets.Pump());
         JET_CHECK(renderer.Render(scene, frame));

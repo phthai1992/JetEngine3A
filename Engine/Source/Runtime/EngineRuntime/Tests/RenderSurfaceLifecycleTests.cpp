@@ -556,21 +556,21 @@ JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delt
 bool MatricesAreBitIdentical(const Math::Mat4& lhs, const Math::Mat4& rhs) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            if (lhs.getElem(column, row) != rhs.getElem(column, row)) { return false; }
+            if (lhs.Elem(column, row) != rhs.Elem(column, row)) { return false; }
         }
     }
     return true;
 }
 
 bool TransformsAreBitIdentical(const Math::Transform& lhs, const Math::Transform& rhs) {
-    return lhs.translation.getX() == rhs.translation.getX() &&
-           lhs.translation.getY() == rhs.translation.getY() &&
-           lhs.translation.getZ() == rhs.translation.getZ() &&
-           lhs.rotation.getX() == rhs.rotation.getX() &&
-           lhs.rotation.getY() == rhs.rotation.getY() &&
-           lhs.rotation.getZ() == rhs.rotation.getZ() &&
-           lhs.rotation.getW() == rhs.rotation.getW() && lhs.scale.getX() == rhs.scale.getX() &&
-           lhs.scale.getY() == rhs.scale.getY() && lhs.scale.getZ() == rhs.scale.getZ();
+    return lhs.translation.x == rhs.translation.x &&
+           lhs.translation.y == rhs.translation.y &&
+           lhs.translation.z == rhs.translation.z &&
+           lhs.rotation.x == rhs.rotation.x &&
+           lhs.rotation.y == rhs.rotation.y &&
+           lhs.rotation.z == rhs.rotation.z &&
+           lhs.rotation.w == rhs.rotation.w && lhs.scale.x == rhs.scale.x &&
+           lhs.scale.y == rhs.scale.y && lhs.scale.z == rhs.scale.z;
 }
 
 JET_TEST("Entity identities, liveness, and transforms survive a surface replacement") {
@@ -591,12 +591,12 @@ JET_TEST("Entity identities, liveness, and transforms survive a surface replacem
     JET_CHECK(parent.IsValid());
     JET_CHECK(child.IsValid());
 
-    Math::Transform parentLocal = Math::Transform::identity();
+    Math::Transform parentLocal = Math::Transform::Identity();
     parentLocal.translation = Math::Vec3(3.0f, -4.0f, 5.0f);
-    parentLocal.rotation = Math::Quaternion::rotationZ(0.375f);
+    parentLocal.rotation = Math::Quaternion::RotationZ(0.375f);
     parentLocal.scale = Math::Vec3(2.0f, 3.0f, 0.5f);
 
-    Math::Transform childLocal = Math::Transform::identity();
+    Math::Transform childLocal = Math::Transform::Identity();
     childLocal.translation = Math::Vec3(1.0f, 2.0f, -1.0f);
 
     JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(parent, parentLocal));
@@ -604,8 +604,8 @@ JET_TEST("Entity identities, liveness, and transforms survive a surface replacem
     JET_CHECK(runtime.CurrentWorld()->SetParent(child, parent));
     runtime.CurrentWorld()->UpdateTransforms();
 
-    Math::Mat4 parentWorldBefore = Math::Mat4::identity();
-    Math::Mat4 childWorldBefore = Math::Mat4::identity();
+    Math::Mat4 parentWorldBefore = Math::Mat4::Identity();
+    Math::Mat4 childWorldBefore = Math::Mat4::Identity();
     JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(parent, parentWorldBefore));
     JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(child, childWorldBefore));
 
@@ -625,15 +625,15 @@ JET_TEST("Entity identities, liveness, and transforms survive a surface replacem
         JET_CHECK(runtime.CurrentWorld()->GetParent(child, observedParent));
         JET_CHECK(observedParent == parent);
 
-        Math::Transform observedParentLocal = Math::Transform::identity();
-        Math::Transform observedChildLocal = Math::Transform::identity();
+        Math::Transform observedParentLocal = Math::Transform::Identity();
+        Math::Transform observedChildLocal = Math::Transform::Identity();
         JET_CHECK(runtime.CurrentWorld()->GetLocalTransform(parent, observedParentLocal));
         JET_CHECK(runtime.CurrentWorld()->GetLocalTransform(child, observedChildLocal));
         JET_CHECK(TransformsAreBitIdentical(observedParentLocal, parentLocal));
         JET_CHECK(TransformsAreBitIdentical(observedChildLocal, childLocal));
 
-        Math::Mat4 observedParentWorld = Math::Mat4::identity();
-        Math::Mat4 observedChildWorld = Math::Mat4::identity();
+        Math::Mat4 observedParentWorld = Math::Mat4::Identity();
+        Math::Mat4 observedChildWorld = Math::Mat4::Identity();
         JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(parent, observedParentWorld));
         JET_CHECK(runtime.CurrentWorld()->GetWorldMatrix(child, observedChildWorld));
         JET_CHECK(MatricesAreBitIdentical(observedParentWorld, parentWorldBefore));

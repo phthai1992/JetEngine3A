@@ -23,13 +23,13 @@ JET_TEST("ContentValidation mover and target use independent project input and t
     held.down = Application::ToInputButtonMask(Application::InputButton::W);
     Application::FrameTime time{}; time.deltaSeconds = 0.5;
     JET_CHECK(mover.Step(world, held, time)); JET_CHECK(target.Step(world, time));
-    Math::Transform placement = Math::Transform::identity();
+    Math::Transform placement = Math::Transform::Identity();
     JET_CHECK(world.GetLocalTransform(mover.Entity(), placement));
-    JET_CHECK(std::fabs(static_cast<float>(placement.translation.getZ()) - 2.0f) < 0.0001f);
+    JET_CHECK(std::fabs(static_cast<float>(placement.translation.z) - 2.0f) < 0.0001f);
     JET_CHECK(world.GetLocalTransform(idleMover.Entity(), placement));
-    JET_CHECK(static_cast<float>(placement.translation.getZ()) == 0);
+    JET_CHECK(static_cast<float>(placement.translation.z) == 0);
     JET_CHECK(world.GetLocalTransform(target.Entity(), placement));
-    JET_CHECK(std::fabs(static_cast<float>(placement.translation.getX()) - 0.75f) < 0.0001f);
+    JET_CHECK(std::fabs(static_cast<float>(placement.translation.x) - 0.75f) < 0.0001f);
     JET_CHECK(target.Elapsed() == 0.5); JET_CHECK(idleTarget.Elapsed() == 0);
     time.paused = true;
     JET_CHECK(mover.Step(world, held, time)); JET_CHECK(target.Step(world, time));
@@ -37,7 +37,7 @@ JET_TEST("ContentValidation mover and target use independent project input and t
     time.paused = false; time.deltaSeconds = 0;
     JET_CHECK(mover.Step(world, held, time)); JET_CHECK(target.Step(world, time));
     JET_CHECK(world.GetLocalTransform(mover.Entity(), placement));
-    JET_CHECK(static_cast<float>(placement.translation.getZ()) == 2);
+    JET_CHECK(static_cast<float>(placement.translation.z) == 2);
 }
 
 JET_TEST("ContentValidation prototypes need explicit release and reject a replacement World") {

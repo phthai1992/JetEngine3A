@@ -82,22 +82,22 @@ bool NearlyEqual(float lhs, float rhs, float epsilon = 1e-5F) {
 // is that nothing was written, so "close enough" would pass for a write that
 // happened to land nearby.
 bool SameTransform(const Math::Transform& lhs, const Math::Transform& rhs) {
-    return Value(lhs.translation.getX()) == Value(rhs.translation.getX()) &&
-           Value(lhs.translation.getY()) == Value(rhs.translation.getY()) &&
-           Value(lhs.translation.getZ()) == Value(rhs.translation.getZ()) &&
-           Value(lhs.rotation.getX()) == Value(rhs.rotation.getX()) &&
-           Value(lhs.rotation.getY()) == Value(rhs.rotation.getY()) &&
-           Value(lhs.rotation.getZ()) == Value(rhs.rotation.getZ()) &&
-           Value(lhs.rotation.getW()) == Value(rhs.rotation.getW()) &&
-           Value(lhs.scale.getX()) == Value(rhs.scale.getX()) &&
-           Value(lhs.scale.getY()) == Value(rhs.scale.getY()) &&
-           Value(lhs.scale.getZ()) == Value(rhs.scale.getZ());
+    return Value(lhs.translation.x) == Value(rhs.translation.x) &&
+           Value(lhs.translation.y) == Value(rhs.translation.y) &&
+           Value(lhs.translation.z) == Value(rhs.translation.z) &&
+           Value(lhs.rotation.x) == Value(rhs.rotation.x) &&
+           Value(lhs.rotation.y) == Value(rhs.rotation.y) &&
+           Value(lhs.rotation.z) == Value(rhs.rotation.z) &&
+           Value(lhs.rotation.w) == Value(rhs.rotation.w) &&
+           Value(lhs.scale.x) == Value(rhs.scale.x) &&
+           Value(lhs.scale.y) == Value(rhs.scale.y) &&
+           Value(lhs.scale.z) == Value(rhs.scale.z);
 }
 
 bool SameMatrix(const Math::Mat4& lhs, const Math::Mat4& rhs) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            if (Value(lhs.getElem(column, row)) != Value(rhs.getElem(column, row))) {
+            if (Value(lhs.Elem(column, row)) != Value(rhs.Elem(column, row))) {
                 return false;
             }
         }
@@ -106,7 +106,7 @@ bool SameMatrix(const Math::Mat4& lhs, const Math::Mat4& rhs) {
 }
 
 // The translation column of a world placement.
-float WorldZ(const Math::Mat4& matrix) { return Value(matrix.getElem(3, 2)); }
+float WorldZ(const Math::Mat4& matrix) { return Value(matrix.Elem(3, 2)); }
 
 // Opens a World the way the engine does, so the viewpoint entity exists.
 struct SteeringFixture final {
@@ -125,13 +125,13 @@ struct SteeringFixture final {
     [[nodiscard]] World::EntityId Viewpoint() const { return sandbox.CurrentViewpoint().entity; }
 
     [[nodiscard]] Math::Transform ViewpointLocal() const {
-        Math::Transform local = Math::Transform::identity();
+        Math::Transform local = Math::Transform::Identity();
         (void)world.GetLocalTransform(Viewpoint(), local);
         return local;
     }
 
     [[nodiscard]] Math::Mat4 WorldMatrixOf(World::EntityId id) const {
-        Math::Mat4 matrix = Math::Mat4::identity();
+        Math::Mat4 matrix = Math::Mat4::Identity();
         (void)world.GetWorldMatrix(id, matrix);
         return matrix;
     }
@@ -159,13 +159,13 @@ JET_TEST("A movement button accumulates into the viewpoint and moves its transfo
 
     const Math::Transform after = fixture.ViewpointLocal();
     JET_CHECK(!SameTransform(before, after));
-    JET_CHECK(NearlyEqual(Value(after.translation.getZ()), fixture.sandbox.ViewPositionZ()));
+    JET_CHECK(NearlyEqual(Value(after.translation.z), fixture.sandbox.ViewPositionZ()));
 
     // Holding it for a second frame keeps moving in the same direction.
     JET_CHECK(TickGame(fixture.sandbox, fixture.world,
                        Holding(ToInputButtonMask(InputButton::W)), 1));
-    JET_CHECK(Value(fixture.ViewpointLocal().translation.getZ()) >
-              Value(after.translation.getZ()));
+    JET_CHECK(Value(fixture.ViewpointLocal().translation.z) >
+              Value(after.translation.z));
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 2);
 }
 
@@ -406,7 +406,7 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
     const World::EntityId viewpoint = gLiveSandbox->CurrentViewpoint().entity;
     JET_CHECK(viewpoint.IsValid());
 
-    Math::Mat4 before = Math::Mat4::identity();
+    Math::Mat4 before = Math::Mat4::Identity();
     JET_CHECK(world->GetWorldMatrix(viewpoint, before));
 
     // One tick carrying a movement input. Nothing else runs in between: no
@@ -414,7 +414,7 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
     JET_CHECK(host.Tick(kFixedStep, Holding(ToInputButtonMask(InputButton::W))));
     JET_CHECK(gLiveSandbox->ViewpointWriteCount() == 1);
 
-    Math::Mat4 after = Math::Mat4::identity();
+    Math::Mat4 after = Math::Mat4::Identity();
     JET_CHECK(world->GetWorldMatrix(viewpoint, after));
     // Already moved, by the end of the very tick that carried the input. The
     // frame presented immediately after this sample shows the result.
@@ -424,7 +424,7 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
     // And the frame that draws it reads exactly this placement.
     JET_CHECK(host.RenderFrame());
     JET_CHECK(SameMatrix(after, [&] {
-        Math::Mat4 drawn = Math::Mat4::identity();
+        Math::Mat4 drawn = Math::Mat4::Identity();
         (void)world->GetWorldMatrix(viewpoint, drawn);
         return drawn;
     }()));

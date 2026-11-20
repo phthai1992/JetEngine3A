@@ -33,9 +33,9 @@ protected:
         PlayLevel root;auto levels=GetLevelManager();auto checked=levels.GetPersistentLevel(root);if(!checked)return checked;++objectLevelManagers;
         Application::InputSnapshot input;
         auto result=Input().ReadSnapshot(input);if(!result)return result;
-        auto local=Math::Transform::identity();result=GetTransform(local);if(!result)return result;
+        auto local=Math::Transform::Identity();result=GetTransform(local);if(!result)return result;
         if(input.IsDown(Application::InputButton::D))local.translation+=Math::Vec3(deltaSeconds,0,0);
-        result=SetTransform(local);if(result){finalX=static_cast<float>(local.translation.getX());sample=input.sampleSequence;}return result;
+        result=SetTransform(local);if(result){finalX=static_cast<float>(local.translation.x);sample=input.sampleSequence;}return result;
     }
 };
 JET_OBJECT_IMPL(AuthorMover,PlayObject)

@@ -29,7 +29,7 @@ private:
     struct ModelNodeRuntime final {
         ModelNodeName key{};
         std::int32_t parentIndex=kModelInvalidParentIndex;
-        Math::Transform local=Math::Transform::identity();
+        Math::Transform local=Math::Transform::Identity();
         bool isMesh=false,visible=true;
         GameFramework::PlayMeshSectionsSettings meshSettings{};
         GameFramework::PlayComponentRef created{};

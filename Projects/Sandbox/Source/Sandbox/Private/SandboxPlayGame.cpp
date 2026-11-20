@@ -17,7 +17,7 @@ protected:
     Core::RuntimeResult OnUpdate(float delta) override {
         Application::InputSnapshot input;auto result=Input().ReadSnapshot(input);if(!result)return result;
         sample=input.sampleSequence;epoch=input.inputEpoch;events=input.events.count;++updates;
-        auto local=Math::Transform::identity();result=GetTransform(local);if(!result)return result;
+        auto local=Math::Transform::Identity();result=GetTransform(local);if(!result)return result;
         float x=0,y=0;
         if(input.focused) {
             if(input.IsDown(Application::InputButton::Space))y+=0.12f*delta;
@@ -47,7 +47,7 @@ protected:
         local.translation+=Math::Vec3(0.04f*std::sin(elapsed_*1.1f),0,0);
         return SetTransform(local);
     }
-private:Math::Transform base_=Math::Transform::identity();float elapsed_=0;
+private:Math::Transform base_=Math::Transform::Identity();float elapsed_=0;
 };
 JET_OBJECT_IMPL(SandboxTimeTarget,PlayObject)
 void Identity(char* text,std::size_t capacity,const char* role,PlayObjectRef ref,const char* extra) {
@@ -123,22 +123,22 @@ Core::RuntimeResult SandboxPlayGame::OnFrame(float) {
         result=mover.borrow.Use([&](SandboxInputMover& object) {
             PlayVisualStatus status;auto read=object.GetVisualStatus(status);if(!read)return read;
             if(frames_>4&&object.effects==reportedEffects_)return Core::RuntimeResult::Success();
-            reportedEffects_=object.effects;auto local=Math::Transform::identity();read=object.GetTransform(local);if(!read)return read;
+            reportedEffects_=object.effects;auto local=Math::Transform::Identity();read=object.GetTransform(local);if(!read)return read;
             std::array<char,256> extra{};std::array<char,512> message{};
             (void)std::snprintf(extra.data(),extra.size(),"input=%llu;epoch=%llu;events=%u;effects=%llu;moved=%u;updates=%llu;x=%.5f;y=%.5f;z=%.5f",
                 static_cast<unsigned long long>(object.sample),static_cast<unsigned long long>(object.epoch),object.events,
                 static_cast<unsigned long long>(object.effects),object.moved?1u:0u,static_cast<unsigned long long>(object.updates),
-                static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()));
+                static_cast<float>(local.translation.x),static_cast<float>(local.translation.y),static_cast<float>(local.translation.z));
             Identity(message.data(),message.size(),"input",mover_,extra.data());return RecordDiagnostic("Play.Motion",message.data());
         });if(!result)return result;
     }
     if(frames_<=4) {
         auto target=world.Find<SandboxTimeTarget>(target_);if(!target)return target.result;
         if(target.borrow)return target.borrow.Use([&](SandboxTimeTarget& object) {
-            auto local=Math::Transform::identity();auto read=object.GetTransform(local);if(!read)return read;
+            auto local=Math::Transform::Identity();auto read=object.GetTransform(local);if(!read)return read;
             std::array<char,160> extra{};std::array<char,384> message{};
             (void)std::snprintf(extra.data(),extra.size(),"updates=%llu;x=%.5f;y=%.5f;z=%.5f",static_cast<unsigned long long>(object.updates),
-                static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()));
+                static_cast<float>(local.translation.x),static_cast<float>(local.translation.y),static_cast<float>(local.translation.z));
             Identity(message.data(),message.size(),"time",target_,extra.data());return RecordDiagnostic("Play.Motion",message.data());
         });
     }

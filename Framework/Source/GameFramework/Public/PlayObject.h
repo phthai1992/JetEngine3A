@@ -88,7 +88,7 @@ private:
     std::uint32_t record_=UINT32_MAX;
     ObjectRuntime::ObjectId candidate_{};
     bool nativeReleaseReady_=false;
-    Math::Transform finalTransform_=Math::Transform::identity();
+    Math::Transform finalTransform_=Math::Transform::Identity();
     PlayVisualStatus finalVisual_{};
     PlayEndReason ending_=PlayEndReason::None;
 };

@@ -120,16 +120,8 @@ function New-EngineProject {
         }else{'    <ClCompile Include="{0}" />' -f (Escape-Xml (Resolve-RepoPath $source))}
     }
     $authoredIncludes = @($Project.Includes)
-    if ($Project.UsesFoundationMath) {
-        $mathIncludeRoot = [string]$manifest.Foundation.MathIncludeRoot
-        if (-not $mathIncludeRoot) {
-            throw "Project '$name' requests the foundation math capability, but Foundation.MathIncludeRoot is missing."
-        }
-        $mathGatewayIncludeRoot = [string]$manifest.Foundation.MathGatewayIncludeRoot
-        if (-not $mathGatewayIncludeRoot) {
-            throw "Project '$name' requests the foundation math capability, but Foundation.MathGatewayIncludeRoot is missing."
-        }
-        $authoredIncludes += @($mathGatewayIncludeRoot, $mathIncludeRoot)
+    if ($authoredIncludes -contains 'Engine/Source/Runtime/Core/Public') {
+        $authoredIncludes += @('Engine/Source/Runtime')
     }
     $includeDirs = (@($authoredIncludes | Select-Object -Unique) | ForEach-Object { Resolve-RepoPath $_ }) -join ';'
     $referenceItems = foreach ($reference in @($Project.References | Where-Object { $_ })) {

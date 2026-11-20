@@ -38,7 +38,7 @@ protected:
     Core::RuntimeResult OnUpdate(float delta)override{
         auto& item=state_.items[index_];++item.updates;++state_.total;
         state_.valid=state_.valid&&state_.observed<state_.expectedCount&&state_.expectedOrder[state_.observed]==index_&&sequence_==item.sequence;
-        ++state_.observed;auto local=Math::Transform::identity();auto result=GetTransform(local);if(!result)return result;
+        ++state_.observed;auto local=Math::Transform::Identity();auto result=GetTransform(local);if(!result)return result;
         local.translation+=Math::Vec3(delta*0.02f,0,0);return SetTransform(local);
     }
 private:ScaleScenario& state_;std::uint32_t index_;std::uint64_t sequence_;
@@ -117,8 +117,8 @@ protected:
     Core::RuntimeResult OnPrepare() override {
         auto result=CountedPlayObject::OnPrepare();if(!result)return result;
         s_.identity[index_]=Id()==s_.refs[index_].Object()&&GetWorld().IsOpen();
-        auto placement=Math::Transform::identity();result=GetTransform(placement);
-        if(result)s_.positions[index_]=static_cast<float>(placement.translation.getX());
+        auto placement=Math::Transform::Identity();result=GetTransform(placement);
+        if(result)s_.positions[index_]=static_cast<float>(placement.translation.x);
         return result;
     }
     Core::RuntimeResult OnUpdate(float delta) override {
@@ -126,9 +126,9 @@ protected:
         Application::InputSnapshot input;result=Input().ReadSnapshot(input);if(!result)return result;
         s_.input[index_]=input.sampleSequence;s_.deltas[index_]=delta;
         if(s_.orderCount<s_.updateOrder.size())s_.updateOrder[s_.orderCount++]=index_;
-        auto local=Math::Transform::identity();result=GetTransform(local);if(!result)return result;
+        auto local=Math::Transform::Identity();result=GetTransform(local);if(!result)return result;
         if(input.IsDown(Application::InputButton::W))local.translation+=Math::Vec3((index_?4.0f:2.0f)*delta,0,0);
-        result=SetTransform(local);if(result)s_.positions[index_]=static_cast<float>(local.translation.getX());
+        result=SetTransform(local);if(result)s_.positions[index_]=static_cast<float>(local.translation.x);
         return result;
     }
 private:LifecycleScenario& s_;int index_;

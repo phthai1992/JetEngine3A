@@ -12,20 +12,20 @@ using namespace JetEngine::World;
 using Code = JetEngine::Core::RuntimeResultCode;
 
 Math::Transform Placement(float x=0, float y=0, float z=0) {
-    auto t=Math::Transform::identity();t.translation=Math::Vec3(x,y,z);return t;
+    auto t=Math::Transform::Identity();t.translation=Math::Vec3(x,y,z);return t;
 }
 Math::Transform Local(const World& w,EntityId e) {
-    auto t=Math::Transform::identity();JET_CHECK(w.GetLocalTransform(e,t));return t;
+    auto t=Math::Transform::Identity();JET_CHECK(w.GetLocalTransform(e,t));return t;
 }
 Math::Mat4 Matrix(const World& w,EntityId e) {
-    auto m=Math::Mat4::identity();JET_CHECK(w.GetWorldMatrix(e,m));return m;
+    auto m=Math::Mat4::Identity();JET_CHECK(w.GetWorldMatrix(e,m));return m;
 }
 EntityId Parent(const World& w,EntityId e) {
     EntityId p;JET_CHECK(w.GetParent(e,p));return p;
 }
 void Near(const Math::Mat4& a,const Math::Mat4& b) {
     for(int c=0;c<4;++c)for(int r=0;r<4;++r){
-        const double x=a.getElem(c,r),y=b.getElem(c,r);
+        const double x=a.Elem(c,r),y=b.Elem(c,r);
         JET_CHECK(std::isfinite(x)&&std::isfinite(y));
         JET_CHECK(std::abs(x-y)<=std::ldexp(1.0,-16)*std::max({1.0,std::abs(x),std::abs(y)}));
     }
@@ -41,14 +41,14 @@ void Rejected(World& w,EntityId child,EntityId parent,ReparentRule rule,Code cod
     Exact(Local(w,child),before);JET_CHECK(Parent(w,child)==link);
 }
 void Canonical(const Math::Transform& t) {
-    const double x=t.rotation.getX(),y=t.rotation.getY(),z=t.rotation.getZ(),q=t.rotation.getW();
+    const double x=t.rotation.x,y=t.rotation.y,z=t.rotation.z,q=t.rotation.w;
     JET_CHECK(std::abs(x*x+y*y+z*z+q*q-1)<1e-6);
     JET_CHECK(q>0 || (q==0&&(x>0 || (x==0&&(y>0 || (y==0&&z>=0))))));
 }
 
 JET_TEST("Checked reparent KeepLocal preserves exact TRS and dirties the moved subtree") {
     World w(WorldId{510},1);const auto a=w.CreateEntity(),b=w.CreateEntity(),c=w.CreateEntity(),leaf=w.CreateEntity();
-    auto local=Placement(2,3,4);local.rotation=Math::Quaternion::rotationZ(.4f);local.scale=Math::Vec3(2,3,4);
+    auto local=Placement(2,3,4);local.rotation=Math::Quaternion::RotationZ(.4f);local.scale=Math::Vec3(2,3,4);
     JET_CHECK(w.SetLocalTransform(a,Placement(10))&&w.SetLocalTransform(b,Placement(30)));
     JET_CHECK(w.SetLocalTransform(c,local)&&w.SetLocalTransform(leaf,Placement(1)));
     JET_CHECK(w.SetParent(c,a)&&w.SetParent(leaf,c));w.UpdateTransforms();
@@ -59,9 +59,9 @@ JET_TEST("Checked reparent KeepLocal preserves exact TRS and dirties the moved s
 
 JET_TEST("Checked reparent KeepWorld uses current placement and preserves descendants through detach") {
     World w(WorldId{511},1);const auto a=w.CreateEntity(),b=w.CreateEntity(),c=w.CreateEntity(),leaf=w.CreateEntity();
-    auto old=Placement(3,4,5);old.rotation=Math::Quaternion::rotationY(.5f);old.scale=Math::Vec3(2,2,2);
-    auto target=Placement(20,-2,7);target.rotation=Math::Quaternion::rotationZ(-.7f);target.scale=Math::Vec3(3,3,3);
-    auto local=Placement(1,2,3);local.rotation=Math::Quaternion::rotationX(.2f);local.scale=Math::Vec3(1,2,3);
+    auto old=Placement(3,4,5);old.rotation=Math::Quaternion::RotationY(.5f);old.scale=Math::Vec3(2,2,2);
+    auto target=Placement(20,-2,7);target.rotation=Math::Quaternion::RotationZ(-.7f);target.scale=Math::Vec3(3,3,3);
+    auto local=Placement(1,2,3);local.rotation=Math::Quaternion::RotationX(.2f);local.scale=Math::Vec3(1,2,3);
     JET_CHECK(w.SetLocalTransform(a,old)&&w.SetParent(c,a)&&w.SetLocalTransform(c,local)&&w.SetParent(leaf,c));
     w.UpdateTransforms();old.translation=Math::Vec3(9,8,7);
     JET_CHECK(w.SetLocalTransform(a,old)&&w.SetLocalTransform(b,target)); // deliberately unsettled
@@ -73,11 +73,11 @@ JET_TEST("Checked reparent KeepWorld uses current placement and preserves descen
 
 JET_TEST("Checked reparent rejects rotated nonuniform shear without changing placement or parent") {
     World w(WorldId{512},1);const auto old=w.CreateEntity(),target=w.CreateEntity(),c=w.CreateEntity();
-    auto p=Placement();p.rotation=Math::Quaternion::rotationZ(.785398163f);p.scale=Math::Vec3(2,1,1);
+    auto p=Placement();p.rotation=Math::Quaternion::RotationZ(.785398163f);p.scale=Math::Vec3(2,1,1);
     JET_CHECK(w.SetLocalTransform(target,p)&&w.SetParent(c,old));w.UpdateTransforms();const auto before=Matrix(w,c);
     Rejected(w,c,target,ReparentRule::KeepWorld,Code::InvalidArgument);w.UpdateTransforms();Near(Matrix(w,c),before);
     // Legacy assignment remains local-preserving and deliberately accepts this graph.
-    JET_CHECK(w.SetParent(c,target));Exact(Local(w,c),Math::Transform::identity());
+    JET_CHECK(w.SetParent(c,target));Exact(Local(w,c),Math::Transform::Identity());
 }
 
 JET_TEST("Checked reparent rcond is strict at 2^-17 and excludes translation and uniform magnitude") {
@@ -85,11 +85,11 @@ JET_TEST("Checked reparent rcond is strict at 2^-17 and excludes translation and
         World w(WorldId{513},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement();t.scale=Math::Vec3(scale,1,1);
         JET_CHECK(w.SetLocalTransform(p,t));
         if(scale<=std::ldexp(1.f,-17))Rejected(w,c,p,ReparentRule::KeepWorld,Code::InvalidArgument);
-        else {JET_CHECK(w.TryReparent(c,p,ReparentRule::KeepWorld));w.UpdateTransforms();Near(Matrix(w,c),Math::Mat4::identity());}
+        else {JET_CHECK(w.TryReparent(c,p,ReparentRule::KeepWorld));w.UpdateTransforms();Near(Matrix(w,c),Math::Mat4::Identity());}
     }
     for(float magnitude:{1e-20f,1e20f}){
         World w(WorldId{514},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement();t.scale=Math::Vec3(magnitude,magnitude,magnitude);
-        JET_CHECK(w.SetLocalTransform(p,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));w.UpdateTransforms();Near(Matrix(w,c),Math::Mat4::identity());
+        JET_CHECK(w.SetLocalTransform(p,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));w.UpdateTransforms();Near(Matrix(w,c),Math::Mat4::Identity());
     }
     World w(WorldId{515},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement(1e20f,-1e20f,1e20f);
     JET_CHECK(w.SetLocalTransform(p,t)&&w.SetLocalTransform(c,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));
@@ -109,7 +109,7 @@ JET_TEST("Checked reparent reflection sign selects largest scale with X then Y t
 JET_TEST("Checked reparent completes each exact-zero axis pattern deterministically and preserves tiny nonzero axes") {
     for(unsigned mask=0;mask<8;++mask){
         World w(WorldId{517},1);const auto p=w.CreateEntity(),a=w.CreateEntity(),b=w.CreateEntity();auto t=Placement(2,3,4);
-        t.rotation=Math::Quaternion::rotationZ(.4f);t.scale=Math::Vec3(mask&1?1.f:0.f,mask&2?2.f:0.f,mask&4?3.f:0.f);
+        t.rotation=Math::Quaternion::RotationZ(.4f);t.scale=Math::Vec3(mask&1?1.f:0.f,mask&2?2.f:0.f,mask&4?3.f:0.f);
         JET_CHECK(w.SetLocalTransform(a,t)&&w.SetLocalTransform(b,t));
         JET_CHECK(w.TryReparent(a,p,ReparentRule::KeepWorld)&&w.TryReparent(b,p,ReparentRule::KeepWorld));
         Exact(Local(w,a),Local(w,b));Canonical(Local(w,a));
@@ -118,13 +118,13 @@ JET_TEST("Checked reparent completes each exact-zero axis pattern deterministica
     }
     World w(WorldId{518},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement();t.scale=Math::Vec3(1e-30f,2,3);
     JET_CHECK(w.SetLocalTransform(c,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));
-    JET_CHECK(float(Local(w,c).scale.getX())>0);JET_CHECK(std::abs(float(Local(w,c).scale.getX())/1e-30f-1)<1e-5f);
+    JET_CHECK(float(Local(w,c).scale.x)>0);JET_CHECK(std::abs(float(Local(w,c).scale.x)/1e-30f-1)<1e-5f);
 }
 
 JET_TEST("Checked reparent tests tiny nonzero columns for shear before completing missing axes") {
     World w(WorldId{519},1);const auto old=w.CreateEntity(),p=w.CreateEntity(),c=w.CreateEntity();
     auto t=Placement();t.scale=Math::Vec3(2,1,1);JET_CHECK(w.SetLocalTransform(old,t));
-    t=Placement();t.rotation=Math::Quaternion::rotationZ(.6f);t.scale=Math::Vec3(1e-30f,1,1);
+    t=Placement();t.rotation=Math::Quaternion::RotationZ(.6f);t.scale=Math::Vec3(1e-30f,1,1);
     JET_CHECK(w.SetLocalTransform(c,t)&&w.SetParent(c,old));
     Rejected(w,c,p,ReparentRule::KeepWorld,Code::InvalidArgument);
 }
@@ -134,16 +134,16 @@ JET_TEST("Checked reparent missing-axis completion uses the least-aligned coordi
         World w(WorldId{526},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement();
         t.scale=Math::Vec3(0,0,0);t.scale[axis]=1;
         JET_CHECK(w.SetLocalTransform(c,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));
-        auto expected=Math::Mat4::identity();
-        if(axis==1){expected.setCol0(Math::Vec4(0,0,-1,0));expected.setCol2(Math::Vec4(1,0,0,0));}
-        Near(Math::Mat4::rotation(Local(w,c).rotation),expected);
+        auto expected=Math::Mat4::Identity();
+        if(axis==1){expected.Col(0)=Math::Vec4(0,0,-1,0);expected.Col(2)=Math::Vec4(1,0,0,0);}
+        Near(Math::Mat4::Rotation(Local(w,c).rotation),expected);
     }
 }
 
 JET_TEST("Checked reparent canonicalizes half-turn quaternion sign") {
     World w(WorldId{520},1);const auto p=w.CreateEntity(),c=w.CreateEntity();auto t=Placement();t.rotation=Math::Quaternion(-1,0,0,0);
     JET_CHECK(w.SetLocalTransform(c,t)&&w.TryReparent(c,p,ReparentRule::KeepWorld));Canonical(Local(w,c));
-    JET_CHECK(float(Local(w,c).rotation.getX())>0);JET_CHECK(float(Local(w,c).rotation.getW())==0);
+    JET_CHECK(float(Local(w,c).rotation.x)>0);JET_CHECK(float(Local(w,c).rotation.w)==0);
 }
 
 JET_TEST("Checked reparent rejects singular nonfinite overflow and unrepresentable local values atomically") {

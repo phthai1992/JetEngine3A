@@ -20,6 +20,6 @@ Core::RuntimeResult PlayWorldState::CheckPerspective(const CameraSettings& value
     if(!std::isfinite(value.verticalFovRadians)||!std::isfinite(value.nearPlane)||!std::isfinite(value.farPlane)||
        value.verticalFovRadians<=0||value.verticalFovRadians>=3.14159265358979323846||value.nearPlane<=0||value.farPlane<=value.nearPlane)
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Camera.Lens");
-    auto projection=Math::Mat4::identity();return RenderCore::TryMakePerspective(value.verticalFovRadians,1,value.nearPlane,value.farPlane,projection);
+    auto projection=Math::Mat4::Identity();return RenderCore::TryMakePerspective(value.verticalFovRadians,1,value.nearPlane,value.farPlane,projection);
 }
 }

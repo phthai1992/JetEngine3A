@@ -1,14 +1,14 @@
 #pragma once
 
-#include "Common_3/Utilities/Math/MathTypes.h"
+#include <cmath>
+#include <cstddef>
 
 namespace JetEngine::Math {
-using Vec2 = ::vec2;
-using Vec3 = ::vec3;
-using Vec4 = ::vec4;
-using Quaternion = ::Quat;
-using Mat3 = ::mat3;
-using Mat4 = ::mat4;
-using MatrixTransform = ::Transform3;
-using Transform = ::AffineTransform;
+struct Vec2 { float x = 0.0f; float y = 0.0f; };
+struct Vec3 { float x = 0.0f; float y = 0.0f; float z = 0.0f; };
+struct alignas(16) Vec4 { float x = 0.0f; float y = 0.0f; float z = 0.0f; float w = 0.0f; };
+struct alignas(16) Quaternion { float x = 0.0f; float y = 0.0f; float z = 0.0f; float w = 1.0f; };
+struct Mat3 { Vec3 cols[3]; };
+struct alignas(16) Mat4 { Vec4 cols[4]; };
+struct Transform { Vec3 translation{}; Quaternion rotation{}; Vec3 scale{1.0f, 1.0f, 1.0f}; };
 } // namespace JetEngine::Math

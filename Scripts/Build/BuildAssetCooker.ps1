@@ -23,7 +23,7 @@ $ucrt=Get-ChildItem -LiteralPath $sdkIncludes -Directory|Sort-Object Name -Desce
 if(!$ucrt){throw '[Cooker.Build] UCRT headers are required before the Core Math.h gateway.'}
 $includePaths=(Xml $ucrt)+';'+(@($includes|ForEach-Object {Xml (Join-Path $RepositoryRoot $_)}) -join ';')
 $defines=@($selected.Values|ForEach-Object {$_.Defines}|Where-Object {$_}|Select-Object -Unique) -join ';'
-if(@($selected.Values|Where-Object {$_.UsesFoundationMath}).Count){$includePaths+=';'+(Xml (Join-Path $RepositoryRoot $graph.Foundation.MathGatewayIncludeRoot))+';'+(Xml (Join-Path $RepositoryRoot $graph.Foundation.MathIncludeRoot))}
+if($includes -contains 'Engine/Source/Runtime/Core/Public'){$includePaths+=';'+(Xml (Join-Path $RepositoryRoot 'Engine/Source/Runtime'))}
 $project=@"
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>

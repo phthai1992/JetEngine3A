@@ -151,7 +151,7 @@ ExtractScript& Script() {
 }
 
 Math::Transform MakeTranslation(float x, float y, float z) {
-    Math::Transform value = Math::Transform::identity();
+    Math::Transform value = Math::Transform::Identity();
     value.translation = Math::Vec3(x, y, z);
     return value;
 }
@@ -174,7 +174,7 @@ public:
                                                 "Scripted world-open failure.");
         }
         Script().viewpoint = world.CreateEntity();
-        JET_CHECK(world.SetLocalTransform(Script().viewpoint, Math::Transform::identity()));
+        JET_CHECK(world.SetLocalTransform(Script().viewpoint, Math::Transform::Identity()));
         for (std::size_t index = 0; index < Script().drawableCount; ++index) {
             const World::EntityId entity = world.CreateEntity();
             JET_CHECK(entity.IsValid());
@@ -345,7 +345,7 @@ JET_TEST("1,000 frames over an unchanged world produce identical contents and or
         RenderCore::RenderScene snapshot;RenderCore::RenderSceneBuilder builder(snapshot);builder.Begin();runtime.CurrentWorld()->ExtractRenderScene(builder);
         std::vector<std::uint8_t> bytes;
         const auto scalar=[&](std::uint64_t value,unsigned count){for(unsigned i=0;i<count;++i)bytes.push_back(static_cast<std::uint8_t>(value>>(i*8)));};
-        for(const auto& item:snapshot.items){scalar(item.objectId,8);for(unsigned col=0;col<4;++col)for(unsigned row=0;row<4;++row){const float value=item.world.getElem(col,row);std::uint32_t bits;std::memcpy(&bits,&value,4);scalar(bits,4);}for(auto value:item.content.mesh.bytes)bytes.push_back(value);for(auto value:item.content.material.bytes)bytes.push_back(value);}
+        for(const auto& item:snapshot.items){scalar(item.objectId,8);for(unsigned col=0;col<4;++col)for(unsigned row=0;row<4;++row){const float value=item.world.Elem(col,row);std::uint32_t bits;std::memcpy(&bits,&value,4);scalar(bits,4);}for(auto value:item.content.mesh.bytes)bytes.push_back(value);for(auto value:item.content.material.bytes)bytes.push_back(value);}
         return bytes;
     };
     const auto reference=extract();
@@ -426,7 +426,7 @@ JET_TEST("Four part snapshots retain entity placement and content while foreign 
     // while extraction must still preserve every technical item/value.
     JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
     RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4);
-    for(unsigned i=0;i<4;++i){const auto& item=scene.items[i];JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material&&static_cast<float>(item.world.getElem(3,0))==static_cast<float>(i));}
+    for(unsigned i=0;i<4;++i){const auto& item=scene.items[i];JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material&&static_cast<float>(item.world.Elem(3,0))==static_cast<float>(i));}
     World::World foreign(World::WorldId{9999},1);Script().viewpoint=foreign.CreateEntity();graphics.recording.Reset();JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&graphics.recording.CommandCount("Clear")==1);
     Script().viewpoint=camera;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
     Script().reportViewpoint=false;JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&world.AliveEntityCount()==6);
@@ -440,7 +440,7 @@ JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next val
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,Surface(1)));
     for(int kind=0;kind<3;++kind){
-        auto placement=Math::Transform::identity();
+        auto placement=Math::Transform::Identity();
         if(kind==0){placement.scale=Math::Vec3(0,1,1);}
         Script().fov=kind==1 ? 3.14159274f : 1.0f;
         Script().nearPlane=kind==2 ? 0.0f : 0.1f;
@@ -453,8 +453,8 @@ JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next val
         JET_CHECK(graphics.recording.CommandCount("Clear")==1);
     }
     Script().fov=1.0f;Script().nearPlane=0.1f;
-    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint,Math::Transform::identity()));
-    auto zero=Math::Transform::identity();zero.scale=Math::Vec3(0,0,0);
+    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint,Math::Transform::Identity()));
+    auto zero=Math::Transform::Identity();zero.scale=Math::Vec3(0,0,0);
     JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().extra,zero));
     JET_CHECK(runtime.CurrentWorld()->SetDrawable(Script().extra,true));
     graphics.recording.Reset();

@@ -358,7 +358,7 @@ public:
             if (const World::World* world = worldContext_.CurrentWorld()) {
                 const ViewpointDesc viewpoint = gameInstance_->CurrentViewpoint();
                 Record("Game.CurrentViewpoint");
-                Math::Mat4 viewpointWorld = Math::Mat4::identity();
+                Math::Mat4 viewpointWorld = Math::Mat4::Identity();
                 // The extent is guarded before resolving -- a zero-sized
                 // extent divides to an infinite or NaN aspect -- and
                 // TryMakePerspective's non-finite rejection backs it up. An

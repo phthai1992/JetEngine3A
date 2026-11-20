@@ -287,7 +287,7 @@ class SandboxMeshModelProbeGame final : public PlayGame {
 
             // Pivot transform check
             if (auto pr = pv0.borrow.Use([&](SceneComponent& p) {
-                Math::Transform t = Math::Transform::identity();
+                Math::Transform t = Math::Transform::Identity();
                 t.translation = Math::Vec3(0.0f, (cycle_ % 2 == 0) ? 0.55f : 0.25f, 0.0f);
                 return p.SetLocalTransform(t);
             }); !pr) return pr;

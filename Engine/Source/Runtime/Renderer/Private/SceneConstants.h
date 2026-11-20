@@ -18,8 +18,8 @@ struct SceneConstants {
     // Explicit initialization: the SIMD-aligned math types deliberately leave
     // garbage in a default-constructed value (ADR-0006).
     SceneConstants() {
-        viewProjection = Math::Mat4::identity();
-        for (Math::Mat4& matrix : world) { matrix = Math::Mat4::identity(); }
+        viewProjection = Math::Mat4::Identity();
+        for (Math::Mat4& matrix : world) { matrix = Math::Mat4::Identity(); }
     }
 
     Math::Mat4 viewProjection;

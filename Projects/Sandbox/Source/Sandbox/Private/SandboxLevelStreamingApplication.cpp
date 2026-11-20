@@ -20,8 +20,8 @@ public:
     explicit SavedMover(const MoverConfig& config):speed_(config.speed){}
 private:
     Core::RuntimeResult OnPrepare()override{return GetTransform(initial_);}
-    Core::RuntimeResult OnUpdate(float delta)override{Math::Transform t=Math::Transform::identity();auto r=GetTransform(t);if(!r)return r;t.translation+=Math::Vec3(speed_*delta,0,0);return SetTransform(t);}
-    float speed_=0;Math::Transform initial_=Math::Transform::identity();
+    Core::RuntimeResult OnUpdate(float delta)override{Math::Transform t=Math::Transform::Identity();auto r=GetTransform(t);if(!r)return r;t.translation+=Math::Vec3(speed_*delta,0,0);return SetTransform(t);}
+    float speed_=0;Math::Transform initial_=Math::Transform::Identity();
 };
 JET_OBJECT_IMPL_NO_FACTORY(SavedMover,GameFramework::PlayObject)
 Core::RuntimeResult DecodeMover(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){double speed=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("speed").Number(speed)||!std::isfinite(speed)||speed<-10||speed>10)return SceneFramework::DocumentError("sandbox.saved_mover speed");MoverConfig* config=nullptr;auto r=context.Create(config,MoverConfig{static_cast<float>(speed)});if(r)out=config;return r;}

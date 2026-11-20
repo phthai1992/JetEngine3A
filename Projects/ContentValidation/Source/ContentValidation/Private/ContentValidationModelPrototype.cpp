@@ -42,13 +42,13 @@ protected:
 
         ComponentSpawnDesc mastDesc{};
         mastDesc.key = "mast";
-        mastDesc.scene = ScenePlacementDesc{pivot.component, Math::Transform::identity()};
+        mastDesc.scene = ScenePlacementDesc{pivot.component, Math::Transform::Identity()};
         auto mast = b.AddComponent<StaticMeshComponent>(mastDesc, StaticMeshSettings{{specs_.mastMesh, specs_.mastMat}, true});
         if (!mast) return mast.result;
 
         ComponentSpawnDesc beaconDesc{};
         beaconDesc.key = "beacon";
-        ScenePlacementDesc beaconPlace{mast.component, Math::Transform::identity()};
+        ScenePlacementDesc beaconPlace{mast.component, Math::Transform::Identity()};
         beaconPlace.local.translation = Math::Vec3(0.f, 2.f, 0.f);
         beaconDesc.scene = beaconPlace;
         auto beacon = b.AddComponent<StaticMeshComponent>(beaconDesc, StaticMeshSettings{{specs_.beaconMesh, specs_.beaconMat}, false});
@@ -56,7 +56,7 @@ protected:
 
         ComponentSpawnDesc panelDesc{};
         panelDesc.key = "panel";
-        ScenePlacementDesc panelPlace{mast.component, Math::Transform::identity()};
+        ScenePlacementDesc panelPlace{mast.component, Math::Transform::Identity()};
         panelPlace.local.translation = Math::Vec3(0.f, 0.5f, 0.5f);
         panelDesc.scene = panelPlace;
         if (auto pr = b.AddComponent<StaticMeshComponent>(panelDesc, StaticMeshSettings{{specs_.mastMesh, specs_.panelMat}, true}); !pr) {
@@ -180,7 +180,7 @@ protected:
                 auto pivot = owner.FindComponentByKey<SceneComponent>("pivot");
                 if (!pivot || !pivot.borrow) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "ContentValidation.ModelPrototype", "Missing pivot");
                 auto pr = pivot.borrow.Use([&](SceneComponent& c) {
-                    Math::Transform t = Math::Transform::identity();
+                    Math::Transform t = Math::Transform::Identity();
                     t.translation = Math::Vec3(0.f, 0.75f, 0.f);
                     return c.SetLocalTransform(t);
                 });
@@ -208,7 +208,7 @@ protected:
                     if (vs.state != PlayVisualState::Ready) a1Ready = false;
                     Math::Mat4 wm{};
                     if (auto wr = c.GetWorldMatrix(wm); !wr) return wr;
-                    if (float(wm[3][1]) < 2.74f || float(wm[3][1]) > 2.76f) {
+                    if (wm.Elem(3, 1) < 2.74f || wm.Elem(3, 1) > 2.76f) {
                         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "ContentValidation.ModelPrototype", "Chained pivot world transform mismatch");
                     }
                     return Core::RuntimeResult::Success();

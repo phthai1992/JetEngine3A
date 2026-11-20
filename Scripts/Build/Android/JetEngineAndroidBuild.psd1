@@ -41,8 +41,6 @@
             'androidx.games:games-controller:2.0.1'
         )
         'JavaMajorVersion' = 17
-        'MathGatewayIncludeRoot' = 'Engine/Source/Runtime'
-        'MathIncludeRoot' = 'Engine/Foundation/TheForge'
         'NativeAppGlueSource' = 'Engine/Foundation/TheForge/Common_3/OS/Android/android_native_app_glue.c'
         'OsProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/Android_VS2019/Libraries/OS/OS.vcxproj'
         'OzzAnimationProject' = 'Engine/Foundation/TheForge/Common_3/Resources/AnimationSystem/ThirdParty/OpenSource/ozz-animation/AndroidVisualStudio2019/src/animation/runtime/ozz_animation/ozz_animation.vcxproj'

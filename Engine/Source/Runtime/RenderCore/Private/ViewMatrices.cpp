@@ -12,12 +12,12 @@ Core::RuntimeResult Invalid(const char* stage) {
 }
 
 bool PublishFinite(const double (&values)[4][4], Math::Mat4& output) {
-    auto candidate = Math::Mat4::identity();
+    auto candidate = Math::Mat4::Identity();
     for (int row = 0; row < 4; ++row) {
         for (int column = 0; column < 4; ++column) {
             const float value = static_cast<float>(values[row][column]);
             if (!std::isfinite(value)) { return false; }
-            candidate.setElem(column, row, value);
+            candidate.SetElem(column, row, value);
         }
     }
     output = candidate;
@@ -33,7 +33,7 @@ Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& ou
     for (int row = 0; row < 4; ++row) {
         double rowSum = 0.0;
         for (int column = 0; column < 4; ++column) {
-            const double value = static_cast<float>(world.getElem(column,row));
+            const double value = static_cast<float>(world.Elem(column,row));
             if (!std::isfinite(value)) { return Invalid(stage); }
             if (row == 3) {
                 if (std::fabs(value - (column == 3 ? 1.0 : 0.0)) > 1e-6) {

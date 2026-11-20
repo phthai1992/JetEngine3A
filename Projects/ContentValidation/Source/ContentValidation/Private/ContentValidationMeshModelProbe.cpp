@@ -284,7 +284,7 @@ class ContentValidationMeshModelProbeGame final : public PlayGame {
             }); !sr) return sr;
 
             if (auto pr = hb0.borrow.Use([&](SceneComponent& p) {
-                Math::Transform t = Math::Transform::identity();
+                Math::Transform t = Math::Transform::Identity();
                 t.translation = Math::Vec3(0.0f, (cycle_ % 2 == 0) ? 0.65f : 0.5f, 0.0f);
                 return p.SetLocalTransform(t);
             }); !pr) return pr;

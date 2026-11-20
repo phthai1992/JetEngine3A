@@ -51,7 +51,7 @@ PlayComponentCreateResult PlayWorldState::CreateComponent(PlayObjectRef owner,co
     {StageOverride construction(arena_,key_,Stage::NativeConstruction);result=objects_->CreateInitialized(factory,data,&BindNativeComponent,&b,id);}
     if(!result){commandCount_=commandsBefore;nativeBytes_-=bytes;c={};return {result};}
     c.id=id;
-    if(scene){auto& s=static_cast<SceneComponent&>(*c.object);s.root_=root;s.parent_=parent;s.local_=desc.scene?desc.scene->local:Math::Transform::identity();}
+    if(scene){auto& s=static_cast<SceneComponent&>(*c.object);s.root_=root;s.parent_=parent;s.local_=desc.scene?desc.scene->local:Math::Transform::Identity();}
     if(links->last!=UINT32_MAX)components_.records_[links->last].nextOwner=ci;else links->first=ci;
     links->last=ci;++links->count;components_.order_[components_.orderCount_++]=ci;
     return {Core::RuntimeResult::Success(),ComponentReference(ci)};

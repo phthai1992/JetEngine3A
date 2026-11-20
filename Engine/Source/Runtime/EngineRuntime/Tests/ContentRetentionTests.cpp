@@ -119,11 +119,11 @@ public:
         probe_.worldGen = w.Generation();
         probe_.entity = w.CreateEntity();
         auto vp = w.CreateEntity();
-        auto vt = Math::Transform::identity();
+        auto vt = Math::Transform::Identity();
         vt.translation = {0.f, 0.f, -5.f};
         JET_CHECK(w.SetLocalTransform(vp, vt));
         auto mesh = probe_.entity;
-        JET_CHECK(w.SetLocalTransform(mesh, Math::Transform::identity()));
+        JET_CHECK(w.SetLocalTransform(mesh, Math::Transform::Identity()));
         EngineRuntime::GameMeshSelectionRequest req{};
         req.scope = probe_.worldScope;
         req.mesh = layout_.assetId;

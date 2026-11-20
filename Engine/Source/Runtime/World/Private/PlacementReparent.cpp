@@ -20,7 +20,7 @@ bool Normalize(Vector& v) noexcept {
     for(auto& x:v)x/=length;return true;
 }
 bool ReadAffine(const Math::Mat4& input,Matrix& out) noexcept {
-    for(int r=0;r<4;++r)for(int c=0;c<4;++c){out[r][c]=input.getElem(c,r);if(!std::isfinite(out[r][c]))return false;}
+    for(int r=0;r<4;++r)for(int c=0;c<4;++c){out[r][c]=input.Elem(c,r);if(!std::isfinite(out[r][c]))return false;}
     return out[3][0]==0&&out[3][1]==0&&out[3][2]==0&&out[3][3]==1;
 }
 bool Near(const Matrix& a,const Matrix& b) noexcept {
@@ -114,7 +114,7 @@ bool Detail::KeepWorldLocal(const Math::Mat4& parentWorld,const Math::Mat4& chil
         lengths[axis]=-lengths[axis];for(auto& x:basis[axis])x=-x;
     }
     CompleteBasis(basis,present);
-    auto candidate=Math::Transform::identity();
+    auto candidate=Math::Transform::Identity();
     if(!RotationQuaternion(basis,candidate.rotation))return false;
     for(int i=0;i<3;++i){
         const auto scale=static_cast<float>(lengths[i]),translation=static_cast<float>(local[i][3]);
@@ -146,7 +146,7 @@ Core::RuntimeResult World::TryReparent(EntityId child,EntityId parent,ReparentRu
     if(rule==ReparentRule::KeepWorld){
         SettlementWork work;auto result=CaptureSettlement(work);if(!result)return result;
         Prepare(work);result=ApplySettlement(work);if(!result)return result;
-        const auto parentWorld=newParent?newParent->transform.world:Math::Mat4::identity();
+        const auto parentWorld=newParent?newParent->transform.world:Math::Mat4::Identity();
         if(!Detail::KeepWorldLocal(parentWorld,target->transform.world,candidate))return Failure(Code::InvalidArgument);
     }
     // All validation/allocation is complete. The remaining commit cannot fail.

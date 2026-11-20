@@ -71,7 +71,7 @@ Core::RuntimeResult PreparedLevel::Decode(const Asset::CookedPayloadView& payloa
                 void* scratch=nullptr;const auto count=o.source.components.Size();result=storage_.Allocate(sizeof(std::uint32_t)*count,alignof(std::uint32_t),scratch);if(!result)return result;
                 auto* path=static_cast<std::uint32_t*>(scratch);unsigned depth=0,at=j;while(at!=UINT32_MAX){if(depth==count)return DocumentError("Camera graph depth");path[depth++]=at;at=o.components[at].parent;}
                 auto matrix=World::ToWorldMatrix(o.source.spawn.transform);while(depth)matrix=matrix*World::ToWorldMatrix(o.components[path[--depth]].source.local);
-                auto inverse=Math::Mat4::identity();result=RenderCore::TryMakeViewFromWorld(matrix,inverse);if(!result)return result;found=true;
+                auto inverse=Math::Mat4::Identity();result=RenderCore::TryMakeViewFromWorld(matrix,inverse);if(!result)return result;found=true;
             }
         }if(!found)return DocumentError("Saved camera missing");
     }
@@ -193,7 +193,7 @@ Core::RuntimeResult PreparedLevel::ResolvePreparedModels(const PreparedModelStor
                     curNode=o.modelNodes[curNode].parentIndex>=0?static_cast<std::uint32_t>(o.modelNodes[curNode].parentIndex):UINT32_MAX;
                 }
                 auto matrix=World::ToWorldMatrix(o.source.spawn.transform);while(depth)matrix=matrix*World::ToWorldMatrix(chain[--depth]);
-                auto inverse=Math::Mat4::identity();ar=RenderCore::TryMakeViewFromWorld(matrix,inverse);if(!ar)return ar;foundCam=true;
+                auto inverse=Math::Mat4::Identity();ar=RenderCore::TryMakeViewFromWorld(matrix,inverse);if(!ar)return ar;foundCam=true;
             }
             if(!foundCam)return DocumentError("Saved camera missing");
         }
@@ -248,7 +248,7 @@ Core::RuntimeResult PreparedLevel::ValidateAdmission(const GameFramework::PlayLi
     }aggregate=next;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PreparedLevel::ValidateViewpoint(Asset::AssetId id)const{
-    for(unsigned i=0;i<level_.objects.Size();++i)if(objects_[i].source.localId==id){auto inverse=Math::Mat4::identity();return RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(objects_[i].source.spawn.transform),inverse);}return DocumentError("Viewpoint local UUID missing from required Level");
+    for(unsigned i=0;i<level_.objects.Size();++i)if(objects_[i].source.localId==id){auto inverse=Math::Mat4::Identity();return RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(objects_[i].source.spawn.transform),inverse);}return DocumentError("Viewpoint local UUID missing from required Level");
 }
 }
 

@@ -27,7 +27,7 @@ void CheckScalar(float actual, float expected) {
 void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            CheckScalar(actual.getElem(column, row), expected.getElem(column, row));
+            CheckScalar(actual.Elem(column, row), expected.Elem(column, row));
         }
     }
 }
@@ -35,24 +35,24 @@ void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
 bool MatricesAreBitIdentical(const Math::Mat4& lhs, const Math::Mat4& rhs) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            if (lhs.getElem(column, row) != rhs.getElem(column, row)) { return false; }
+            if (lhs.Elem(column, row) != rhs.Elem(column, row)) { return false; }
         }
     }
     return true;
 }
 
 void CheckVector(const Math::Vec4& actual, float x, float y, float z, float w) {
-    CheckScalar(actual.getX(), x);
-    CheckScalar(actual.getY(), y);
-    CheckScalar(actual.getZ(), z);
-    CheckScalar(actual.getW(), w);
+    CheckScalar(actual.x, x);
+    CheckScalar(actual.y, y);
+    CheckScalar(actual.z, z);
+    CheckScalar(actual.w, w);
 }
 
 // Every math value is built explicitly from identity: the SIMD-aligned types
 // default-construct to garbage on purpose.
 Math::Transform MakeTrs(const Math::Vec3& translation, const Math::Quaternion& rotation,
                         const Math::Vec3& scale) {
-    Math::Transform value = Math::Transform::identity();
+    Math::Transform value = Math::Transform::Identity();
     value.translation = translation;
     value.rotation = rotation;
     value.scale = scale;
@@ -60,17 +60,17 @@ Math::Transform MakeTrs(const Math::Vec3& translation, const Math::Quaternion& r
 }
 
 Math::Transform MakeTranslation(float x, float y, float z) {
-    return MakeTrs(Math::Vec3(x, y, z), Math::Quaternion::identity(), Math::Vec3(1.0f, 1.0f, 1.0f));
+    return MakeTrs(Math::Vec3(x, y, z), Math::Quaternion::Identity(), Math::Vec3(1.0f, 1.0f, 1.0f));
 }
 
 void CheckTranslation(const Math::Transform& actual, float x, float y, float z) {
-    CheckScalar(actual.translation.getX(), x);
-    CheckScalar(actual.translation.getY(), y);
-    CheckScalar(actual.translation.getZ(), z);
+    CheckScalar(actual.translation.x, x);
+    CheckScalar(actual.translation.y, y);
+    CheckScalar(actual.translation.z, z);
 }
 
 Math::Mat4 WorldMatrixOf(const World& world, EntityId id) {
-    Math::Mat4 matrix = Math::Mat4::identity();
+    Math::Mat4 matrix = Math::Mat4::Identity();
     JET_CHECK(world.GetWorldMatrix(id, matrix));
     return matrix;
 }
@@ -178,11 +178,11 @@ JET_TEST("A three-level chain composes each level's world placement from its par
     const EntityId leaf = world.CreateEntity();
 
     const Math::Transform rootLocal =
-        MakeTrs(Math::Vec3(5.0f, 0.0f, 0.0f), Math::Quaternion::rotationZ(kHalfPiRadians),
+        MakeTrs(Math::Vec3(5.0f, 0.0f, 0.0f), Math::Quaternion::RotationZ(kHalfPiRadians),
                 Math::Vec3(1.0f, 1.0f, 1.0f));
     const Math::Transform middleLocal = MakeTranslation(2.0f, 0.0f, 0.0f);
     const Math::Transform leafLocal =
-        MakeTrs(Math::Vec3(0.0f, 1.0f, 0.0f), Math::Quaternion::identity(),
+        MakeTrs(Math::Vec3(0.0f, 1.0f, 0.0f), Math::Quaternion::Identity(),
                 Math::Vec3(2.0f, 2.0f, 2.0f));
 
     JET_CHECK(world.SetLocalTransform(root, rootLocal));
@@ -321,7 +321,7 @@ JET_TEST("Releasing a parent detaches its surviving children to roots keeping th
     JET_CHECK(ParentOf(world, grandchild) == firstChild);
 
     // Local placements are kept exactly as they were.
-    Math::Transform firstLocal = Math::Transform::identity();
+    Math::Transform firstLocal = Math::Transform::Identity();
     JET_CHECK(world.GetLocalTransform(firstChild, firstLocal));
     CheckTranslation(firstLocal, 2.0f, 0.0f, 0.0f);
 
@@ -398,21 +398,21 @@ JET_TEST("Deep reverse-slot hierarchy settles iteratively and batch release deta
     JetEngine::World::World world(JetEngine::World::WorldId{45}, 1);
     std::vector<JetEngine::World::EntityId> ids;
     for (unsigned i=0;i<4096;++i) ids.push_back(world.CreateEntity());
-    auto local=Math::Transform::identity(); local.translation=Math::Vec3(1,0,0);
+    auto local=Math::Transform::Identity(); local.translation=Math::Vec3(1,0,0);
     for (unsigned i=0;i<ids.size();++i) {
         JET_CHECK(world.SetLocalTransform(ids[i],local));
         if (i+1<ids.size()) JET_CHECK(world.SetParent(ids[i],ids[i+1]));
     }
     world.UpdateTransforms();
-    auto matrix=Math::Mat4::identity();
+    auto matrix=Math::Mat4::Identity();
     JET_CHECK(world.GetWorldMatrix(ids[0],matrix));
-    JET_CHECK(std::abs(float(matrix.getCol3().getX())-4096.f)<0.01f);
+    JET_CHECK(std::abs(float(matrix.Col(3).x)-4096.f)<0.01f);
     for (unsigned i=1;i<ids.size();i+=2) JET_CHECK(world.DestroyEntity(ids[i]));
     JetEngine::World::WorldTestAccess::FlushPendingRelease(world);
     world.UpdateTransforms();
     JET_CHECK(world.AliveEntityCount()==2048);
     for (unsigned i=0;i<ids.size();i+=2) {
         JET_CHECK(world.GetWorldMatrix(ids[i],matrix));
-        JET_CHECK(std::abs(float(matrix.getCol3().getX())-1.f)<0.01f);
+        JET_CHECK(std::abs(float(matrix.Col(3).x)-1.f)<0.01f);
     }
 }

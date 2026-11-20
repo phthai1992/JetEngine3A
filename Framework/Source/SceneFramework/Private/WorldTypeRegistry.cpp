@@ -49,7 +49,7 @@ Core::RuntimeResult SectionedMeshDependencies(WorldValue,const void* config,Code
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult DecodeCamera(WorldValue v,PlanDecodeContext& context,const void*& out){
-    GameFramework::CameraSettings settings;auto projection=Math::Mat4::identity();
+    GameFramework::CameraSettings settings;auto projection=Math::Mat4::Identity();
     if(!Detail::Fields(v,{"verticalFovRadians","nearPlane","farPlane"})||!Detail::Float(v.Get("verticalFovRadians"),settings.verticalFovRadians)||!Detail::Float(v.Get("nearPlane"),settings.nearPlane)||!Detail::Float(v.Get("farPlane"),settings.farPlane))return DocumentError("jet.camera finite float32 lens");
     auto r=RenderCore::TryMakePerspective(settings.verticalFovRadians,1,settings.nearPlane,settings.farPlane,projection);if(!r)return r;
     GameFramework::CameraSettings* config=nullptr;r=context.Create(config,settings);if(r)out=config;return r;

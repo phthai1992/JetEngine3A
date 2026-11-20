@@ -23,15 +23,15 @@ namespace {
 constexpr float kMarkerRotationRadians = 0.375f;
 
 Math::Transform MarkerPlacement() {
-    Math::Transform placement = Math::Transform::identity();
+    Math::Transform placement = Math::Transform::Identity();
     placement.translation = Math::Vec3(2.5f, -3.25f, 4.75f);
-    placement.rotation = Math::Quaternion::rotationZ(kMarkerRotationRadians);
+    placement.rotation = Math::Quaternion::RotationZ(kMarkerRotationRadians);
     placement.scale = Math::Vec3(2.0f, 3.0f, 0.5f);
     return placement;
 }
 
 Math::Transform TranslationPlacement(float x, float y, float z) {
-    Math::Transform placement = Math::Transform::identity();
+    Math::Transform placement = Math::Transform::Identity();
     placement.translation = Math::Vec3(x, y, z);
     return placement;
 }
@@ -96,7 +96,7 @@ constexpr float kMaxPitchRadians = 1.5533430f; // 89 degrees
 // negative rotation -- the foundation's rotationX turns the +Z forward axis
 // toward -Y for a positive angle.
 Math::Quaternion ViewOrientation(float yawRadians, float pitchRadians) {
-    return Math::Quaternion::rotationY(yawRadians) * Math::Quaternion::rotationX(-pitchRadians);
+    return Math::Quaternion::RotationY(yawRadians) * Math::Quaternion::RotationX(-pitchRadians);
 }
 
 } // namespace
@@ -181,7 +181,7 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
         world.SetLocalTransform(secondDrawable_, TranslationPlacement(kSecondDrawableX,
                                                                       kSecondDrawableY,
                                                                       kSecondDrawableZ)) &&
-        world.SetLocalTransform(viewpointEntity_, Math::Transform::identity());
+        world.SetLocalTransform(viewpointEntity_, Math::Transform::Identity());
     if (!placed || !world.SetDrawable(firstDrawable_, true) ||
         !world.SetDrawable(secondDrawable_, true)) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
@@ -190,7 +190,7 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
     }
     if(startupContent_){const RenderCore::RenderContent content{startupContent_->Files()[0].payload.id,startupContent_->Files()[2].payload.id};
         if(!world.SetRenderContent(firstDrawable_,content)||!world.SetRenderContent(secondDrawable_,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Drawable content references failed.");
-        for(std::uint32_t index=0;index<192;++index){const auto entity=world.CreateEntity();auto local=Math::Transform::identity();
+        for(std::uint32_t index=0;index<192;++index){const auto entity=world.CreateEntity();auto local=Math::Transform::Identity();
             local.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,2.0f);local.scale=Math::Vec3(0.08f,0.08f,0.08f);
             if(!world.SetLocalTransform(entity,local)||!world.SetDrawable(entity,true)||!world.SetRenderContent(entity,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Content population failed.");
         }
@@ -241,9 +241,9 @@ EngineRuntime::ViewpointDesc SandboxGameInstance::CurrentViewpoint() const {
 void SandboxGameInstance::RecordMarker(World::World& world,
                                        EngineRuntime::IGameDiagnosticSink& diagnostics) const {
     const bool alive = world.IsAlive(markerEntity_);
-    Math::Transform local = Math::Transform::identity();
+    Math::Transform local = Math::Transform::Identity();
     const bool readLocal = alive && world.GetLocalTransform(markerEntity_, local);
-    Math::Mat4 worldMatrix = Math::Mat4::identity();
+    Math::Mat4 worldMatrix = Math::Mat4::Identity();
     const bool readWorld = alive && world.GetWorldMatrix(markerEntity_, worldMatrix);
 
     // Flat key=value pairs: the integration scripts parse this without a JSON
@@ -260,15 +260,15 @@ void SandboxGameInstance::RecordMarker(World::World& world,
         static_cast<unsigned long long>(world.Id().Value()),
         static_cast<unsigned>(markerEntity_.world), static_cast<unsigned>(markerEntity_.index),
         static_cast<unsigned>(markerEntity_.generation), alive ? 1 : 0,
-        readLocal ? local.translation.getX() : 0.0f,
-        readLocal ? local.translation.getY() : 0.0f,
-        readLocal ? local.translation.getZ() : 0.0f, readLocal ? local.rotation.getX() : 0.0f,
-        readLocal ? local.rotation.getY() : 0.0f, readLocal ? local.rotation.getZ() : 0.0f,
-        readLocal ? local.rotation.getW() : 0.0f, readLocal ? local.scale.getX() : 0.0f,
-        readLocal ? local.scale.getY() : 0.0f, readLocal ? local.scale.getZ() : 0.0f,
-        readWorld ? worldMatrix.getElem(3, 0) : 0.0f,
-        readWorld ? worldMatrix.getElem(3, 1) : 0.0f,
-        readWorld ? worldMatrix.getElem(3, 2) : 0.0f);
+        readLocal ? local.translation.x : 0.0f,
+        readLocal ? local.translation.y : 0.0f,
+        readLocal ? local.translation.z : 0.0f, readLocal ? local.rotation.x : 0.0f,
+        readLocal ? local.rotation.y : 0.0f, readLocal ? local.rotation.z : 0.0f,
+        readLocal ? local.rotation.w : 0.0f, readLocal ? local.scale.x : 0.0f,
+        readLocal ? local.scale.y : 0.0f, readLocal ? local.scale.z : 0.0f,
+        readWorld ? worldMatrix.Elem(3, 0) : 0.0f,
+        readWorld ? worldMatrix.Elem(3, 1) : 0.0f,
+        readWorld ? worldMatrix.Elem(3, 2) : 0.0f);
 
     diagnostics.Record("Sandbox.MarkerEntity", message);
 
@@ -276,8 +276,8 @@ void SandboxGameInstance::RecordMarker(World::World& world,
     // placements, in one payload the integration scripts compare byte-for-
     // byte across surface generations (006 US5) -- survival of what is
     // actually drawn, reported by the only party that can name it.
-    Math::Mat4 firstWorld = Math::Mat4::identity();
-    Math::Mat4 secondWorld = Math::Mat4::identity();
+    Math::Mat4 firstWorld = Math::Mat4::Identity();
+    Math::Mat4 secondWorld = Math::Mat4::Identity();
     const bool firstAlive = world.IsAlive(firstDrawable_) && world.IsDrawable(firstDrawable_) &&
                             world.GetWorldMatrix(firstDrawable_, firstWorld);
     const bool secondAlive = world.IsAlive(secondDrawable_) && world.IsDrawable(secondDrawable_) &&
@@ -291,14 +291,14 @@ void SandboxGameInstance::RecordMarker(World::World& world,
         "secondIndex=%u;secondGeneration=%u;secondDrawable=%d;sx=%.6f;sy=%.6f;sz=%.6f",
         static_cast<unsigned>(firstDrawable_.index),
         static_cast<unsigned>(firstDrawable_.generation), firstAlive ? 1 : 0,
-        firstAlive ? firstWorld.getElem(3, 0) : 0.0f,
-        firstAlive ? firstWorld.getElem(3, 1) : 0.0f,
-        firstAlive ? firstWorld.getElem(3, 2) : 0.0f,
+        firstAlive ? firstWorld.Elem(3, 0) : 0.0f,
+        firstAlive ? firstWorld.Elem(3, 1) : 0.0f,
+        firstAlive ? firstWorld.Elem(3, 2) : 0.0f,
         static_cast<unsigned>(secondDrawable_.index),
         static_cast<unsigned>(secondDrawable_.generation), secondAlive ? 1 : 0,
-        secondAlive ? secondWorld.getElem(3, 0) : 0.0f,
-        secondAlive ? secondWorld.getElem(3, 1) : 0.0f,
-        secondAlive ? secondWorld.getElem(3, 2) : 0.0f);
+        secondAlive ? secondWorld.Elem(3, 0) : 0.0f,
+        secondAlive ? secondWorld.Elem(3, 1) : 0.0f,
+        secondAlive ? secondWorld.Elem(3, 2) : 0.0f);
     diagnostics.Record("Sandbox.SceneEntities", sceneMessage);
 }
 
@@ -445,16 +445,16 @@ void SandboxGameInstance::SteerViewpoint(World::World& world,
         // Derived from the same quaternion the placement carries, so the
         // direction the view faces and the direction W walks can never
         // disagree about a sign.
-        const Math::Vec3 forward = rotate(orientation, Math::Vec3(0.0f, 0.0f, 1.0f));
-        const Math::Vec3 right = rotate(orientation, Math::Vec3(1.0f, 0.0f, 0.0f));
+        const Math::Vec3 forward = Math::Quaternion::Rotate(orientation, Math::Vec3(0.0f, 0.0f, 1.0f));
+        const Math::Vec3 right = Math::Quaternion::Rotate(orientation, Math::Vec3(1.0f, 0.0f, 0.0f));
         const float step = kMoveUnitsPerSecond * deltaSeconds;
         const Math::Vec3 offset = (forward * forwardAxis + right * strafeAxis) * step;
-        viewPositionX_ += static_cast<float>(offset.getX());
-        viewPositionY_ += static_cast<float>(offset.getY());
-        viewPositionZ_ += static_cast<float>(offset.getZ());
+        viewPositionX_ += static_cast<float>(offset.x);
+        viewPositionY_ += static_cast<float>(offset.y);
+        viewPositionZ_ += static_cast<float>(offset.z);
     }
 
-    Math::Transform placement = Math::Transform::identity();
+    Math::Transform placement = Math::Transform::Identity();
     placement.rotation = orientation;
     placement.translation = Math::Vec3(viewPositionX_, viewPositionY_, viewPositionZ_);
     if (world.SetLocalTransform(viewpointEntity_, placement)) { ++viewpointWriteCount_; }

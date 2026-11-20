@@ -14,7 +14,7 @@ class InitialActor final:public PlayObject {
     JET_OBJECT_BODY(InitialActor,PlayObject)
 public:InitialActor(int value,bool child=false):value_(value),child_(child){++initialProbe->constructed;}
 private:
-    Core::RuntimeResult OnPrepare()override{initialProbe->events.push_back("P"+std::to_string(value_));Math::Transform t=Math::Transform::identity();auto r=GetTransform(t);if(!r)return r;if(!child_){auto made=GetLevel().Create<InitialActor>({},value_+100,true);if(!made)return made.result;}return initialProbe->fail==1&&value_==1?InitialFailure():Core::RuntimeResult::Success();}
+    Core::RuntimeResult OnPrepare()override{initialProbe->events.push_back("P"+std::to_string(value_));Math::Transform t=Math::Transform::Identity();auto r=GetTransform(t);if(!r)return r;if(!child_){auto made=GetLevel().Create<InitialActor>({},value_+100,true);if(!made)return made.result;}return initialProbe->fail==1&&value_==1?InitialFailure():Core::RuntimeResult::Success();}
     Core::RuntimeResult OnStart()override{initialProbe->events.push_back("S"+std::to_string(value_));if(initialProbe->removeInStart&&value_==0)return RequestDestroy().result;return initialProbe->fail==2&&value_==1?InitialFailure():Core::RuntimeResult::Success();}
     Core::RuntimeResult OnStop(PlayEndReason reason)override{if(value_<2)initialProbe->reasons[value_]=reason;initialProbe->events.push_back("T"+std::to_string(value_));return Core::RuntimeResult::Success();}
     Core::RuntimeResult OnRelease()override{initialProbe->events.push_back("E"+std::to_string(value_));return Core::RuntimeResult::Success();}

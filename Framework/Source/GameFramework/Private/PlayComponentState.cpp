@@ -51,7 +51,7 @@ bool CurrentSceneWorld(const World::World& world,World::EntityId entity,Math::Ma
         if(count==path.size()||!world.GetLocalTransform(entity,path[count]))return false;
         ++count;World::EntityId parent;if(!world.GetParent(entity,parent))return false;entity=parent;
     }
-    auto value=Math::Mat4::identity();
+    auto value=Math::Mat4::Identity();
     while(count)value=value*World::ToWorldMatrix(path[--count]);
     out=value;return true;
 }
@@ -277,7 +277,7 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
         std::array<PlayComponentRef,64> nodeRefs{};
         inModelComposition_=true;
         for(std::uint32_t m=0;m<owner.modelNodeCount;++m){
-            ModelNodeKey nodeKey{};std::int32_t parentIdx=-1;Math::Transform localTx=Math::Transform::identity();
+            ModelNodeKey nodeKey{};std::int32_t parentIdx=-1;Math::Transform localTx=Math::Transform::Identity();
             bool isMesh=false,visible=true;PlayMeshSectionsSettings meshSettings{};
             result=adapter_->content_->ComposePreparedModelNode(owner.modelBatchId,m,nodeKey,parentIdx,localTx,isMesh,visible,meshSettings);
             if(!result)break;

@@ -190,8 +190,8 @@ private:
     // One entity's placement. Every math value is explicitly initialized: the
     // SIMD-aligned types default-construct to garbage on purpose.
     struct TransformRecord final {
-        Math::Transform local = Math::Transform::identity();
-        Math::Mat4 world = Math::Mat4::identity();
+        Math::Transform local = Math::Transform::Identity();
+        Math::Mat4 world = Math::Mat4::Identity();
         EntityId parent{}; // invalid means root
         bool dirty = true; // world needs recomputation at the next update
     };

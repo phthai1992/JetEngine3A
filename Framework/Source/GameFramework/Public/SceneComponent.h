@@ -20,8 +20,8 @@ public:
 private:
     friend class Detail::PlayComponentDispatcher;
     friend class Detail::PlayComponentState;friend class Detail::PlayWorldState;
-    Math::Transform local_=Math::Transform::identity();
-    Math::Mat4 finalWorld_=Math::Mat4::identity();
+    Math::Transform local_=Math::Transform::Identity();
+    Math::Mat4 finalWorld_=Math::Mat4::Identity();
     PlayComponentRef parent_{};
     bool root_=false; // @root borrows the owner's Entity; it never destroys it
 };

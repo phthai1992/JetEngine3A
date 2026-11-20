@@ -61,13 +61,13 @@ JET_TEST("US3 selected viewpoint placement and parameters reject invalid changes
         auto& state=*actor.scenario;
         if(event==HookEvent::Prepare)return state.world.SetViewpoint({state.refs[0]});
         if(event==HookEvent::Update){
-            auto prior=Math::Transform::identity();auto read=object.GetTransform(prior);if(!read)return read;
+            auto prior=Math::Transform::Identity();auto read=object.GetTransform(prior);if(!read)return read;
             auto invalid=prior;invalid.scale=Math::Vec3(0,1,1);auto singular=object.SetTransform(invalid);
             invalid=prior;invalid.rotation=Math::Quaternion(0,0,0,0);auto quaternion=object.SetTransform(invalid);
             invalid=prior;invalid.translation=Math::Vec3(std::numeric_limits<float>::infinity(),0,0);auto finite=object.SetTransform(invalid);
             PlayViewpoint bad{state.refs[0]};bad.nearPlane=10;bad.farPlane=1;auto projection=state.world.SetViewpoint(bad);
-            auto after=Math::Transform::identity();read=object.GetTransform(after);if(!read)return read;
-            state.flags[0]=!singular&&!quaternion&&!finite&&!projection&&static_cast<float>(after.scale.getX())==1&&static_cast<float>(after.translation.getX())==0;
+            auto after=Math::Transform::Identity();read=object.GetTransform(after);if(!read)return read;
+            state.flags[0]=!singular&&!quaternion&&!finite&&!projection&&static_cast<float>(after.scale.x)==1&&static_cast<float>(after.translation.x)==0;
         }return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0.1));JET_CHECK(s.flags[0]);JET_CHECK(fixture.Close());
@@ -76,13 +76,13 @@ JET_TEST("US3 finite unit quaternion and composed matrix checks preserve accepte
     ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;
     s.onHook=+[](CountedPlayObject& object,HookEvent event,float,ScriptActor& actor){
         if(event!=HookEvent::Update)return Core::RuntimeResult::Success();
-        auto local=Math::Transform::identity();local.translation=Math::Vec3(3,4,5);auto accepted=object.SetTransform(local);if(!accepted)return accepted;
+        auto local=Math::Transform::Identity();local.translation=Math::Vec3(3,4,5);auto accepted=object.SetTransform(local);if(!accepted)return accepted;
         auto invalid=local;invalid.translation=Math::Vec3(std::numeric_limits<float>::quiet_NaN(),4,5);auto finite=object.SetTransform(invalid);
         invalid=local;invalid.rotation=Math::Quaternion(0,0,0,0);auto unit=object.SetTransform(invalid);
         invalid=local;invalid.rotation=Math::Quaternion(0.70712f,0,0,0.70712f);
         invalid.scale=Math::Vec3(std::numeric_limits<float>::max());auto matrix=object.SetTransform(invalid);
-        auto after=Math::Transform::identity();auto read=object.GetTransform(after);if(!read)return read;
-        actor.scenario->flags[0]=!finite&&!unit&&!matrix&&static_cast<float>(after.translation.getX())==3&&static_cast<float>(after.scale.getX())==1;
+        auto after=Math::Transform::Identity();auto read=object.GetTransform(after);if(!read)return read;
+        actor.scenario->flags[0]=!finite&&!unit&&!matrix&&static_cast<float>(after.translation.x)==3&&static_cast<float>(after.scale.x)==1;
         return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));JET_CHECK(fixture.Host().Tick(0.1));JET_CHECK(s.flags[0]);JET_CHECK(fixture.Close());

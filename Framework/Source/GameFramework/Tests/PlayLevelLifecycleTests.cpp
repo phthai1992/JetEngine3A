@@ -32,7 +32,7 @@ private:
             JET_CHECK(!GetLevel().Create<LevelActor>({},9));JET_CHECK(!GetWorld().RequestDestroy(lifecycle->refs[0]));
         }return Core::RuntimeResult::Success();}
     Core::RuntimeResult OnRelease()override{lifecycle->events.push_back("E"+std::to_string(n_));return Core::RuntimeResult::Success();}
-    int n_;Math::Transform final_=Math::Transform::identity();
+    int n_;Math::Transform final_=Math::Transform::Identity();
 };
 JET_OBJECT_IMPL_NO_FACTORY(LevelActor,PlayObject)
 class LifecycleProvider final:public IPlayLevelContentSession {

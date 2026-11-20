@@ -47,7 +47,7 @@ class TestOwner final:public GameFramework::PlayObject {
   GameFramework::PlayComponentRef r;return b.ReferenceByKey("child",r);
  }
  Core::RuntimeResult OnStart()override{
-  ++ownerStarts;auto child=FindComponentByKey<GameFramework::SceneComponent>("child");if(child&&child.borrow)return child.borrow.Use([](GameFramework::SceneComponent& c){auto matrix=Math::Mat4::identity();auto r=c.GetWorldMatrix(matrix);observedX=static_cast<float>(matrix.getElem(3,0));return r;});return Core::RuntimeResult::Success();
+  ++ownerStarts;auto child=FindComponentByKey<GameFramework::SceneComponent>("child");if(child&&child.borrow)return child.borrow.Use([](GameFramework::SceneComponent& c){auto matrix=Math::Mat4::Identity();auto r=c.GetWorldMatrix(matrix);observedX=static_cast<float>(matrix.Elem(3,0));return r;});return Core::RuntimeResult::Success();
  }
 };
 JET_OBJECT_IMPL(TestOwner,GameFramework::PlayObject)

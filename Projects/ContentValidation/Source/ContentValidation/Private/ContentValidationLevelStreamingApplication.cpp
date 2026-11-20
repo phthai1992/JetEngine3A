@@ -20,7 +20,7 @@ public:explicit SavedMarker(const MarkerConfig& config):code_(config.code){}
 private:
     Core::RuntimeResult OnPrepare()override{return GetTransform(initial_);}
     Core::RuntimeResult OnUpdate(float)override{++updates_;checksum_^=static_cast<std::uint64_t>(code_);return Core::RuntimeResult::Success();}
-    std::int64_t code_=0;std::uint32_t updates_=0;std::uint64_t checksum_=0;Math::Transform initial_=Math::Transform::identity();
+    std::int64_t code_=0;std::uint32_t updates_=0;std::uint64_t checksum_=0;Math::Transform initial_=Math::Transform::Identity();
 };
 JET_OBJECT_IMPL_NO_FACTORY(SavedMarker,GameFramework::PlayObject)
 Core::RuntimeResult DecodeMarker(SceneFramework::WorldValue data,SceneFramework::PlanDecodeContext& context,const void*& out){std::int64_t code=0;if(data.Kind()!=SceneFramework::WorldValueKind::Table||data.Size()!=1||!data.Get("code").Integer(code)||code<0||code>100)return SceneFramework::DocumentError("validation.saved_marker code");MarkerConfig* config=nullptr;auto r=context.Create(config,MarkerConfig{code});if(r)out=config;return r;}

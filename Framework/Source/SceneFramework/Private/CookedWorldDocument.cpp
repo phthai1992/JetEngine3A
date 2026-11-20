@@ -15,7 +15,7 @@ Core::RuntimeResult DecodeWorldDocument(WorldValue value,WorldDocument& out){
     if(auto viewpoint=value.Get("viewpoint")){auto& vp=next.viewpoint;std::string_view key;
         if(!Fields(viewpoint,{"level","object","verticalFovRadians","nearPlane","farPlane"})||!Text(viewpoint.Get("level"),key,64)||!Id(viewpoint.Get("object"),vp.object)||!Float(viewpoint.Get("verticalFovRadians"),vp.verticalFovRadians)||!Float(viewpoint.Get("nearPlane"),vp.nearPlane)||!Float(viewpoint.Get("farPlane"),vp.farPlane)||vp.verticalFovRadians<=0||vp.verticalFovRadians>=3.14159265f||vp.nearPlane<=0||vp.farPlane<=vp.nearPlane)return DocumentError("World viewpoint projection/object");
         vp.slot=next.count;for(std::uint32_t i=0;i<next.count;++i)if(key==next.levels[i].key.data())vp.slot=i;
-        if(vp.slot==next.count||!next.levels[vp.slot].initial)return DocumentError("World viewpoint requires an initial Level");auto projection=Math::Mat4::identity();auto checked=RenderCore::TryMakePerspective(vp.verticalFovRadians,1,vp.nearPlane,vp.farPlane,projection);if(!checked)return DocumentError("World viewpoint projection matrix");vp.present=true;
+        if(vp.slot==next.count||!next.levels[vp.slot].initial)return DocumentError("World viewpoint requires an initial Level");auto projection=Math::Mat4::Identity();auto checked=RenderCore::TryMakePerspective(vp.verticalFovRadians,1,vp.nearPlane,vp.farPlane,projection);if(!checked)return DocumentError("World viewpoint projection matrix");vp.present=true;
     }
     out=next;return Core::RuntimeResult::Success();
 }

@@ -24,7 +24,7 @@ public:
         const int direction = (input.IsDown(Application::InputButton::W) ? 1 : 0) -
                               (input.IsDown(Application::InputButton::S) ? 1 : 0);
         if (!direction) return true;
-        Math::Transform placement = Math::Transform::identity();
+        Math::Transform placement = Math::Transform::Identity();
         if (!world.GetLocalTransform(entity_, placement)) return false;
         placement.translation += Math::Vec3(0, 0, static_cast<float>(direction) * step);
         return world.SetLocalTransform(entity_, placement);
@@ -46,9 +46,9 @@ public:
         const double next = elapsed_ + time.deltaSeconds;
         const float x = static_cast<float>(1.5 * next);
         if (!std::isfinite(x)) return false;
-        Math::Transform placement = Math::Transform::identity();
+        Math::Transform placement = Math::Transform::Identity();
         if (!world.GetLocalTransform(entity_, placement)) return false;
-        placement.translation.setX(x);
+        placement.translation.x = x;
         if (!world.SetLocalTransform(entity_, placement)) return false;
         elapsed_ = next;
         return true;

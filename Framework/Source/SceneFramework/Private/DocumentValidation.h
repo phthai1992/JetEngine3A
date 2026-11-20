@@ -30,7 +30,7 @@ inline Core::RuntimeResult DecodePlacement(WorldValue t,Math::Transform& out,boo
     if(requireNonZeroScale){
         for(unsigned i=7;i<10;++i)if(std::abs(values[i])<=1e-6f)return DocumentError("Transform zero scale");
     }
-    auto next=Math::Transform::identity();
+    auto next=Math::Transform::Identity();
     next.translation=Math::Vec3(values[0],values[1],values[2]);
     next.rotation=Math::Quaternion(values[3],values[4],values[5],values[6]);
     next.scale=Math::Vec3(values[7],values[8],values[9]);

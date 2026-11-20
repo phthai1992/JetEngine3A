@@ -17,16 +17,6 @@ $allowedFoundation = @(
 )
 $mathGateway = [System.IO.Path]::GetFullPath((Join-Path $scanRoot 'Engine\Source\Runtime\Core\Public\Math.h'))
 $mathHeader = 'Common_3/Utilities/Math/MathTypes.h'
-$requiredAliases = [ordered]@{
-    Vec2 = 'vec2'
-    Vec3 = 'vec3'
-    Vec4 = 'vec4'
-    Quaternion = 'Quat'
-    Mat3 = 'mat3'
-    Mat4 = 'mat4'
-    MatrixTransform = 'Transform3'
-    Transform = 'AffineTransform'
-}
 
 $files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
     $extensions -contains $_.Extension.ToLowerInvariant() -and
@@ -110,28 +100,17 @@ foreach ($file in $files) {
         $target = $match.Groups['Target'].Value.Replace('\', '/')
         if ($target -match '(?i)(?:TheForge|Common_3/|(?:^|/)MathTypes\.h$|(?:^|/)IApp\.h$|(?:^|/)IGraphics\.h$|(?:^|/)IOperatingSystem\.h$)') {
             $foundationIncludes += $target
-            $isExactMathInclude = $target.Equals($mathHeader, [StringComparison]::Ordinal)
-            if (-not $isPrivateFoundationBoundary -and -not ($isMathGateway -and $isExactMathInclude)) {
+            $isExactMathInclude = $target.Equals($mathHeader, [StringComparison]::Ordinal) -or $target -match '(?i)(?:^|/)MathTypes\.h$'
+            if ($isExactMathInclude) {
+                $violations.Add("Retired foundation math header include is forbidden everywhere: $path ($target)")
+            } elseif (-not $isPrivateFoundationBoundary) {
                 $violations.Add("Foundation include outside approved boundary: $path ($target)")
             }
         }
     }
     if ($isMathGateway) {
-        if ($foundationIncludes.Count -ne 1 -or -not $foundationIncludes[0].Equals($mathHeader, [StringComparison]::Ordinal)) {
-            $violations.Add("Math gateway must contain exactly one approved foundation include '$mathHeader': $path")
-        }
-        $declaredAliases = @([Text.RegularExpressions.Regex]::Matches(
-            $codeOnly,
-            '(?m)^\s*using\s+(?<Name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*::(?<Type>[A-Za-z_][A-Za-z0-9_]*)\s*;'
-        ))
-        if ($declaredAliases.Count -ne $requiredAliases.Count) {
-            $violations.Add("Math gateway must expose exactly eight aliases; found $($declaredAliases.Count): $path")
-        }
-        foreach ($alias in $requiredAliases.GetEnumerator()) {
-            $expected = '(?m)^\s*using\s+' + [regex]::Escape($alias.Key) + '\s*=\s*::' + [regex]::Escape($alias.Value) + '\s*;'
-            if (-not [regex]::IsMatch($codeOnly, $expected)) {
-                $violations.Add("Math gateway is missing exact alias '$($alias.Key) = ::$($alias.Value)': $path")
-            }
+        if ($foundationIncludes.Count -ne 0) {
+            $violations.Add("Core/Public/Math.h must have zero foundation includes (ADR-0030): $path")
         }
     }
     $isPublic = $path -match '[\\/]Public[\\/]' -or $path -match '[\\/](Framework|Projects)[\\/].*\.(h|hpp)$'
@@ -157,7 +136,7 @@ foreach ($file in $files) {
     if ($isPublic -and $codeOnly -match $publicForbiddenSymbol) {
         $violations.Add("Foundation/native symbol leaked into a public header: $path ($($Matches[0]))")
     }
-    if ($isPublic -and -not $isMathGateway) {
+    if ($isPublic) {
         $upstreamMatch = [regex]::Match($codeOnly, $publicUpstreamMathSymbol)
         if ($upstreamMatch.Success) {
             $violations.Add("Raw or non-allowlisted upstream math spelling leaked into a public header: $path ($($upstreamMatch.Value))")

@@ -17,10 +17,10 @@ namespace Math = JetEngine::Math;
 constexpr float kEpsilon = 1e-5f;
 
 void CheckMatrixIsIdentity(const Math::Mat4& actual) {
-    const Math::Mat4 expected = Math::Mat4::identity();
+    const Math::Mat4 expected = Math::Mat4::Identity();
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            JET_CHECK(std::fabs(actual.getElem(column, row) - expected.getElem(column, row)) <=
+            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <=
                       kEpsilon);
         }
     }
@@ -29,7 +29,7 @@ void CheckMatrixIsIdentity(const Math::Mat4& actual) {
 // Every math value is explicitly initialized: the SIMD-aligned types
 // default-construct to garbage on purpose.
 Math::Mat4 MakeTranslation(float x, float y, float z) {
-    return Math::Mat4::translation(Math::Vec3(x, y, z));
+    return Math::Mat4::Translation(Math::Vec3(x, y, z));
 }
 
 void FillToCap(RenderSceneBuilder& builder) {
@@ -98,7 +98,7 @@ JET_TEST("A frame with no SetView leaves the identity view, and Begin resets a p
     view.view = MakeTranslation(1.0f, 2.0f, 3.0f);
     view.projection = MakeTranslation(-4.0f, 5.0f, -6.0f);
     builder.SetView(view);
-    JET_CHECK(std::fabs(scene.view.view.getElem(3, 0) - 1.0f) <= kEpsilon);
+    JET_CHECK(std::fabs(scene.view.view.Elem(3, 0) - 1.0f) <= kEpsilon);
 
     // The next frame draws nothing unless a view is resolved again -- the
     // defined outcome for a frame whose viewpoint cannot be resolved.

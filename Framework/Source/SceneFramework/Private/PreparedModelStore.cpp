@@ -11,9 +11,9 @@ namespace {
 
 bool ValidTransform(const Math::Transform& local) noexcept {
     const float fields[] = {
-        static_cast<float>(local.translation.getX()), static_cast<float>(local.translation.getY()), static_cast<float>(local.translation.getZ()),
-        static_cast<float>(local.scale.getX()), static_cast<float>(local.scale.getY()), static_cast<float>(local.scale.getZ()),
-        static_cast<float>(local.rotation.getX()), static_cast<float>(local.rotation.getY()), static_cast<float>(local.rotation.getZ()), static_cast<float>(local.rotation.getW())
+        static_cast<float>(local.translation.x), static_cast<float>(local.translation.y), static_cast<float>(local.translation.z),
+        static_cast<float>(local.scale.x), static_cast<float>(local.scale.y), static_cast<float>(local.scale.z),
+        static_cast<float>(local.rotation.x), static_cast<float>(local.rotation.y), static_cast<float>(local.rotation.z), static_cast<float>(local.rotation.w)
     };
     for (float f : fields) if (!std::isfinite(f)) return false;
     double norm = 0.0;

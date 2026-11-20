@@ -158,7 +158,7 @@ JET_TEST("Scene topology is queued conflicts reject and terminal results evict o
 JET_TEST("Scene apply-time shear failure retains the original parent and copied Failed outcome") {
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);ComponentOperationToken token;
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
-        Use(s,s.b,[](SceneComponent& c){auto t=Math::Transform::identity();t.rotation=Math::Quaternion::rotationZ(.7f);t.scale=Math::Vec3(2,1,1);return c.SetLocalTransform(t);});
+        Use(s,s.b,[](SceneComponent& c){auto t=Math::Transform::Identity();t.rotation=Math::Quaternion::RotationZ(.7f);t.scale=Math::Vec3(2,1,1);return c.SetLocalTransform(t);});
         Use(s,s.a,[&](SceneComponent& c){auto r=c.AttachTo(s.b,SceneAttachmentRule::KeepWorld);JET_CHECK(r);token=r.operation;return r.result;});
     }JET_CHECK(f.Host().Tick(0));
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);Status(s,token,ComponentOperationState::Failed,Code::InvalidArgument);
@@ -189,33 +189,33 @@ JET_TEST("Scene copied transforms are current within the callback and root write
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
         Use(s,s.receiver->GetRootComponent(),[&](SceneComponent& root){
-            auto t=Math::Transform::identity();t.translation=Math::Vec3(10,2,0);JET_CHECK(root.SetLocalTransform(t));
-            Math::Transform owner=Math::Transform::identity();JET_CHECK(s.receiver->GetTransform(owner)&&float(owner.translation[0])==10);
+            auto t=Math::Transform::Identity();t.translation=Math::Vec3(10,2,0);JET_CHECK(root.SetLocalTransform(t));
+            Math::Transform owner=Math::Transform::Identity();JET_CHECK(s.receiver->GetTransform(owner)&&float(owner.translation[0])==10);
             t.translation=Math::Vec3(20,3,0);JET_CHECK(s.receiver->SetTransform(t));
             JET_CHECK(root.GetLocalTransform(owner)&&float(owner.translation[0])==20);return Core::RuntimeResult::Success();});
-        Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::identity();t.translation=Math::Vec3(4,5,6);JET_CHECK(c.SetLocalTransform(t));
-            Math::Mat4 matrix=Math::Mat4::identity();JET_CHECK(c.GetWorldMatrix(matrix));
+        Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::Identity();t.translation=Math::Vec3(4,5,6);JET_CHECK(c.SetLocalTransform(t));
+            Math::Mat4 matrix=Math::Mat4::Identity();JET_CHECK(c.GetWorldMatrix(matrix));
             JET_CHECK(float(matrix[3][0])==24&&float(matrix[3][1])==8&&float(matrix[3][2])==6);
             auto bad=t;bad.rotation=Math::Quaternion(0,0,0,0);JET_CHECK(!c.SetLocalTransform(bad));
-            Math::Transform unchanged=Math::Transform::identity();JET_CHECK(c.GetLocalTransform(unchanged)&&float(unchanged.translation[0])==4);
+            Math::Transform unchanged=Math::Transform::Identity();JET_CHECK(c.GetLocalTransform(unchanged)&&float(unchanged.translation[0])==4);
             Core::RuntimeResult rejected=Core::RuntimeResult::Success();
             std::thread worker([&]{rejected=c.GetWorldMatrix(matrix);});worker.join();
             JET_CHECK(rejected.Code()==Code::ThreadViolation&&float(matrix[3][0])==24);return Core::RuntimeResult::Success();});
     }JET_CHECK(f.Host().Tick(0));
-    Math::Mat4 matrix=Math::Mat4::identity();JET_CHECK(A::Native(w).GetWorldMatrix(A::Member(w,s.a).entity,matrix)&&float(matrix[3][0])==24);
+    Math::Mat4 matrix=Math::Mat4::Identity();JET_CHECK(A::Native(w).GetWorldMatrix(A::Member(w,s.a).entity,matrix)&&float(matrix[3][0])==24);
     JET_CHECK(f.Close());
 }
 
 JET_TEST("Scene queued KeepWorld uses both poses after request and before apply") {
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);ComponentOperationToken token;
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);
-        Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::identity();t.translation=Math::Vec3(5,0,0);JET_CHECK(c.SetLocalTransform(t));
+        Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::Identity();t.translation=Math::Vec3(5,0,0);JET_CHECK(c.SetLocalTransform(t));
             auto r=c.AttachTo(s.b,SceneAttachmentRule::KeepWorld);JET_CHECK(r);token=r.operation;
             t.translation=Math::Vec3(9,0,0);return c.SetLocalTransform(t);});
-        Use(s,s.b,[](SceneComponent& c){auto t=Math::Transform::identity();t.translation=Math::Vec3(30,0,0);return c.SetLocalTransform(t);});
+        Use(s,s.b,[](SceneComponent& c){auto t=Math::Transform::Identity();t.translation=Math::Vec3(30,0,0);return c.SetLocalTransform(t);});
     }JET_CHECK(f.Host().Tick(0));
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);Status(s,token,ComponentOperationState::Succeeded);
-        Use(s,s.a,[](SceneComponent& c){Math::Transform local=Math::Transform::identity();Math::Mat4 matrix=Math::Mat4::identity();
+        Use(s,s.a,[](SceneComponent& c){Math::Transform local=Math::Transform::Identity();Math::Mat4 matrix=Math::Mat4::Identity();
             JET_CHECK(c.GetLocalTransform(local)&&std::fabs(float(local.translation[0])+21)<1e-5f);
             JET_CHECK(c.GetWorldMatrix(matrix)&&std::fabs(float(matrix[3][0])-9)<1e-5f);return Core::RuntimeResult::Success();});}
     JET_CHECK(f.Close());
@@ -226,14 +226,14 @@ JET_TEST("Scene owner close cancels topology before Stop and cleanup reads prese
     s.compose=+[](ComponentBuilder& b,ComponentScenario& s){ComponentSpawnDesc d;d.key="scene";auto r=b.AddComponent<TestSceneComponent>(d,s);s.a=r.component;return r.result;};
     ComponentOperationToken token;s.context=&token;
     s.componentHook=+[](PlayComponent& base,ComponentScenario& s,unsigned hook,float){
-        if(hook>=3){auto& c=static_cast<SceneComponent&>(base);Math::Transform local=Math::Transform::identity();Math::Mat4 world=Math::Mat4::identity();
+        if(hook>=3){auto& c=static_cast<SceneComponent&>(base);Math::Transform local=Math::Transform::Identity();Math::Mat4 world=Math::Mat4::Identity();
             JET_CHECK(c.GetLocalTransform(local)&&float(local.translation[0])==7);
             JET_CHECK(c.GetWorldMatrix(world)&&float(world[3][0])==7);
             ComponentOperationStatus status;JET_CHECK(c.OperationStatus(*static_cast<ComponentOperationToken*>(s.context),status)&&status.state==ComponentOperationState::Cancelled);
             JET_CHECK(!c.SetLocalTransform(local)&&!c.AttachTo({},SceneAttachmentRule::KeepLocal));}
         return Core::RuntimeResult::Success();};
     GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
-    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::identity();t.translation=Math::Vec3(7,0,0);JET_CHECK(c.SetLocalTransform(t));
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);Use(s,s.a,[&](SceneComponent& c){auto t=Math::Transform::Identity();t.translation=Math::Vec3(7,0,0);JET_CHECK(c.SetLocalTransform(t));
             auto r=c.AttachTo(s.receiver->GetRootComponent(),SceneAttachmentRule::KeepWorld);JET_CHECK(r);token=r.operation;return r.result;});
         JET_CHECK(s.receiver->RequestDestroy());}
     JET_CHECK(f.Host().Tick(0)&&f.Host().Tick(0));JET_CHECK(s.hooks[3]==1&&s.hooks[4]==1);JET_CHECK(f.Close());
@@ -268,7 +268,7 @@ JET_TEST("Scene queued reciprocal attachments revalidate the graph at apply with
 JET_TEST("Scene removed issuer cannot read transforms or use owner operation inspection") {
     ComponentScenario s;Pair(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);auto token=Attach(s,s.a,s.b);
-        Use(s,s.a,[&](SceneComponent& c){JET_CHECK(c.RequestRemove());auto t=Math::Transform::identity();t.translation=Math::Vec3(123,0,0);
+        Use(s,s.a,[&](SceneComponent& c){JET_CHECK(c.RequestRemove());auto t=Math::Transform::Identity();t.translation=Math::Vec3(123,0,0);
             JET_CHECK(c.GetLocalTransform(t).Code()==Code::Cancelled&&float(t.translation[0])==123);
             PlayComponentRef p=s.b;JET_CHECK(c.GetParent(p).Code()==Code::Cancelled&&p==s.b);
             ComponentOperationStatus out;out.operation.sequence=123;

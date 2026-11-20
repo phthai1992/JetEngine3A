@@ -24,15 +24,15 @@ void CheckScalar(float actual, float expected) {
 // The math value types default-construct to garbage on purpose, so every
 // fixture below is built explicitly from identity.
 Math::Transform MakeTransform(float x, float y, float z) {
-    Math::Transform value = Math::Transform::identity();
+    Math::Transform value = Math::Transform::Identity();
     value.translation = Math::Vec3(x, y, z);
     return value;
 }
 
 void CheckTranslation(const Math::Transform& actual, float x, float y, float z) {
-    CheckScalar(actual.translation.getX(), x);
-    CheckScalar(actual.translation.getY(), y);
-    CheckScalar(actual.translation.getZ(), z);
+    CheckScalar(actual.translation.x, x);
+    CheckScalar(actual.translation.y, y);
+    CheckScalar(actual.translation.z, z);
 }
 
 // A rejected identity must be refused by every operation, observe nothing, and
@@ -284,7 +284,7 @@ JET_TEST("A placement write and a destruction request in one update both take ef
     JET_CHECK(world.DestroyEntity(entity));
 
     JET_CHECK(world.IsAlive(entity));
-    Math::Transform readBack = Math::Transform::identity();
+    Math::Transform readBack = Math::Transform::Identity();
     JET_CHECK(world.GetLocalTransform(entity, readBack));
     CheckTranslation(readBack, 4.0f, -5.0f, 6.0f);
 

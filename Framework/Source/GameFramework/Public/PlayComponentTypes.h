@@ -47,7 +47,7 @@ enum class ComponentOperationState : std::uint8_t { Queued, Succeeded, Failed, C
 enum class ComponentFailureStage : std::uint8_t { None, Registration, Admission, Compose, Prepare, Start, Update, Stop, Release, Access, Attachment, Visual };
 struct ScenePlacementDesc final {
     PlayComponentRef parent{};
-    Math::Transform local=Math::Transform::identity();
+    Math::Transform local=Math::Transform::Identity();
 };
 struct ComponentSpawnDesc final {
     std::string_view key; // call-borrowed; admission must copy before return

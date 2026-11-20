@@ -17,15 +17,15 @@ namespace JetEngine::RenderCore {
 // constructors deliberately leave garbage. Every Math::Mat4 in this module --
 // storage, locals, and test fixtures alike -- is explicitly initialized.
 struct RenderView final {
-    Math::Mat4 view = Math::Mat4::identity();
-    Math::Mat4 projection = Math::Mat4::identity();
+    Math::Mat4 view = Math::Mat4::Identity();
+    Math::Mat4 projection = Math::Mat4::Identity();
 };
 
 // One thing to draw. objectId is opaque: it orders and names the item for
 // diagnostics and must never be resolved back against a World.
 struct RenderItem final {
     std::uint64_t objectId = 0;
-    Math::Mat4 world = Math::Mat4::identity();
+    Math::Mat4 world = Math::Mat4::Identity();
     RenderContent content{};
     Asset::AssetScope scope{}; // exact lower-service content demand; no native Level identity
 };

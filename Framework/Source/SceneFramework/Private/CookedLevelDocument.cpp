@@ -8,7 +8,7 @@ Core::RuntimeResult Placement(WorldValue t,Math::Transform& out){
     auto r=Detail::DecodePlacement(t,out,false);
     if(!r)return r;
     const auto matrix=World::ToWorldMatrix(out);
-    for(int c=0;c<4;++c)for(int r0=0;r0<4;++r0)if(!std::isfinite(static_cast<float>(matrix.getElem(c,r0))))return DocumentError("Derived transform finite");
+    for(int c=0;c<4;++c)for(int r0=0;r0<4;++r0)if(!std::isfinite(static_cast<float>(matrix.Elem(c,r0))))return DocumentError("Derived transform finite");
     return Core::RuntimeResult::Success();
 }
 bool AddUniqueAsset(std::array<Asset::AssetId,64>& arr,std::uint32_t& count,Asset::AssetId id,bool& duplicate)noexcept{
@@ -30,7 +30,7 @@ Core::RuntimeResult DecodeLevelNodeOverride(WorldValue v,LevelNodeOverride& out)
         auto r=DecodePlacement(t,next.transform,true);
         if(!r)return DocumentError(nodePrefix+r.Message().substr(0,96),r.Code());
         const auto matrix=World::ToWorldMatrix(next.transform);
-        for(int c=0;c<4;++c)for(int r0=0;r0<4;++r0)if(!std::isfinite(static_cast<float>(matrix.getElem(c,r0))))return DocumentError(nodePrefix+"override transform finite");
+        for(int c=0;c<4;++c)for(int r0=0;r0<4;++r0)if(!std::isfinite(static_cast<float>(matrix.Elem(c,r0))))return DocumentError(nodePrefix+"override transform finite");
         next.hasTransform=true;
     }
     if(auto vis=v.Get("visible")){
@@ -163,8 +163,8 @@ Core::RuntimeResult DecodeLevelDocument(WorldValue value,LevelDocument& out){
             if(!found)return DocumentError("Level viewpoint must name declared component");vp.present=true;
         }else{
         if(!Fields(viewpoint,{"object","verticalFovRadians","nearPlane","farPlane"})||!Id(viewpoint.Get("object"),vp.object)||!Float(viewpoint.Get("verticalFovRadians"),vp.verticalFovRadians)||!Float(viewpoint.Get("nearPlane"),vp.nearPlane)||!Float(viewpoint.Get("farPlane"),vp.farPlane))return DocumentError("Level local viewpoint fields");
-        auto projection=Math::Mat4::identity();if(!RenderCore::TryMakePerspective(vp.verticalFovRadians,1,vp.nearPlane,vp.farPlane,projection))return DocumentError("Level viewpoint projection");
-        bool found=false;for(std::uint32_t i=0;i<next.objects.Size();++i){LevelObject object;auto r=DecodeLevelObject(next.objects.At(i),object);if(!r)return r;if(object.localId==vp.object){auto inverse=Math::Mat4::identity();if(!RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(object.spawn.transform),inverse))return DocumentError("Level viewpoint placement invertible");found=true;}}
+        auto projection=Math::Mat4::Identity();if(!RenderCore::TryMakePerspective(vp.verticalFovRadians,1,vp.nearPlane,vp.farPlane,projection))return DocumentError("Level viewpoint projection");
+        bool found=false;for(std::uint32_t i=0;i<next.objects.Size();++i){LevelObject object;auto r=DecodeLevelObject(next.objects.At(i),object);if(!r)return r;if(object.localId==vp.object){auto inverse=Math::Mat4::Identity();if(!RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(object.spawn.transform),inverse))return DocumentError("Level viewpoint placement invertible");found=true;}}
         if(!found)return DocumentError("Level viewpoint local UUID missing");vp.present=true;
         }
     }

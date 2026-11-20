@@ -27,7 +27,7 @@ struct StoredMeshLayout final {
 struct StoredModelNode final {
     ModelNodeName key{};
     std::int32_t parentIndex = kModelInvalidParentIndex;
-    Math::Transform localTransform = Math::Transform::identity();
+    Math::Transform localTransform = Math::Transform::Identity();
     bool isMesh = false;
     bool visible = true;
     bool legacyMaterial = false;

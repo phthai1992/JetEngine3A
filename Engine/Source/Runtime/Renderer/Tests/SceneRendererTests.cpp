@@ -59,22 +59,22 @@ struct Fixture final {
     Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project{"Sandbox"};Asset::AssetSessionService assets{&bytes,1,&project.descriptor};Asset::AssetScope scope;
     Device device;Commands commands;Renderer::SceneRenderer renderer;RenderCore::RenderScene scene;GraphicsRHI::FrameContext frame{1,0,&commands,{0,1},{}};
     Fixture(){JET_CHECK(assets.Initialize()&&assets.OpenScope(scope));renderer.SetAssetService(&assets);JET_CHECK(renderer.Initialize(device,Surface()));scene.scope=scope;}
-    void Items(std::size_t count){scene.items.clear();for(std::size_t i=0;i<count;++i){RenderCore::RenderItem item;item.objectId=i;item.content={project.descriptor.files[0].payload.id,project.descriptor.files[2].payload.id};item.world=Math::Mat4::translation(Math::Vec3(float(i),2,3));scene.items.push_back(item);}}
+    void Items(std::size_t count){scene.items.clear();for(std::size_t i=0;i<count;++i){RenderCore::RenderItem item;item.objectId=i;item.content={project.descriptor.files[0].payload.id,project.descriptor.files[2].payload.id};item.world=Math::Mat4::Translation(Math::Vec3(float(i),2,3));scene.items.push_back(item);}}
     void Render(){for(int i=0;i<30;++i){JET_CHECK(assets.Pump());commands.instances.clear();device.updates.clear();JET_CHECK(renderer.Render(scene,frame));if(renderer.LastContentStats().rendered==scene.items.size())return;}JET_CHECK(false);}
 };
 }
 JET_TEST("Typed resident mesh rendering binds declared indexed content and copies composed matrices"){
-    Fixture f;f.Items(2);f.scene.view.view=Math::Mat4::translation(Math::Vec3(1,2,3));f.scene.view.projection=Math::Mat4::scale(Math::Vec3(2,3,4));f.Render();
+    Fixture f;f.Items(2);f.scene.view.view=Math::Mat4::Translation(Math::Vec3(1,2,3));f.scene.view.projection=Math::Mat4::Scale(Math::Vec3(2,3,4));f.Render();
     JET_CHECK(f.commands.instances.size()==1&&f.commands.instances[0]==2&&f.device.updates.size()==1);
     JET_CHECK(f.device.pipeline.depthTest&&f.device.pipeline.depthWrite&&f.device.pipeline.bindingLayout.IsValid()&&f.device.pipeline.vertexStride==32);
     Renderer::Private::SceneConstants constants;JET_CHECK(f.device.updates[0].size()==sizeof(constants));std::memcpy(&constants,f.device.updates[0].data(),sizeof(constants));
     const auto expected=f.scene.view.projection*f.scene.view.view;
-    for(int col=0;col<4;++col)for(int row=0;row<4;++row)JET_CHECK(std::fabs(constants.viewProjection.getElem(col,row)-expected.getElem(col,row))<0.00001f);
-    JET_CHECK(constants.world[1].getElem(3,0)==1&&f.device.released==3);
+    for(int col=0;col<4;++col)for(int row=0;row<4;++row)JET_CHECK(std::fabs(constants.viewProjection.Elem(col,row)-expected.Elem(col,row))<0.00001f);
+    JET_CHECK(constants.world[1].Elem(3,0)==1&&f.device.released==3);
 }
 JET_TEST("Complete 129 item scenes use distinct uniform batches without truncating the last item"){
     Fixture f;f.Items(129);f.Render();JET_CHECK(f.commands.instances.size()==2&&f.commands.instances[0]==128&&f.commands.instances[1]==1&&f.device.updates.size()==2);
-    Renderer::Private::SceneConstants tail;std::memcpy(&tail,f.device.updates[1].data(),sizeof(tail));JET_CHECK(tail.world[0].getElem(3,0)==128);
+    Renderer::Private::SceneConstants tail;std::memcpy(&tail,f.device.updates[1].data(),sizeof(tail));JET_CHECK(tail.world[0].Elem(3,0)==128);
     JET_CHECK(f.renderer.LastContentStats().rendered==129&&f.renderer.LastContentStats().loading==0);
 }
 JET_TEST("Empty and unresolved content clears without substituting built-in geometry"){
@@ -262,7 +262,7 @@ JET_TEST("Sectioned mesh selection renders sorted DrawIndexed ranges across 130 
     for (std::size_t i = 0; i < 130; ++i) {
         scene.items[i].objectId = i;
         scene.items[i].content = {{}, {}, selId};
-        scene.items[i].world = Math::Mat4::translation(Math::Vec3(float(i), 1.0f, 2.0f));
+        scene.items[i].world = Math::Mat4::Translation(Math::Vec3(float(i), 1.0f, 2.0f));
     }
     // Append one None unbind item (must remain nondrawable without rejecting the frame)
     scene.items[130].objectId = 130;

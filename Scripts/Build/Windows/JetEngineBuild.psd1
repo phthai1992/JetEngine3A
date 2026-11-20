@@ -39,8 +39,6 @@
     'Foundation' = @{
         'Commit' = '7443530ef7e888771f307de74b7872becfd64450'
         'FslTargets' = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/VS/fsl.targets'
-        'MathGatewayIncludeRoot' = 'Engine/Source/Runtime'
-        'MathIncludeRoot' = 'Engine/Foundation/TheForge'
         'OsProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/OS/OS.vcxproj'
         'RendererProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/Renderer/Renderer.vcxproj'
         'Toolset' = 'v142'

@@ -149,17 +149,17 @@
     'Modules' = @(
         @{
             Name='SceneFramework';Root='Framework/Source/SceneFramework';Platforms=@('Windows','Android')
-            Capabilities=@('FoundationMath');PublicRoots=@('Framework/Source/SceneFramework/Public');PrivateRoots=@('Framework/Source/SceneFramework/Private')
+            Capabilities=@();PublicRoots=@('Framework/Source/SceneFramework/Public');PrivateRoots=@('Framework/Source/SceneFramework/Private')
             PublicDependencies=@('Core','Asset','GameFramework');PrivateDependencies=@('World','EngineRuntime','RenderCore')
         }
         @{
             Name='WorldLevelTool';Root='Framework/Source/Programs/WorldLevelTool';Platforms=@('Windows')
-            Capabilities=@('FoundationMath');PublicRoots=@();PrivateRoots=@('Framework/Source/Programs/WorldLevelTool/Private')
+            Capabilities=@();PublicRoots=@();PrivateRoots=@('Framework/Source/Programs/WorldLevelTool/Private')
             PublicDependencies=@();PrivateDependencies=@('SceneFramework','Asset','Core')
         }
         @{
             Name='GameFramework'; Root='Framework/Source/GameFramework'; Platforms=@('Windows','Android')
-            Capabilities=@('FoundationMath')
+            Capabilities=@()
             PublicRoots=@('Framework/Source/GameFramework/Public')
             PrivateRoots=@('Framework/Source/GameFramework/Private')
             PublicDependencies=@('Core','Application','ObjectRuntime','Asset')
@@ -173,7 +173,6 @@
 
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'Core'
             'Platforms' = @(
@@ -249,7 +248,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'RenderCore'
             'Platforms' = @(
@@ -272,7 +270,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'World'
             'Platforms' = @(
@@ -295,7 +292,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'Renderer'
             'Platforms' = @(
@@ -340,7 +336,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'EngineRuntime'
             'Platforms' = @(
@@ -368,7 +363,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'Sandbox'
             'Platforms' = @(
@@ -396,7 +390,6 @@
         @{
             'Capabilities' = @(
                 'FoundationHost'
-                'FoundationMath'
             )
             'GeneratedIncludes' = @(
                 'JetEngineProjectSelection.h'
@@ -476,7 +469,6 @@
         }
         @{
             'Capabilities' = @(
-                'FoundationMath'
             )
             'Name' = 'ContentValidation'
             'Platforms' = @(
@@ -506,44 +498,44 @@
     'Targets' = @(
         @{
             Name='SandboxLevelEntryHost';Owner='Sandbox';Platforms=@('Windows')
-            Common=@{Type='Application';ValidationRole='HostTool';OutputName='SandboxLevelEntryHost';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework');Sources=@('Projects/Sandbox/Tools/LevelEntryPrototype.cpp')}
+            Common=@{Type='Application';ValidationRole='HostTool';OutputName='SandboxLevelEntryHost';Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework');Sources=@('Projects/Sandbox/Tools/LevelEntryPrototype.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
             Name='ContentValidationLevelEntryHost';Owner='ContentValidation';Platforms=@('Windows')
-            Common=@{Type='Application';ValidationRole='HostTool';OutputName='ContentValidationLevelEntryHost';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework');Sources=@('Projects/ContentValidation/Tools/LevelEntryPrototype.cpp')}
+            Common=@{Type='Application';ValidationRole='HostTool';OutputName='ContentValidationLevelEntryHost';Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework');Sources=@('Projects/ContentValidation/Tools/LevelEntryPrototype.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
             Name='SandboxLevelEntryTests';Owner='Sandbox';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
+            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='SandboxLevelEntryTests';StableOutputKey='SandboxLevelEntryTests';AllowedReferences=@('Sandbox','SceneFramework','JetEngineRuntime')}}
         }
         @{
             Name='ContentValidationLevelEntryTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
+            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelEntryTests';StableOutputKey='ContentValidationLevelEntryTests';AllowedReferences=@('ContentValidation','SceneFramework','JetEngineRuntime')}}
         }
         @{
             Name='WorldLevelTool';Owner='WorldLevelTool';Platforms=@('Windows')
-            Common=@{Type='Application';OutputName='WorldLevelTool';UsesFoundationMath=$true;ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
+            Common=@{Type='Application';OutputName='WorldLevelTool';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private');References=@('SceneFramework')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/Main.cpp','Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp','Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
             Name='SceneFramework';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{Type='StaticLibrary';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private');Sources=@('Framework/Source/SceneFramework/Private/PreparedLevel.cpp','Framework/Source/SceneFramework/Private/PreparedModelStore.cpp','Framework/Source/SceneFramework/Private/LevelContentSession.cpp','Framework/Source/SceneFramework/Private/LevelStreamingApplication.cpp','Framework/Source/SceneFramework/Private/WorldValue.cpp','Framework/Source/SceneFramework/Private/CookedWorldDocument.cpp','Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp','Framework/Source/SceneFramework/Private/CookedModelDocument.cpp','Framework/Source/SceneFramework/Private/PlanDecodeContext.cpp','Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp')}
+            Common=@{Type='StaticLibrary';Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private');Sources=@('Framework/Source/SceneFramework/Private/PreparedLevel.cpp','Framework/Source/SceneFramework/Private/PreparedModelStore.cpp','Framework/Source/SceneFramework/Private/LevelContentSession.cpp','Framework/Source/SceneFramework/Private/LevelStreamingApplication.cpp','Framework/Source/SceneFramework/Private/WorldValue.cpp','Framework/Source/SceneFramework/Private/CookedWorldDocument.cpp','Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp','Framework/Source/SceneFramework/Private/CookedModelDocument.cpp','Framework/Source/SceneFramework/Private/PlanDecodeContext.cpp','Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp')}
             Platform=@{Windows=@{};Android=@{}}
         }
         @{
             Name='SceneFrameworkTests';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/ComponentCompositionTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp','Framework/Source/SceneFramework/Tests/ModelDocumentTests.cpp','Framework/Source/SceneFramework/Tests/ModelPackageTests.cpp','Framework/Source/SceneFramework/Tests/PreparedModelLimitsTests.cpp')}
+            Common=@{Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/ComponentCompositionTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp','Framework/Source/SceneFramework/Tests/ModelDocumentTests.cpp','Framework/Source/SceneFramework/Tests/ModelPackageTests.cpp','Framework/Source/SceneFramework/Tests/PreparedModelLimitsTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SceneFrameworkTests'};Android=@{Type='NativeExecutable';OutputName='SceneFrameworkTests';StableOutputKey='SceneFrameworkTests';AllowedReferences=@('SceneFramework')}}
         }
         @{
             Name='WorldLevelToolTests';Owner='WorldLevelTool';Platforms=@('Windows')
-            Common=@{Type='Application';OutputName='WorldLevelToolTests';UsesFoundationMath=$true;ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
+            Common=@{Type='Application';OutputName='WorldLevelToolTests';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private','Engine/Tests');References=@('SceneFramework')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp','Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp','Framework/Source/Programs/WorldLevelTool/Tests/HostTestMain.cpp','Framework/Source/Programs/WorldLevelTool/Tests/SourceSchemaTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/ModelAuthoringOperationsTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/ModelSourceTests.cpp')}
             Platform=@{Windows=@{}}
@@ -557,7 +549,7 @@
         }
         @{
             Name='SandboxLevelPrototypeTests';Owner='Sandbox';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true
+            Common=@{
                 Includes=@('Engine/Tests','Projects/Sandbox/Source/Sandbox/Public','Engine/Source/Runtime/EngineRuntime/Public',
                     'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
                     'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
@@ -575,7 +567,7 @@
         }
         @{
             Name='ContentValidationLevelPrototypeTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true
+            Common=@{
                 Includes=@('Engine/Tests','Projects/ContentValidation/Source/ContentValidation/Public','Engine/Source/Runtime/EngineRuntime/Public',
                     'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
                     'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
@@ -587,7 +579,7 @@
         @{
             Name='GameFramework'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
-                Type='StaticLibrary'; UsesFoundationMath=$true
+                Type='StaticLibrary'
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Private')
                 Sources=@(
                     'Framework/Source/GameFramework/Private/PlayWorldState.cpp'
@@ -612,19 +604,18 @@
         }
         @{
             Name='SandboxLevelStreamingContentCheck';Owner='Sandbox';Platforms=@('Windows')
-            Common=@{UsesFoundationMath=$true;Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework','GameFramework','Asset');Sources=@('Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp')}
+            Common=@{Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework','GameFramework','Asset');Sources=@('Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelStreamingContentCheck'}}
         }
         @{
             Name='ContentValidationLevelStreamingContentCheck';Owner='ContentValidation';Platforms=@('Windows')
-            Common=@{UsesFoundationMath=$true;Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework','GameFramework','Asset');Sources=@('Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp')}
+            Common=@{Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework','GameFramework','Asset');Sources=@('Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelStreamingContentCheck'}}
         }
         @{
             Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
                 TestHeaders=@('Framework/Source/GameFramework/Tests/GameFrameworkTestFixture.h','Framework/Source/GameFramework/Tests/LevelManagerTestFixture.h','Framework/Source/GameFramework/Tests/PlayComponentTestFixture.h')
-                UsesFoundationMath=$true
                 Includes=@('Framework/Source/GameFramework/Public','Framework/Source/GameFramework/Tests','Engine/Tests')
                 References=@('GameFramework')
                 Sources=@(
@@ -684,7 +675,6 @@
                         'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public'
                     )
                 }
-                UsesFoundationMath=$true
                 Includes=@('Framework/Source/GameFramework/Public')
                 References=@('GameFramework')
                 Sources=@(
@@ -714,7 +704,6 @@
                     'Engine/Source/Runtime/GraphicsRHI/Public'
                 )
                 'References' = @('JetEngineCore','World','RenderCore')
-                'UsesFoundationMath' = $true
                 'ValidationRole' = 'Benchmark'
             }
             'Platform' = @{
@@ -745,7 +734,6 @@
                     'Engine/Source/Runtime/Core/Private/RuntimeDiagnostic.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineCore'
             'Owner' = 'Core'
@@ -849,7 +837,6 @@
                     'Engine/Source/Runtime/World/Private/PlacementReparent.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'World'
             'Owner' = 'World'
@@ -893,7 +880,6 @@
                     'Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineRuntime'
             'Owner' = 'EngineRuntime'
@@ -932,7 +918,6 @@
                     'Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'RenderCore'
             'Owner' = 'RenderCore'
@@ -964,7 +949,6 @@
                     'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'Renderer'
             'Owner' = 'Renderer'
@@ -1057,7 +1041,6 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxModelPrototype.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'Sandbox'
             'Owner' = 'Sandbox'
@@ -1115,7 +1098,6 @@
                     'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedContentByteSource.cpp'
                 )
                 'Type' = 'Application'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineSandbox'
             'Owner' = 'Launcher'
@@ -1183,7 +1165,7 @@
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Tests/HeadlessHost.cpp'
                     'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
-                    'Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp'
+                    'Engine/Source/Runtime/Core/Tests/CoreMathConventionTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/EngineRuntimeStateTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LifecycleObserverTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/RenderSurfaceLifecycleTests.cpp'
@@ -1230,7 +1212,6 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineTests'
             'Owner' = 'EngineRuntime'
@@ -1315,7 +1296,6 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineRuntimeTests'
             'Owner' = 'EngineRuntime'
@@ -1365,7 +1345,6 @@
                     'Engine/Source/Runtime/RenderCore/Tests/MeshSelectionTests.cpp'
                     'Engine/Source/Runtime/RenderCore/Tests/ViewMatrixConventionTests.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'RenderCoreTests'
             'Owner' = 'RenderCore'
@@ -1410,7 +1389,6 @@
                     'Engine/Source/Runtime/Renderer/Tests/MeshSelectionMutationTests.cpp'
                     'Engine/Source/Runtime/GraphicsRHI/Tests/ContentContractTests.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'RendererTests'
             'Owner' = 'Renderer'
@@ -1468,7 +1446,6 @@
                         'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp'
                     )
                     'Type' = 'Application'
-                    'UsesFoundationMath' = $true
                 }
             }
             'Platforms' = @(
@@ -1502,7 +1479,6 @@
                     'Engine/Tests/HeadlessHostSmokeTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/HeadlessSessionTests.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'HeadlessHostTests'
             'Owner' = 'EngineRuntime'
@@ -1641,7 +1617,6 @@
                     'Projects/Sandbox/Tests/SandboxPublicContractCompile.cpp'
                     'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
                 )
-                'UsesFoundationMath' = $true
             }
             'Name' = 'SandboxPublicContractCompile'
             'Owner' = 'Sandbox'
@@ -1692,11 +1667,10 @@
                     'Sources' = @(
                         'Engine/Tests/TestMain.cpp'
                         'Engine/Source/Runtime/Core/Tests/MathPublicContractCompile.cpp'
-                        'Engine/Source/Runtime/Core/Tests/ForgeMathConventionTests.cpp'
+                        'Engine/Source/Runtime/Core/Tests/CoreMathConventionTests.cpp'
                     )
                     'StableOutputKey' = 'CoreMathTests'
                     'Type' = 'NativeExecutable'
-                    'UsesFoundationMath' = $true
                 }
             }
             'Platforms' = @(
@@ -1744,7 +1718,6 @@
                     )
                     'StableOutputKey' = 'WorldTests'
                     'Type' = 'NativeExecutable'
-                    'UsesFoundationMath' = $true
                 }
             }
             'Platforms' = @(
@@ -1892,7 +1865,6 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationModelPrototype.cpp'
                 )
                 'Type' = 'StaticLibrary'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'ContentValidation'
             'Owner' = 'ContentValidation'
@@ -1950,7 +1922,6 @@
                     'Engine/Source/Programs/Launcher/Private/FoundationHost/CookedContentByteSource.cpp'
                 )
                 'Type' = 'Application'
-                'UsesFoundationMath' = $true
             }
             'Name' = 'JetEngineContentValidation'
             'Owner' = 'Launcher'

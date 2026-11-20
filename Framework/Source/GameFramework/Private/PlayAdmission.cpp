@@ -11,14 +11,14 @@ bool PlayObject::AcceptAdmission(ObjectRuntime::ObjectAdmissionMode mode,ObjectR
 bool PlayObject::AcceptDestroyRequest() noexcept { return nativeReleaseReady_||(owner_&&owner_->AcceptDestroy(*this)); }
 
 bool Detail::PlayAdmission::ValidPlacement(const Math::Transform& local)noexcept{
-    const float fields[]={static_cast<float>(local.translation.getX()),static_cast<float>(local.translation.getY()),static_cast<float>(local.translation.getZ()),
-        static_cast<float>(local.scale.getX()),static_cast<float>(local.scale.getY()),static_cast<float>(local.scale.getZ()),
-        static_cast<float>(local.rotation.getX()),static_cast<float>(local.rotation.getY()),static_cast<float>(local.rotation.getZ()),static_cast<float>(local.rotation.getW())};
+    const float fields[]={static_cast<float>(local.translation.x),static_cast<float>(local.translation.y),static_cast<float>(local.translation.z),
+        static_cast<float>(local.scale.x),static_cast<float>(local.scale.y),static_cast<float>(local.scale.z),
+        static_cast<float>(local.rotation.x),static_cast<float>(local.rotation.y),static_cast<float>(local.rotation.z),static_cast<float>(local.rotation.w)};
     for(float field:fields)if(!std::isfinite(field))return false;
     double norm=0;for(int i=6;i<10;++i)norm+=static_cast<double>(fields[i])*fields[i];
     if(std::fabs(norm-1.0)>0.0001)return false;
     auto matrix=World::ToWorldMatrix(local);
-    for(int c=0;c<4;++c)for(int r=0;r<4;++r)if(!std::isfinite(static_cast<float>(matrix.getElem(c,r))))return false;
+    for(int c=0;c<4;++c)for(int r=0;r<4;++r)if(!std::isfinite(static_cast<float>(matrix.Elem(c,r))))return false;
     return true;
 }
 bool Detail::PlayAdmission::Bind(ObjectRuntime::Object& object,ObjectRuntime::ObjectId candidate,void* state)noexcept{

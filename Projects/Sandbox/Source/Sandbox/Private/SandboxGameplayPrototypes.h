@@ -21,7 +21,7 @@ public:
         if (!std::isfinite(time.deltaSeconds) || time.deltaSeconds < 0) return false;
         const auto distance = static_cast<float>(3.0 * time.deltaSeconds);
         if (!std::isfinite(distance) || distance == 0) return false;
-        Math::Transform local = Math::Transform::identity();
+        Math::Transform local = Math::Transform::Identity();
         if (!world.GetLocalTransform(entity_, local)) return false;
         const float direction = static_cast<float>(input.IsDown(Application::InputButton::D)) -
                                 static_cast<float>(input.IsDown(Application::InputButton::A));
@@ -46,9 +46,9 @@ public:
         const double next = elapsed_ + time.deltaSeconds;
         const auto y = static_cast<float>(2.0 * next);
         if (!std::isfinite(y)) return false;
-        Math::Transform local = Math::Transform::identity();
+        Math::Transform local = Math::Transform::Identity();
         if (!world.GetLocalTransform(entity_, local)) return false;
-        local.translation.setY(y);
+        local.translation.y = y;
         if (!world.SetLocalTransform(entity_, local)) return false;
         elapsed_ = next;
         return true;

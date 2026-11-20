@@ -177,7 +177,7 @@ Core::RuntimeResult ParseModelBody(WorldValue value,
         const auto matrix = World::ToWorldMatrix(node.localTransform);
         for (int c = 0; c < 4; ++c) {
             for (int r0 = 0; r0 < 4; ++r0) {
-                if (!std::isfinite(static_cast<float>(matrix.getElem(c, r0)))) {
+                if (!std::isfinite(static_cast<float>(matrix.Elem(c, r0)))) {
                     return ModelNodeError(i, keyText, "Model node derived transform non-finite");
                 }
             }

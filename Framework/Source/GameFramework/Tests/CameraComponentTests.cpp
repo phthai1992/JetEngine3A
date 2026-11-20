@@ -20,7 +20,7 @@ JET_TEST("Camera lens rejects nonfinite and invalid intervals unchanged and sele
             for(float bad:{0.f,-1.f,1000.f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}){auto value=before;value.nearPlane=bad;JET_CHECK(!c.SetPerspective(value));}
             for(float bad:{0.f,-1.f,.1f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN()}){auto value=before;value.farPlane=bad;JET_CHECK(!c.SetPerspective(value));}
             auto value=before;value.nearPlane=value.farPlane;JET_CHECK(!c.SetPerspective(value));CameraSettings after;JET_CHECK(c.GetPerspective(after)&&after.verticalFovRadians==before.verticalFovRadians&&after.nearPlane==before.nearPlane&&after.farPlane==before.farPlane);
-            auto local=Math::Transform::identity();local.scale=Math::Vec3(0,1,1);JET_CHECK(c.SetLocalTransform(local));JET_CHECK(!s.world.SetCamera(s.a));JET_CHECK(c.SetLocalTransform(Math::Transform::identity()));
+            auto local=Math::Transform::Identity();local.scale=Math::Vec3(0,1,1);JET_CHECK(c.SetLocalTransform(local));JET_CHECK(!s.world.SetCamera(s.a));JET_CHECK(c.SetLocalTransform(Math::Transform::Identity()));
             return Core::RuntimeResult::Success();});JET_CHECK(s.world.SetCamera(s.a));JET_CHECK(w.NativeViewpoint().entity==A::Member(w,s.a).entity);}
     JET_CHECK(f.Close());
 }
@@ -46,9 +46,9 @@ JET_TEST("Camera public selection rejects Pending candidate cleanup and wrong-th
 }
 JET_TEST("Camera invalidated by a singular ancestor clears permanently and surface reload preserves identity"){
     ComponentScenario s;Cameras(s);GameFrameworkFixture f;JET_CHECK(OpenComponents(f,s));auto& w=A::State(*s.receiver);const auto ref=s.a;
-    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.world.SetCamera(ref));JET_CHECK(s.receiver->SetVisible(false));JET_CHECK(w.NativeViewpoint().entity.IsValid());auto local=Math::Transform::identity();local.scale=Math::Vec3(0,1,1);JET_CHECK(s.receiver->SetTransform(local));}
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.world.SetCamera(ref));JET_CHECK(s.receiver->SetVisible(false));JET_CHECK(w.NativeViewpoint().entity.IsValid());auto local=Math::Transform::Identity();local.scale=Math::Vec3(0,1,1);JET_CHECK(s.receiver->SetTransform(local));}
     JET_CHECK(f.Host().Tick(0));JET_CHECK(!w.NativeViewpoint().entity.IsValid());
-    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->SetTransform(Math::Transform::identity()));}JET_CHECK(f.Host().Tick(0));JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+    {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->SetTransform(Math::Transform::Identity()));}JET_CHECK(f.Host().Tick(0));JET_CHECK(!w.NativeViewpoint().entity.IsValid());
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.world.SetCamera(ref));}
     GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(f.Host().UnloadRenderSurface(Application::ReloadReason::Resize));surface.generation=2;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::Resize,surface));
     JET_CHECK(w.NativeViewpoint().entity==A::Member(w,ref).entity&&s.ownerStarts==1);JET_CHECK(f.Close());

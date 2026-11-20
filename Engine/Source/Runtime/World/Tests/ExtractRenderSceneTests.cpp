@@ -29,7 +29,7 @@ namespace Math = JetEngine::Math;
 constexpr float kEpsilon = 1e-5f;
 
 Math::Transform MakeTranslation(float x, float y, float z) {
-    Math::Transform value = Math::Transform::identity();
+    Math::Transform value = Math::Transform::Identity();
     value.translation = Math::Vec3(x, y, z);
     return value;
 }
@@ -37,7 +37,7 @@ Math::Transform MakeTranslation(float x, float y, float z) {
 void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            JET_CHECK(std::fabs(actual.getElem(column, row) - expected.getElem(column, row)) <=
+            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <=
                       kEpsilon);
         }
     }
@@ -79,7 +79,7 @@ JET_TEST("Extraction appends one item per alive drawable entity, in slot order")
     JET_CHECK(static_cast<std::uint32_t>(scene.items[1].objectId >> 32U) == second.generation);
 
     // Each item carries the entity's cached world placement.
-    Math::Mat4 expected = Math::Mat4::identity();
+    Math::Mat4 expected = Math::Mat4::Identity();
     JET_CHECK(world.GetWorldMatrix(first, expected));
     CheckMatricesMatch(scene.items[0].world, expected);
     JET_CHECK(world.GetWorldMatrix(second, expected));
@@ -120,8 +120,8 @@ JET_TEST("Extraction leaves the world observably unchanged") {
     world.UpdateTransforms();
 
     const std::size_t aliveBefore = world.AliveEntityCount();
-    Math::Mat4 parentWorldBefore = Math::Mat4::identity();
-    Math::Mat4 childWorldBefore = Math::Mat4::identity();
+    Math::Mat4 parentWorldBefore = Math::Mat4::Identity();
+    Math::Mat4 childWorldBefore = Math::Mat4::Identity();
     JET_CHECK(world.GetWorldMatrix(parent, parentWorldBefore));
     JET_CHECK(world.GetWorldMatrix(child, childWorldBefore));
 
@@ -139,7 +139,7 @@ JET_TEST("Extraction leaves the world observably unchanged") {
     EntityId childParent{};
     JET_CHECK(world.GetParent(child, childParent));
     JET_CHECK(childParent == parent);
-    Math::Mat4 readBack = Math::Mat4::identity();
+    Math::Mat4 readBack = Math::Mat4::Identity();
     JET_CHECK(world.GetWorldMatrix(parent, readBack));
     CheckMatricesMatch(readBack, parentWorldBefore);
     JET_CHECK(world.GetWorldMatrix(child, readBack));
@@ -218,7 +218,7 @@ JET_TEST("Four independent mesh parts extract existing content values without dr
     std::array<EntityId,4> parts{};JetEngine::RenderCore::RenderContent content;content.mesh.bytes[0]=1;content.material.bytes[0]=2;
     for(unsigned i=0;i<parts.size();++i){parts[i]=world.CreateEntity();JET_CHECK(world.SetParent(parts[i],root));JET_CHECK(world.SetLocalTransform(parts[i],MakeTranslation(0,static_cast<float>(i),0)));JET_CHECK(world.SetRenderContent(parts[i],content)&&world.SetDrawable(parts[i],true));}
     world.UpdateTransforms();RenderScene scene;RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&!world.IsDrawable(root));
-    for(unsigned i=0;i<parts.size();++i){const auto& item=scene.items[i];JET_CHECK(static_cast<std::uint32_t>(item.objectId)==parts[i].index);JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material);CheckMatricesMatch(item.world,Math::Mat4::translation(Math::Vec3(10,static_cast<float>(i),0)));}
+    for(unsigned i=0;i<parts.size();++i){const auto& item=scene.items[i];JET_CHECK(static_cast<std::uint32_t>(item.objectId)==parts[i].index);JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material);CheckMatricesMatch(item.world,Math::Mat4::Translation(Math::Vec3(10,static_cast<float>(i),0)));}
     JET_CHECK(world.SetDrawable(parts[1],false));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==3);
     JET_CHECK(world.SetRenderContent(parts[1],content)&&world.SetDrawable(parts[1],true));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&scene.items[1].content.mesh==content.mesh);
 }

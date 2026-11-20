@@ -71,7 +71,7 @@ foreach ($module in $catalog.Modules) {
     if (-not $module.Name -or -not $module.Root -or $moduleNames.ContainsKey($module.Name) -or
         -not $module.ContainsKey('Capabilities')) { throw '[Graph.Module] missing/duplicate module or capability provenance.' }
     foreach ($capability in $module.Capabilities) {
-        if ($capability -notin @('FoundationMath','FoundationBackend','FoundationHost')) {
+        if ($capability -notin @('FoundationBackend','FoundationHost')) {
             throw "[Graph.Capability] unknown capability '$capability'."
         }
     }
@@ -113,9 +113,8 @@ foreach ($target in $catalog.Targets) {
             $project[$key]=@(@($project[$key])+@($overlay[$key])|Select-Object -Unique)
         } else { $project[$key] = $overlay[$key] }
     }
-    if ($project.UsesFoundationMath -and
-        $moduleNames[$target.Owner].Capabilities -notcontains 'FoundationMath') {
-        throw "[Graph.Capability] target '$($target.Name)' requests math outside its owner's declared capability."
+    if ($project.ContainsKey('UsesFoundationMath')) {
+        throw "[Graph.Capability] target '$($target.Name)' declares retired UsesFoundationMath; Core math is pure C++ (ADR-0030)."
     }
     if (-not $project.Type -or @($project.Sources | Where-Object { $_ }).Count -eq 0) {
         throw "[Graph.Target] empty type/sources for '$($target.Name)'."

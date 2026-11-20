@@ -8,12 +8,12 @@ namespace JetEngine::SceneFramework {
 struct LevelComponent final {
     std::string_view key{},type{},parent="@root";
     std::uint32_t dataVersion=0;bool updateEnabled=false,hasScene=false;
-    Math::Transform local=Math::Transform::identity();WorldValue data{};
+    Math::Transform local=Math::Transform::Identity();WorldValue data{};
 };
 struct LevelNodeOverride final {
     ModelNodeName node{};
     bool hasTransform=false;
-    Math::Transform transform=Math::Transform::identity();
+    Math::Transform transform=Math::Transform::Identity();
     bool hasVisible=false;
     bool visible=true;
     std::array<ModelSlotOverride,Asset::kMaxMeshSlots> materials{};

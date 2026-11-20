@@ -675,13 +675,13 @@ JET_TEST("Captured World settlement has identical owner apply with zero one or t
     using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
     for(unsigned workers=0;workers<3;++workers){
         World::World world(World::WorldId{301},1);std::vector<World::EntityId> ids;
-        for(unsigned i=0;i<256;++i){ids.push_back(world.CreateEntity());auto local=Math::Transform::identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(ids.back(),local));if(i)JET_CHECK(world.SetParent(ids.back(),ids[i-1]));}
+        for(unsigned i=0;i<256;++i){ids.push_back(world.CreateEntity());auto local=Math::Transform::Identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(ids.back(),local));if(i)JET_CHECK(world.SetParent(ids.back(),ids[i-1]));}
         World::World::SettlementWork captured;JET_CHECK(world.CaptureSettlement(captured));
         Executor executor(workers);Executor::Work work;work.context=&captured;
         work.prepare=[](void* value){World::World::Prepare(*static_cast<World::World::SettlementWork*>(value));};
         const auto ranges=captured.Access();for(unsigned i=0;i<ranges.size();++i)work.access[i]={ranges[i].begin,ranges[i].size,ranges[i].write};
         JET_CHECK(executor.Admit(work));executor.Fence();JET_CHECK(world.ApplySettlement(captured));
-        auto matrix=Math::Mat4::identity();JET_CHECK(world.GetWorldMatrix(ids.back(),matrix));JET_CHECK(float(matrix.getCol3().getX())==256.f);
+        auto matrix=Math::Mat4::Identity();JET_CHECK(world.GetWorldMatrix(ids.back(),matrix));JET_CHECK(float(matrix.Col(3).x)==256.f);
         JET_CHECK(world.CaptureSettlement(captured));JET_CHECK(world.SetParent(ids.back(),ids.front()));
         World::World::Prepare(captured);JET_CHECK(world.ApplySettlement(captured).Code()==Core::RuntimeResultCode::Cancelled);
     }
@@ -709,12 +709,12 @@ JET_TEST("Diagnostic rotation requires a complete export acknowledgement and a f
 
 JET_TEST("Compact settlement preserves reverse-slot rotation and scale") {
     World::World world(World::WorldId{302},1);const auto child=world.CreateEntity(),parent=world.CreateEntity();
-    auto local=Math::Transform::identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(child,local));
+    auto local=Math::Transform::Identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(child,local));
     local.translation=Math::Vec3(5,0,0);local.scale=Math::Vec3(2,3,4);
     local.rotation=Math::Quaternion(0,0,0.70710678f,0.70710678f);JET_CHECK(world.SetLocalTransform(parent,local));JET_CHECK(world.SetParent(child,parent));
     World::World::SettlementWork captured;JET_CHECK(world.CaptureSettlement(captured));World::World::Prepare(captured);JET_CHECK(world.ApplySettlement(captured));
-    auto matrix=Math::Mat4::identity();JET_CHECK(world.GetWorldMatrix(child,matrix));
-    JET_CHECK(std::abs(float(matrix.getCol3().getX())-5.f)<0.001f&&std::abs(float(matrix.getCol3().getY())-2.f)<0.001f);
+    auto matrix=Math::Mat4::Identity();JET_CHECK(world.GetWorldMatrix(child,matrix));
+    JET_CHECK(std::abs(float(matrix.Col(3).x)-5.f)<0.001f&&std::abs(float(matrix.Col(3).y)-2.f)<0.001f);
 }
 
 namespace JetEngine::Core {

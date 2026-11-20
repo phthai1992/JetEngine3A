@@ -30,11 +30,7 @@ foreach($selected in $platforms){
                     $label="header-$($module.Name)-$index.cpp";$index++
                     $sourcePath=Join-Path $OutputDirectory $label
                     [IO.File]::WriteAllText($sourcePath,'#include "'+$header.FullName.Replace('\','/')+'"'+"`n")
-                    $math=$module.Capabilities -contains 'FoundationMath' -or @($headerGraph.Projects|Where-Object {
-                        $_.UsesFoundationMath -and @($_.Sources|Where-Object {$_.StartsWith($module.Root+'/')}).Count
-                    }).Count -gt 0
-                    $roots=@($publicIncludes)
-                    if($math){$roots+=@((Join-Path $repoRoot 'Engine/Source/Runtime'),(Join-Path $repoRoot 'Engine/Foundation/TheForge'))}
+                    $roots=@($publicIncludes) + @((Join-Path $repoRoot 'Engine/Source/Runtime'))
                     $headerCases[$label]=@{Path=$sourcePath;Includes=$roots}
                     $selectedFixtures+=$label
                 }
@@ -45,7 +41,7 @@ foreach($selected in $platforms){
         $gameplayIncludes=@(
             'Framework/Source/GameFramework/Public','Engine/Source/Runtime/Core/Public',
             'Engine/Source/Runtime/Application/Public','Engine/Source/Runtime/ObjectRuntime/Public',
-            'Engine/Source/Runtime/Asset/Public','Engine/Source/Runtime','Engine/Foundation/TheForge'
+            'Engine/Source/Runtime/Asset/Public','Engine/Source/Runtime'
         )|ForEach-Object {Join-Path $repoRoot $_}
         if($GameplayOnly){$selectedFixtures=@();$headerCases=@{}}
         $contractCatalog=Import-PowerShellDataFile (Join-Path $repoRoot 'Tests/Validation/JetEngineValidation.psd1')

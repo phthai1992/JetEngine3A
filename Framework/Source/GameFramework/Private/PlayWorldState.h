@@ -38,7 +38,7 @@ struct Record final {
     ObjectRuntime::ObjectId id{};PlayObject* object=nullptr;
     const ObjectRuntime::ClassInfo* type=nullptr;
     World::LevelId level{};World::EntityId entity{};RecordPhase phase=RecordPhase::Pending;
-    Math::Transform transform=Math::Transform::identity();PlayVisual visual{};
+    Math::Transform transform=Math::Transform::Identity();PlayVisual visual{};
     PlayVisualStatus visualStatus{};
     PlayEndReason reason=PlayEndReason::None;
     std::uint64_t sequence=0,due=0;std::size_t bytes=0;

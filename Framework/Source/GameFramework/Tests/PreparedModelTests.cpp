@@ -251,7 +251,7 @@ public:
         if (rejectComposeNode && nodeIndex == 1u) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "StubModel", "Injected node failure");
         }
-        outTx = Math::Transform::identity();
+        outTx = Math::Transform::Identity();
         if (nodeIndex == 0) {
             outParent = -1;
             (void)TryMakeModelNodeKey("pivot", outKey);

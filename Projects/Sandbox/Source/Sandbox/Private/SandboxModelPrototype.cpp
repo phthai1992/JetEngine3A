@@ -41,13 +41,13 @@ protected:
 
         ComponentSpawnDesc shellDesc{};
         shellDesc.key = "shell";
-        shellDesc.scene = ScenePlacementDesc{pivot.component, Math::Transform::identity()};
+        shellDesc.scene = ScenePlacementDesc{pivot.component, Math::Transform::Identity()};
         auto shell = b.AddComponent<StaticMeshComponent>(shellDesc, StaticMeshSettings{{specs_.bodyMesh, specs_.shellMat}, true});
         if (!shell) return shell.result;
 
         ComponentSpawnDesc roofDesc{};
         roofDesc.key = "roof";
-        ScenePlacementDesc roofPlace{pivot.component, Math::Transform::identity()};
+        ScenePlacementDesc roofPlace{pivot.component, Math::Transform::Identity()};
         roofPlace.local.translation = Math::Vec3(0.f, 1.5f, 0.f);
         roofDesc.scene = roofPlace;
         auto roof = b.AddComponent<StaticMeshComponent>(roofDesc, StaticMeshSettings{{specs_.roofMesh, specs_.roofMat}, true});
@@ -55,7 +55,7 @@ protected:
 
         ComponentSpawnDesc porchDesc{};
         porchDesc.key = "porch";
-        ScenePlacementDesc porchPlace{b.Root(), Math::Transform::identity()};
+        ScenePlacementDesc porchPlace{b.Root(), Math::Transform::Identity()};
         porchPlace.local.translation = Math::Vec3(2.f, 0.f, 0.f);
         porchDesc.scene = porchPlace;
         return b.AddComponent<StaticMeshComponent>(porchDesc, StaticMeshSettings{{specs_.bodyMesh, specs_.porchMat}, true}).result;
@@ -164,7 +164,7 @@ protected:
                 auto roof = owner.FindComponentByKey<StaticMeshComponent>("roof");
                 if (!roof || !roof.borrow) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "Sandbox.ModelPrototype", "Missing roof");
                 return roof.borrow.Use([&](StaticMeshComponent& c) {
-                    Math::Transform t = Math::Transform::identity();
+                    Math::Transform t = Math::Transform::Identity();
                     t.translation = Math::Vec3(0.f, 2.25f, 0.f);
                     auto tr = c.SetLocalTransform(t);
                     return tr ? c.SetVisible(false) : tr;

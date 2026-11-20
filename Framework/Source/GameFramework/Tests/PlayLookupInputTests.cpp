@@ -37,9 +37,9 @@ JET_TEST("US3 one second movement agrees at 30 60 and 120 steps and paused or ze
         ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;
         s.onHook=+[](CountedPlayObject& object,HookEvent event,float delta,ScriptActor& actor){
             if(event==HookEvent::Update){Application::InputSnapshot input;auto result=object.Input().ReadSnapshot(input);if(!result)return result;
-                auto local=Math::Transform::identity();result=object.GetTransform(local);if(!result)return result;
+                auto local=Math::Transform::Identity();result=object.GetTransform(local);if(!result)return result;
                 if(input.IsDown(Application::InputButton::W))local.translation+=Math::Vec3(3*delta,0,0);
-                result=object.SetTransform(local);if(result)actor.scenario->positions[0]=static_cast<float>(local.translation.getX());return result;
+                result=object.SetTransform(local);if(result)actor.scenario->positions[0]=static_cast<float>(local.translation.x);return result;
             }return Core::RuntimeResult::Success();
         };
         GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));Application::InputSnapshot input;input.down=Application::ToInputButtonMask(Application::InputButton::W);

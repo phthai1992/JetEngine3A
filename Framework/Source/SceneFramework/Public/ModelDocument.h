@@ -86,7 +86,7 @@ struct ModelSlotOverride final {
 struct ModelNodeDesc final {
     ModelNodeName name{};
     std::int32_t parentIndex=kModelInvalidParentIndex;
-    Math::Transform localTransform=Math::Transform::identity();
+    Math::Transform localTransform=Math::Transform::Identity();
     Asset::AssetId mesh{};
     Asset::ContentKey meshKey{};
     std::uint32_t firstOverride=0;

@@ -190,8 +190,7 @@ function Assert-GeneratedAndroidBuildGraph {
     foreach ($required in @(
         'Engine[/\\]Tests[/\\]TestMain\.cpp',
         'Engine[/\\]Source[/\\]Runtime[/\\]Core[/\\]Tests[/\\]MathPublicContractCompile\.cpp',
-        'Engine[/\\]Source[/\\]Runtime[/\\]Core[/\\]Tests[/\\]ForgeMathConventionTests\.cpp',
-        'Engine[/\\]Foundation[/\\]TheForge',
+        'Engine[/\\]Source[/\\]Runtime[/\\]Core[/\\]Tests[/\\]CoreMathConventionTests\.cpp',
         'ANDROID_ARM_NEON',
         'cxx_std_17',
         'target_link_libraries\(JetEngineCoreMathTests\s+PRIVATE\s+JetEngineCore\s*\)'
@@ -208,7 +207,7 @@ function Assert-GeneratedAndroidBuildGraph {
         '(?s)add_library\(ForgeGame\s+SHARED(?<body>.*?)set_target_properties\(ForgeGame\s+PROPERTIES'
     )
     if (-not $forgeGameMatch.Success -or
-        $forgeGameMatch.Groups['body'].Value -match 'JetEngineCoreMathTests|MathPublicContractCompile\.cpp|ForgeMathConventionTests\.cpp|TestMain\.cpp') {
+        $forgeGameMatch.Groups['body'].Value -match 'JetEngineCoreMathTests|MathPublicContractCompile\.cpp|CoreMathConventionTests\.cpp|TestMain\.cpp') {
         throw 'Android math-test sources or target entered the ForgeGame/APK lifecycle graph.'
     }
     foreach ($required in @(
@@ -291,15 +290,15 @@ function Assert-GeneratedWindowsMathBuildGraph {
     $mathSource = [IO.Path]::GetFullPath((Join-Path $repoRoot `
         'Engine\Source\Runtime\Core\Tests\MathPublicContractCompile.cpp'))
     $conventionSource = [IO.Path]::GetFullPath((Join-Path $repoRoot `
-        'Engine\Source\Runtime\Core\Tests\ForgeMathConventionTests.cpp'))
+        'Engine\Source\Runtime\Core\Tests\CoreMathConventionTests.cpp'))
     foreach ($projectName in @('JetEngineCore', 'JetEngineTests', 'SandboxPublicContractCompile')) {
         $projectPath = Join-Path $repoRoot "Build\Windows\$projectName.vcxproj"
         if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
             throw "Generated Windows math consumer project is missing: $projectName"
         }
         $projectText = Get-Content -Raw -LiteralPath $projectPath
-        if (-not $projectText.Contains($foundationRoot)) {
-            throw "Generated Windows project lacks the authored foundation math include capability: $projectName"
+        if ($projectText.Contains($foundationRoot)) {
+            throw "Generated Windows project must not include Engine/Foundation/TheForge for pure C++ Core math (ADR-0030): $projectName"
         }
         if ($projectName -ne 'JetEngineCore' -and -not $projectText.Contains($mathSource)) {
             throw "Generated Windows project lacks MathPublicContractCompile.cpp: $projectName"
@@ -315,12 +314,12 @@ function Assert-GeneratedWindowsMathBuildGraph {
     $windowsTests = Get-Content -Raw -LiteralPath `
         (Join-Path $repoRoot 'Build\Windows\JetEngineTests.vcxproj')
     if (-not $windowsTests.Contains($conventionSource)) {
-        throw 'Generated JetEngineTests project lacks ForgeMathConventionTests.cpp.'
+        throw 'Generated JetEngineTests project lacks CoreMathConventionTests.cpp.'
     }
     foreach ($projectPath in Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Build\Windows') `
         -Filter '*.vcxproj' -File | Where-Object { $_.BaseName -ne 'JetEngineTests' }) {
         if ((Get-Content -Raw -LiteralPath $projectPath.FullName).Contains($conventionSource)) {
-            throw "ForgeMathConventionTests.cpp entered an unauthorized Windows project: $($projectPath.BaseName)"
+            throw "CoreMathConventionTests.cpp entered an unauthorized Windows project: $($projectPath.BaseName)"
         }
     }
 }

@@ -23,7 +23,7 @@ void Access(UserBehavior& component){
     (void)reference;(void)owner;(void)key;(void)world;(void)level;(void)manager;(void)input;
 }
 void Spatial(SceneComponent& component,PlayObject& owner){
-    auto local=JetEngine::Math::Transform::identity();auto world=JetEngine::Math::Mat4::identity();PlayComponentRef parent;
+    auto local=JetEngine::Math::Transform::Identity();auto world=JetEngine::Math::Mat4::Identity();PlayComponentRef parent;
     component.GetLocalTransform(local);component.SetLocalTransform(local);component.GetWorldMatrix(world);component.GetParent(parent);
     auto attached=component.AttachTo(owner.GetRootComponent(),SceneAttachmentRule::KeepWorld);ComponentOperationStatus status;
     component.OperationStatus(attached.operation,status);owner.QueryComponentOperation(attached.operation,status);

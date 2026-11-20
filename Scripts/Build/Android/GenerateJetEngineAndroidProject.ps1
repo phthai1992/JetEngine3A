@@ -89,25 +89,8 @@ function Get-ProjectIncludes($SelectedProject) {
     $includes = @($SelectedProject.Includes | ForEach-Object {
         ConvertTo-CMakePath (Resolve-RepoPath $_)
     } | Where-Object { $_ -ne (ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime/Core/Public')) })
-    if ($SelectedProject.UsesFoundationMath) {
-        $mathIncludeRoot = [string]$manifest.Foundation.MathIncludeRoot
-        if (-not $mathIncludeRoot) {
-            throw "[Generate.CMake] project '$($SelectedProject.Name)' requests foundation math, but Foundation.MathIncludeRoot is missing."
-        }
-        $mathGatewayIncludeRoot = [string]$manifest.Foundation.MathGatewayIncludeRoot
-        if (-not $mathGatewayIncludeRoot) {
-            throw "[Generate.CMake] project '$($SelectedProject.Name)' requests foundation math, but Foundation.MathGatewayIncludeRoot is missing."
-        }
-        $includes += @(
-            ConvertTo-CMakePath (Resolve-RepoPath $mathGatewayIncludeRoot)
-            ConvertTo-CMakePath (Resolve-RepoPath $mathIncludeRoot)
-        )
-        # On Android the pinned math header resolves through the NEON path,
-        # which transitively includes ILog.h -> IOperatingSystem.h ->
-        # <android_native_app_glue.h>. Any target consuming the math gateway
-        # therefore needs the NDK glue headers, not only the executables that
-        # already listed them.
-        $includes += @('${ANDROID_NDK}/sources/android/native_app_glue')
+    if ($SelectedProject.Includes -contains 'Engine/Source/Runtime/Core/Public') {
+        $includes += @(ConvertTo-CMakePath (Resolve-RepoPath 'Engine/Source/Runtime'))
     }
     if ($SelectedProject.UsesNativeAppGlue) {
         $includes += @('${ANDROID_NDK}/sources/android/native_app_glue')

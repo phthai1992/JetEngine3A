@@ -20,13 +20,13 @@ namespace Math = JetEngine::Math;
 constexpr float kEpsilon = 1e-5f;
 
 Math::Mat4 MakePerspective(float fov, float aspect, float nearPlane, float farPlane) {
-    auto output = Math::Mat4::identity();
+    auto output = Math::Mat4::Identity();
     JET_CHECK(TryMakePerspective(fov, aspect, nearPlane, farPlane, output));
     return output;
 }
 
 Math::Mat4 MakeViewFromWorld(const Math::Mat4& placement) {
-    auto output = Math::Mat4::identity();
+    auto output = Math::Mat4::Identity();
     JET_CHECK(TryMakeViewFromWorld(placement, output));
     return output;
 }
@@ -38,22 +38,22 @@ void CheckScalar(float actual, float expected) {
 void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            CheckScalar(actual.getElem(column, row), expected.getElem(column, row));
+            CheckScalar(actual.Elem(column, row), expected.Elem(column, row));
         }
     }
 }
 
 void CheckMatrixIsIdentity(const Math::Mat4& actual) {
-    CheckMatricesMatch(actual, Math::Mat4::identity());
+    CheckMatricesMatch(actual, Math::Mat4::Identity());
 }
 
 // A placement with translation, rotation, and non-uniform scale. Non-uniform
 // scale is the case that separates a correct affine inverse from a
 // transpose-based one, so a fixture without it proves nothing.
 Math::Mat4 MakeScaledPlacement() {
-    return Math::Mat4::translation(Math::Vec3(2.5f, -3.25f, 4.75f)) *
-           Math::Mat4::rotation(Math::Quaternion::rotationZ(0.7f)) *
-           Math::Mat4::scale(Math::Vec3(2.0f, 3.0f, 0.5f));
+    return Math::Mat4::Translation(Math::Vec3(2.5f, -3.25f, 4.75f)) *
+           Math::Mat4::Rotation(Math::Quaternion::RotationZ(0.7f)) *
+           Math::Mat4::Scale(Math::Vec3(2.0f, 3.0f, 0.5f));
 }
 
 } // namespace
@@ -68,10 +68,10 @@ JET_TEST("MakeViewFromWorld round-trips translation, rotation, and non-uniform s
     // A world-space point maps into view space and back to itself.
     const Math::Vec4 point(1.0f, -2.0f, 3.0f, 1.0f);
     const Math::Vec4 roundTripped = world * (view * point);
-    CheckScalar(roundTripped.getX(), point.getX());
-    CheckScalar(roundTripped.getY(), point.getY());
-    CheckScalar(roundTripped.getZ(), point.getZ());
-    CheckScalar(roundTripped.getW(), point.getW());
+    CheckScalar(roundTripped.x, point.x);
+    CheckScalar(roundTripped.y, point.y);
+    CheckScalar(roundTripped.z, point.z);
+    CheckScalar(roundTripped.w, point.w);
 }
 
 JET_TEST("MakePerspective matches the hand-computed left-handed reverse-Z matrix") {
@@ -111,7 +111,7 @@ JET_TEST("MakePerspective matches the hand-computed left-handed reverse-Z matrix
             if (column == 2 && row == 2) { expected = expectedColumn2Row2; }
             if (column == 2 && row == 3) { expected = 1.0f; }
             if (column == 3 && row == 2) { expected = expectedColumn3Row2; }
-            CheckScalar(actual.getElem(column, row), expected);
+            CheckScalar(actual.Elem(column, row), expected);
         }
     }
 }
@@ -137,11 +137,11 @@ JET_TEST("The near plane projects to NDC depth 1 and the far plane to 0") {
     // Clip w is the view-space depth itself (col2.w == 1), so the perspective
     // divide is by the distance -- asserted here rather than assumed, because
     // it is what makes the NDC depths below meaningful.
-    CheckScalar(nearClip.getW(), nearPlane);
-    CheckScalar(farClip.getW(), farPlane);
+    CheckScalar(nearClip.w, nearPlane);
+    CheckScalar(farClip.w, farPlane);
 
-    CheckScalar(nearClip.getZ() / nearClip.getW(), 1.0f);
-    CheckScalar(farClip.getZ() / farClip.getW(), 0.0f);
+    CheckScalar(nearClip.z / nearClip.w, 1.0f);
+    CheckScalar(farClip.z / farClip.w, 0.0f);
 }
 
 JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
@@ -154,7 +154,7 @@ JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
         {1,1,0,100}, {1,1,-1,100}, {1,1,1,1}, {1,1,100,1},
         {1,1,nan,100}, {1,1,inf,100}, {1,1,0.1f,nan}, {1,1,0.1f,inf}
     };
-    const auto sentinel = Math::Mat4::translation(Math::Vec3(7,8,9));
+    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7,8,9));
     for (const auto& values : cases) {
         auto output = sentinel;
         const auto result = TryMakePerspective(values[0], values[1], values[2], values[3], output);
@@ -165,16 +165,16 @@ JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
 }
 
 JET_TEST("NV1 affine view rejects singular non-affine and non-finite inputs unchanged") {
-    const auto sentinel = Math::Mat4::translation(Math::Vec3(7,8,9));
+    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7,8,9));
     for (int kind = 0; kind < 5; ++kind) {
-        auto input = Math::Mat4::identity();
-        if (kind == 0) { input.setElem(0,0,0.0f); }
-        if (kind == 1) { input.setElem(0,3,2e-6f); }
-        if (kind == 2) { input.setElem(3,1,std::numeric_limits<float>::quiet_NaN()); }
-        if (kind == 3) { input.setElem(1,1,std::numeric_limits<float>::infinity()); }
+        auto input = Math::Mat4::Identity();
+        if (kind == 0) { input.SetElem(0,0,0.0f); }
+        if (kind == 1) { input.SetElem(0,3,2e-6f); }
+        if (kind == 2) { input.SetElem(3,1,std::numeric_limits<float>::quiet_NaN()); }
+        if (kind == 3) { input.SetElem(1,1,std::numeric_limits<float>::infinity()); }
         if (kind == 4) {
-            input = Math::Mat4::scale(Math::Vec3(1e-20f,1e-20f,1e-20f));
-            input.setElem(3,0,1e30f); // inverse translation overflows float32
+            input = Math::Mat4::Scale(Math::Vec3(1e-20f,1e-20f,1e-20f));
+            input.SetElem(3,0,1e30f); // inverse translation overflows float32
         }
         auto output = sentinel;
         JET_CHECK(!TryMakeViewFromWorld(input, output));
@@ -185,26 +185,26 @@ JET_TEST("NV1 affine view rejects singular non-affine and non-finite inputs unch
 JET_TEST("NV1 rcond exact boundary and uniform scales follow the binary64 oracle") {
     for (int exponent : {-20, 20}) {
         const float scale = std::ldexp(1.0f, exponent);
-        const auto view = MakeViewFromWorld(Math::Mat4::scale(Math::Vec3(scale,scale,scale)));
+        const auto view = MakeViewFromWorld(Math::Mat4::Scale(Math::Vec3(scale,scale,scale)));
         for (int axis = 0; axis < 3; ++axis) {
             const float expected = std::ldexp(1.0f, -exponent);
-            JET_CHECK(std::fabs(static_cast<float>(view.getElem(axis,axis)) - expected) <=
+            JET_CHECK(std::fabs(static_cast<float>(view.Elem(axis,axis)) - expected) <=
                       1e-6f + 2e-5f * std::fabs(expected));
         }
     }
     for (int exponent : {-16,-17,-18}) {
-        auto output = Math::Mat4::identity();
-        const auto input = Math::Mat4::scale(Math::Vec3(1,1,std::ldexp(1.0f,exponent)));
+        auto output = Math::Mat4::Identity();
+        const auto input = Math::Mat4::Scale(Math::Vec3(1,1,std::ldexp(1.0f,exponent)));
         const auto result = TryMakeViewFromWorld(input, output);
         JET_CHECK(result.Succeeded() == (exponent == -16));
     }
-    const auto large = Math::Mat4::translation(Math::Vec3(1e30f,-1e30f,1e30f));
+    const auto large = Math::Mat4::Translation(Math::Vec3(1e30f,-1e30f,1e30f));
     const auto view = MakeViewFromWorld(large);
-    JET_CHECK(static_cast<float>(view.getElem(3,0)) == -1e30f);
+    JET_CHECK(static_cast<float>(view.Elem(3,0)) == -1e30f);
 }
 
 JET_TEST("NV1 projection avoids intermediate overflow for finite representable output") {
     const auto projection = MakePerspective(1.0f, 1.0f, 1e20f, 2e20f);
-    JET_CHECK(std::isfinite(static_cast<float>(projection.getElem(3,2))));
-    JET_CHECK(std::fabs(static_cast<float>(projection.getElem(3,2)) / 2e20f - 1.0f) < 2e-5f);
+    JET_CHECK(std::isfinite(static_cast<float>(projection.Elem(3,2))));
+    JET_CHECK(std::fabs(static_cast<float>(projection.Elem(3,2)) / 2e20f - 1.0f) < 2e-5f);
 }

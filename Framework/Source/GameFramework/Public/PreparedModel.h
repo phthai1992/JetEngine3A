@@ -90,7 +90,7 @@ struct PlayModelNodeOverride final {
 };
 
 struct PlayModelDesc final {
-    Math::Transform transform=Math::Transform::identity();
+    Math::Transform transform=Math::Transform::Identity();
     const PlayModelNodeOverride* overrides=nullptr;
     std::uint32_t overrideCount=0;
     bool visible=true;

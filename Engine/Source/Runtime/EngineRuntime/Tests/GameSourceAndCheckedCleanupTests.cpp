@@ -49,13 +49,13 @@ public:
         if(o_.requestFromReady){World::WorldDesc next;next.name="CandidateRequest";o_.requestAccepted=engine_->RequestOpenWorld(next).Succeeded();}
         if(o_.throwReady)throw std::runtime_error("ready injection");
         if(o_.failReady)return Failure("Ready.Injected");
-        auto local=Math::Transform::identity();local.translation=Math::Vec3(7,0,0);
+        auto local=Math::Transform::Identity();local.translation=Math::Vec3(7,0,0);
         (void)world.SetLocalTransform(entity_,local);return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnTick(const GameUpdateContext& context)override{
-        ++o_.ticks;auto matrix=Math::Mat4::identity();
+        ++o_.ticks;auto matrix=Math::Mat4::Identity();
         if(o_.failTick){(void)engine_->Objects().Destroy(o_.ordinary);return Failure("Tick.Injected");}
-        o_.finalPlacement=context.world&&context.world->GetWorldMatrix(entity_,matrix)&&static_cast<float>(matrix.getElem(3,0))==7;
+        o_.finalPlacement=context.world&&context.world->GetWorldMatrix(entity_,matrix)&&static_cast<float>(matrix.Elem(3,0))==7;
         return Core::RuntimeResult::Success();
     }
     GameCleanupResult OnWorldClosingChecked(World::World& world,ObjectRuntime::ObjectCloseAccess access,WorldCloseReason reason)override{

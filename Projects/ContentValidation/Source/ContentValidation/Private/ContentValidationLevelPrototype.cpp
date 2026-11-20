@@ -44,13 +44,13 @@ public:
         if((frame==5 || frame==13) && !Gone(w,1))return Fail();
         if(frame==9 && !Gone(w,2))return Fail();
         if(frame==6 && !Load(w,1))return Fail();if(frame==10 && !Load(w,2))return Fail();
-        for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==0){if(!w.IsAlive(entities_[i]))return Fail();Math::Transform t=Math::Transform::identity();if(!w.GetLocalTransform(entities_[i],t))return Fail();t.translation+=Math::Vec3(records_.objects[i].speed*static_cast<float>(c.time.deltaSeconds),0,0);if(!w.SetLocalTransform(entities_[i],t))return Fail();}
+        for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==0){if(!w.IsAlive(entities_[i]))return Fail();Math::Transform t=Math::Transform::Identity();if(!w.GetLocalTransform(entities_[i],t))return Fail();t.translation+=Math::Vec3(records_.objects[i].speed*static_cast<float>(c.time.deltaSeconds),0,0);if(!w.SetLocalTransform(entities_[i],t))return Fail();}
         if(frame>=13){unsigned retained=0;for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room!=1)++retained;witness_.complete=w.AliveEntityCount()==baseCount_+retained;}
         return Core::RuntimeResult::Success();
     }
 private:
     static Core::RuntimeResult Fail(){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"ContentValidation.Prototype","Saved population/lifetime invariant failed.");}
-    bool Load(World::World& w,unsigned room){for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==room){if(w.IsAlive(entities_[i]))return false;const auto prior=entities_[i];const auto& r=records_.objects[i];auto id=w.CreateEntity();if(!id.IsValid() || id==prior)return false;entities_[i]=id;auto t=Math::Transform::identity();t.translation=Math::Vec3(r.x,r.y,r.z);if(!w.SetLocalTransform(id,t))return false;}++witness_.loads;return true;}
+    bool Load(World::World& w,unsigned room){for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==room){if(w.IsAlive(entities_[i]))return false;const auto prior=entities_[i];const auto& r=records_.objects[i];auto id=w.CreateEntity();if(!id.IsValid() || id==prior)return false;entities_[i]=id;auto t=Math::Transform::Identity();t.translation=Math::Vec3(r.x,r.y,r.z);if(!w.SetLocalTransform(id,t))return false;}++witness_.loads;return true;}
     bool Unload(World::World& w,unsigned room){for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==room && !w.DestroyEntity(entities_[i]))return false;++witness_.unloads;return true;}
     bool Gone(World::World& w,unsigned room){for(unsigned i=0;i<records_.count;++i)if(records_.objects[i].room==room && w.IsAlive(entities_[i]))return false;return true;}
     Records records_;Witness& witness_;EngineRuntime::GameInstancePtr game_;std::array<World::EntityId,8> entities_{};World::WorldId world_{};World::EntityId viewpoint_{};std::size_t baseCount_=0;

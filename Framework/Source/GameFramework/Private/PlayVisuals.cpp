@@ -786,7 +786,7 @@ Core::RuntimeResult PlayWorldState::SelectViewpoint(PlayViewpoint value){
     if(!SameScope(value.object))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Viewpoint");
     auto* record=Locate(value.object);
     if(!record||record->phase==RecordPhase::Ending||record->phase==RecordPhase::Retiring)return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound,"Play.Viewpoint");
-    auto projection=Math::Mat4::identity(),view=Math::Mat4::identity();
+    auto projection=Math::Mat4::Identity(),view=Math::Mat4::Identity();
     auto result=RenderCore::TryMakePerspective(value.verticalFovRadians,1,value.nearPlane,value.farPlane,projection);if(!result)return result;
     result=RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(record->transform),view);if(!result)return result;
     viewpoint_=value;camera_={};return Core::RuntimeResult::Success();
@@ -797,7 +797,7 @@ Core::RuntimeResult PlayWorldState::SelectCamera(PlayComponentRef ref){
     if(!c||!owner||!c->object||!ObjectRuntime::ClassDescendsFrom(c->type,CameraComponent::StaticClass()))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Camera.Selection");
     if(c->phase!=ComponentPhase::Ready||owner->phase!=RecordPhase::Ready||!native_->IsLevelPublished(owner->level))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Camera.Selection");
     auto& camera=static_cast<CameraComponent&>(*c->object);auto result=CheckPerspective(camera.settings_);if(!result)return result;
-    auto world=Math::Mat4::identity(),view=Math::Mat4::identity();result=ReadSceneWorld(camera,world);if(result)result=RenderCore::TryMakeViewFromWorld(world,view);if(!result)return result;
+    auto world=Math::Mat4::Identity(),view=Math::Mat4::Identity();result=ReadSceneWorld(camera,world);if(result)result=RenderCore::TryMakeViewFromWorld(world,view);if(!result)return result;
     camera_=ref;viewpoint_={};return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlayWorldState::StageStartupCamera(PlayComponentRef ref){
@@ -808,7 +808,7 @@ Core::RuntimeResult PlayWorldState::StageStartupCamera(PlayComponentRef ref){
     if(!main||!c||!c->object||c->phase!=ComponentPhase::Ready||owner->phase!=RecordPhase::Ready||!native_->IsLevelOpen(owner->level)||
        !ObjectRuntime::ClassDescendsFrom(c->type,CameraComponent::StaticClass()))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Camera.Startup");
     const auto& camera=static_cast<const CameraComponent&>(*c->object);auto result=CheckPerspective(camera.settings_);if(!result)return result;
-    auto world=Math::Mat4::identity(),view=Math::Mat4::identity();
+    auto world=Math::Mat4::Identity(),view=Math::Mat4::Identity();
     if(!native_->GetWorldMatrix(c->entity,world))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Camera.Startup");
     result=RenderCore::TryMakeViewFromWorld(world,view);if(!result)return result;
     camera_=ref;viewpoint_={};return Core::RuntimeResult::Success();
@@ -819,7 +819,7 @@ EngineRuntime::ViewpointDesc PlayWorldState::NativeViewpoint()const noexcept{
     if(!native_||closing_)return {};
     if(streaming_&&!ready_)return {}; // retain the private main startup selection until publication
     if(camera_.IsValid()){
-        auto* c=LocateComponent(camera_);auto* owner=Locate(camera_.Owner());auto world=Math::Mat4::identity(),view=Math::Mat4::identity();
+        auto* c=LocateComponent(camera_);auto* owner=Locate(camera_.Owner());auto world=Math::Mat4::Identity(),view=Math::Mat4::Identity();
         if(!c||!owner||c->phase!=ComponentPhase::Ready||owner->phase!=RecordPhase::Ready||!native_->IsLevelPublished(owner->level)||!native_->IsAlive(c->entity)||
            !native_->GetWorldMatrix(c->entity,world)||!RenderCore::TryMakeViewFromWorld(world,view)){camera_={};return {};}
         const auto& lens=static_cast<const CameraComponent&>(*c->object).settings_;
