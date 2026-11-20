@@ -57,6 +57,24 @@ def adr_status(body):
 def mutable_adr_revision(path, body):
     return bool(re.match(r'Docs/Architecture/Decisions/\d{4}-',path)) and adr_status(body)=='Proposed'
 
+def constitution_version(body):
+    m=re.search(r'(?im)^\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)\b',body)
+    return tuple(int(x) for x in m.groups()) if m else None
+
+def valid_constitution_amendment(path, old_text, current_text):
+    if path!='.specify/memory/constitution.md':
+        return False
+    old_ver=constitution_version(old_text)
+    new_ver=constitution_version(current_text)
+    if not old_ver or not new_ver or new_ver<=old_ver:
+        return False
+    if re.search(r'NON-AUTHORITATIVE|DO NOT MERGE|Awaiting affected-owner approval|\| Pending \|',current_text):
+        return False
+    normalized_old=old_text.replace('\r\n','\n')
+    normalized_current=current_text.replace('\r\n','\n')
+    old_rows=re.findall(r'(?m)^\|[^\r\n]+\|\s*20\d{2}-\d{2}-\d{2}\s*\|[^\r\n]+\|$',normalized_old)
+    return bool(old_rows) and all(row in normalized_current for row in old_rows)
+
 def audit_adr_index(docs):
     """Check declared status and applied lineage without granting proposals authority."""
     index=docs['Docs/Architecture/Decisions/README.md']
@@ -162,6 +180,7 @@ def audit(baseline=None, collect=False):
             # accepted record merely because its current status was edited.
             if mutable_adr_revision(p,old.decode('utf-8-sig')):continue
             current=(ROOT/p).read_bytes() if (ROOT/p).is_file() else b''
+            if valid_constitution_amendment(p,old.decode('utf-8-sig'),current.decode('utf-8-sig')):continue
             if p.endswith('0008-handle-based-entity-core.md'):
                 old=old.replace(b'[Core Engine Roadmap](../07-core-engine-roadmap.md)',b'[Implementation sequencing rules](../07-implementation-sequencing.md)')
                 old=old.replace(b'(Sequence 2, items\n  003.06-003.14)',b'(current ordering rules;\n  the former roadmap Sequence 2, items 003.06-003.14, is historical)')

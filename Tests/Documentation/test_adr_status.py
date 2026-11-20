@@ -84,6 +84,26 @@ class AdrStatusTests(unittest.TestCase):
         body=documents()[OLD]+'Proposed revisions are described elsewhere.\n'
         self.assertFalse(checker.mutable_adr_revision(OLD,body))
 
+    def test_constitution_amendment_requires_strict_version_bump(self):
+        old='| Scope | Owner | 2026-08-06 | `approve` |\n**Version**: 4.0.0\n'
+        same='| Scope | Owner | 2026-08-06 | `approve` |\n**Version**: 4.0.0\n'
+        self.assertFalse(checker.valid_constitution_amendment('.specify/memory/constitution.md',old,same))
+
+    def test_constitution_amendment_must_preserve_historical_approval_rows(self):
+        old='| Scope | Owner | 2026-08-06 | `approve` |\n**Version**: 4.0.0\n'
+        dropped='| Scope | Owner | 2026-11-20 | accepted |\n**Version**: 5.0.0\n'
+        self.assertFalse(checker.valid_constitution_amendment('.specify/memory/constitution.md',old,dropped))
+
+    def test_constitution_amendment_with_version_bump_and_preserved_rows_passes(self):
+        old='| Scope | Owner | 2026-08-06 | `approve` |\n**Version**: 4.0.0\n'
+        bumped=old.replace('4.0.0','5.0.0')+'\n| New | Owner | 2026-11-20 | accepted |\n'
+        self.assertTrue(checker.valid_constitution_amendment('.specify/memory/constitution.md',old,bumped))
+
+    def test_accepted_proposal_remains_immutable(self):
+        old='| Scope | Owner | 2026-10-31 | accepted |\n**Version**: 4.0.0\n'
+        bumped=old.replace('4.0.0','5.0.0')
+        self.assertFalse(checker.valid_constitution_amendment('.specify/memory/proposals/0001-cooked-content-byte-source.md',old,bumped))
+
 
 if __name__=='__main__':
     unittest.main()

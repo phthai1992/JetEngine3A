@@ -82,10 +82,12 @@ foreach ($literal in @(
     'Compatibility impact',
     'Migration plan',
     'Required authoritative-architecture updates',
-    '**Version**: 4.0.0',
-    '**Last Amended**: 2026-10-31',
+    '**Version**: 5.0.0',
+    '**Last Amended**: 2026-11-20',
     $gateway,
-    $foundationHeader
+    $foundationHeader,
+    'Engine/Source/Runtime/FilamentBackend/Private/**',
+    'Engine/Source/Runtime/Platform/Private/**'
 )) {
     Require-Literal $constitution $literal $constitutionPath
 }
@@ -99,20 +101,30 @@ $constitutionApprovals = [regex]::Matches(
 if ($constitutionApprovals.Count -ne 8) {
     $violations.Add("$constitutionPath must record eight affected-owner approval rows; found $($constitutionApprovals.Count)")
 }
-# Current private-role amendment is validated separately from the eight historical
-# math-gateway approvals above. Never drop those approvals when versions advance.
-$currentApprovals = [regex]::Matches($constitution,
+# Prior 4.0.0 cooked-byte amendment and historical 3.0.0 math-gateway approvals
+# must both remain preserved verbatim when versions advance.
+$cookedByteApprovals = [regex]::Matches($constitution,
     '(?m)^\|[^\r\n]+\|\s*Repository owner / task requester\s*\|\s*2026-10-31\s*\|[^\r\n]+\|$')
-if ($currentApprovals.Count -ne 5) {
-    $violations.Add("$constitutionPath must record five current cooked-byte approval rows; found $($currentApprovals.Count)")
+if ($cookedByteApprovals.Count -ne 5) {
+    $violations.Add("$constitutionPath must preserve five 4.0.0 cooked-byte approval rows; found $($cookedByteApprovals.Count)")
+}
+$currentApprovals = [regex]::Matches($constitution,
+    '(?m)^\|[^\r\n]+\|\s*Repository owner / task requester\s*\|\s*2026-11-20\s*\|[^\r\n]+\|$')
+if ($currentApprovals.Count -ne 8) {
+    $violations.Add("$constitutionPath must record eight 5.0.0 approval rows; found $($currentApprovals.Count)")
 }
 Require-Literal $constitution 'Common_3/Utilities/Interfaces/IFileSystem.h' $constitutionPath
 Require-Literal $constitution 'read-only' $constitutionPath
 $amendmentPath = '.specify/memory/proposals/0001-cooked-content-byte-source.md'
 $amendment = Read-RepositoryFile $amendmentPath
-Require-Pattern $amendment '(?m)^- Status:\s*Accepted on 2026-10-31;' 'accepted current amendment' $amendmentPath
+Require-Pattern $amendment '(?m)^- Status:\s*Accepted on 2026-10-31;' 'accepted 4.0.0 amendment' $amendmentPath
 Require-Literal $amendment 'Constitution 4.0.0' $amendmentPath
 Require-Literal $amendment 'Approval evidence:' $amendmentPath
+$amendment2Path = '.specify/memory/proposals/0002-filament-platform-core-math.md'
+$amendment2 = Read-RepositoryFile $amendment2Path
+Require-Pattern $amendment2 '(?m)^- Status:\s*Accepted on 2026-11-20;' 'accepted 5.0.0 amendment' $amendment2Path
+Require-Literal $amendment2 'Constitution 5.0.0' $amendment2Path
+Require-Literal $amendment2 'Approval evidence:' $amendment2Path
 foreach ($alias in $aliases) { Require-Literal $constitution $alias $constitutionPath }
 foreach ($entry in $forbiddenPatterns.GetEnumerator()) {
     Require-Pattern $constitution $entry.Value $entry.Key $constitutionPath
@@ -196,9 +208,12 @@ foreach ($relativePath in $synchronizedDocs) {
 
 $indexPath = 'Docs/Architecture/Decisions/README.md'
 $index = Read-RepositoryFile $indexPath
-Require-Pattern $index '\[0006\][^\r\n]+\|\s*Accepted\s*\|' 'accepted ADR-0006 index entry' $indexPath
+Require-Pattern $index '\[0006\][^\r\n]+\|\s*Accepted;[^\r\n]+0030' 'accepted ADR-0006 index entry with ADR-0030 supersession' $indexPath
 foreach ($number in @('0002', '0004', '0005')) {
     Require-Pattern $index ('\[' + $number + '\][^\r\n]+partially superseded[^\r\n]+0006') "ADR-$number partial-supersession lineage" $indexPath
+}
+foreach ($number in @('0029', '0030', '0031', '0032')) {
+    Require-Pattern $index ('\[' + $number + '\][^\r\n]+\|\s*Accepted\b') "accepted ADR-$number index entry" $indexPath
 }
 
 if ($violations.Count -gt 0) {
@@ -206,4 +221,4 @@ if ($violations.Count -gt 0) {
     exit 1
 }
 
-Write-Host 'Forge math governance validation passed: Constitution 4.0.0, preserved ADR-0006 math approval and accepted cooked-byte amendment, preserved ADR lineage, and synchronized boundary documentation agree.'
+Write-Host 'Forge math governance validation passed: Constitution 5.0.0, preserved ADR-0006 math and 4.0.0 cooked-byte histories, accepted ADR-0029..0032 lineage, and synchronized boundary documentation agree.'
