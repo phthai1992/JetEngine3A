@@ -91,7 +91,7 @@ protected:
                   choices.materials[1], choices.materials[2], choices.materials[3]};
 
         PlaySpawnDesc camSpawn{};
-        camSpawn.transform.translation = Math::Vec3(0.f, 2.f, -8.f);
+        camSpawn.transform.translation = Math::Vec3(0.f, 2.f, 8.f);
         auto camOwner = level.Create<SandboxModelCamera>(camSpawn);
         if (!camOwner) return camOwner.result;
         cameraOwner_ = camOwner.object;

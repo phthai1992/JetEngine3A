@@ -48,13 +48,14 @@ Math::Transform TranslationPlacement(float x, float y, float z) {
 //
 // Hand-computed before the first frame was drawn, so the expected winner is a
 // prediction rather than a reading. The viewpoint is at the origin with an
-// identity placement, so view space is world space; the vertical field of view
-// is one radian and the built-in triangle's local vertices are (0, +0.65),
-// (+0.60, -0.55), (-0.60, -0.55). With fy = cot(0.5) = 1.830488 and
-// fx = fy / aspect, NDC = (fx * X / Z, fy * Y / Z) at 16:9:
+// identity placement in right-handed coordinates (+X right, +Y up, -Z forward),
+// so view space is world space; the vertical field of view is one radian and
+// the triangle's local vertices are (0, +0.65), (+0.60, -0.55), (-0.60, -0.55).
+// With fy = cot(0.5) = 1.830488 and fx = fy / aspect, NDC = (fx * X / (-Z),
+// fy * Y / (-Z)) at 16:9:
 //
-//   first  (nearer, Z = 3): apex (-0.069, +0.580), base (-0.275 .. +0.137) at y = -0.153
-//   second (farther, Z = 6): apex (+0.051, +0.076), base (-0.051 .. +0.154) at y = -0.290
+//   first  (nearer, Z = -3): apex (-0.069, +0.580), base (-0.275 .. +0.137) at y = -0.153
+//   second (farther, Z = -6): apex (+0.051, +0.076), base (-0.051 .. +0.154) at y = -0.290
 //
 // Between y = +0.076 (the far item's apex) and y = -0.153 (the near item's
 // base edge) the far item's whole width lies inside the near item's -- at
@@ -62,16 +63,14 @@ Math::Transform TranslationPlacement(float x, float y, float z) {
 // [+0.030, +0.073]. The far item's lower third, below y = -0.153, protrudes
 // clear of the near one, so both remain on screen.
 //
-// EXPECTED WINNER: the first drawable, at Z = 3. Under reverse-Z with a 0.1 /
-// 1000 depth range its NDC depth is 0.033237 against the second's 0.016568,
-// and the convention keeps the greater value -- so where the two overlap, the
-// first drawable is what the frame shows.
+// EXPECTED WINNER: the first drawable, at Z = -3 (closer to the origin along
+// -Z than the second drawable at Z = -6).
 constexpr float kFirstDrawableX = -0.20f;
 constexpr float kFirstDrawableY = 0.30f;
-constexpr float kFirstDrawableZ = 3.0f;
+constexpr float kFirstDrawableZ = -3.0f;
 constexpr float kSecondDrawableX = 0.30f;
 constexpr float kSecondDrawableY = -0.40f;
-constexpr float kSecondDrawableZ = 6.0f;
+constexpr float kSecondDrawableZ = -6.0f;
 
 // The steering rules. Every one of these is a GAME decision and lives nowhere
 // else: the engine delivers a sample and interprets none of it, and there is
@@ -89,14 +88,16 @@ constexpr float kPointerLookRadiansPerPixel = 0.0025f;
 // down and can never invert. A game rule, not an engine one.
 constexpr float kMaxPitchRadians = 1.5533430f; // 89 degrees
 
-// The viewpoint's orientation for an accumulated yaw and pitch.
+// The viewpoint's orientation for an accumulated yaw and pitch in right-handed
+// coordinates (+X right, +Y up, -Z forward).
 //
-// Yaw turns about the world up axis; pitch then turns about the view's own
-// right axis. Positive pitch looks UP, which is why it is applied as a
-// negative rotation -- the foundation's rotationX turns the +Z forward axis
-// toward -Y for a positive angle.
+// Yaw turns about the world up axis (+Y): positive yawRadians turns RIGHT
+// (rotating -Z toward +X), which is a negative right-hand rotation about +Y.
+// Pitch then turns about the view's own right axis (+X): positive pitchRadians
+// looks UP (rotating -Z toward +Y), which is a positive right-hand rotation
+// about +X.
 Math::Quaternion ViewOrientation(float yawRadians, float pitchRadians) {
-    return Math::Quaternion::RotationY(yawRadians) * Math::Quaternion::RotationX(-pitchRadians);
+    return Math::Quaternion::RotationY(-yawRadians) * Math::Quaternion::RotationX(pitchRadians);
 }
 
 } // namespace
@@ -191,7 +192,7 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
     if(startupContent_){const RenderCore::RenderContent content{startupContent_->Files()[0].payload.id,startupContent_->Files()[2].payload.id};
         if(!world.SetRenderContent(firstDrawable_,content)||!world.SetRenderContent(secondDrawable_,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Drawable content references failed.");
         for(std::uint32_t index=0;index<192;++index){const auto entity=world.CreateEntity();auto local=Math::Transform::Identity();
-            local.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,2.0f);local.scale=Math::Vec3(0.08f,0.08f,0.08f);
+            local.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,-2.0f);local.scale=Math::Vec3(0.08f,0.08f,0.08f);
             if(!world.SetLocalTransform(entity,local)||!world.SetDrawable(entity,true)||!world.SetRenderContent(entity,content))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Sandbox.Content","Content population failed.");
         }
     }
@@ -445,7 +446,7 @@ void SandboxGameInstance::SteerViewpoint(World::World& world,
         // Derived from the same quaternion the placement carries, so the
         // direction the view faces and the direction W walks can never
         // disagree about a sign.
-        const Math::Vec3 forward = Math::Quaternion::Rotate(orientation, Math::Vec3(0.0f, 0.0f, 1.0f));
+        const Math::Vec3 forward = Math::Quaternion::Rotate(orientation, Math::Vec3(0.0f, 0.0f, -1.0f));
         const Math::Vec3 right = Math::Quaternion::Rotate(orientation, Math::Vec3(1.0f, 0.0f, 0.0f));
         const float step = kMoveUnitsPerSecond * deltaSeconds;
         const Math::Vec3 offset = (forward * forwardAxis + right * strafeAxis) * step;

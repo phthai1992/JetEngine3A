@@ -66,8 +66,8 @@ class ComponentProbeGame final:public PlayGame {
     Core::RuntimeResult OnLevelInstanceSetup(PlayLevel level,const PlayLevelInstanceInfo& info)override{
         if(info.levelAsset==info.mainLevelAsset){
             if(mainBound_)return Require(false,"Unexpected main population rebind");mainBound_=true;
-            PlaySpawnDesc d;d.transform.translation=Math::Vec3(-1,0,3);auto a=level.Create<ValidationMarker>(d);if(!a)return a.result;owners_[0]=a.object;
-            d.transform.translation=Math::Vec3(1,0,3);auto b=level.Create<ValidationProbe>(d);if(!b)return b.result;owners_[1]=b.object;
+            PlaySpawnDesc d;d.transform.translation=Math::Vec3(-1,0,-3);auto a=level.Create<ValidationMarker>(d);if(!a)return a.result;owners_[0]=a.object;
+            d.transform.translation=Math::Vec3(1,0,-3);auto b=level.Create<ValidationProbe>(d);if(!b)return b.result;owners_[1]=b.object;
             for(unsigned i=0;i<2;++i){auto id=owners_[i].Object();auto r=Emit("event=owner;i=%u;id=%llu:%u:%u",i,(unsigned long long)id.domain,id.index,id.generation);if(!r)return r;}
         }else if(info.levelAsset==stream_){auto made=level.Create<ValidationProbe>({});if(!made)return made.result;streamOwner_=made.object;}
         return Core::RuntimeResult::Success();
@@ -98,7 +98,7 @@ class ComponentProbeGame final:public PlayGame {
             for(unsigned i=0;i<2;++i){r=Owner(i,[&](PlayObject& o){auto c=o.FindComponentByKey<ValidationLifetimeComponent>("lifetime");if(!c||!c.borrow)return Require(false,"Default lifetime missing");defaults_[i]=c.component;return c.borrow.Use([](ValidationLifetimeComponent& c){return c.SetUpdateEnabled(false);});});if(!r)return r;}
             PlayVisual visual;r=GetWorld().StartupVisual(visual);if(!r)return r;if(!visual.mesh.IsValid()||!visual.material.IsValid())return Require(false,"Packaged visual missing");
             r=Owner(0,[&](PlayObject& o){for(unsigned i=0;i<4;++i){char key[16]{};std::snprintf(key,sizeof(key),"part_%u",i);ComponentSpawnDesc d;d.key=key;d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(float(i)*.5f,0,0);auto made=o.AddComponent<StaticMeshComponent>(d,StaticMeshSettings{visual,true});if(!made)return made.result;parts_[i]=made.component;}
-                ComponentSpawnDesc d;d.key="camera";d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(1,0,-3);auto made=o.AddComponent<CameraComponent>(d);camera_=made.component;return made.result;});
+                ComponentSpawnDesc d;d.key="camera";d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(1,0,3);auto made=o.AddComponent<CameraComponent>(d);camera_=made.component;return made.result;});
             if(!r)return r;step_=Step::WaitRig;return Census("rig_pending");}
         case Step::WaitRig:{auto r=ObserveSurface();if(!r||readyParts_!=4)return r;r=GetWorld().SetCamera(camera_);if(!r)return r;step_=Step::Add;return Event("event=camera_selected;which=first;ready_parts=4");}
         case Step::Add:{
@@ -122,7 +122,7 @@ class ComponentProbeGame final:public PlayGame {
             PlayContentStatistics stats;r=GetLevelManager().ContentStatistics(stats);if(!r)return r;
             if(stats.components!=baseline_+5||stats.pendingComponents||stats.endingComponents||stats.retiringComponents||stats.componentCommands)return Require(false,"Cycle census did not return to live rig");
             step_=cycle_<100?Step::Add:Step::CameraAdd;return Core::RuntimeResult::Success();}
-        case Step::CameraAdd:{auto r=Owner(0,[&](PlayObject& o){ComponentSpawnDesc d;d.key="second_camera";d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(1,0,-3);auto made=o.AddComponent<CameraComponent>(d,CameraSettings{.8f,.1f,1000});secondCamera_=made.component;return made.result;});if(!r)return r;step_=Step::CameraReady;return Event("event=camera_added;selection=unchanged");}
+        case Step::CameraAdd:{auto r=Owner(0,[&](PlayObject& o){ComponentSpawnDesc d;d.key="second_camera";d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(1,0,3);auto made=o.AddComponent<CameraComponent>(d,CameraSettings{.8f,.1f,1000});secondCamera_=made.component;return made.result;});if(!r)return r;step_=Step::CameraReady;return Event("event=camera_added;selection=unchanged");}
         case Step::CameraReady:{auto r=GetWorld().SetCamera(secondCamera_);if(!r)return r;step_=Step::CameraRemove;return Event("event=camera_selected;which=second");}
         case Step::CameraRemove:{auto r=Owner(0,[&](PlayObject& o){return o.RequestRemoveComponent(secondCamera_).result;});if(!r)return r;step_=Step::CameraRestore;return Event("event=camera_removed;expected_view=empty");}
         case Step::CameraRestore:{if(++emptyFrames_<=32)return Core::RuntimeResult::Success();auto r=GetWorld().SetCamera(camera_);if(!r)return r;step_=Step::StreamLoad;return Event("event=camera_selected;which=first");}

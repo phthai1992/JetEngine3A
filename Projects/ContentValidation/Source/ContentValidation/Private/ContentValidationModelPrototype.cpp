@@ -103,7 +103,7 @@ protected:
                   choices.materials[4], choices.materials[5], choices.materials[1]};
 
         PlaySpawnDesc camSpawn{};
-        camSpawn.transform.translation = Math::Vec3(0.f, 3.f, -10.f);
+        camSpawn.transform.translation = Math::Vec3(0.f, 3.f, 10.f);
         auto camOwner = level.Create<ValidationModelCamera>(camSpawn);
         if (!camOwner) return camOwner.result;
         cameraOwner_ = camOwner.object;
@@ -111,7 +111,7 @@ protected:
         for (std::size_t i = 0; i < 3; ++i) {
             PlaySpawnDesc spawn{};
             spawn.visible = true;
-            spawn.transform.translation = Math::Vec3(static_cast<float>(i) * 4.f, 0.f, 2.f);
+            spawn.transform.translation = Math::Vec3(static_cast<float>(i) * 4.f, 0.f, -2.f);
             auto made = level.Create<ValidationAssemblyBeacon>(spawn, specs_, i == 0);
             if (!made) return made.result;
             assemblies_[i] = made.object;

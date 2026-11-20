@@ -101,12 +101,12 @@ PlayLevelDesc ContentValidationPlayGame::StartupLevel() const { return {"Content
 Core::RuntimeResult ContentValidationPlayGame::OnLevelSetup(PlayWorld world) {
     frames_=0;reportedEffects_=0;auto result=manager_.Reset(world,*this,mover_);if(!result)return result;
     PlayVisual visual;result=world.StartupVisual(visual);if(!result)return result;
-    PlaySpawnDesc camera;camera.transform.translation=Math::Vec3(0,0,-3);
+    PlaySpawnDesc camera;camera.transform.translation=Math::Vec3(0,0,3);
     auto viewpoint=world.Create<ContentValidationStill>(camera);if(!viewpoint)return viewpoint.result;
     result=world.SetViewpoint({viewpoint.object});if(!result)return result;
     for(std::uint32_t i=0;i<132;++i) {
         PlaySpawnDesc desc;desc.visual=visual;
-        desc.transform.translation=Math::Vec3((static_cast<float>(i%16)-7.5f)*0.16f,(static_cast<float>(i/16)-3.5f)*0.16f,3);
+        desc.transform.translation=Math::Vec3((static_cast<float>(i%16)-7.5f)*0.16f,(static_cast<float>(i/16)-3.5f)*0.16f,-3);
         desc.transform.scale=Math::Vec3(0.1f,0.1f,0.1f);
         desc.updateEnabled=i<2;PlayCreateResult made;
         if(i==0){made=world.Create<ContentValidationInputMover>(desc);mover_=made.object;}

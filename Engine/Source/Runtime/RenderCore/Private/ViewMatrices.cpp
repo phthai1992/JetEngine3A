@@ -102,13 +102,15 @@ Core::RuntimeResult TryMakePerspective(float fov, float aspect, float nearPlane,
         return Invalid(stage);
     }
     const double cotangent = 1.0 / std::tan(static_cast<double>(fov) * 0.5);
-    const double depthRange = static_cast<double>(farPlane) - nearPlane;
+    const double n = static_cast<double>(nearPlane);
+    const double f = static_cast<double>(farPlane);
+    const double depthRange = f - n;
     double values[4][4] = {};
-    values[0][0] = cotangent / aspect;
+    values[0][0] = cotangent / static_cast<double>(aspect);
     values[1][1] = cotangent;
-    values[2][2] = -static_cast<double>(nearPlane) / depthRange;
-    values[2][3] = static_cast<double>(nearPlane) * farPlane / depthRange;
-    values[3][2] = 1.0;
+    values[2][2] = -(f + n) / depthRange;
+    values[2][3] = -(2.0 * f * n) / depthRange;
+    values[3][2] = -1.0;
     if (!PublishFinite(values, output)) { return Invalid(stage); }
     return Core::RuntimeResult::Success();
 }

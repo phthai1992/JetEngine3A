@@ -106,8 +106,8 @@ Core::RuntimeResult SandboxPlayGame::OnLevelSetup(PlayWorld world) {
     result=world.SetViewpoint({viewpoint.object});if(!result)return result;
     for(std::uint32_t i=0;i<194;++i) {
         PlaySpawnDesc desc;desc.visual=visual;
-        if(i<2)desc.transform.translation=i?Math::Vec3(0.3f,-0.4f,6):Math::Vec3(-0.2f,0.3f,3);
-        else {const auto index=i-2;desc.transform.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,2);desc.transform.scale=Math::Vec3(0.08f,0.08f,0.08f);}
+        if(i<2)desc.transform.translation=i?Math::Vec3(0.3f,-0.4f,-6):Math::Vec3(-0.2f,0.3f,-3);
+        else {const auto index=i-2;desc.transform.translation=Math::Vec3((static_cast<float>(index%16)-7.5f)*0.16f,(static_cast<float>(index/16)-5.5f)*0.13f,-2);desc.transform.scale=Math::Vec3(0.08f,0.08f,0.08f);}
         desc.updateEnabled=i<2;PlayCreateResult made;
         if(i==0){made=world.Create<SandboxInputMover>(desc);mover_=made.object;}
         else if(i==1){made=world.Create<SandboxTimeTarget>(desc);target_=made.object;}

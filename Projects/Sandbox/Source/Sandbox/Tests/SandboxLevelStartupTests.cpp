@@ -27,7 +27,7 @@ JET_TEST("Sandbox starts saved Common and RoomA and selects included alternate w
         GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());
         JET_CHECK(runtime.LastExtractedItemCount()==1);
         JET_CHECK(runtime.Tick(.02,{}));
-        if(std::string(selection)=="Default"){RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();runtime.CurrentWorld()->ExtractRenderScene(builder);JET_CHECK(scene.items.size()==1);JET_CHECK(std::abs(static_cast<float>(scene.items[0].world.Elem(3,2))-3.0f)<.00001f);JET_CHECK(std::abs(static_cast<float>(scene.items[0].world.Elem(3,0))-.015f)<.00001f);}
+        if(std::string(selection)=="Default"){RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();runtime.CurrentWorld()->ExtractRenderScene(builder);JET_CHECK(scene.items.size()==1);JET_CHECK(std::abs(static_cast<float>(scene.items[0].world.Elem(3,2))+3.0f)<.00001f);JET_CHECK(std::abs(static_cast<float>(scene.items[0].world.Elem(3,0))-.015f)<.00001f);}
         JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.Objects().AliveCount()==0);
     }
 }

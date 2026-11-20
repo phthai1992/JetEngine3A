@@ -174,7 +174,7 @@ class SandboxMeshModelProbeGame final : public PlayGame {
         ov0.material = isMain ? matRuntimeA_ : matRuntimeB_;
 
         PlayModelDesc d0{};
-        d0.transform.translation = Math::Vec3(3.9f, y, 10.0f);
+        d0.transform.translation = Math::Vec3(3.9f, y, -10.0f);
         d0.transform.scale = Math::Vec3(0.6f, 0.6f, 0.6f);
         d0.overrides = &ov0;
         d0.overrideCount = 1;
@@ -182,7 +182,7 @@ class SandboxMeshModelProbeGame final : public PlayGame {
         if (!m0.result) return m0.result;
 
         PlayModelDesc d1{};
-        d1.transform.translation = Math::Vec3(6.5f, y, 10.0f);
+        d1.transform.translation = Math::Vec3(6.5f, y, -10.0f);
         d1.transform.scale = Math::Vec3(0.6f, 0.6f, 0.6f);
         auto m1 = level.CreateModel(ref, d1);
         if (!m1.result) return m1.result;

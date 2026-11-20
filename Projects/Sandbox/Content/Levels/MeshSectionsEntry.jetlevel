@@ -45,7 +45,7 @@ visible = true
     [objects.transform]
     rotation = [ 0.0, 0.0, 0.0, 1.0 ]
     scale = [ 1.0, 1.0, 1.0 ]
-    translation = [ 0.0, 0.0, 3.2 ]
+    translation = [ 0.0, 0.0, -3.2 ]
 
     [[objects.components]]
     dataVersion = 2

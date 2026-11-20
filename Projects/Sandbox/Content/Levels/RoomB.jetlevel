@@ -17,7 +17,7 @@ visible = true
     [objects.transform]
     rotation = [ 0.0, 0.0, 0.0, 1.0 ]
     scale = [ 1.0, 1.0, 1.0 ]
-    translation = [ 2.0, 0.0, 4.0 ]
+    translation = [ 2.0, 0.0, -4.0 ]
 
     [objects.visual]
     material = '71b70d5a-30b8-49dc-bb48-97cc3c300003'

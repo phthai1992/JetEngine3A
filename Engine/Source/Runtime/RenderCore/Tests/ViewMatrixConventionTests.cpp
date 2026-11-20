@@ -74,34 +74,25 @@ JET_TEST("MakeViewFromWorld round-trips translation, rotation, and non-uniform s
     CheckScalar(roundTripped.w, point.w);
 }
 
-JET_TEST("MakePerspective matches the hand-computed left-handed reverse-Z matrix") {
+JET_TEST("MakePerspective matches the hand-computed right-handed OpenGL NDC matrix") {
     const float verticalFov = 1.0f;
     const float aspect = 16.0f / 9.0f;
     const float nearPlane = 0.1f;
     const float farPlane = 100.0f;
     const Math::Mat4 actual = MakePerspective(verticalFov, aspect, nearPlane, farPlane);
 
-    // Left-handed reverse-Z, computed from the conventional inputs. The
-    // horizontal scale is cot(halfVerticalFov) / aspect and the vertical scale
-    // cot(halfVerticalFov) -- which is exactly what the foundation's
-    // horizontal-FOV, inverse-aspect parameters must reduce back to; this
-    // assertion is what pins the conversion (research R1).
-    //
-    // These two framing expressions are the 006 expectations, unchanged
-    // character for character: reverse-Z rewrites only the Z column, so a
-    // change here would mean the switch disturbed the framing.
+    // Right-handed OpenGL clip-space NDC z in [-1, 1] (ADR-0030 D2), computed
+    // directly from the conventional inputs:
+    //   col0.x = cot(halfVerticalFov) / aspect
+    //   col1.y = cot(halfVerticalFov)
+    //   col2.z = -(far + near) / (far - near)
+    //   col2.w = -1
+    //   col3.z = -(2 * far * near) / (far - near)
     const float tanHalfVertical = std::tan(verticalFov * 0.5f);
     const float expectedColumn0Row0 = 1.0f / (tanHalfVertical * aspect);
     const float expectedColumn1Row1 = 1.0f / tanHalfVertical;
-
-    // The two cells reverse-Z rewrites, recomputed from the research R1
-    // algebra -- never from the function's own output:
-    //     col2.z := col2.w - col2.z = 1 - zFar/(zFar-zNear) = -zNear/(zFar-zNear)
-    //     col3.z := -col3.z         =                       +zNear*zFar/(zFar-zNear)
-    // In 006 these were +zFar/(zFar-zNear) and -zNear*zFar/(zFar-zNear); the
-    // sign of each flips and the numerator of the first becomes zNear.
-    const float expectedColumn2Row2 = -nearPlane / (farPlane - nearPlane);
-    const float expectedColumn3Row2 = nearPlane * farPlane / (farPlane - nearPlane);
+    const float expectedColumn2Row2 = -(farPlane + nearPlane) / (farPlane - nearPlane);
+    const float expectedColumn3Row2 = -(2.0f * farPlane * nearPlane) / (farPlane - nearPlane);
 
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
@@ -109,39 +100,37 @@ JET_TEST("MakePerspective matches the hand-computed left-handed reverse-Z matrix
             if (column == 0 && row == 0) { expected = expectedColumn0Row0; }
             if (column == 1 && row == 1) { expected = expectedColumn1Row1; }
             if (column == 2 && row == 2) { expected = expectedColumn2Row2; }
-            if (column == 2 && row == 3) { expected = 1.0f; }
+            if (column == 2 && row == 3) { expected = -1.0f; }
             if (column == 3 && row == 2) { expected = expectedColumn3Row2; }
             CheckScalar(actual.Elem(column, row), expected);
         }
     }
 }
 
-// The projection half of the convention pin (research R5). If MakePerspective
-// ever returns to a forward-Z mapping while the backend still compares
-// GreaterEqual, the far item wins every overlap on screen -- an image that
-// looks plausible and is wrong. This test fails first, and by name.
-JET_TEST("The near plane projects to NDC depth 1 and the far plane to 0") {
+// Right-handed OpenGL NDC depth pin (ADR-0030 D2): view-space z = -nearPlane
+// maps to clip w = +nearPlane and NDC z = -1; z = -farPlane maps to clip
+// w = +farPlane and NDC z = +1.
+JET_TEST("The near plane projects to NDC depth -1 and the far plane to +1") {
     const float nearPlane = 0.1f;
     const float farPlane = 100.0f;
     const Math::Mat4 projection = MakePerspective(1.0f, 16.0f / 9.0f, nearPlane, farPlane);
 
     // Off-axis on purpose: the depth mapping must not depend on where in the
-    // frame the point sits. View space is left-handed, so the view-space Z of
-    // a point on a depth plane is that plane's distance.
-    const Math::Vec4 atNear(0.37f, -0.21f, nearPlane, 1.0f);
-    const Math::Vec4 atFar(-1.9f, 4.5f, farPlane, 1.0f);
+    // frame the point sits. View space is right-handed (-Z forward), so the
+    // view-space Z of a point on a depth plane is the negated plane distance.
+    const Math::Vec4 atNear(0.37f, -0.21f, -nearPlane, 1.0f);
+    const Math::Vec4 atFar(-1.9f, 4.5f, -farPlane, 1.0f);
 
     const Math::Vec4 nearClip = projection * atNear;
     const Math::Vec4 farClip = projection * atFar;
 
-    // Clip w is the view-space depth itself (col2.w == 1), so the perspective
-    // divide is by the distance -- asserted here rather than assumed, because
-    // it is what makes the NDC depths below meaningful.
+    // Clip w is the positive view-space distance (-z, since col2.w == -1), so
+    // the perspective divide is by the distance.
     CheckScalar(nearClip.w, nearPlane);
     CheckScalar(farClip.w, farPlane);
 
-    CheckScalar(nearClip.z / nearClip.w, 1.0f);
-    CheckScalar(farClip.z / farClip.w, 0.0f);
+    CheckScalar(nearClip.z / nearClip.w, -1.0f);
+    CheckScalar(farClip.z / farClip.w, 1.0f);
 }
 
 JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
@@ -206,5 +195,5 @@ JET_TEST("NV1 rcond exact boundary and uniform scales follow the binary64 oracle
 JET_TEST("NV1 projection avoids intermediate overflow for finite representable output") {
     const auto projection = MakePerspective(1.0f, 1.0f, 1e20f, 2e20f);
     JET_CHECK(std::isfinite(static_cast<float>(projection.Elem(3,2))));
-    JET_CHECK(std::fabs(static_cast<float>(projection.Elem(3,2)) / 2e20f - 1.0f) < 2e-5f);
+    JET_CHECK(std::fabs(static_cast<float>(projection.Elem(3,2)) / (-4e20f) - 1.0f) < 2e-5f);
 }

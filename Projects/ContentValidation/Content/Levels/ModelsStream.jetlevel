@@ -14,7 +14,7 @@ updateEnabled = false
 visible = true
 [objects.data]
 [objects.transform]
-translation = [ -6.5, -1.9, 10.0 ]
+translation = [ -6.5, -1.9, -10.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 0.6, 0.6, 0.6 ]
 [objects.model]
@@ -29,7 +29,7 @@ updateEnabled = false
 visible = true
 [objects.data]
 [objects.transform]
-translation = [ -3.9, -1.9, 10.0 ]
+translation = [ -3.9, -1.9, -10.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 0.6, 0.6, 0.6 ]
 [objects.model]
@@ -48,7 +48,7 @@ updateEnabled = false
 visible = true
 [objects.data]
 [objects.transform]
-translation = [ -1.3, -1.9, 10.0 ]
+translation = [ -1.3, -1.9, -10.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 0.6, 0.6, 0.6 ]
 [objects.model]
@@ -69,7 +69,7 @@ updateEnabled = false
 visible = true
 [objects.data]
 [objects.transform]
-translation = [ 1.3, -1.9, 10.0 ]
+translation = [ 1.3, -1.9, -10.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 0.6, 0.6, 0.6 ]
 [objects.model]

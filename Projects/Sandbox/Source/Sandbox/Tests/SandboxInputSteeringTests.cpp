@@ -151,8 +151,8 @@ JET_TEST("A movement button accumulates into the viewpoint and moves its transfo
                        Holding(ToInputButtonMask(InputButton::W))));
 
     // The viewpoint starts unrotated and the engine's view convention is
-    // left-handed with +Z forward, so "forward" is +Z and nothing else moved.
-    JET_CHECK(fixture.sandbox.ViewPositionZ() > 0.0F);
+    // right-handed with -Z forward, so "forward" is -Z and nothing else moved.
+    JET_CHECK(fixture.sandbox.ViewPositionZ() < 0.0F);
     JET_CHECK(NearlyEqual(fixture.sandbox.ViewPositionX(), 0.0F));
     JET_CHECK(NearlyEqual(fixture.sandbox.ViewPositionY(), 0.0F));
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 1);
@@ -164,7 +164,7 @@ JET_TEST("A movement button accumulates into the viewpoint and moves its transfo
     // Holding it for a second frame keeps moving in the same direction.
     JET_CHECK(TickGame(fixture.sandbox, fixture.world,
                        Holding(ToInputButtonMask(InputButton::W)), 1));
-    JET_CHECK(Value(fixture.ViewpointLocal().translation.z) >
+    JET_CHECK(Value(fixture.ViewpointLocal().translation.z) <
               Value(after.translation.z));
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 2);
 }
@@ -276,9 +276,9 @@ JET_TEST("Pitching up points the view upward, and forward follows it") {
 
     JET_CHECK(TickGame(fixture.sandbox, fixture.world,
                        Holding(ToInputButtonMask(InputButton::W)), 20));
-    // Walking forward while looking up gains height.
+    // Walking forward while looking up gains height and moves along -Z.
     JET_CHECK(fixture.sandbox.ViewPositionY() > 0.0F);
-    JET_CHECK(fixture.sandbox.ViewPositionZ() > 0.0F);
+    JET_CHECK(fixture.sandbox.ViewPositionZ() < 0.0F);
 }
 
 JET_TEST("A pointer drag turns the view while the primary button is held") {
@@ -418,7 +418,7 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
     JET_CHECK(world->GetWorldMatrix(viewpoint, after));
     // Already moved, by the end of the very tick that carried the input. The
     // frame presented immediately after this sample shows the result.
-    JET_CHECK(WorldZ(after) > WorldZ(before));
+    JET_CHECK(WorldZ(after) < WorldZ(before));
     JET_CHECK(NearlyEqual(WorldZ(after), gLiveSandbox->ViewPositionZ()));
 
     // And the frame that draws it reads exactly this placement.

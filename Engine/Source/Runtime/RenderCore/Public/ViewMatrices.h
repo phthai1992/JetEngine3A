@@ -11,16 +11,14 @@ namespace JetEngine::RenderCore {
 [[nodiscard]] Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& viewpointWorld,
                                                       Math::Mat4& output);
 
-// Left-handed REVERSE-Z perspective: the near plane maps to NDC depth 1 and
-// the far plane to 0, spending float precision at distance where a uniform
-// mapping wastes it. Same inputs, same vertical-FOV/aspect conversion, same
-// rejection rules as before; only the produced Z mapping changes. Pinned by
-// ViewMatrixConventionTests on both instruction sets: near -> 1 and far -> 0
-// asserted through the matrix.
+// Right-handed OpenGL clip-space perspective (+X right, +Y up, -Z camera
+// forward, NDC z in [-1, 1]): the near plane (z = -nearPlane) maps to NDC -1
+// and the far plane (z = -farPlane) maps to NDC +1, matching
+// filament::Camera::setCustomProjection (ADR-0030 D2). Pinned by
+// ViewMatrixConventionTests on both instruction sets.
 //
-// Converts to the foundation's horizontal-field-of-view and inverse-aspect
-// parameters internally (research R1), so callers state the conventional form:
-// vertical field of view and width-over-height aspect.
+// Callers state the conventional form: vertical field of view in radians and
+// width-over-height aspect ratio.
 //
 // NV1 requires finite 0 < vertical FOV < pi, aspect > 0 and 0 < near < far.
 // Both checked functions return InvalidArgument with unchanged output on

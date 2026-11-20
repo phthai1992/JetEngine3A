@@ -19,7 +19,7 @@ visible = true
 [objects.data]
 
 [objects.transform]
-translation = [ 0.0, 0.0, 4.0 ]
+translation = [ 0.0, 0.0, -4.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 1.0, 1.0, 1.0 ]
 
@@ -52,7 +52,7 @@ dataVersion = 1
 [objects.components.scene]
 parent = 'pivot'
 [objects.components.scene.transform]
-translation = [ 0.0, 1.0, -5.0 ]
+translation = [ 0.0, 1.0, 5.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 1.0, 1.0, 1.0 ]
 [objects.components.data]
@@ -70,7 +70,7 @@ visible = true
 [objects.data]
 
 [objects.transform]
-translation = [ 5.0, 0.0, 4.0 ]
+translation = [ 5.0, 0.0, -4.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 1.0, 1.0, 1.0 ]
 
