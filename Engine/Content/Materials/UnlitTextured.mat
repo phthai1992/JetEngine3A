@@ -1,0 +1,20 @@
+material {
+    name : UnlitTextured,
+    shadingModel : unlit,
+    parameters : [
+        {
+            type : sampler2d,
+            name : baseTexture
+        }
+    ],
+    requires : [
+        uv0
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = texture(materialParams_baseTexture, getUV0());
+    }
+}

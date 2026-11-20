@@ -1,0 +1,23 @@
+material {
+    name : UnlitColor,
+    shadingModel : unlit,
+    requires : [
+        custom0
+    ],
+    variables : [
+        localNormalColor
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.localNormalColor = float4(abs(mesh_custom0.xyz), 1.0);
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        material.baseColor = variable_localNormalColor;
+    }
+}
