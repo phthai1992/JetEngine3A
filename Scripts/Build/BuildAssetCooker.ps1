@@ -39,8 +39,21 @@ if(!(Test-Path $projectFile) -or [IO.File]::ReadAllText($projectFile) -cne $proj
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $msbuild=& $vswhere -products '*' -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
 if(!$msbuild){throw '[Cooker.Build] Native MSBuild/v142 toolchain required.'}
-$log=Join-Path $directory 'build.log';$oldError=$ErrorActionPreference;$ErrorActionPreference='Continue'
-try{$result=(& $msbuild $projectFile '/p:Configuration=Release;Platform=x64' /m /nologo /verbosity:minimal 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$oldError}
+$log=Join-Path $directory 'build.log'
+$stdoutPath="$log.stdout";$stderrPath="$log.stderr"
+$oldNodeReuse=[Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Process')
+[Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE','1','Process')
+$code=-1
+try{
+    $proc=Start-Process -FilePath $msbuild -ArgumentList ('"'+$projectFile+'" /p:Configuration=Release;Platform=x64 /m /nr:false /nologo /verbosity:minimal') -WorkingDirectory $RepositoryRoot -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
+    $null=$proc.Handle;$proc.WaitForExit();$code=[int]$proc.ExitCode
+}finally{
+    [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldNodeReuse,'Process')
+}
+function Read-Shared([string]$p){if(!(Test-Path -LiteralPath $p -PathType Leaf)){return ''};$s=[IO.File]::Open($p,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite);try{$r=New-Object IO.StreamReader($s,[Text.Encoding]::UTF8,$true);try{return $r.ReadToEnd()}finally{$r.Dispose()}}finally{$s.Dispose()}}
+$outText=Read-Shared $stdoutPath;$errText=Read-Shared $stderrPath
+$result=if($outText -and $errText){$outText.TrimEnd("`r","`n")+"`r`n"+$errText}elseif($errText){$errText}else{$outText}
 [IO.File]::WriteAllText($log,$result)
+Remove-Item -LiteralPath $stdoutPath,$stderrPath -Force -ErrorAction SilentlyContinue
 if($code -ne 0 -or !(Test-Path $executable)){throw "[Cooker.Build] Native host cooker failed; inspect $log"}
 return $executable

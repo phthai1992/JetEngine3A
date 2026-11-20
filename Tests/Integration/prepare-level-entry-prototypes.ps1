@@ -24,10 +24,9 @@ if(Test-Path (Join-Path $EvidenceDirectory 'host-receipt.json')){throw '[Entry.E
 $source=Get-JetSourceIdentity $root
 $graph=& (Join-Path $root 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows -CompositionProfile LevelStreaming
 function Invoke-Proof([string]$Executable,[string[]]$ToolArguments,[string]$Log){
-    $previous=$ErrorActionPreference;$ErrorActionPreference='Continue';$watch=[Diagnostics.Stopwatch]::StartNew()
-    try{$text=(& $Executable @ToolArguments 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$previous}
-    [IO.File]::WriteAllText($Log,$text)
-    return @{Artifact=$Executable;ArtifactHash=(Get-FileHash -LiteralPath $Executable).Hash;ExitCode=$code;Log=$Log;LogHash=(Get-FileHash -LiteralPath $Log).Hash;DurationMilliseconds=$watch.ElapsedMilliseconds;Output=$text}
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    $res=Invoke-JetProcessLogged -Executable $Executable -Arguments $ToolArguments -Log $Log -WorkingDirectory $root
+    return @{Artifact=$Executable;ArtifactHash=(Get-FileHash -LiteralPath $Executable).Hash;ExitCode=$res.ExitCode;Log=$Log;LogHash=(Get-FileHash -LiteralPath $Log).Hash;DurationMilliseconds=$watch.ElapsedMilliseconds;Output=$res.Output}
 }
 if(-not $SkipGeneration){
     & (Join-Path $root 'Scripts/Build/Windows/GenerateJetEngineSolution.ps1') -CompositionProfile LevelStreaming *> (Join-Path $EvidenceDirectory 'generate.log')
@@ -39,8 +38,8 @@ if(!$msbuild){throw '[Entry.Build] MSBuild unavailable.'}
 $targets=@('SandboxLevelEntryHost','ContentValidationLevelEntryHost')
 if($RunNativeProofs){$targets+=@('GameFrameworkTests','SandboxLevelEntryTests','ContentValidationLevelEntryTests')}
 foreach($target in $targets){
-    & $msbuild (Join-Path $root "$($graph.Paths.WindowsBuildRoot)/$target.vcxproj") '/p:Configuration=Debug;Platform=x64' /m /nologo *> (Join-Path $EvidenceDirectory ('build-'+$target+'.log'))
-    if($LASTEXITCODE){throw "[Entry.Build] $target failed; no setup/behavior pass is inferred."}
+    $buildRes=Invoke-JetProcessLogged -Executable $msbuild -Arguments @((Join-Path $root "$($graph.Paths.WindowsBuildRoot)/$target.vcxproj"),'/p:Configuration=Debug;Platform=x64','/m','/nr:false','/nologo') -Log (Join-Path $EvidenceDirectory ('build-'+$target+'.log')) -WorkingDirectory $root
+    if($buildRes.ExitCode -ne 0){throw "[Entry.Build] $target failed; no setup/behavior pass is inferred."}
 }
 $previousFixtures=$env:JETENGINE_COOKED_FIXTURES
 try{

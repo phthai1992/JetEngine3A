@@ -2,6 +2,7 @@
 param([string]$OutputDirectory,[ValidateSet('Windows','Android')][string]$Platform='Windows')
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+. (Join-Path $repo 'Tests/Validation/ValidationEvidence.ps1')
 if(!$OutputDirectory){$OutputDirectory=Join-Path $repo ('Saved/Validation/component-cooker-'+[guid]::NewGuid().ToString('N'))}
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$OutputDirectory.StartsWith($repo+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $OutputDirectory.Substring($repo.Length+1) -notmatch '^(Saved|Intermediate|DerivedData)[\\/]'){throw '[Component.Output] ignored repository output required.'}
@@ -10,9 +11,9 @@ New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $report=@{SchemaVersion=1;Status='Failed';CookedPlatform=$Platform;ExecutionPlatform='WindowsHost';DeviceExecution='NotRun';Cases=@();Commands=@()}
 function Artifact([string]$Path){@{Path=[IO.Path]::GetFullPath($Path);Hash=(Get-FileHash -LiteralPath $Path).Hash.ToLowerInvariant()}}
 function Native([string]$Name,[string[]]$Arguments,[int]$Expected=0){
-    $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
-    try{$text=(& $Name @Arguments 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
-    $log=Join-Path $OutputDirectory ('command-'+[guid]::NewGuid().ToString('N')+'.log');[IO.File]::WriteAllText($log,$text)
+    $log=Join-Path $OutputDirectory ('command-'+[guid]::NewGuid().ToString('N')+'.log')
+    $res=Invoke-JetProcessLogged -Executable $Name -Arguments $Arguments -Log $log -WorkingDirectory $repo
+    $text=$res.Output;$code=$res.ExitCode
     $report.Commands+=@{Tool=$Name;Arguments=$Arguments;ExitCode=$code;Log=(Artifact $log)}
     if(($Expected -eq 0 -and $code -ne 0) -or ($Expected -ne 0 -and $code -eq 0)){throw "[Component.Command] exit $code for $Name; inspect $log"}
     return $text

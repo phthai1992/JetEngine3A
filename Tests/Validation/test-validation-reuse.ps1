@@ -94,7 +94,7 @@ $focus|ConvertTo-Json -Depth 8|Set-Content -LiteralPath $reportPath -Encoding UT
 Check (-not (Valid-Snapshot)) 'changed/focused report cannot resume a full gate'
 foreach($configuration in @('Debug','All')){
     $selectionOutput=Join-Path $directory ('selection-'+$configuration)
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run-validation.ps1') -Platform Windows -Configuration $configuration -Scope Fixtures -CompositionProfile LevelStreaming -CheckIds EvidenceProtocol -OutputDirectory $selectionOutput *> (Join-Path $directory ('selection-'+$configuration+'.log'))
+    & powershell.exe -NoProfile -InputFormat None -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run-validation.ps1') -Platform Windows -Configuration $configuration -Scope Fixtures -CompositionProfile LevelStreaming -CheckIds EvidenceProtocol -OutputDirectory $selectionOutput *> (Join-Path $directory ('selection-'+$configuration+'.log'))
     Check ($LASTEXITCODE -eq 0) ("fixture CLI executes Configuration $configuration")
     $summary=Read-JetJson (Join-Path $selectionOutput 'summary.json')
     Check ($summary.Reports.Count -eq 1 -and $summary.Reports[0].Configuration -eq 'Debug' -and

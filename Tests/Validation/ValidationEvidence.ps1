@@ -208,3 +208,102 @@ function Assert-JetEvidence {
         }
     }
 }
+
+function Format-JetProcessArg([string]$Arg) {
+    if ($null -eq $Arg -or $Arg.Length -eq 0) { return '""' }
+    if ($Arg -notmatch '[\s"]') { return $Arg }
+    $escaped = [regex]::Replace($Arg, '(\\*)"', '$1$1\"')
+    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+    return '"' + $escaped + '"'
+}
+
+function Read-JetSharedText([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $reader = New-Object IO.StreamReader($stream, [Text.Encoding]::UTF8, $true)
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+# Runs a child process with direct file redirection (no anonymous stdout/stderr
+# pipe) and MSBUILDDISABLENODEREUSE=1 so background MSVC daemons (mspdbsrv.exe)
+# or MSBuild worker nodes cannot keep a pipe open and stall PowerShell's
+# Out-String after the child exits.
+function Invoke-JetProcessLogged(
+    [string]$Executable,
+    [string[]]$Arguments,
+    [string]$Log,
+    [string]$WorkingDirectory,
+    [hashtable]$Environment = @{}
+) {
+    $resolvedExe = $Executable
+    if (!(Test-Path -LiteralPath $resolvedExe -PathType Leaf)) {
+        $cmd = Get-Command $Executable -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($cmd) { $resolvedExe = $cmd.Source }
+    }
+    $logDir = Split-Path -Parent $Log
+    if ($logDir) { New-Item -ItemType Directory -Force $logDir | Out-Null }
+    $token = [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $stdoutPath = "$Log.$token.stdout"
+    $stderrPath = "$Log.$token.stderr"
+    $effectiveEnv = @{}
+    foreach ($k in $Environment.Keys) { $effectiveEnv[$k] = $Environment[$k] }
+    if (-not $effectiveEnv.ContainsKey('MSBUILDDISABLENODEREUSE')) {
+        $effectiveEnv['MSBUILDDISABLENODEREUSE'] = '1'
+    }
+    $oldEnv = @{}
+    foreach ($k in $effectiveEnv.Keys) {
+        $oldEnv[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+        [Environment]::SetEnvironmentVariable($k, $effectiveEnv[$k], 'Process')
+    }
+    $exitCode = -1
+    try {
+        $startParams = @{
+            FilePath               = $resolvedExe
+            WorkingDirectory       = $WorkingDirectory
+            RedirectStandardOutput = $stdoutPath
+            RedirectStandardError  = $stderrPath
+            NoNewWindow            = $true
+            PassThru               = $true
+        }
+        $rawArgs = @($Arguments | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
+        $exeLeaf = [IO.Path]::GetFileName($resolvedExe).ToLowerInvariant()
+        if ($exeLeaf -in @('powershell.exe', 'powershell', 'pwsh.exe', 'pwsh')) {
+            $hasInputFormat = $false
+            foreach ($a in $rawArgs) {
+                if ($a -ieq '-InputFormat') { $hasInputFormat = $true; break }
+            }
+            if (-not $hasInputFormat) {
+                $rawArgs = @('-InputFormat', 'None') + $rawArgs
+            }
+        }
+        $argList = @($rawArgs | ForEach-Object { Format-JetProcessArg $_ })
+        if ($argList.Count -gt 0) {
+            $startParams['ArgumentList'] = ($argList -join ' ')
+        }
+        $proc = Start-Process @startParams
+        $null = $proc.Handle
+        $proc.WaitForExit()
+        $exitCode = [int]$proc.ExitCode
+    } finally {
+        foreach ($k in $oldEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($k, $oldEnv[$k], 'Process')
+        }
+    }
+    $stdoutText = Read-JetSharedText $stdoutPath
+    $stderrText = Read-JetSharedText $stderrPath
+    $combined = if ($stdoutText -and $stderrText) {
+        $stdoutText.TrimEnd("`r", "`n") + "`r`n" + $stderrText
+    } elseif ($stderrText) {
+        $stderrText
+    } else {
+        $stdoutText
+    }
+    [IO.File]::WriteAllText($Log, $combined)
+    Remove-Item -LiteralPath $stdoutPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
+    return @{ Output = $combined; ExitCode = $exitCode }
+}

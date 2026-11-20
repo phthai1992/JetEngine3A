@@ -75,21 +75,9 @@ $preparedFixtures=@{}
 $script:stepRecords=[Collections.Generic.List[object]]::new()
 function Run-Command([string]$Executable,[string[]]$Arguments,[string]$Log,[hashtable]$Environment=@{}) {
     $watch=[Diagnostics.Stopwatch]::StartNew()
-    $previous=$ErrorActionPreference;$ErrorActionPreference='Continue'
-    $oldEnvironment=@{}
-    $previousLocation=Get-Location
-    try {
-        Set-Location -LiteralPath $repoRoot
-        foreach($key in $Environment.Keys){$oldEnvironment[$key]=[Environment]::GetEnvironmentVariable($key,'Process');[Environment]::SetEnvironmentVariable($key,$Environment[$key],'Process')}
-        $output=(& $Executable @Arguments 2>&1|Out-String);$code=$LASTEXITCODE
-    } finally {
-        foreach($key in $oldEnvironment.Keys){[Environment]::SetEnvironmentVariable($key,$oldEnvironment[$key],'Process')}
-        Set-Location -LiteralPath $previousLocation.Path
-        $ErrorActionPreference=$previous
-    }
-    [IO.File]::WriteAllText($Log,$output)
-    $script:stepRecords.Add(@{Id=[IO.Path]::GetFileNameWithoutExtension($Log);ExitCode=$code;DurationMilliseconds=$watch.ElapsedMilliseconds;Log=$Log;LogHash=(Get-FileHash -LiteralPath $Log).Hash})
-    return @{Output=$output;ExitCode=$code}
+    $result=Invoke-JetProcessLogged -Executable $Executable -Arguments $Arguments -Log $Log -WorkingDirectory $repoRoot -Environment $Environment
+    $script:stepRecords.Add(@{Id=[IO.Path]::GetFileNameWithoutExtension($Log);ExitCode=$result.ExitCode;DurationMilliseconds=$watch.ElapsedMilliseconds;Log=$Log;LogHash=(Get-FileHash -LiteralPath $Log).Hash})
+    return $result
 }
 function Prepare-Fixtures([string]$SelectedPlatform,$Source,$Tools){
     $key=Get-JetValidationKey $Source @('Fixtures',$SelectedPlatform,$Tools.Key)
@@ -213,7 +201,7 @@ foreach($selectedPlatform in $platforms) {
                         $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
                         $msbuild=$tools.MSBuild
                         if(-not $msbuild){throw '[Validation.Build] MSBuild unavailable.'}
-                        $build=Run-Command $msbuild @((Join-Path $repoRoot "$($graph.Paths.WindowsBuildRoot)/JetEngine.sln"),"/p:Configuration=$config;Platform=x64",'/m','/nologo') (Join-Path $runDirectory 'build.log')
+                        $build=Run-Command $msbuild @((Join-Path $repoRoot "$($graph.Paths.WindowsBuildRoot)/JetEngine.sln"),"/p:Configuration=$config;Platform=x64",'/m','/nr:false','/nologo') (Join-Path $runDirectory 'build.log')
                         $compiler=$tools.Compiler
                         $toolchain=@{MSBuild=$msbuild;Version=(& $msbuild -version -nologo|Out-String).Trim();PlatformToolset=$graph.Foundation.Toolset
                             Compiler=$compiler;CompilerVersion=$(if($compiler){[Diagnostics.FileVersionInfo]::GetVersionInfo($compiler).FileVersion}else{'Unavailable'})}

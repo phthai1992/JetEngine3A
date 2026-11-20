@@ -76,7 +76,7 @@ foreach($cell in $cells){
         $disposition='Executed'
         $attempt=Join-Path $cellRoot ([guid]::NewGuid().ToString('N').Substring(0,8))
         New-Item -ItemType Directory -Force $attempt|Out-Null
-        $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'run-validation.ps1'),
+        $arguments=@('-NoProfile','-InputFormat','None','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot 'run-validation.ps1'),
             '-Platform',$cell.Platform,'-Configuration',$cell.Configuration,'-Scope',$cell.Scope,
             '-Project',$cell.Project,'-CompositionProfile',$cell.Profile,'-OutputDirectory',$attempt)
         if($cell.Platform -eq 'Android' -and $cell.Scope -ne 'Fixtures'){$arguments+=@('-DeviceSerial',$DeviceSerial,'-AdbServerPort',[string]$AdbServerPort,'-DeviceKind',$DeviceKind)}
