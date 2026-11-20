@@ -12,8 +12,8 @@
 namespace JetEngine::Launcher::Private {
 
 Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* argv,
-    LauncherProjectBootstrap& out,bool resourceProbe,bool componentProbe) {
-    if(resourceProbe&&componentProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Resource and component probes are mutually exclusive.");
+    LauncherProjectBootstrap& out,bool resourceProbe,bool componentProbe,bool meshModelProbe) {
+    if((resourceProbe?1:0)+(componentProbe?1:0)+(meshModelProbe?1:0)>1)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Probes are mutually exclusive.");
     try {
 #if JETENGINE_ENABLE_AUTOMATION
     bool automation = false;
@@ -39,14 +39,14 @@ Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* a
     launch.clientHeight = 720;
     LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
     if(auto factory=SelectedProjectBootApplicationFactory()){
-        auto boot=SelectedProjectBootOptions();boot.resourceProbe=resourceProbe;boot.componentProbe=componentProbe;auto created=CreateLauncherApplicationSource(factory,boot,result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
+        auto boot=SelectedProjectBootOptions();boot.resourceProbe=resourceProbe;boot.componentProbe=componentProbe;boot.meshModelProbe=meshModelProbe;auto created=CreateLauncherApplicationSource(factory,boot,result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
     }else if (auto factory = SelectedProjectApplicationFactory()) {
-        if(componentProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component probe requires LevelStreaming composition.");
+        if(componentProbe||meshModelProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component and mesh-model probes require LevelStreaming composition.");
         auto created = CreateLauncherApplicationSource(factory, result.applicationSource);
         if (!created) return created;
         result.gameFactory = nullptr;
     }
-    else if(componentProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component probe requires LevelStreaming composition.");
+    else if(componentProbe||meshModelProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component and mesh-model probes require LevelStreaming composition.");
     result.resourceProfileHash=SelectedResourceProfileHash();
 #if JETENGINE_ENABLE_AUTOMATION
     result.automation=AutomationOptions{automation,capture,failure,reset};

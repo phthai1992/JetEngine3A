@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Destination,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',[string]$Project)
+param([Parameter(Mandatory=$true)][string]$Destination,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',[string]$Project,[switch]$IncludeOptInModels,[switch]$VerifyCodec)
 $ErrorActionPreference='Stop'
 if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
 $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$Destination=[IO.Path]::GetFullPath($Destination)
@@ -7,7 +7,10 @@ if(-not $Destination.StartsWith($RepositoryRoot+[IO.Path]::DirectorySeparatorCha
 $relative=$Destination.Substring($RepositoryRoot.Length).TrimStart('\','/')
 if($relative -notmatch '^(?:Binaries|Intermediate|Saved)[\\/]'){throw 'Cooked fixture staging must remain under generated outputs.'}
 $sha=[Security.Cryptography.SHA256]::Create()
-try{$key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Destination.ToLowerInvariant())))).Replace('-','').Substring(0,24)}finally{$sha.Dispose()}
+$suffix = ''
+if($IncludeOptInModels){$suffix='|optin-models'}
+$keySeed=$Destination.ToLowerInvariant()+$suffix
+try{$key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($keySeed)))).Replace('-','').Substring(0,24)}finally{$sha.Dispose()}
 $source=Join-Path $RepositoryRoot "Intermediate/ContentCooked/$Platform/$key"
 $mutex=[Threading.Mutex]::new($false,"Local\JetEngineCookedStage$key");$locked=$false
 $finalDestination=$Destination
@@ -27,7 +30,8 @@ if($CompositionProfile -eq 'LevelStreaming'){
     $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$roots=@();$rootSchema=0;$firstStartup=$null
     foreach($name in $selections){
         $projectOutput=Join-Path $source $name
-        & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $projectOutput -CompositionProfile LevelStreaming -Project $name|Out-Null
+        $receiptOut=if($VerifyCodec){Join-Path $source ($name+'.codec-receipt.json')}else{''}
+        & (Join-Path $RepositoryRoot 'Scripts/Build/CookProjectContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $projectOutput -CompositionProfile LevelStreaming -Project $name -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec -CodecReceiptPath $receiptOut|Out-Null
         . (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
         $manifest=Assert-JetCookedClosure $projectOutput
         if($rootSchema -and $rootSchema -ne $manifest.SchemaVersion){throw '[Stage.Cooked] combined selections require the same explicit root mode.'}

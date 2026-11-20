@@ -13,6 +13,8 @@
         @{Key='assembly_shell';Source='Content/Source/AssemblyShell.jetsrc'}
     )
     OptInSectionedLevelRoots=@('Content/Levels/MeshSectionsEntry.jetlevel')
+    OptInModelCookSources=@()
+    OptInModelLevelRoots=@('Content/Levels/MeshModelEntry.jetlevel', 'Content/Levels/ModelsEntry.jetlevel', 'Content/Levels/ModelsStream.jetlevel')
     Title='JetEngine Content Validation';ApplicationId='com.jetengine.contentvalidation'
     PublicRoot='Projects/ContentValidation/Source/ContentValidation/Public'
 }

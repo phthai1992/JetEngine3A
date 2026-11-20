@@ -27,6 +27,41 @@ struct AssetServiceStats final {
     std::uint64_t allocatedBytes=0,peakBytes=0,metadataBytes=0,cacheHits=0,readBytes=0;
     std::uint32_t demands=0,requests=0,scopes=0,pending=0;
 };
+enum class AssetRetentionReason : std::uint32_t {
+    None = 0,
+    LevelDemand = 1u << 0,
+    Preparation = 1u << 1,
+    Cancellation = 1u << 2,
+    ReusableCache = 1u << 3,
+    RetiringFailure = 1u << 4,
+};
+inline constexpr AssetRetentionReason operator|(AssetRetentionReason a, AssetRetentionReason b) noexcept {
+    return static_cast<AssetRetentionReason>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+inline constexpr AssetRetentionReason& operator|=(AssetRetentionReason& a, AssetRetentionReason b) noexcept {
+    return a = (a | b);
+}
+inline constexpr bool HasReason(std::uint32_t mask, AssetRetentionReason bit) noexcept {
+    return (mask & static_cast<std::uint32_t>(bit)) != 0u;
+}
+inline constexpr bool HasReason(AssetRetentionReason mask, AssetRetentionReason bit) noexcept {
+    return HasReason(static_cast<std::uint32_t>(mask), bit);
+}
+struct AssetRetentionEntry final {
+    AssetId asset{};
+    std::uint64_t generation = 0;
+    std::uint32_t reasons = 0;
+    std::uint32_t demands = 0;
+    std::uint64_t currentBytes = 0;
+    std::uint64_t pendingBytes = 0;
+};
+struct AssetRetentionObservation final {
+    std::uint64_t session = 0, domain = 0;
+    std::uint32_t reasons = 0;
+    std::uint32_t entryCount = 0;
+    std::array<AssetRetentionEntry, 64> entries{};
+    std::uint64_t allocatedBytes = 0, metadataBytes = 0, pendingBytes = 0;
+};
 class AssetSessionService;
 // Graphics-free scoped request seat. Borrowed until session shutdown, owner
 // thread only. Closing scopes reject requests/reads but permit demand release.
@@ -79,6 +114,7 @@ public:
     Core::RuntimeResult BeginShutdown();
     Core::RuntimeResult Shutdown();
     AssetServiceStats Stats()const noexcept;
+    Core::RuntimeResult ObserveRetention(AssetRetentionObservation&)const;
 private:
     friend class AssetAccess;
     Core::RuntimeResult Request(AssetScope,AssetId,AssetDemand&);

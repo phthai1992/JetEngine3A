@@ -6,6 +6,7 @@
 #include "PlayComponentDispatcher.h"
 #include "EntityTransform.h"
 #include "PlaySessionAdapter.h"
+#include <algorithm>
 namespace JetEngine::GameFramework::Detail {
 void PlayWorldState::ComponentStatistics(PlayContentStatistics& out)const noexcept{
     out.components=out.pendingComponents=out.endingComponents=out.retiringComponents=out.componentCommands=0;
@@ -264,6 +265,64 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner){
     Invocation call(arena_,key_,Stage::Compose);if(!call.Result())return call.Result();CallbackIssuer issuer(arena_,owner.id);
     ComponentBuilder builder;builder.key_=arena_.Capture(streaming_?levelKeys_[owner.level.index]:key_);builder.key_.epoch=arena_.CurrentEpoch(key_);builder.owner_=Reference(owner);owner.composed=true;
     Core::RuntimeResult result=Core::RuntimeResult::Success();
+    if(owner.modelBatchId!=0){
+        if(!adapter_||!adapter_->content_){
+            ReleaseRecordModelReservation(owner);
+            return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Compose.Model");
+        }
+        if(owner.modelNodeCount>=64){
+            ReleaseRecordModelReservation(owner);
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Compose.Model");
+        }
+        std::array<PlayComponentRef,64> nodeRefs{};
+        inModelComposition_=true;
+        for(std::uint32_t m=0;m<owner.modelNodeCount;++m){
+            ModelNodeKey nodeKey{};std::int32_t parentIdx=-1;Math::Transform localTx=Math::Transform::identity();
+            bool isMesh=false,visible=true;PlayMeshSectionsSettings meshSettings{};
+            result=adapter_->content_->ComposePreparedModelNode(owner.modelBatchId,m,nodeKey,parentIdx,localTx,isMesh,visible,meshSettings);
+            if(!result)break;
+            if(parentIdx>=static_cast<std::int32_t>(m)){
+                result=PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.Compose.Model");
+                break;
+            }
+            const std::size_t nodeBytes=isMesh?sizeof(StaticMeshComponent):sizeof(SceneComponent);
+            const std::size_t creditBytes=std::min(owner.reservedModelBytes,nodeBytes);
+            if(owner.reservedModelComponents==0||reservedModelComponents_==0){
+                result=PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Compose.Model");
+                break;
+            }
+            --owner.reservedModelComponents;--reservedModelComponents_;
+            owner.reservedModelBytes-=creditBytes;
+            reservedModelBytes_-=std::min(reservedModelBytes_,creditBytes);
+
+            ComponentSpawnDesc desc{};desc.key=nodeKey.View();desc.updateEnabled=false;
+            PlayComponentCreateResult made{};
+            if(isMesh){
+                struct MeshArgs {const PlayMeshSectionsSettings* settings;bool visible;} args{&meshSettings,visible};
+                made=ConstructComponent(builder,Reference(owner),StaticMeshComponent::StaticClass(),desc,
+                    +[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void* cfg){
+                        const auto* a=static_cast<const MeshArgs*>(cfg);return b.AddComponent<StaticMeshComponent>(d,*a->settings,a->visible);
+                    },&args);
+            }else{
+                made=ConstructComponent(builder,Reference(owner),SceneComponent::StaticClass(),desc,
+                    +[](ComponentBuilder& b,const ComponentSpawnDesc& d,const void*){return b.AddComponent<SceneComponent>(d);},nullptr);
+            }
+            if(!made){result=made.result;break;}
+            nodeRefs[m]=made.component;
+            ScenePlacementDesc placement{};placement.local=localTx;
+            placement.parent=parentIdx<0?builder.Root():nodeRefs[static_cast<std::uint32_t>(parentIdx)];
+            result=builder.SetScenePlacement(made.component,placement);
+            if(!result)break;
+        }
+        inModelComposition_=false;
+        ReleaseRecordModelReservation(owner);
+        if(result){
+            auto fr=adapter_->content_->FinishPreparedModelBatch(owner.modelBatchId);
+            owner.modelBatchId=0;
+            if(!fr)result=fr;
+        }
+        if(!result)return result;
+    }
     try{if(adapter_&&adapter_->content_)result=adapter_->content_->ComposeObject(LevelView(owner.level),Reference(owner),builder);if(result)result=owner.object->OnCompose(builder);}catch(...){result=Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,"Play.Compose","Compose callback threw.");}
     if(!result)return result;
     auto* links=components_.Owner(static_cast<std::uint32_t>(&owner-records_.get()));

@@ -2,8 +2,8 @@
     SchemaVersion = 1
     # Compiled separately by the ordinary-header checker; never shipping sources.
     GameFrameworkCompileContracts = @{
-        Positive=@('level-manager-authoring.cpp','component-authoring.cpp','mesh-model-authoring.cpp')
-        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp','invalid-component-inherited-metadata.cpp','invalid-component-native.cpp','invalid-component-unbound.cpp','invalid-mesh-model-native.cpp','invalid-mesh-model-provider.cpp')
+        Positive=@('level-manager-authoring.cpp','component-authoring.cpp','mesh-model-authoring.cpp','mesh-slot-authoring.cpp')
+        ExpectedFailure=@('invalid-level-manager-native.cpp','invalid-level-manager-world-construction.cpp','invalid-component-inherited-metadata.cpp','invalid-component-native.cpp','invalid-component-unbound.cpp','invalid-mesh-model-native.cpp','invalid-mesh-model-provider.cpp','invalid-mesh-slot-access.cpp')
     }
     Configurations = @{ Windows=@('Debug','Release','Automation'); Android=@('Debug','Release') }
     FixtureChecks = @(
@@ -17,6 +17,10 @@
         @{Id='LevelCentricProductionFixtures';Script='Tests/Integration/level-centric-production-fixtures.ps1';Arguments=@()}
         @{Id='LevelCentricCooker';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
         @{Id='LevelCentricCookerAndroid';Script='Tests/Integration/level-centric-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android');RequiresHostTools=$true}
+        @{Id='MeshModelCooker';Script='Tests/Integration/mesh-model-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}
+        @{Id='MeshModelCookerAndroid';Script='Tests/Integration/mesh-model-cooker.ps1';Arguments=@('-Platform','Android');Platforms=@('Android');RequiresHostTools=$true}
+        @{Id='MeshModelWindowsEvidence';Script='Tests/Integration/mesh-model-production-windows.ps1';Arguments=@('-RunSelfTests')}
+        @{Id='MeshModelAndroidEvidence';Script='Tests/Integration/mesh-model-production-android.ps1';Arguments=@('-RunSelfTests')}
         @{Id='LevelStreamingWindowsEvidence';Script='Tests/Integration/level-streaming-production-windows.ps1';Arguments=@('-RunSelfTests')}
         @{Id='LevelStreamingAndroidEvidence';Script='Tests/Integration/level-streaming-production-android.ps1';Arguments=@('-RunSelfTests')}
         @{Id='WorldLevelCooker';Script='Tests/Integration/world-level-cooker.ps1';Arguments=@();Platforms=@('Windows');RequiresHostTools=$true}

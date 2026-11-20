@@ -163,10 +163,10 @@ Actual ContentStatistics counts Pending/Prepared, Ending, Retiring and tagged wo
 from occupied stores, preserving older resource counters. See the
 [resource profile](../../Validation/resource-budgets.md) and [validation](../../Validation/README.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in GameFramework ([StaticMeshComponent](../../../Framework/Source/GameFramework/Public/StaticMeshComponent.h) and [PreparedModel](../../../Framework/Source/GameFramework/Public/PreparedModel.h)) and SceneFramework.**
 
-The successor adds sectioned native mesh state, per-slot instance/node/default origins, bounded prepared model references and runtime creation through the lower-owned provider seat. Current lifecycle/root/checked-borrow rules remain binding. Fixed-layout prepared/sectioned state uses hide/show/removal, and legacy plain operations keep their old behavior.
+[StaticMeshComponent](../../../Framework/Source/GameFramework/Public/StaticMeshComponent.h) adds fixed-layout sectioned mesh selection (`SetSectionedMesh`, `GetSectionedMeshStatus`, `GetSlotCount`, `GetSlotState`, `FindSlotState`, `SetMaterialOverride`, `SetMaterialOverrides`, `ResetMaterialOverride`, `ClearMaterialOverrides`) with per-slot `InstanceOverride > ModelNode > MeshDefault` resolution, whole-component readiness (`GetVisualStatus`), and preserved legacy `PlayVisual` single-material behavior. [PlayLevel](../../../Framework/Source/GameFramework/Public/PlayLevel.h) exposes `FindPreparedModel`, `GetPreparedModelInfo`, and `CreateModel` via the lower-owned `IPlayLevelContentSession` seat without adding per-section entities, reflection, or ordinary native pointers. See [mesh and model authoring](../../Guides/mesh-and-model-authoring.md).
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [production](../../../specs/015-mesh-model-composition/evidence/production.md).

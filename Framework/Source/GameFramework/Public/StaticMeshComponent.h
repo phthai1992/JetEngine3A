@@ -23,6 +23,7 @@ public:
     Core::RuntimeResult GetSectionedMeshStatus(PlayMeshSectionsStatus&)const;
     Core::RuntimeResult GetSlotCount(std::uint32_t&)const;
     Core::RuntimeResult GetSlotState(std::uint32_t,PlayMaterialSlotState&)const;
+    PlayMaterialSlotListResult GetSlotStates(PlayMaterialSlotState*,std::size_t)const;
     Core::RuntimeResult FindSlotState(std::string_view,PlayMaterialSlotState&)const;
     Core::RuntimeResult SetMaterialOverride(std::string_view,Asset::AssetId);
     Core::RuntimeResult SetMaterialOverrides(const PlayMaterialOverrideBatch&);
@@ -47,5 +48,7 @@ private:
     bool visible_=true;
     bool selectionClaimed_=false;
     bool sectionedInitInvalid_=false;
+    bool fixedLayout_=false;
+    bool legacySingleton_=false;
 };
 }

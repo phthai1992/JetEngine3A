@@ -1,9 +1,9 @@
 # Cooked content contract
 
 Scope: persistent technical/semantic bytes and package selection. Owner: Asset/AssetCooker/SceneFramework/WorldLevelTool.
-Reviewed: 2026-11-12. Authority: ADR-0016, 0025, 0026 and 0027 in the [index](../Decisions/README.md).
-Existing wire sections describe the implemented baseline; the appended ADR-0028
-section is an accepted successor target whose implementation is pending.
+Reviewed: 2026-11-18. Authority: ADR-0016, 0025, 0026, 0027 and 0028 in the [index](../Decisions/README.md).
+Existing wire sections describe the baseline; the ADR-0028 extension section below
+documents the implemented `JETMESH2`/`JETCOOK3`, `ModelDocument` (`kind = 6`), and opt-in Level semantic `v4` formats.
 
 Source assets and sidecar AssetIds are authored input. Host tools alone parse
 TOML/INI and cook deterministic platform bytes. Runtime reads cooked content,
@@ -192,10 +192,10 @@ schema-1 World migration stays intact. Exact grammar/guards are in the
 [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md),
 with lifetime/accounting in [Level management](level-management.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in [CookedPayload](../../../Engine/Source/Runtime/Asset/Public/CookedPayload.h), [ModelDocument](../../../Framework/Source/SceneFramework/Public/ModelDocument.h), AssetCooker, and WorldLevelTool.**
 
-The accepted successor adds JETMESH2 -> JETCOOK3 sectioned meshes, ModelDocument kind6/JETCOOK2/DVAL1/semantic1 and opt-in Level-v4. Model source uses .jetmodel.meta with jetasset/1 format. Old bytes/key recipes remain compatible; package closure differs from effective residency. No new reader/cooker/CLI support is implemented by this documentation change.
+`AssetCooker` and `Asset` add `JETMESH2` -> `JETCOOK3` sectioned meshes; `SceneFramework` and `WorldLevelTool` add `ModelDocument` (`kind = 6`, `JETCOOK2`/`DVAL` version `1`, semantic `1`) and opt-in Level semantic schema `4`. Model source pairs use `.jetmodel` and `.jetmodel.meta` (`jetasset/1`, `kind = 'model'`). `JETSCENE1`, `JETCOOK1`, `Level-v1..v3`, and default CLI/manifest modes preserve their exact bytes and `ContentKey` recipes; package closure (`packageDeps`) remains separate from `effectivePopulationDemands`.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Guides and evidence: [mesh and model authoring](../../Guides/mesh-and-model-authoring.md), [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md), and [us5](../../../specs/015-mesh-model-composition/evidence/us5.md).

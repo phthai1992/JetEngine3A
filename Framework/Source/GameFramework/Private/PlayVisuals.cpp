@@ -167,6 +167,12 @@ Core::RuntimeResult TranslateObservation(const EngineRuntime::GameVisualQuery& q
     default:return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.Visual.Observation");
     }
     status.code=observed.code;status.stage=observed.stage;status.frame=observed.frame;status.deviceEpoch=observed.deviceEpoch;status.surfaceGeneration=observed.surfaceGeneration;
+    if(status.state==PlayVisualState::Failed){
+        status.failingSlot=observed.failingSlot;status.failingSection=observed.failingSection;status.failingMaterial=observed.failingMaterial;
+    }else{
+        status.failingSlot=0xFFFFFFFFu;status.failingSection=0xFFFFFFFFu;status.failingMaterial={};
+    }
+    status.failingOrigin=PlayMaterialOverrideOrigin::None;
     return Core::RuntimeResult::Success();
 }
 } // namespace
@@ -327,14 +333,21 @@ Core::RuntimeResult PlayWorldState::ApplyMesh(ComponentRecord& c,StaticMeshCompo
 Core::RuntimeResult PlayWorldState::PrepareAdapter(ComponentRecord& c){
     if(ObjectRuntime::ClassDescendsFrom(c.type,StaticMeshComponent::StaticClass())){
         auto& mesh=static_cast<StaticMeshComponent&>(*c.object);
+        if(mesh.sectionedInitInvalid_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Selection");
+        if(mesh.legacySingleton_){
+            if(!FindCatalogPayload(content_,mesh.sectionedMesh_,Asset::AssetKind::Mesh,&mesh.sectionedMeshKey_)||
+               !FindCatalogPayload(content_,mesh.baseMaterials_[0],Asset::AssetKind::Material))
+                return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.Mesh.Selection");
+        }
         if(mesh.visualMode_==PlayMeshVisualMode::SectionedMesh){
-            if(mesh.sectionedInitInvalid_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Selection");
             const auto cand=CandidateFromMesh(mesh,mesh.sectionedMesh_,mesh.sectionedMeshKey_,mesh.layoutRevision_,
                 mesh.slotCount_,mesh.usedSlotMask_,mesh.modelNodeMask_,mesh.instanceOverrideMask_,
                 mesh.slotKeys_,mesh.baseMaterials_,mesh.instanceOverrides_);
             auto result=ValidateSectionedCandidate(cand,content_);
-            if(result)result=ReserveTuple({},false);
+            if(result)result=CheckLogicalTupleCap(&mesh,{},cand.mesh,cand.meshKey,cand.layoutRevision,
+                cand.slotCount,cand.usedSlotMask,cand.instanceOverrideMask,cand.baseMaterials,cand.instanceOverrides);
             if(!result)return result;
+            mesh.fixedLayout_=true;
             if(!meshSelections_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
             const auto& owner=records_[c.owner];
             if(!(owner.visible&&mesh.visible_)){
@@ -372,7 +385,7 @@ Core::RuntimeResult PlayWorldState::ReadMesh(const StaticMeshComponent& mesh,Pla
 
 Core::RuntimeResult PlayWorldState::SelectMesh(StaticMeshComponent& mesh,PlayVisual visual){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::Mutate,c);if(!result)return result;
-    if(mesh.visualMode_==PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.fixedLayout_||mesh.visualMode_==PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     result=CheckVisual(visual);if(!result)return result;if(SameVisual(mesh.visual_,visual))return Core::RuntimeResult::Success();
     result=ReserveTuple(visual,false);if(result)result=ApplyMesh(*c,mesh,visual,records_[c->owner].visible,mesh.visible_);
     if(!result){RememberComponent(mesh.Reference(),ComponentFailureStage::Visual,result);return result;}
@@ -389,8 +402,10 @@ Core::RuntimeResult PlayWorldState::MeshVisibility(StaticMeshComponent& mesh,boo
 
 Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& mesh,PlayVisualStatus& out){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::OwnRead,c);if(!result)return result;
+    const auto* slot=arena_.OwnedSlot(key_);
+    const bool stopped=c->phase==ComponentPhase::Ending||c->phase==ComponentPhase::Retiring||(slot&&(slot->stage==Stage::Stop||slot->stage==Stage::Release));
     if(mesh.visualMode_==PlayMeshVisualMode::SectionedMesh){
-        if(c->phase==ComponentPhase::Ending||c->phase==ComponentPhase::Retiring){out=mesh.status_;return Core::RuntimeResult::Success();}
+        if(stopped){out=mesh.status_;return Core::RuntimeResult::Success();}
         if(!mesh.selectionClaimed_||!mesh.selection_.IsValid()){
             PlayVisualStatus status{};status.state=PlayVisualState::NotRequested;
             const_cast<StaticMeshComponent&>(mesh).status_=status;out=status;return Core::RuntimeResult::Success();
@@ -405,10 +420,20 @@ Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& me
         result=meshSelections_->QuerySelection(query,observed);if(!result)return result;
         PlayVisualStatus status{};
         result=TranslateObservation(query,observed,status);if(!result)return result;
+        if(status.state==PlayVisualState::Failed&&status.failingSlot<mesh.slotCount_){
+            const std::uint32_t bit=(1u<<status.failingSlot);
+            if((mesh.instanceOverrideMask_&bit)!=0u){
+                status.failingOrigin=PlayMaterialOverrideOrigin::InstanceOverride;
+            }else if((mesh.modelNodeMask_&bit)!=0u){
+                status.failingOrigin=PlayMaterialOverrideOrigin::ModelNode;
+            }else{
+                status.failingOrigin=PlayMaterialOverrideOrigin::MeshDefault;
+            }
+        }
         const_cast<StaticMeshComponent&>(mesh).status_=status;out=status;return Core::RuntimeResult::Success();
     }
     if(EmptyVisual(mesh.visual_)){out={};return Core::RuntimeResult::Success();}
-    if(c->phase==ComponentPhase::Ending||c->phase==ComponentPhase::Retiring){out=mesh.status_;return Core::RuntimeResult::Success();}
+    if(stopped){out=mesh.status_;return Core::RuntimeResult::Success();}
     PlayVisualStatus status;result=ObserveVisual(records_[c->owner],mesh.visual_,status);if(!result)return result;
     // The native payload owns its bounded last observation, never an Asset scope.
     const_cast<StaticMeshComponent&>(mesh).status_=status;out=status;return Core::RuntimeResult::Success();
@@ -445,6 +470,7 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,c
     if(!needGpu){
         (void)meshSelections_->CancelSelection(ticket);
         mesh.visualMode_=PlayMeshVisualMode::SectionedMesh;
+        mesh.fixedLayout_=true;
         mesh.sectionedMesh_=cand.mesh;mesh.sectionedMeshKey_=cand.meshKey;mesh.layoutRevision_=cand.layoutRevision;
         mesh.slotCount_=cand.slotCount;mesh.usedSlotMask_=cand.usedSlotMask;mesh.modelNodeMask_=cand.modelNodeMask;
         mesh.instanceOverrideMask_=cand.instanceOverrideMask;mesh.slotKeys_=cand.slotKeys;
@@ -479,6 +505,7 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,c
         RememberComponent(mesh.Reference(),ComponentFailureStage::Visual,result);return result;
     }
     mesh.visualMode_=PlayMeshVisualMode::SectionedMesh;
+    mesh.fixedLayout_=true;
     mesh.sectionedMesh_=cand.mesh;mesh.sectionedMeshKey_=cand.meshKey;mesh.layoutRevision_=cand.layoutRevision;
     mesh.slotCount_=cand.slotCount;mesh.usedSlotMask_=cand.usedSlotMask;mesh.modelNodeMask_=cand.modelNodeMask;
     mesh.instanceOverrideMask_=cand.instanceOverrideMask;mesh.slotKeys_=cand.slotKeys;
@@ -494,8 +521,15 @@ Core::RuntimeResult PlayWorldState::ReadSectionedMeshStatus(const StaticMeshComp
     s.mode=mesh.visualMode_;
     if(mesh.visualMode_==PlayMeshVisualMode::LegacyPair){
         s.mesh=mesh.visual_.mesh;
+        if(mesh.legacySingleton_){
+            s.meshKey=mesh.sectionedMeshKey_;
+            s.slotCount=mesh.slotCount_;
+            s.usedSlotMask=mesh.usedSlotMask_;
+            s.modelNodeMask=mesh.modelNodeMask_;
+            s.instanceOverrideMask=mesh.instanceOverrideMask_;
+        }
         PlayVisualStatus vs{};result=ReadMeshStatus(mesh,vs);if(!result)return result;
-        s.ready=(vs.state==PlayVisualState::Ready);out=s;return Core::RuntimeResult::Success();
+        s.ready=(vs.state==PlayVisualState::Ready);s.visual=vs;out=s;return Core::RuntimeResult::Success();
     }
     if(mesh.visualMode_==PlayMeshVisualMode::None){out=s;return Core::RuntimeResult::Success();}
     s.selection=mesh.selection_;s.mesh=mesh.sectionedMesh_;s.meshKey=mesh.sectionedMeshKey_;
@@ -503,18 +537,19 @@ Core::RuntimeResult PlayWorldState::ReadSectionedMeshStatus(const StaticMeshComp
     s.modelNodeMask=mesh.modelNodeMask_;s.instanceOverrideMask=mesh.instanceOverrideMask_;
     PlayVisualStatus vs{};result=ReadMeshStatus(mesh,vs);if(!result)return result;
     s.ready=(vs.state==PlayVisualState::Ready);
+    s.visual=vs;
     out=s;return Core::RuntimeResult::Success();
 }
 
 Core::RuntimeResult PlayWorldState::ReadMeshSlotCount(const StaticMeshComponent& mesh,std::uint32_t& out)const{
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::OwnRead,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     out=mesh.slotCount_;return Core::RuntimeResult::Success();
 }
 
 Core::RuntimeResult PlayWorldState::ReadMeshSlotState(const StaticMeshComponent& mesh,std::uint32_t index,PlayMaterialSlotState& out)const{
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::OwnRead,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     if(index>=mesh.slotCount_)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
     FillSlotState(mesh.slotKeys_,mesh.baseMaterials_,mesh.instanceOverrides_,
         mesh.usedSlotMask_,mesh.modelNodeMask_,mesh.instanceOverrideMask_,index,out);
@@ -523,7 +558,7 @@ Core::RuntimeResult PlayWorldState::ReadMeshSlotState(const StaticMeshComponent&
 
 Core::RuntimeResult PlayWorldState::FindMeshSlotState(const StaticMeshComponent& mesh,std::string_view keyText,PlayMaterialSlotState& out)const{
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::OwnRead,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     Asset::MeshSlotKey key{};
     if(!Asset::TryMakeMeshSlotKey(keyText,key))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
     std::uint32_t idx=0;
@@ -533,8 +568,36 @@ Core::RuntimeResult PlayWorldState::FindMeshSlotState(const StaticMeshComponent&
     return Core::RuntimeResult::Success();
 }
 
+PlayMaterialSlotListResult PlayWorldState::ReadMeshSlotStates(const StaticMeshComponent& mesh,PlayMaterialSlotState* out,std::size_t capacity)const{
+    if(capacity>0&&!out)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot"),0,0};
+    ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::OwnRead,c);
+    if(!result)return {result,0,0};
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return {Core::RuntimeResult::Success(),0,0};
+    const std::size_t required=mesh.slotCount_;
+    if(capacity<required)return {PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Mesh.Slot"),required,0};
+    for(std::uint32_t i=0;i<mesh.slotCount_;++i){
+        FillSlotState(mesh.slotKeys_,mesh.baseMaterials_,mesh.instanceOverrides_,
+            mesh.usedSlotMask_,mesh.modelNodeMask_,mesh.instanceOverrideMask_,i,out[i]);
+    }
+    return {Core::RuntimeResult::Success(),required,required};
+}
+
 Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(StaticMeshComponent& mesh,ComponentRecord& c,std::uint32_t newMask,
     const std::array<Asset::AssetId,Asset::kMaxMeshSlots>& newOverrides){
+    if(mesh.legacySingleton_){
+        if((newMask&~1u)!=0u)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
+        const PlayVisual nextVisual{mesh.sectionedMesh_,(newMask&1u)!=0u?newOverrides[0]:mesh.baseMaterials_[0]};
+        auto r=CheckVisual(nextVisual);if(!r)return r;
+        if(!SameVisual(mesh.visual_,nextVisual)){
+            r=ReserveTuple(nextVisual,false);
+            if(r)r=ApplyMesh(c,mesh,nextVisual,records_[c.owner].visible,mesh.visible_);
+            if(!r){RememberComponent(mesh.Reference(),ComponentFailureStage::Visual,r);return r;}
+            (void)ReserveTuple(nextVisual,true);
+        }
+        mesh.visual_=nextVisual;mesh.instanceOverrideMask_=newMask;mesh.instanceOverrides_=newOverrides;
+        mesh.status_={};mesh.status_.state=PlayVisualState::NotRequested;
+        return Core::RuntimeResult::Success();
+    }
     const auto oldCand=CandidateFromMesh(mesh,mesh.sectionedMesh_,mesh.sectionedMeshKey_,mesh.layoutRevision_,mesh.slotCount_,
         mesh.usedSlotMask_,mesh.modelNodeMask_,mesh.instanceOverrideMask_,mesh.slotKeys_,mesh.baseMaterials_,mesh.instanceOverrides_);
     const auto newCand=CandidateFromMesh(mesh,mesh.sectionedMesh_,mesh.sectionedMeshKey_,mesh.layoutRevision_,mesh.slotCount_,
@@ -602,7 +665,7 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(StaticMeshComponent& mesh
 
 Core::RuntimeResult PlayWorldState::SetMeshMaterialOverride(StaticMeshComponent& mesh,std::string_view keyText,Asset::AssetId material){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::Mutate,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     Asset::MeshSlotKey key{};
     if(!Asset::TryMakeMeshSlotKey(keyText,key)||!material.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
     std::uint32_t idx=0;
@@ -615,7 +678,7 @@ Core::RuntimeResult PlayWorldState::SetMeshMaterialOverride(StaticMeshComponent&
 
 Core::RuntimeResult PlayWorldState::SetMeshMaterialOverrides(StaticMeshComponent& mesh,const PlayMaterialOverrideBatch& batch){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::Mutate,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     if(batch.count>mesh.slotCount_||batch.count>Asset::kMaxMeshSlots)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
     auto newMask=mesh.instanceOverrideMask_;auto newOverrides=mesh.instanceOverrides_;
     std::uint32_t seen=0;
@@ -633,7 +696,7 @@ Core::RuntimeResult PlayWorldState::SetMeshMaterialOverrides(StaticMeshComponent
 
 Core::RuntimeResult PlayWorldState::ResetMeshMaterialOverride(StaticMeshComponent& mesh,std::string_view keyText){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::Mutate,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     Asset::MeshSlotKey key{};
     if(!Asset::TryMakeMeshSlotKey(keyText,key))return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Slot");
     std::uint32_t idx=0;
@@ -646,7 +709,7 @@ Core::RuntimeResult PlayWorldState::ResetMeshMaterialOverride(StaticMeshComponen
 
 Core::RuntimeResult PlayWorldState::ClearMeshMaterialOverrides(StaticMeshComponent& mesh){
     ComponentRecord* c=nullptr;auto result=CheckScene(mesh,Operation::Mutate,c);if(!result)return result;
-    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
+    if(mesh.visualMode_!=PlayMeshVisualMode::SectionedMesh&&!mesh.legacySingleton_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Mesh.Sections");
     if(mesh.instanceOverrideMask_==0u)return Core::RuntimeResult::Success();
     return ApplyMeshOverrides(mesh,*c,0u,{});
 }

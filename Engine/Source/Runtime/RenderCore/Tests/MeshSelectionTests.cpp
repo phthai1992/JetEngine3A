@@ -19,8 +19,8 @@ std::string FixtureRoot() {
 }
 
 struct SectionsCatalogFixture final {
-    std::array<std::string, 8> paths{};
-    std::array<Asset::CookedFileDesc, 8> files{};
+    std::array<std::string, 9> paths{};
+    std::array<Asset::CookedFileDesc, 9> files{};
     std::array<Asset::CookedShaderVariant, 2> shaders{};
     Asset::ProjectContentDesc descriptor{};
     Asset::MeshSectionsView validMesh{};
@@ -77,7 +77,22 @@ struct SectionsCatalogFixture final {
                 }
             }
         }
-        JET_CHECK(Asset::SetProjectCatalog(files.data(), 8, shaders.data(), shaderCount, descriptor));
+        {
+            std::ifstream rootIdx(FixtureRoot() + "/index.txt");
+            JET_CHECK(rootIdx.good());
+            while (rootIdx >> p >> kind >> id >> k >> d >> sz) {
+                if (p != "Sandbox/mesh.jec") continue;
+                paths[8] = "Cooked/" + p;
+                files[8].path = paths[8].c_str();
+                JET_CHECK(Asset::TryParseAssetId(id, files[8].payload.id));
+                JET_CHECK(Asset::TryParseContentKey(k, files[8].payload.key));
+                JET_CHECK(Asset::TryParseContentKey(d, files[8].payload.digest));
+                files[8].payload.kind = static_cast<Asset::AssetKind>(kind);
+                files[8].payload.byteSize = sz;
+            }
+            JET_CHECK(files[8].payload.id.IsValid());
+        }
+        JET_CHECK(Asset::SetProjectCatalog(files.data(), 9, shaders.data(), shaderCount, descriptor));
     }
 };
 
@@ -214,8 +229,24 @@ JET_TEST("None clear leaves no tuple, mixed/stale RenderContent rejects, legacy 
     RenderCore::RenderContent stale{{}, {}, {f.store.Ensure(none, f.assets.Access(f.a), v) ? 1ULL : 1ULL, 0, 999}};
     JET_CHECK(!f.store.Ensure(stale, f.assets.Access(f.a), v));
 
+    // Cold legacy pair pointing at JETCOOK3 sectioned mesh must reject Unsupported without poisoning store
+    {
+        const RenderCore::RenderContent badLeg{f.catalog.files[7].payload.id, f.catalog.files[2].payload.id};
+        Core::RuntimeResult badRes = Core::RuntimeResult::Success();
+        for (int i = 0; i < 15; ++i) {
+            JET_CHECK(f.assets.Pump());
+            badRes = f.store.Ensure(badLeg, f.assets.Access(f.a), v);
+            if (!badRes) break;
+        }
+        JET_CHECK(!badRes && badRes.Code() == Core::RuntimeResultCode::Unsupported);
+        JET_CHECK(f.assets.CloseScope(f.a));
+        f.store.Collect();
+        f.store.Trim();
+        JET_CHECK(f.assets.OpenScope(f.a));
+    }
+
     // Plain legacy pair shares one tuple across two scopes/producers
-    const RenderCore::RenderContent leg{f.catalog.files[7].payload.id, f.catalog.files[2].payload.id};
+    const RenderCore::RenderContent leg{f.catalog.files[8].payload.id, f.catalog.files[2].payload.id};
     const auto legA = f.PumpUntilReady(leg, f.a);
     const auto legB = f.PumpUntilReady(leg, f.b);
     JET_CHECK(legA.vertices == legB.vertices && f.store.Stats().tuples == 1);

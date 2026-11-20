@@ -48,6 +48,8 @@ Core::RuntimeResult PlayWorldState::Bind(World::World& world,Asset::AssetAccess 
     return Core::RuntimeResult::Success();
 }
 void PlayWorldState::Unbind()noexcept{
+    if(records_){for(std::uint32_t i=0;i<limits_.maxObjects;++i)if(records_[i].occupied){ReleaseRecordModelReservation(records_[i]);CancelRecordModelBatch(records_[i]);}}
+    reservedModelComponents_=0;reservedModelBytes_=0;inModelComposition_=false;inCreateModel_=false;
     arena_.Release(key_);levelKeys_={};key_={};native_=nullptr;assets_={};levelAssets_={};ready_=false;closing_=false;
 }
 PlayWorld PlayWorldState::IssuedView()const noexcept{
@@ -360,6 +362,56 @@ Core::RuntimeResult PlaySessionAdapter::ContentStatistics(PlayContentStatistics&
     value.frameworkMetadata=native.memory.frameworkMetadata;
     world_.ComponentStatistics(value);
     out=value;return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlaySessionAdapter::ContentRetention(PlayContentRetention& out)const{
+    auto key=world_.native_?world_.key_:sessionKey_;auto code=arena_.CheckCode(key,Operation::RequestLevel);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);
+    EngineRuntime::GameContentRetentionObservation obs{};
+    auto r=world_.engine_->ContentRetention(obs);if(!r)return r;
+    PlayContentRetention value{};
+    value.sessionGeneration=obs.sessionGeneration;
+    value.deviceEpoch=obs.deviceEpoch;
+    value.submittedWatermark=obs.submittedWatermark;
+    value.completedWatermark=obs.completedWatermark;
+    value.cpuAllocatedBytes=obs.cpuAllocatedBytes;
+    value.cpuMetadataBytes=obs.cpuMetadataBytes;
+    value.gpuAllocatedBytes=obs.gpuAllocatedBytes;
+    value.gpuRetiringBytes=obs.gpuRetiringBytes;
+    value.currentBytes=obs.currentBytes;
+    value.retiringBytes=obs.retiringBytes;
+    value.reasons=obs.reasons;
+    value.demands=obs.demands;
+    value.claims=obs.claims;
+    value.pins=obs.pins;
+    value.tuples=obs.tuples;
+    value.heldPackets=obs.heldPackets;
+    value.entryCount=obs.entryCount;
+    for(std::uint32_t i=0;i<obs.entryCount&&i<value.entries.size();++i){
+        const auto& src=obs.entries[i];
+        auto& dst=value.entries[i];
+        dst.asset=src.asset;
+        dst.selectionDomain=src.selection.domain;
+        dst.selectionIndex=src.selection.index;
+        dst.selectionGeneration=src.selection.generation;
+        dst.generation=src.generation;
+        dst.reasons=src.reasons;
+        dst.demands=src.demands;
+        dst.claims=src.claims;
+        dst.pins=src.pins;
+        dst.resourceUsers=src.resourceUsers;
+        dst.currentBytes=src.currentBytes;
+        dst.retiringBytes=src.retiringBytes;
+        dst.submittedWatermark=src.submittedWatermark;
+        dst.completedWatermark=src.completedWatermark;
+    }
+    PlayContentStatistics stats{};
+    const auto mem=world_.engine_->ContentResources().memory;
+    value.planCurrent=mem.planCurrent;value.planPeak=mem.planPeak;value.planReserved=mem.planReserved;
+    value.nativeRequested=mem.nativeRequested;value.nativeReserved=mem.nativeReserved;value.frameworkMetadata=mem.frameworkMetadata;
+    world_.ComponentStatistics(stats);
+    value.components=stats.components;value.pendingComponents=stats.pendingComponents;
+    value.endingComponents=stats.endingComponents;value.retiringComponents=stats.retiringComponents;
+    out=value;
+    return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlaySessionAdapter::TrimContentCache(){auto key=world_.native_?world_.key_:sessionKey_;auto code=arena_.CheckCode(key,Operation::RequestLevel);if(code!=Core::RuntimeResultCode::Success)return PlayAccessArena::Result(code);auto* slot=arena_.OwnedSlot(key);if(!slot||!slot->active||slot->baseStage!=Stage::GameFrame||slot->ceilingSlot!=UINT32_MAX)return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);return world_.engine_->TrimContentCache();}
 void PlaySessionAdapter::DiscardLevel()noexcept{

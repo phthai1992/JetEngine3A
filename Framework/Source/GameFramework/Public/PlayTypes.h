@@ -29,6 +29,47 @@ struct PlayVisualChoices {std::array<Asset::AssetId,64> meshes{},materials{};std
 // records; pending includes Prepared. Commands counts tagged work in the shared
 // queue, never an additional allowance. Existing resource fields keep meaning.
 struct PlayContentStatistics {std::uint64_t planCurrent=0,planPeak=0,planReserved=0,nativeRequested=0,nativeReserved=0,frameworkMetadata=0,cpuAllocated=0,gpuAllocated=0,gpuRetiring=0,submitted=0,completed=0;std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,scopes=0,demands=0,requests=0,pending=0,heldPackets=0;std::uint32_t components=0,pendingComponents=0,endingComponents=0,retiringComponents=0,componentCommands=0;};
+enum class PlayContentRetentionReason : std::uint32_t {
+    None = 0,
+    LevelDemand = 1u << 0,
+    PreparationOrCancellation = 1u << 1,
+    ReusableCache = 1u << 2,
+    HeldPacket = 1u << 3,
+    IncompleteFence = 1u << 4,
+    GpuClaim = 1u << 5,
+    Retiring = 1u << 6,
+    PendingUpload = 1u << 7,
+};
+inline constexpr PlayContentRetentionReason operator|(PlayContentRetentionReason a, PlayContentRetentionReason b) noexcept {
+    return static_cast<PlayContentRetentionReason>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+inline constexpr PlayContentRetentionReason& operator|=(PlayContentRetentionReason& a, PlayContentRetentionReason b) noexcept {
+    return a = (a | b);
+}
+inline constexpr bool HasRetentionReason(std::uint32_t mask, PlayContentRetentionReason bit) noexcept {
+    return (mask & static_cast<std::uint32_t>(bit)) != 0u;
+}
+struct PlayContentRetentionEntry final {
+    Asset::AssetId asset{};
+    std::uint64_t selectionDomain = 0;
+    std::uint32_t selectionIndex = UINT32_MAX, selectionGeneration = 0;
+    std::uint64_t generation = 0;
+    std::uint32_t reasons = 0, demands = 0, claims = 0, pins = 0, resourceUsers = 0;
+    std::uint64_t currentBytes = 0, retiringBytes = 0;
+    std::uint64_t submittedWatermark = 0, completedWatermark = 0;
+};
+struct PlayContentRetention final {
+    std::uint64_t sessionGeneration = 0, deviceEpoch = 0;
+    std::uint64_t submittedWatermark = 0, completedWatermark = 0;
+    std::uint64_t cpuAllocatedBytes = 0, cpuMetadataBytes = 0;
+    std::uint64_t gpuAllocatedBytes = 0, gpuRetiringBytes = 0;
+    std::uint64_t currentBytes = 0, retiringBytes = 0;
+    std::uint64_t planCurrent = 0, planPeak = 0, planReserved = 0, nativeRequested = 0, nativeReserved = 0, frameworkMetadata = 0;
+    std::uint32_t reasons = 0, demands = 0, claims = 0, pins = 0, tuples = 0, heldPackets = 0;
+    std::uint32_t components = 0, pendingComponents = 0, endingComponents = 0, retiringComponents = 0;
+    std::uint32_t entryCount = 0;
+    std::array<PlayContentRetentionEntry, 128> entries{};
+};
 struct PlayContentResult {Core::RuntimeResult result=Core::RuntimeResult::Success();PlayContentRequestId operation{};PlayContentDisposition disposition=PlayContentDisposition::Accepted;explicit operator bool()const noexcept{return result.Succeeded();}};
 struct PlayLevelStatus {PlayContentRequestId operation{};PlayLevelState actual=PlayLevelState::Unloaded,target=PlayLevelState::Unloaded;PlayContentState state=PlayContentState::Queued;Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;PlayContentOperationKind kind=PlayContentOperationKind::Unknown;Asset::AssetId asset{};};
 struct PlayLevelRef final {std::uint64_t world=0,worldGeneration=0;std::uint32_t index=UINT32_MAX,generation=0;bool IsValid()const noexcept{return world&&worldGeneration&&index<16&&generation;}};
@@ -83,6 +124,11 @@ struct PlayMaterialSlotState final {
     PlayMaterialOverrideOrigin origin=PlayMaterialOverrideOrigin::None;
     bool used=false;
 };
+struct PlayMaterialSlotListResult final {
+    Core::RuntimeResult result=Core::RuntimeResult::Success();
+    std::size_t required=0,written=0;
+    [[nodiscard]] explicit operator bool()const noexcept { return static_cast<bool>(result); }
+};
 struct PlayMeshSectionsSettings final {
     Asset::AssetId mesh{};
     Asset::ContentKey meshKey{};
@@ -93,6 +139,18 @@ struct PlayMeshSectionsSettings final {
     std::array<Asset::MeshSlotKey,Asset::kMaxMeshSlots> slotKeys{};
     std::array<Asset::AssetId,Asset::kMaxMeshSlots> baseMaterials{};
     PlayMaterialOverrideBatch overrides{};
+    bool legacySingleton=false;
+};
+enum class PlayVisualState : std::uint8_t { None, NotRequested, Loading, Ready, Failed, Unavailable };
+struct PlayVisualStatus final {
+    PlayVisualState state=PlayVisualState::None;
+    Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
+    std::uint32_t stage=0;
+    std::uint64_t frame=0, deviceEpoch=0, surfaceGeneration=0;
+    std::uint32_t failingSlot=0xFFFFFFFFu;
+    std::uint32_t failingSection=0xFFFFFFFFu;
+    Asset::AssetId failingMaterial{};
+    PlayMaterialOverrideOrigin failingOrigin=PlayMaterialOverrideOrigin::None;
 };
 struct PlayMeshSectionsStatus final {
     PlayMeshVisualMode mode=PlayMeshVisualMode::None;
@@ -105,13 +163,7 @@ struct PlayMeshSectionsStatus final {
     std::uint32_t modelNodeMask=0;
     std::uint32_t instanceOverrideMask=0;
     bool ready=false;
-};
-enum class PlayVisualState : std::uint8_t { None, NotRequested, Loading, Ready, Failed, Unavailable };
-struct PlayVisualStatus final {
-    PlayVisualState state=PlayVisualState::None;
-    Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
-    std::uint32_t stage=0;
-    std::uint64_t frame=0, deviceEpoch=0, surfaceGeneration=0;
+    PlayVisualStatus visual{};
 };
 struct PlaySpawnDesc final {
     Math::Transform transform=Math::Transform::identity();

@@ -15,6 +15,10 @@ struct CompositionRequirements {std::uint32_t owners=0,components=0;std::size_t 
 // No worker may retain this borrow after provider drain; owner thread only.
 struct PlayPlanStorage {std::uint8_t* data=nullptr;std::size_t size=0;};
 struct PlayContentAttempt {Asset::AssetId world{},level{};EngineRuntime::ContentOperationId operation{};EngineRuntime::ContentRootKind rootKind=EngineRuntime::ContentRootKind::WorldDocument;EngineRuntime::LevelTarget target=EngineRuntime::LevelTarget::Active;};
+struct PlayModelObjectFactory {
+    const ObjectRuntime::ClassInfo* type=nullptr;
+    Core::Owned<ObjectRuntime::Object>(*factory)(void*)=nullptr;
+};
 class IPlayLevelContentSession {
 public:
     virtual ~IPlayLevelContentSession()=default;
@@ -59,8 +63,10 @@ public:
     virtual Core::RuntimeResult DescribePreparedModelAt(std::uint32_t,std::uint32_t,GameFramework::PreparedModelInfo&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.Models","No prepared model provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult ReservePreparedModelBatch(std::uint32_t,std::uint32_t,const GameFramework::PlayModelDesc&,GameFramework::CompositionRequirements&,std::uint64_t&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.ModelReserve","No prepared model composition provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult ComposePreparedModelNode(std::uint64_t,std::uint32_t,GameFramework::ModelNodeKey&,std::int32_t&,Math::Transform&,bool&,bool&,GameFramework::PlayMeshSectionsSettings&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.ModelCompose","No prepared model composition provider.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult FinishPreparedModelBatch(std::uint64_t batchId){return CancelPreparedModelBatch(batchId);}
     virtual Core::RuntimeResult CancelPreparedModelBatch(std::uint64_t){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.ModelCancel","No prepared model composition provider.",Core::RuntimeResultSeverity::Recoverable);}
     virtual Core::RuntimeResult DescribePreparedSectionedMesh(std::uint32_t,Asset::AssetId,GameFramework::PlayMeshSectionsSettings&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Play.Content.MeshSections","No sectioned mesh provider.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual PlayModelObjectFactory DefaultModelObject()const noexcept{return {&GameFramework::PlayObject::StaticClass(),&GameFramework::PlayObject::CreateDefaultHostObject};}
     virtual EngineRuntime::GameCleanupResult CloseChecked()=0;
 };
 class IPlayLevelContentFactory {

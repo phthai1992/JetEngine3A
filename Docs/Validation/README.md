@@ -160,10 +160,10 @@ TERM/INIT, thermal/battery, TSan/race-free or universal frame-time results.
 Requested/category/sample maxima are not total-process allocation peaks.
 [Historical features](../../specs/README.md) retain the exact remaining obligations.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented and verified in scoped Windows D3D12 and explicitly selected MuMu Android Vulkan Debug acceptance; physical ARM64, OS-native TERM/INIT, thermal/FPS, and TSan remain outside closure.**
 
-Feature 015 acceptance scope is Windows and explicitly selected MuMu, with physical ARM64 separate. New section/model native/cooker/production/visual protocols and compiler layout proof are future tasks. Existing Feature014 results keep their scope; accepted architecture or a passing documentation check does not satisfy the new execution matrix.
+Feature 015 adds `MeshModelCooker`, `MeshModelCookerAndroid`, `MeshModelWindowsEvidence`, `MeshModelAndroidEvidence`, `MeshSectionsOptIn`, and separate Debug-only `MeshModelProduction` runners (`Tests/Integration/mesh-model-production-windows.ps1` and `Tests/Integration/mesh-model-production-android.ps1`), leaving existing Feature 014 `ComponentEvidence` and native suites intact. Release builds report `Inconclusive` for the Debug-only production probe and retain separate native/compile coverage. Direct visual observations are kept separate in [visual observations](../../specs/015-mesh-model-composition/evidence/visual-observations.md).
 
-Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [platform matrix](../../specs/015-mesh-model-composition/evidence/platform-matrix.md), [production](../../specs/015-mesh-model-composition/evidence/production.md), and [traceability](../../specs/015-mesh-model-composition/evidence/traceability.md).

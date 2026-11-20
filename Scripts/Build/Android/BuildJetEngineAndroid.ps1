@@ -11,7 +11,8 @@ param(
     [string]$AdbPath,
     [switch]$SkipPrerequisites,
     [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
+    [switch]$IncludeOptInModels
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +62,7 @@ $env:ANDROID_SDK_ROOT = [IO.Path]::GetFullPath($AndroidSdkRoot)
 $env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
 
 & (Join-Path $PSScriptRoot 'GenerateJetEngineAndroidProject.ps1') `
-    -RepositoryRoot $RepositoryRoot -SkipPrerequisites -Project $Project -CompositionProfile $CompositionProfile
+    -RepositoryRoot $RepositoryRoot -SkipPrerequisites -Project $Project -CompositionProfile $CompositionProfile -IncludeOptInModels:$IncludeOptInModels
 if (-not $?) { throw '[Generate.CMake] Android project generation failed.' }
 
 $packagingRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.PackagingRoot))

@@ -34,7 +34,7 @@ inline Core::RuntimeResult ReserveSourceResources(EngineRuntime::SourceResourceR
 }
 using BootApplicationSourceFactory=Core::RuntimeResult(*)(const EngineRuntime::SourceBootOptions&,Core::Owned<EngineRuntime::IGameInstanceSource>&);
 inline Core::RuntimeResult CreateLauncherApplicationSource(BootApplicationSourceFactory factory,const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
-    if(boot.resourceProbe&&boot.componentProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Resource and component probes are mutually exclusive.");
+    if((boot.resourceProbe?1:0)+(boot.componentProbe?1:0)+(boot.meshModelProbe?1:0)>1)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Probes are mutually exclusive.");
     if(!factory)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Source","Boot factory is absent.");
     if(boot.policy==EngineRuntime::WorldStartupPolicy::Deferred&&!boot.HasValidRoot())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Root","Deferred boot requires exactly one explicitly tagged content root.");
     Core::Owned<EngineRuntime::IGameInstanceSource> next;
@@ -61,6 +61,6 @@ using ApplicationSourceFactory = Core::RuntimeResult (*)(Core::Owned<EngineRunti
     return Core::RuntimeResult::Success();
 }
 [[nodiscard]] Core::RuntimeResult BuildLauncherProjectBootstrap(int argc,
-    const char* const* argv, LauncherProjectBootstrap& out,bool resourceProbe=false,bool componentProbe=false);
+    const char* const* argv, LauncherProjectBootstrap& out,bool resourceProbe=false,bool componentProbe=false,bool meshModelProbe=false);
 
 } // namespace JetEngine::Launcher::Private

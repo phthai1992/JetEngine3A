@@ -115,10 +115,10 @@ are declared in the module/validation catalogs. Feature-specific source/profile,
 layout, production and Windows/MuMu scope are retained in the Feature 014 records;
 headless tests alone do not establish visual or physical-device acceptance.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in [StaticMeshComponent](Public/StaticMeshComponent.h), [PlayLevel](Public/PlayLevel.h), [PreparedModel](Public/PreparedModel.h), and `PlayLevelManager`.**
 
-The successor owns checked slot operations, copied origin masks, non-owning PreparedModelRef, finite model batch credits and the existing provider inversion. Source-initial extras participate initially; runtime-created spatial models gain behavior through a Ready owner in later normal cohorts. No new dispatcher/object table/root policy or ordinary-header native service pointer is added.
+Adds checked slot overrides/resets (`SetMaterialOverride`, `ResetMaterialOverride`, `ClearMaterialOverrides`) with `InstanceOverride > ModelNode > MeshDefault` resolution, `StaticMeshComponent = 3616 B <= 4096 B`, non-owning `PreparedModelRef`, finite `CreateModel` batch reservations (`ReserveBatch` -> compose -> `FinishBatch`/`CancelBatch`), and `ContentRetention` queries. Source-initial behavior joins initial cohorts; post-`Ready` runtime `AddComponent` runs in later normal cohorts without replaying owner hooks.
 
-Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guides & evidence: [mesh and model authoring](../../../Docs/Guides/mesh-and-model-authoring.md) and [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md).

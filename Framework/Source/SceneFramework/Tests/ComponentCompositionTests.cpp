@@ -1,3 +1,4 @@
+#include "DocumentValidation.h"
 #include "PreparedLevel.h"
 #include "Host/LevelStreamingApplication.h"
 #include "CameraComponent.h"
@@ -5,6 +6,9 @@
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
 #include "TestFramework.h"
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <vector>
 #include <cstring>
@@ -171,4 +175,390 @@ JET_TEST("Component preload cancellation releases validated plans without constr
  JET_CHECK(status.actual==EngineRuntime::LevelActualState::Loaded&&runtime.ContentResources().memory.planCurrent>0);EngineRuntime::LevelRequestReceipt unloaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Unloaded,unloaded));
  for(unsigned i=0;i<32;++i){JET_CHECK(runtime.Tick(0,{})&&runtime.LevelStatus(unloaded.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;}
  JET_CHECK(status.state==EngineRuntime::ContentOperationState::Succeeded&&runtime.ContentResources().memory.planCurrent==0&&runtime.Objects().AliveCount()==0&&ownerConstructors==0&&componentConstructors==0);JET_CHECK(runtime.FinalizeShutdown());
+}
+
+namespace {
+
+bool jetMeshV2Verified = false;
+Asset::AssetId jetMeshV2MatOverride{};
+Asset::MeshSectionsView jetMeshV2ExpectedView{};
+
+class JetMeshV2Owner final : public GameFramework::PlayObject {
+    JET_OBJECT_BODY(JetMeshV2Owner, GameFramework::PlayObject)
+protected:
+    Core::RuntimeResult OnStart() override {
+        auto fail = [](const char* msg) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                                "Test.JetMeshV2", msg);
+        };
+        auto found = FindComponentByKey<GameFramework::StaticMeshComponent>("hull");
+        if (!found || !found.borrow) return fail("FindComponentByKey hull failed");
+        return found.borrow.Use([&](GameFramework::StaticMeshComponent& mesh) {
+            std::array<GameFramework::PlayMaterialSlotState, Asset::kMaxMeshSlots> states{};
+            const auto list = mesh.GetSlotStates(states.data(), states.size());
+            if (!list || list.required != jetMeshV2ExpectedView.slotCount ||
+                list.written != jetMeshV2ExpectedView.slotCount) return fail("GetSlotStates mismatch");
+            std::uint32_t overriddenSlot = Asset::kMaxMeshSlots;
+            for (std::uint32_t i = 0; i < jetMeshV2ExpectedView.slotCount; ++i) {
+                if (states[i].key != jetMeshV2ExpectedView.slots[i].key) return fail("slot key mismatch");
+                if (i > 0 && !(states[i - 1].key < states[i].key)) return fail("slot keys unsorted");
+                if (states[i].baseMaterial != jetMeshV2ExpectedView.slots[i].defaultMaterial)
+                    return fail("baseMaterial mismatch");
+                if (states[i].used && overriddenSlot == Asset::kMaxMeshSlots &&
+                    states[i].origin == GameFramework::PlayMaterialOverrideOrigin::InstanceOverride) {
+                    overriddenSlot = i;
+                    if (states[i].effectiveMaterial != jetMeshV2MatOverride) return fail("override effective mismatch");
+                } else {
+                    const auto expectedOrigin =
+                        (states[i].used || states[i].baseMaterial.IsValid())
+                            ? GameFramework::PlayMaterialOverrideOrigin::MeshDefault
+                            : GameFramework::PlayMaterialOverrideOrigin::None;
+                    if (states[i].origin != expectedOrigin)
+                        return fail("non-override origin mismatch");
+                    if (states[i].effectiveMaterial != jetMeshV2ExpectedView.slots[i].defaultMaterial)
+                        return fail("non-override effective mismatch");
+                }
+            }
+            if (overriddenSlot >= jetMeshV2ExpectedView.slotCount) return fail("missing overriddenSlot");
+            if (mesh.ClearVisual()) return fail("ClearVisual should reject");
+            if (mesh.SetMesh(jetMeshV2ExpectedView.assetId)) return fail("SetMesh should reject");
+            if (mesh.SetMaterial(jetMeshV2MatOverride)) return fail("SetMaterial should reject");
+            if (mesh.SetVisual({jetMeshV2ExpectedView.assetId, jetMeshV2MatOverride}))
+                return fail("SetVisual should reject");
+
+            const auto slotKey = jetMeshV2ExpectedView.slots[overriddenSlot].key.View();
+            if (auto r = mesh.ResetMaterialOverride(slotKey); !r) return r;
+            GameFramework::PlayMaterialSlotState afterReset{};
+            if (auto r = mesh.FindSlotState(slotKey, afterReset); !r) return r;
+            if (afterReset.origin != GameFramework::PlayMaterialOverrideOrigin::MeshDefault ||
+                afterReset.effectiveMaterial != jetMeshV2ExpectedView.slots[overriddenSlot].defaultMaterial)
+                return fail("afterReset mismatch");
+            if (auto r = mesh.ClearMaterialOverrides(); !r) return r;
+            jetMeshV2Verified = true;
+            return Core::RuntimeResult::Success();
+        });
+    }
+};
+JET_OBJECT_IMPL(JetMeshV2Owner, GameFramework::PlayObject)
+
+class SectionedV2Cmds final : public GraphicsRHI::ICommandList {
+public:
+    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
+    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
+                           GraphicsRHI::RenderTargetHandle) override {}
+    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
+    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
+    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
+    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
+    Core::RuntimeResult BindIndexBuffer(GraphicsRHI::BufferHandle, GraphicsRHI::IndexFormat,
+                                        std::uint64_t) override {
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult BindBindingSet(GraphicsRHI::BindingSetHandle) override {
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult DrawIndexed(std::uint32_t, std::uint32_t, std::int32_t,
+                                    std::uint32_t) override {
+        return Core::RuntimeResult::Success();
+    }
+};
+
+class SectionedV2Graphics final : public GraphicsRHI::IGraphicsDevice {
+public:
+    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
+    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
+    void Shutdown() noexcept override {}
+    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& s) override {
+        s.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
+        s.imageCount = 2;
+        return Core::RuntimeResult::Success();
+    }
+    void UnloadRenderSurface(std::uint64_t) noexcept override {}
+    GraphicsRHI::GraphicsCapabilities Capabilities() const noexcept override {
+        GraphicsRHI::GraphicsCapabilities c{};
+        c.indexedDraws = c.texturesRGBA8 = c.samplers = c.bindingSets = c.trackedUploads = true;
+        return c;
+    }
+    std::uint64_t DeviceEpoch() const noexcept override { return 1; }
+    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
+                                     GraphicsRHI::BufferHandle& out) override {
+        out = {next_++, 1};
+        return Core::RuntimeResult::Success();
+    }
+    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
+    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*, std::size_t) override {
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
+                                               GraphicsRHI::PipelineHandle& out) override {
+        out = {next_++, 1};
+        return Core::RuntimeResult::Success();
+    }
+    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
+    Core::RuntimeResult CreateBindingLayout(const GraphicsRHI::BindingLayoutDesc& d,
+                                            GraphicsRHI::BindingLayoutHandle& out) override {
+        auto r = GraphicsRHI::ValidateBindingLayout(d);
+        if (r) {
+            out = {next_++, 1};
+        }
+        return r;
+    }
+    Core::RuntimeResult CreateBindingSet(const GraphicsRHI::BindingSetDesc&,
+                                         GraphicsRHI::BindingSetHandle& out) override {
+        out = {next_++, 1};
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult CreateSampler(const GraphicsRHI::SamplerDesc&,
+                                      GraphicsRHI::SamplerHandle& out) override {
+        out = {next_++, 1};
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult UploadBuffer(const GraphicsRHI::BufferDesc& d, const void* p, std::size_t sz,
+                                     GraphicsRHI::BufferHandle& out,
+                                     GraphicsRHI::UploadTicket& u) override {
+        u = {1, ticket_++};
+        return CreateBuffer(d, p, sz, out);
+    }
+    Core::RuntimeResult CreateTexture2D(const GraphicsRHI::Texture2DDesc&,
+                                        const GraphicsRHI::TextureMipData*, std::size_t,
+                                        GraphicsRHI::TextureHandle& out,
+                                        GraphicsRHI::UploadTicket& u) override {
+        out = {next_++, 1};
+        u = {1, ticket_++};
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket,
+                                   GraphicsRHI::UploadStatus& out) override {
+        out.state = GraphicsRHI::UploadState::Completed;
+        out.result = Core::RuntimeResult::Success();
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult CancelUpload(GraphicsRHI::UploadTicket) override {
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult ReleaseUpload(GraphicsRHI::UploadTicket) override {
+        return Core::RuntimeResult::Success();
+    }
+    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t, GraphicsRHI::FrameContext&) override {
+        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
+    }
+    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext&) override {
+        return Core::RuntimeResult::Success();
+    }
+    void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
+
+private:
+    std::uint32_t next_ = 1;
+    std::uint64_t ticket_ = 1;
+};
+
+} // namespace
+
+JET_TEST("V4 direct jet.mesh v2 initial overrides preserve stable slot order, InstanceOverride origin, and baseline hook") {
+    const auto* env = std::getenv("JETENGINE_COOKED_FIXTURES");
+    const std::string root = env ? env : "DerivedData/CookedFixtures";
+    const std::array<const char*, 7> names{
+        "MeshSections/tex_a.jec",
+        "MeshSections/tex_b.jec",
+        "MeshSections/mat_a.jec",
+        "MeshSections/mat_b.jec",
+        "MeshSections/mat_c.jec",
+        "MeshSections/mat_unused.jec",
+        "MeshSections/mesh_valid.jec",
+    };
+    std::array<std::string, 8> paths{};
+    std::array<Bytes, 8> rawFiles{};
+    std::array<Asset::CookedFileDesc, 8> files{};
+    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    std::size_t shaderCount = 0;
+
+    std::ifstream idx(root + "/MeshSections/index.txt");
+    JET_CHECK(idx.good());
+    std::string rel, idStr, keyStr, digStr;
+    unsigned kind = 0;
+    std::uint64_t sz = 0;
+    while (idx >> rel >> kind >> idStr >> keyStr >> digStr >> sz) {
+        for (std::size_t i = 0; i < 7; ++i) {
+            if (rel != names[i]) continue;
+            paths[i] = "Cooked/" + rel;
+            files[i].path = paths[i].c_str();
+            JET_CHECK(Asset::TryParseAssetId(idStr, files[i].payload.id));
+            JET_CHECK(Asset::TryParseContentKey(keyStr, files[i].payload.key));
+            JET_CHECK(Asset::TryParseContentKey(digStr, files[i].payload.digest));
+            files[i].payload.kind = static_cast<Asset::AssetKind>(kind);
+            files[i].payload.byteSize = sz;
+            std::ifstream in(root + "/" + rel, std::ios::binary);
+            rawFiles[i] = Bytes{std::istreambuf_iterator<char>(in), {}};
+            Asset::CookedPayloadView pv{};
+            JET_CHECK(Asset::ValidateCookedPayload(
+                {rawFiles[i].data(), rawFiles[i].size()}, files[i].payload, {}, pv));
+            if (i == 6) {
+                JET_CHECK(Asset::DecodeMeshSections(pv, jetMeshV2ExpectedView));
+            } else if (kind == 3) {
+                Asset::ContentKey sk{};
+                std::copy_n(rawFiles[i].data() + pv.chunks[0].offset + 16, 32, sk.bytes.begin());
+                bool seen = false;
+                for (std::size_t s = 0; s < shaderCount; ++s) {
+                    if (shaders[s].key == sk) seen = true;
+                }
+                if (!seen && shaderCount < shaders.size()) {
+                    auto& sh = shaders[shaderCount++];
+                    sh.key = sk;
+                    sh.variant = rawFiles[i][pv.chunks[0].offset + 8];
+                    sh.layoutKey = sh.variant;
+                    sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                    sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < 7; ++i) {
+        JET_CHECK(files[i].payload.id.IsValid());
+    }
+
+    // Also verify ApplyMeshSectionsToConfig baseline hook sets ModelNode mask when model baseline present.
+    {
+        Detail::SectionedMeshConfig cfg{};
+        cfg.settings.mesh = files[6].payload.id;
+        cfg.nodeBaseline.count = 1;
+        cfg.nodeBaseline.entries[0].key = jetMeshV2ExpectedView.slots[0].key;
+        cfg.nodeBaseline.entries[0].material = files[4].payload.id;
+        Asset::ProjectContentDesc dummyCat{};
+        JET_CHECK(Asset::SetProjectCatalog(files.data(), 7, shaders.data(), shaderCount, dummyCat));
+        JET_CHECK(Detail::ApplyMeshSectionsToConfig(cfg, jetMeshV2ExpectedView, dummyCat));
+        JET_CHECK(cfg.settings.modelNodeMask == 1u &&
+                  cfg.settings.baseMaterials[0] == files[4].payload.id &&
+                  cfg.settings.baseMaterials[1] == jetMeshV2ExpectedView.slots[1].defaultMaterial);
+    }
+
+    std::uint32_t firstUsed = 0;
+    while (firstUsed < jetMeshV2ExpectedView.slotCount &&
+           (jetMeshV2ExpectedView.usedSlotMask & (1u << firstUsed)) == 0u) {
+        ++firstUsed;
+    }
+    JET_CHECK(firstUsed < jetMeshV2ExpectedView.slotCount);
+    jetMeshV2MatOverride = files[4].payload.id;
+
+    Bytes matsTable = T({{std::string(jetMeshV2ExpectedView.slots[firstUsed].key.View()),
+                          S(Asset::ToString(jetMeshV2MatOverride))}});
+    Bytes meshCompData = T({{"materials", matsTable}, {"mesh", S(Asset::ToString(files[6].payload.id))}});
+    Bytes comps{5};
+    U32(comps, 1);
+    {
+        auto c = T({{"data", meshCompData},
+                    {"dataVersion", I(2)},
+                    {"key", S("hull")},
+                    {"scene", T({{"parent", S("@root")}})},
+                    {"type", S("jet.mesh")},
+                    {"updateEnabled", {1, 0}}});
+        comps.insert(comps.end(), c.begin(), c.end());
+    }
+    Bytes ownerObj = T({{"components", comps},
+                        {"data", T({})},
+                        {"dataVersion", I(1)},
+                        {"id", S("01020304-0506-4708-890a-0b0c0d0e0f10")},
+                        {"name", S("V2Shell")},
+                        {"transform", TRS(0)},
+                        {"type", S("test.v2owner")},
+                        {"updateEnabled", {1, 0}},
+                        {"visible", {1, 1}}});
+    Bytes objs{5};
+    U32(objs, 1);
+    objs.insert(objs.end(), ownerObj.begin(), ownerObj.end());
+
+    // Build sorted level dependencies: [mesh_valid, mat_c].
+    std::vector<Asset::AssetId> depIds{files[6].payload.id, files[4].payload.id};
+    std::sort(depIds.begin(), depIds.end(),
+              [](const Asset::AssetId& a, const Asset::AssetId& b) { return a.bytes < b.bytes; });
+    Bytes deps{5};
+    U32(deps, static_cast<std::uint32_t>(depIds.size()));
+    for (const auto& d : depIds) {
+        auto ds = S(Asset::ToString(d));
+        deps.insert(deps.end(), ds.begin(), ds.end());
+    }
+    Bytes levelBody = T({{"dependencies", deps},
+                         {"format", S("jetlevel")},
+                         {"name", S("V2Overrides")},
+                         {"objects", objs},
+                         {"version", I(4)}});
+
+    // Pack cooked JETCOOK2 LevelDocument with sorted dependency table.
+    Bytes depRows;
+    for (const auto& did : depIds) {
+        for (std::size_t i = 0; i < 7; ++i) {
+            if (files[i].payload.id == did) {
+                depRows.insert(depRows.end(), did.bytes.begin(), did.bytes.end());
+                depRows.insert(depRows.end(), files[i].payload.key.bytes.begin(),
+                               files[i].payload.key.bytes.end());
+            }
+        }
+    }
+    const std::uint32_t bodyLen = static_cast<std::uint32_t>(levelBody.size());
+    const std::uint32_t depCount = static_cast<std::uint32_t>(depIds.size());
+    const std::uint32_t totalLen = 160u + bodyLen + depCount * 48u;
+    Bytes levelBytes(160u, 0);
+    auto put32 = [&](unsigned at, std::uint32_t n) {
+        for (unsigned k = 0; k < 4; ++k) levelBytes[at + k] = static_cast<std::uint8_t>(n >> (8 * k));
+    };
+    std::memcpy(levelBytes.data(), "JETCOOK2", 8);
+    put32(8, 2);
+    put32(12, 96);
+    Asset::CookedPayloadDesc levelDesc{};
+    levelDesc.id.bytes[0] = 0x55;
+    levelDesc.key.bytes[0] = 0x56;
+    levelDesc.kind = Asset::AssetKind::LevelDocument;
+    levelBytes[16] = 0x55;
+    levelBytes[32] = 0x56;
+    put32(64, totalLen);
+    put32(72, 96);
+    put32(80, 2);
+    put32(84, 5);
+    put32(96, 0x4c415644);
+    put32(100, 1);
+    put32(104, 160);
+    put32(112, bodyLen);
+    put32(124, 1);
+    put32(128, 0x53504544);
+    put32(132, depCount);
+    put32(136, 160u + bodyLen);
+    put32(144, depCount * 48u);
+    put32(152, 48);
+    levelBytes.insert(levelBytes.end(), levelBody.begin(), levelBody.end());
+    levelBytes.insert(levelBytes.end(), depRows.begin(), depRows.end());
+    levelDesc.byteSize = levelBytes.size();
+    levelDesc.digest = Asset::ComputeSha256({levelBytes.data(), levelBytes.size()});
+
+    paths[7] = "Cooked/v2_overrides.jec";
+    files[7] = {paths[7].c_str(), levelDesc};
+    Asset::ProjectContentDesc catalog{};
+    JET_CHECK(Asset::SetProjectCatalog(files.data(), 8, shaders.data(), shaderCount, catalog));
+
+    MemoryBytes io;
+    for (std::size_t i = 0; i < 7; ++i) {
+        io.files[paths[i]] = &rawFiles[i];
+    }
+    io.files[paths[7]] = &levelBytes;
+
+    EngineRuntime::SourceBootOptions boot{};
+    boot.policy = EngineRuntime::WorldStartupPolicy::Deferred;
+    boot.rootKind = EngineRuntime::ContentRootKind::LevelDocument;
+    boot.level = levelDesc.id;
+    boot.catalog = &catalog;
+    const SceneFramework::WorldTypeCodec ownerCodec{
+        "test.v2owner", 1, &JetMeshV2Owner::StaticClass(), Empty, NoDeps,
+        +[](GameFramework::PlayLevel lvl, const GameFramework::PlaySpawnDesc& spawn, const void*) {
+            return lvl.Create<JetMeshV2Owner>(spawn);
+        }};
+    Core::Owned<EngineRuntime::IGameInstanceSource> src;
+    JET_CHECK(CreateLevelStreamingApplication(
+        MakeGame, GameFramework::PlayLimits{}, catalog, boot, &ownerCodec, 1, src));
+
+    jetMeshV2Verified = false;
+    SectionedV2Graphics graphics;
+    EngineRuntime::EngineRuntime runtime(
+        graphics, *src, 25499, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+    Boot(runtime);
+    JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready);
+    JET_CHECK(jetMeshV2Verified);
+    JET_CHECK(runtime.FinalizeShutdown());
 }

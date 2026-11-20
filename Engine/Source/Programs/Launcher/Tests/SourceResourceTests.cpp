@@ -25,4 +25,10 @@ JET_TEST("Launcher component probe defaults off forwards independently and rejec
     JET_CHECK(r.Code()==Core::RuntimeResultCode::GameFailure&&bootCalls==1&&observedBoot.componentProbe&&!observedBoot.resourceProbe&&!output);
     boot.resourceProbe=true;r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);
     JET_CHECK(r.Code()==Core::RuntimeResultCode::InvalidArgument&&bootCalls==1&&!output);
+    boot.resourceProbe=false;boot.componentProbe=false;boot.meshModelProbe=true;
+    r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);
+    JET_CHECK(r.Code()==Core::RuntimeResultCode::GameFailure&&bootCalls==2&&observedBoot.meshModelProbe&&!observedBoot.componentProbe&&!output);
+    boot.componentProbe=true;
+    r=Launcher::Private::CreateLauncherApplicationSource(&ObserveBoot,boot,output);
+    JET_CHECK(r.Code()==Core::RuntimeResultCode::InvalidArgument&&bootCalls==2&&!output);
 }

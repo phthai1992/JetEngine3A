@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy')
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',[switch]$IncludeOptInModels,[switch]$VerifyCodec)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1')
 if(-not $RepositoryRoot){$RepositoryRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))}
@@ -8,7 +8,7 @@ $RepositoryRoot=[IO.Path]::GetFullPath($RepositoryRoot);$OutputDirectory=[IO.Pat
 if(-not $OutputDirectory.StartsWith((Join-Path $RepositoryRoot 'Intermediate')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Composition output must be under Intermediate.'}
 $descriptor=Import-PowerShellDataFile (Join-Path $RepositoryRoot "Projects/$Project/Project.psd1")
 if($descriptor.SchemaVersion -notin @(1,2,3) -or $descriptor.Factory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or $descriptor.Header -notmatch '^[A-Za-z0-9_]+\.h$'){throw 'Invalid project factory metadata.'}
-if($CompositionProfile -eq 'LevelStreaming'){return & (Join-Path $PSScriptRoot 'GenerateLevelStreamingComposition.ps1') -Project $Project -OutputDirectory $OutputDirectory -RepositoryRoot $RepositoryRoot -Platform $Platform}
+if($CompositionProfile -eq 'LevelStreaming'){return & (Join-Path $PSScriptRoot 'GenerateLevelStreamingComposition.ps1') -Project $Project -OutputDirectory $OutputDirectory -RepositoryRoot $RepositoryRoot -Platform $Platform -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec}
 $selectedHeader=$descriptor.Header;$gameBody='return '+$descriptor.Factory+'();';$applicationBody='return nullptr;'
 if($CompositionProfile -eq 'PlayObjects'){
     if($descriptor.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or

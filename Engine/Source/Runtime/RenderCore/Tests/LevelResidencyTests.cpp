@@ -41,3 +41,48 @@ JET_TEST("Four mesh part instances share Level claims and held packet resources 
     packet.reset();f.device.completed=11;f.store.Trim();JET_CHECK(f.store.Stats().tuples==2&&f.device.deleted[first.vertices.Index()]==0);
     f.device.completed=12;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[first.vertices.Index()]==1);
 }
+JET_TEST("US3 Cross-Level selections share geometry/materials, enforce 64 claim/pin pressure, and report delayed-fence retention") {
+    ResidencyFixture f;
+    const auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
+    RenderCore::RenderContent cA{meshes[0],materials[0]},cB{meshes[0],materials[1]};
+    auto vA=f.Ready(cA,f.a),vB=f.Ready(cB,f.b);
+    JET_CHECK(vA.vertices==vB.vertices&&f.store.Stats().meshes==1&&f.store.Stats().claims==2);
+    auto vAB=f.Ready(cA,f.b);
+    JET_CHECK(vAB.vertices==vA.vertices&&f.store.Stats().tuples==2&&f.store.Stats().claims==3);
+    Asset::AssetScope pinScope=f.a;
+    RenderCore::ContentPin pin{};JET_CHECK(f.store.Pin(&cA,&pinScope,1,f.a,pin));
+    JET_CHECK(f.store.Submitted(pin,21));f.device.submitted=21;f.device.completed=20;
+    JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();
+    JET_CHECK(f.store.Stats().meshes==1&&f.store.Stats().claims==2);
+    RenderCore::GpuRetentionObservation ret{};
+    JET_CHECK(f.store.ObserveRetention(ret));
+    JET_CHECK(ret.submittedWatermark==21&&ret.completedWatermark==20&&ret.entryCount==2);
+    bool sawHeld=false,sawClaim=false;
+    for(std::uint32_t i=0;i<ret.entryCount;++i){
+        if(ret.entries[i].content==cA&&RenderCore::HasReason(ret.entries[i].reasons,RenderCore::GpuRetentionReason::HeldPacket))sawHeld=true;
+        if(ret.entries[i].content==cB&&RenderCore::HasReason(ret.entries[i].reasons,RenderCore::GpuRetentionReason::ScopeClaim))sawClaim=true;
+    }
+    JET_CHECK(sawHeld&&sawClaim);
+    f.store.Reconcile(&cB,&f.b,1);
+    pin.reset();
+    f.store.Trim();
+    JET_CHECK(f.store.ObserveRetention(ret));
+    bool sawFence=false;
+    for(std::uint32_t i=0;i<ret.entryCount;++i)if(ret.entries[i].content==cA&&RenderCore::HasReason(ret.entries[i].reasons,RenderCore::GpuRetentionReason::IncompleteFence))sawFence=true;
+    JET_CHECK(sawFence&&f.store.Stats().tuples==2&&f.device.deleted[vA.vertices.Index()]==0);
+    f.device.completed=21;f.store.Trim();
+    JET_CHECK(f.store.Stats().tuples==1&&f.store.Stats().meshes==1&&f.device.deleted[vA.vertices.Index()]==0);
+    JET_CHECK(f.assets.CloseScope(f.b));f.store.Collect();
+    JET_CHECK(f.store.ObserveRetention(ret)&&ret.entryCount==1&&RenderCore::HasReason(ret.entries[0].reasons,RenderCore::GpuRetentionReason::ReusableCache));
+    std::array<Asset::AssetScope,30> extraScopes{};
+    for(auto& s:extraScopes)JET_CHECK(f.assets.OpenScope(s));
+    std::array<RenderCore::ContentPin,64> pins{};
+    Asset::AssetScope cScope;JET_CHECK(f.assets.OpenScope(cScope));f.Ready(cB,cScope);
+    for(auto& p:pins)JET_CHECK(f.store.Pin(&cB,&cScope,1,cScope,p));
+    RenderCore::ContentPin overPin{};
+    JET_CHECK(f.store.Pin(&cB,&cScope,1,cScope,overPin).Code()==Core::RuntimeResultCode::CapacityExceeded);
+    for(auto& p:pins)p.reset();
+    for(auto& s:extraScopes)JET_CHECK(f.assets.CloseScope(s));
+    JET_CHECK(f.assets.CloseScope(cScope));f.store.Trim();
+    JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[vA.vertices.Index()]==1);
+}

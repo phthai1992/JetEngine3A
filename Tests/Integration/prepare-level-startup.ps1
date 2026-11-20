@@ -63,6 +63,11 @@ foreach($project in @('Sandbox','ContentValidation')){
         [IO.File]::WriteAllText((Join-Path $target 'Main.txt'),$manifest.StartupLevel)
         [IO.File]::WriteAllText((Join-Path $target 'RootKind.txt'),'LevelDocument')
     }
+    $optModelsTarget=Join-Path $destination 'LevelRootModels'
+    & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot (Join-Path $repoRoot "Projects/$project") -RepositoryRoot $repoRoot -OutputDirectory $optModelsTarget -Platform $Platform -IncludeOptInModels|Out-Null
+    $optModelsEntry=if($project -eq 'Sandbox'){'71b70d5a-30b8-49dc-bb48-97cc3c320401'}else{'4f649258-f969-451e-96b9-e7b7f3120401'}
+    [IO.File]::WriteAllText((Join-Path $optModelsTarget 'Main.txt'),$optModelsEntry)
+    [IO.File]::WriteAllText((Join-Path $optModelsTarget 'RootKind.txt'),'LevelDocument')
     # Execute the documented starter authoring path in an empty isolated tree.
     # Reuse only technical inputs/metadata, never a World or Common Level.
     $starter=Join-Path (Split-Path -Parent $output) ('starter-source/'+$project)

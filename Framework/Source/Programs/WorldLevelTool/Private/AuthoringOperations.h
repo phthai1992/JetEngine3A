@@ -4,6 +4,7 @@
 namespace JetEngine::SceneFramework::Host {
 Core::RuntimeResult WriteChanged(const std::filesystem::path&,std::string_view,bool noOverwrite=false);
 Core::RuntimeResult NewLevel(const std::filesystem::path&,std::string_view path,std::string_view name,std::uint32_t schema=2);
+Core::RuntimeResult NewModel(const std::filesystem::path&,std::string_view path,std::string_view name);
 Core::RuntimeResult CreateStarter(const std::filesystem::path&,Asset::AssetId mesh,Asset::AssetId material,std::uint32_t schema=2);
 Core::RuntimeResult Canonicalize(const std::filesystem::path&,std::string_view path);
 Core::RuntimeResult Duplicate(const std::filesystem::path&,std::string_view source,std::string_view destination);

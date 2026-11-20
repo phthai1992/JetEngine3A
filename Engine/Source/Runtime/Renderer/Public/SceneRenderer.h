@@ -62,7 +62,9 @@ public:
     void TrimContent()noexcept;
     void CollectContent()noexcept{if(auto* store=ActiveStore())store->Collect();}
     RenderCore::GpuContentStats ResidencyStats()const noexcept{auto* store=ActiveStore();return store?store->Stats():RenderCore::GpuContentStats{};}
-    void Shutdown() noexcept;
+    Core::RuntimeResult ObserveResidencyRetention(RenderCore::GpuRetentionObservation& out)const{auto* store=ActiveStore();if(!store){out={};return Core::RuntimeResult::Success();}return store->ObserveRetention(out);}
+    bool HasPins()const noexcept{return contentStores_&&contentStores_->HasPins();}
+    bool Shutdown() noexcept;
     void BindDevice(GraphicsRHI::IGraphicsDevice& device)noexcept;
     void SetAssetService(Asset::AssetSessionService* service)noexcept{assets_=service;}
     struct ContentStats final{std::uint64_t items=0,rendered=0,loading=0,batches=0;};
@@ -93,7 +95,8 @@ private:
     void CloseContent()noexcept;
     Core::RuntimeResult SelectContentScope(Asset::AssetScope,const RenderCore::ContentPin* pins=nullptr);
     void Feedback(RenderCore::RenderContent,Asset::AssetScope,RenderCore::RenderContentState,
-        Core::RuntimeResultCode,RenderCore::RenderObservationStage,std::uint64_t);
+        Core::RuntimeResultCode,RenderCore::RenderObservationStage,std::uint64_t,
+        std::uint32_t=0xFFFFFFFFu,std::uint32_t=0xFFFFFFFFu,Asset::AssetId={});
 
     GraphicsRHI::IGraphicsDevice* device_ = nullptr;
     std::unique_ptr<Constants> constants_;

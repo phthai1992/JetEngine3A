@@ -10,6 +10,8 @@ namespace JetEngine::ContentValidation {
 Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingGame();
 Core::Owned<GameFramework::PlayGame> CreateContentValidationLevelStreamingProbeGame();
 Core::Owned<GameFramework::PlayGame> CreateContentValidationComponentProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateContentValidationMeshModelProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateContentValidationModelPrototypeGame();
 namespace {
 struct MarkerConfig {std::int64_t code=0;};
 class SavedMarker final:public GameFramework::PlayObject {
@@ -64,26 +66,74 @@ class ValidationMeshSectionsGame final:public GameFramework::PlayGame {
 };
 Core::Owned<GameFramework::PlayGame> CreateContentValidationMeshSectionsGame(){return std::make_unique<ValidationMeshSectionsGame>();}
 
+class ContentValidationMeshModelGame final:public GameFramework::PlayGame {
+    Core::RuntimeResult OnConfigure(GameFramework::PlayTypeRegistry& types)override{
+        auto r=RegisterValidationComponents(types);if(r)r=types.RegisterComponent<GameFramework::StaticMeshComponent>();
+        return r?types.RegisterComponent<GameFramework::CameraComponent>():r;
+    }
+    Core::RuntimeResult OnLevelInstanceReady(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo&)override{
+        level_=level;
+        Asset::AssetId assemblyModel{};(void)Asset::TryParseAssetId("4f649258-f969-451e-96b9-e7b7f3120101",assemblyModel);
+        auto r=level.FindPreparedModel(assemblyModel,assemblyRef_);
+        if(!r)return r;
+        GameFramework::PreparedModelInfo info{};
+        r=level.GetPreparedModelInfo(assemblyRef_,info);
+        if(!r)return r;
+        if(info.nodeCount!=4)return SceneFramework::DocumentError("ContentValidation Assembly.jetmodel node count mismatch");
+        return RecordDiagnostic("ContentValidation.MeshModel","event=ready;model=Assembly;nodes=4",true);
+    }
+    Core::RuntimeResult OnFrame(float)override{
+        auto world=GetWorld();if(!world.IsOpen()||spawned_)return Core::RuntimeResult::Success();
+        spawned_=true;
+        GameFramework::PlayModelDesc desc{};
+        desc.transform.translation=Math::Vec3(5.0f,0.0f,4.0f);
+        auto made=level_.CreateModel(assemblyRef_,desc);
+        if(!made.result)return made.result;
+        return RecordDiagnostic("ContentValidation.MeshModel","event=spawned;runtimeInstances=1",true);
+    }
+    GameFramework::PlayLevel level_{};
+    GameFramework::PreparedModelRef assemblyRef_{};
+    bool spawned_=false;
+};
+Core::Owned<GameFramework::PlayGame> CreateContentValidationMeshModelGame(){return std::make_unique<ContentValidationMeshModelGame>();}
+
+Core::RuntimeResult CreateAppWithGame(GameFramework::PlayGameFactory game,const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
+    SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
+    auto component=ComponentCodec();
+    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,boot,&codec,1,&component,1,out);
+}
 }
 Core::RuntimeResult RegisterContentValidationContentTypes(SceneFramework::WorldTypeRegistry& registry){
     SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
     auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateContentValidationLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
-    if(boot.resourceProbe&&boot.componentProbe)return SceneFramework::DocumentError("Resource and component probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
+    if((boot.resourceProbe?1:0)+(boot.componentProbe?1:0)+(boot.meshModelProbe?1:0)>1)return SceneFramework::DocumentError("Resource, component, and mesh-model probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
-    if(!boot.catalog)return SceneFramework::DocumentError("ContentValidation immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
-    SceneFramework::WorldTypeCodec codec{"validation.saved_marker",1,&SavedMarker::StaticClass(),DecodeMarker,Dependencies,Construct};
-    auto component=ComponentCodec();
     auto selected=boot;
     if(boot.componentProbe){
         if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("Component probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
         (void)Asset::TryParseAssetId("7efbcc78-19ef-4b57-a1b2-6bb13578f087",selected.level);
+    }else if(boot.meshModelProbe){
+#if !(JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS)
+        return SceneFramework::DocumentError("Debug-only mesh-model probe is unavailable in Release",Core::RuntimeResultCode::Unsupported);
+#else
+        if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("MeshModel probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
+        (void)Asset::TryParseAssetId("4f649258-f969-451e-96b9-e7b7f3120401",selected.level);
+#endif
     }
     const auto meshSectionsId=ParseId("f0909419-44c1-45fd-bfc7-43d8ae9a3253");
-    const bool meshSectionsMode=!boot.componentProbe&&!boot.resourceProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&selected.level==meshSectionsId;
-    auto game=boot.componentProbe?CreateContentValidationComponentProbeGame:boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:meshSectionsMode?CreateContentValidationMeshSectionsGame:CreateContentValidationLevelStreamingGame;
-    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,selected,&codec,1,&component,1,out);
+    const auto meshModelId=ParseId("4f649258-f969-451e-96b9-e7b7f3120201");
+    const auto modelsEntryId=ParseId("4f649258-f969-451e-96b9-e7b7f3120401");
+    const bool anyProbe=boot.componentProbe||boot.resourceProbe||boot.meshModelProbe;
+    const bool meshSectionsMode=!anyProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&selected.level==meshSectionsId;
+    const bool meshModelMode=!anyProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&(selected.level==meshModelId||selected.level==modelsEntryId);
+    auto game=boot.meshModelProbe?CreateContentValidationMeshModelProbeGame:boot.componentProbe?CreateContentValidationComponentProbeGame:boot.resourceProbe?CreateContentValidationLevelStreamingProbeGame:meshModelMode?CreateContentValidationMeshModelGame:meshSectionsMode?CreateContentValidationMeshSectionsGame:CreateContentValidationLevelStreamingGame;
+    return CreateAppWithGame(game,selected,out);
+}
+Core::RuntimeResult CreateContentValidationModelPrototypeApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    return CreateAppWithGame(CreateContentValidationModelPrototypeGame,boot,out);
 }
 }

@@ -20,6 +20,7 @@ public:
     Core::RuntimeResult GetPersistentLevel(PlayLevel&)const;
     Core::RuntimeResult SetLevelVisible(Asset::AssetId,bool)const;
     Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
+    Core::RuntimeResult ContentRetention(PlayContentRetention&)const;
     Core::RuntimeResult TrimContentCache()const;
 private:
     Detail::PlaySessionAdapter* Resolve(Core::RuntimeResult&,bool requireWorld=false,bool denyCandidate=false)const;

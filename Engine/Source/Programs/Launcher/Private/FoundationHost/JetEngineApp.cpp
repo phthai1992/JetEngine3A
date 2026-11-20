@@ -184,9 +184,10 @@ public:
             const auto built = BuildLauncherProjectBootstrap(IApp::argc, IApp::argv, bootstrap_,
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
                 InputDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE","debug.jetengine.level_probe"),
-                InputDiagnosticFlag("JETENGINE_COMPONENT_PROBE","debug.jetengine.component_probe")
+                InputDiagnosticFlag("JETENGINE_COMPONENT_PROBE","debug.jetengine.component_probe"),
+                InputDiagnosticFlag("JETENGINE_MESH_MODEL_PROBE","debug.jetengine.mesh_model_probe")
 #else
-                false,false
+                false,false,false
 #endif
             );
             if (!built) {
@@ -460,6 +461,12 @@ public:
                 ResetDesc reset{};reset.mType=RESET_TYPE_API_SWITCH;requestReset(&reset);
             }else if(std::strncmp(action,"quit:",5)==0){
                 RAW_LOGF(eINFO,"JetEngineLifecycleAction action=quit;outcome=Requested\n");requestShutdown();
+#if JETENGINE_ENABLE_AUTOMATION
+            }else if(std::strncmp(action,"capture:",8)==0){
+                const char* tag=action[8]?action+8:"mesh_model";
+                const bool ok=ForgeBackend::RequestForgeScreenshot(*graphics_,tag);
+                RAW_LOGF(eINFO,"JetEngineLifecycleAction action=capture;tag=%s;outcome=%s\n",tag,ok?"Success":"Failure");
+#endif
             }
         }
 #endif

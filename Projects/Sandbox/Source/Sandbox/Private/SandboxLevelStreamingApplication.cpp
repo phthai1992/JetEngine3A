@@ -10,6 +10,8 @@ namespace JetEngine::Sandbox {
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingGame();
 Core::Owned<GameFramework::PlayGame> CreateSandboxLevelStreamingProbeGame();
 Core::Owned<GameFramework::PlayGame> CreateSandboxComponentProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateSandboxMeshModelProbeGame();
+Core::Owned<GameFramework::PlayGame> CreateSandboxModelPrototypeGame();
 namespace {
 struct MoverConfig {float speed=0;};
 class SavedMover final:public GameFramework::PlayObject {
@@ -65,26 +67,74 @@ class SandboxMeshSectionsGame final:public GameFramework::PlayGame {
 };
 Core::Owned<GameFramework::PlayGame> CreateSandboxMeshSectionsGame(){return std::make_unique<SandboxMeshSectionsGame>();}
 
+class SandboxMeshModelGame final:public GameFramework::PlayGame {
+    Core::RuntimeResult OnConfigure(GameFramework::PlayTypeRegistry& types)override{
+        auto r=RegisterSandboxComponents(types);if(r)r=types.RegisterComponent<GameFramework::StaticMeshComponent>();
+        return r?types.RegisterComponent<GameFramework::CameraComponent>():r;
+    }
+    Core::RuntimeResult OnLevelInstanceReady(GameFramework::PlayLevel level,const GameFramework::PlayLevelInstanceInfo&)override{
+        level_=level;
+        const auto houseModel=ParseId("71b70d5a-30b8-49dc-bb48-97cc3c320101");
+        auto r=level.FindPreparedModel(houseModel,houseRef_);
+        if(!r)return r;
+        GameFramework::PreparedModelInfo info{};
+        r=level.GetPreparedModelInfo(houseRef_,info);
+        if(!r)return r;
+        if(info.nodeCount!=4)return SceneFramework::DocumentError("Sandbox House.jetmodel node count mismatch");
+        return RecordDiagnostic("Sandbox.MeshModel","event=ready;model=House;nodes=4",true);
+    }
+    Core::RuntimeResult OnFrame(float)override{
+        auto world=GetWorld();if(!world.IsOpen()||spawned_)return Core::RuntimeResult::Success();
+        spawned_=true;
+        GameFramework::PlayModelDesc desc{};
+        desc.transform.translation=Math::Vec3(-5.0f,0.0f,4.0f);
+        auto made=level_.CreateModel(houseRef_,desc);
+        if(!made.result)return made.result;
+        return RecordDiagnostic("Sandbox.MeshModel","event=spawned;runtimeInstances=1",true);
+    }
+    GameFramework::PlayLevel level_{};
+    GameFramework::PreparedModelRef houseRef_{};
+    bool spawned_=false;
+};
+Core::Owned<GameFramework::PlayGame> CreateSandboxMeshModelGame(){return std::make_unique<SandboxMeshModelGame>();}
+
+Core::RuntimeResult CreateAppWithGame(GameFramework::PlayGameFactory game,const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    if(!boot.catalog)return SceneFramework::DocumentError("Sandbox immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
+    SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
+    auto component=ComponentCodec();
+    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,boot,&codec,1,&component,1,out);
+}
 }
 Core::RuntimeResult RegisterSandboxContentTypes(SceneFramework::WorldTypeRegistry& registry){
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
     auto r=registry.RegisterSceneObject();if(r)r=registry.RegisterBuiltinComponents();if(r)r=registry.Register(codec);return r?registry.RegisterComponent(ComponentCodec()):r;
 }
 Core::RuntimeResult CreateSandboxLevelStreamingApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
-    if(boot.resourceProbe&&boot.componentProbe)return SceneFramework::DocumentError("Resource and component probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
+    if((boot.resourceProbe?1:0)+(boot.componentProbe?1:0)+(boot.meshModelProbe?1:0)>1)return SceneFramework::DocumentError("Resource, component, and mesh-model probes are mutually exclusive",Core::RuntimeResultCode::InvalidArgument);
     // Level-root boot never borrows an authored World identity.
     if(boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&boot.world.IsValid())return SceneFramework::DocumentError("Mixed Level/World boot identity",Core::RuntimeResultCode::InvalidArgument);
-    if(!boot.catalog)return SceneFramework::DocumentError("Sandbox immutable catalog missing",Core::RuntimeResultCode::InvalidArgument);
-    SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&SavedMover::StaticClass(),DecodeMover,Dependencies,ConstructMover};
-    auto component=ComponentCodec();
     auto selected=boot;
     if(boot.componentProbe){
         if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("Component probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
         (void)Asset::TryParseAssetId("52e884c6-8a87-4284-975e-d1cf8031f086",selected.level);
+    }else if(boot.meshModelProbe){
+#if !(JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS)
+        return SceneFramework::DocumentError("Debug-only mesh-model probe is unavailable in Release",Core::RuntimeResultCode::Unsupported);
+#else
+        if(boot.rootKind!=EngineRuntime::ContentRootKind::LevelDocument)return SceneFramework::DocumentError("MeshModel probe requires Level-root composition",Core::RuntimeResultCode::InvalidArgument);
+        (void)Asset::TryParseAssetId("71b70d5a-30b8-49dc-bb48-97cc3c320401",selected.level);
+#endif
     }
     const auto meshSectionsId=ParseId("435840de-a068-4f83-b173-22f4af7622a7");
-    const bool meshSectionsMode=!boot.componentProbe&&!boot.resourceProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&selected.level==meshSectionsId;
-    auto game=boot.componentProbe?CreateSandboxComponentProbeGame:boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:meshSectionsMode?CreateSandboxMeshSectionsGame:CreateSandboxLevelStreamingGame;
-    return SceneFramework::CreateLevelStreamingApplication(game,{},*boot.catalog,selected,&codec,1,&component,1,out);
+    const auto meshModelId=ParseId("71b70d5a-30b8-49dc-bb48-97cc3c320201");
+    const auto modelsEntryId=ParseId("71b70d5a-30b8-49dc-bb48-97cc3c320401");
+    const bool anyProbe=boot.componentProbe||boot.resourceProbe||boot.meshModelProbe;
+    const bool meshSectionsMode=!anyProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&selected.level==meshSectionsId;
+    const bool meshModelMode=!anyProbe&&boot.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&(selected.level==meshModelId||selected.level==modelsEntryId);
+    auto game=boot.meshModelProbe?CreateSandboxMeshModelProbeGame:boot.componentProbe?CreateSandboxComponentProbeGame:boot.resourceProbe?CreateSandboxLevelStreamingProbeGame:meshModelMode?CreateSandboxMeshModelGame:meshSectionsMode?CreateSandboxMeshSectionsGame:CreateSandboxLevelStreamingGame;
+    return CreateAppWithGame(game,selected,out);
+}
+Core::RuntimeResult CreateSandboxModelPrototypeApplication(const EngineRuntime::SourceBootOptions& boot,Core::Owned<EngineRuntime::IGameInstanceSource>& out){
+    return CreateAppWithGame(CreateSandboxModelPrototypeGame,boot,out);
 }
 }

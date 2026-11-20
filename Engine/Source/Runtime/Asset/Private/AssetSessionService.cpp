@@ -32,10 +32,14 @@ bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDes
         }
         return true;
     }
-    if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument)return true;
+    if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument&&view.descriptor.kind!=AssetKind::ModelDocument)return true;
     const auto& deps=view.chunks[1];for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;bool found=false;
         for(std::size_t j=0;j<count;++j)if(std::equal(entries[j].id.bytes.begin(),entries[j].id.bytes.end(),row)&&std::equal(entries[j].key.bytes.begin(),entries[j].key.bytes.end(),row+16)){
-            const auto kind=static_cast<std::uint32_t>(entries[j].kind);found=view.descriptor.kind==AssetKind::WorldDocument?kind==5:((kind>=1&&kind<=3)||kind==5);break;}
+            const auto kind=static_cast<std::uint32_t>(entries[j].kind);
+            if(view.descriptor.kind==AssetKind::WorldDocument)found=kind==5;
+            else if(view.descriptor.kind==AssetKind::LevelDocument)found=(kind>=1&&kind<=3)||kind==5||kind==6;
+            else found=kind==1||kind==3;
+            break;}
         if(!found)return false;
     }return true;
 }
@@ -49,7 +53,7 @@ struct AssetSessionService::Impl final {
     struct Entry final{std::array<char,256> path{};CookedPayloadDesc descriptor;};
     struct Node final{
         Private::PayloadPages bytes;CookedPayloadView view{};ByteReadTicket io{};
-        std::uint64_t offset=0;std::uint32_t entry=0,references=0,readSize=0;
+        std::uint64_t offset=0,generation=0;std::uint32_t entry=0,references=0,readSize=0;
         std::atomic<bool> cancelPreparation{false},preparationDone{false};
         std::uint64_t preparationToken=0,preparationBytes=0;
         NodeState state=NodeState::Free;Core::RuntimeResultCode error=Core::RuntimeResultCode::Success;
@@ -57,7 +61,7 @@ struct AssetSessionService::Impl final {
     struct Storage final{std::array<Scope,32> scopes{};std::array<Demand,1024> demands{};std::array<Entry,64> entries{};std::array<Node,64> nodes{};};
     IAssetByteSource* source;std::uint64_t session,domain=Domain();const ProjectContentDesc* selected;AssetServiceLimits limits;
     Private::PayloadPages metadata;Storage* data=nullptr;std::uint32_t entryCount=0;
-    std::uint64_t nextPreparation=1;
+    std::uint64_t nextPreparation=1,nextNodeGeneration=1;
     AssetServiceStats stats{};std::thread::id owner=std::this_thread::get_id();bool initialized=false,stopping=false;
     Impl(IAssetByteSource* bytes,std::uint64_t generation,const ProjectContentDesc* content,AssetServiceLimits cfg):source(bytes),session(generation),selected(content),limits(cfg){}
     ~Impl(){if(data)data->~Storage();}
@@ -65,7 +69,7 @@ struct AssetSessionService::Impl final {
     Scope* Find(AssetScope scope){if(!data||scope.domain!=domain||!scope.IsValid()||scope.index>=limits.scopes)return nullptr;auto& item=data->scopes[scope.index];return item.state!=ScopeState::Free&&item.generation==scope.generation?&item:nullptr;}
     Demand* Find(AssetDemand demand,AssetScope scope){if(!data||demand.domain!=domain||!demand.IsValid()||demand.index>=limits.demands)return nullptr;auto& item=data->demands[demand.index];return item.active&&item.generation==demand.generation&&Same(item.scope,scope)?&item:nullptr;}
     void FreeBytes(Node& node){const auto bytes=node.bytes.Bytes();node.bytes.Reset();node.view={};stats.allocatedBytes-=bytes;}
-    void FreeNode(Node& node){FreeBytes(node);node.state=NodeState::Free;node.io={};node.references=0;node.offset=0;node.error=Core::RuntimeResultCode::Success;--stats.requests;}
+    void FreeNode(Node& node){FreeBytes(node);node.state=NodeState::Free;node.io={};node.references=0;node.offset=0;node.generation=0;node.error=Core::RuntimeResultCode::Success;--stats.requests;}
     bool Evict(std::uint64_t wanted,Node* except=nullptr){
         for(auto& node:data->nodes){if(wanted<=limits.content.maxCpuBytes-stats.allocatedBytes)return true;
             if(&node!=except&&!node.references&&(node.state==NodeState::Ready||node.state==NodeState::Failed)&&!node.io.IsValid())FreeNode(node);
@@ -252,17 +256,18 @@ Core::RuntimeResult AssetSessionService::Request(AssetScope scope,AssetId asset,
     Impl::Node* node=nullptr;std::uint32_t nodeIndex=0;
     for(std::uint32_t i=0;i<self.limits.requests;++i){auto& candidate=self.data->nodes[i];if(candidate.state!=Impl::NodeState::Free&&candidate.entry==entry){node=&candidate;nodeIndex=i;break;}}
     if(node&&node->state==Impl::NodeState::Failed&&!node->references){self.FreeNode(*node);node=nullptr;}
+    if(node&&node->state==Impl::NodeState::Cancelling&&!node->references&&node->error!=Core::RuntimeResultCode::Cancelled){node->error=Core::RuntimeResultCode::Cancelled;}
     if(!node){
         for(std::uint32_t i=0;i<self.limits.requests;++i)if(self.data->nodes[i].state==Impl::NodeState::Free){node=&self.data->nodes[i];nodeIndex=i;break;}
         if(!node)for(std::uint32_t i=0;i<self.limits.requests;++i){auto& candidate=self.data->nodes[i];if(!candidate.references&&!candidate.io.IsValid()&&(candidate.state==Impl::NodeState::Ready||candidate.state==Impl::NodeState::Failed)){self.FreeNode(candidate);node=&candidate;nodeIndex=i;break;}}
-        if(!node)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        if(!node||self.nextNodeGeneration==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
         const auto& descriptor=self.data->entries[entry].descriptor;
         if(descriptor.byteSize>self.limits.content.validation.maxPayloadBytes)return Fail(Core::RuntimeResultCode::CapacityExceeded);
         const auto charged=Private::PayloadPages::Reservation(descriptor.byteSize);
         if(!charged||!self.Evict(charged,node))return Fail(Core::RuntimeResultCode::CapacityExceeded);
         self.stats.allocatedBytes+=charged;
         if(!node->bytes.Allocate(charged)){self.stats.allocatedBytes-=charged;return Fail(Core::RuntimeResultCode::CapacityExceeded);}
-        self.stats.peakBytes=std::max(self.stats.peakBytes,self.stats.allocatedBytes);node->entry=entry;node->offset=0;node->error=Core::RuntimeResultCode::Success;node->state=Impl::NodeState::Queued;++self.stats.requests;++self.stats.pending;
+        self.stats.peakBytes=std::max(self.stats.peakBytes,self.stats.allocatedBytes);node->entry=entry;node->offset=0;node->generation=self.nextNodeGeneration++;node->error=Core::RuntimeResultCode::Success;node->state=Impl::NodeState::Queued;++self.stats.requests;++self.stats.pending;
     }else if(node->state==Impl::NodeState::Ready)++self.stats.cacheHits;
     demand->active=true;demand->node=nodeIndex;demand->scope=scope;++node->references;++self.stats.demands;
     if(node->state==Impl::NodeState::Queued)self.Start(*node);
@@ -341,6 +346,39 @@ Core::RuntimeResult AssetSessionService::BeginShutdown(){
     return Core::RuntimeResult::Success();
 }
 AssetServiceStats AssetSessionService::Stats()const noexcept{return impl_->stats;}
+Core::RuntimeResult AssetSessionService::ObserveRetention(AssetRetentionObservation& output)const{
+    auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;
+    if(!self.initialized||!self.data)return Fail(Core::RuntimeResultCode::InvalidTransition);
+    AssetRetentionObservation obs{};
+    obs.session=self.session;obs.domain=self.domain;
+    obs.allocatedBytes=self.stats.allocatedBytes;obs.metadataBytes=self.stats.metadataBytes;
+    for(std::uint32_t i=0;i<self.limits.requests;++i){
+        const auto& node=self.data->nodes[i];
+        if(node.state==Impl::NodeState::Free)continue;
+        AssetRetentionEntry item{};
+        item.asset=self.data->entries[node.entry].descriptor.id;
+        item.generation=node.generation;
+        item.demands=node.references;
+        item.currentBytes=node.bytes.Bytes();
+        item.pendingBytes=node.preparationBytes;
+        if(node.references>0)item.reasons|=static_cast<std::uint32_t>(AssetRetentionReason::LevelDemand);
+        if(node.state==Impl::NodeState::Queued||node.state==Impl::NodeState::Reading||node.state==Impl::NodeState::AwaitingPreparation)
+            item.reasons|=static_cast<std::uint32_t>(AssetRetentionReason::Preparation);
+        else if(node.state==Impl::NodeState::Preparing)
+            item.reasons|=static_cast<std::uint32_t>(node.cancelPreparation.load(std::memory_order_acquire)?AssetRetentionReason::Cancellation:AssetRetentionReason::Preparation);
+        else if(node.state==Impl::NodeState::Cancelling)
+            item.reasons|=static_cast<std::uint32_t>(AssetRetentionReason::Cancellation);
+        else if(node.state==Impl::NodeState::Ready&&node.references==0)
+            item.reasons|=static_cast<std::uint32_t>(AssetRetentionReason::ReusableCache);
+        else if(node.state==Impl::NodeState::Failed)
+            item.reasons|=static_cast<std::uint32_t>(AssetRetentionReason::RetiringFailure);
+        obs.reasons|=item.reasons;
+        obs.pendingBytes+=item.pendingBytes;
+        obs.entries[obs.entryCount++]=item;
+    }
+    output=obs;
+    return Core::RuntimeResult::Success();
+}
 bool AssetSessionService::IsOpen(AssetScope scope)const noexcept{auto& self=*impl_;if(self.owner!=std::this_thread::get_id())return false;const auto* s=self.Find(scope);return s&&s->state==Impl::ScopeState::Open&&!self.stopping;}
 Core::RuntimeResult AssetSessionService::Descriptor(AssetScope scope,AssetId id,CookedPayloadDesc& out)const{auto& self=*impl_;if(auto r=self.Thread();!r)return r;if(!IsOpen(scope))return Fail(Core::RuntimeResultCode::Cancelled);for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==id){out=self.data->entries[i].descriptor;return Core::RuntimeResult::Success();}return Fail(Core::RuntimeResultCode::NotFound);}
 bool AssetAccess::IsOpen()const noexcept{return owner_&&owner_->IsOpen(scope_);}

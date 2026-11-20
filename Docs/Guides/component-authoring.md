@@ -160,3 +160,8 @@ shared (128/4096); metadata, native requests and prepared configs retain their
 aggregate limits. Query actual ContentStatistics and component diagnostics;
 logical removal does not prove GPU completion. Failed/Deferred/Inconclusive
 reports remain evidence with their original meaning.
+
+For sectioned `JETMESH2` meshes, per-slot material overrides, `.jetmodel` source
+assets, opt-in Level semantic schema 4 (`preparedModels` / `runtimeMaterials`),
+and runtime `PlayLevel::CreateModel` composition, see the
+[mesh and model authoring guide](mesh-and-model-authoring.md).

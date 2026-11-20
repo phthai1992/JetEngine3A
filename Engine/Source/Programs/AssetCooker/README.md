@@ -36,10 +36,10 @@ Omitting it preserves the original three-file paths/encoding. Framework/build to
 merges schema-2 technical sets and World/Level definitions; this tool never links
 SceneFramework.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in AssetCooker (`Main.cpp`) alongside preserved `JETSCENE1` support.**
 
-The successor adds JETMESH2 parsing, canonical section/slot encoding and a validated technical dependency-catalog input while preserving the JETSCENE1 encoder/keys. Model semantics remain in WorldLevelTool; no Framework dependency, runtime importer or new shader feature is authorized here. The current CLI does not yet implement the new path.
+`AssetCooker` adds `JETMESH2` parsing, canonical section/slot encoding (`JETCOOK3`), and validated technical dependency-catalog emission (`--emit-technical-catalog`) while keeping `JETSCENE1` bytes and `ContentKey`s unchanged. Model semantics remain in `WorldLevelTool`; no `Framework` dependency, runtime importer, or new shader feature is added.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us5](../../../../specs/015-mesh-model-composition/evidence/us5.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).

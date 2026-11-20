@@ -73,10 +73,10 @@ explicit recovery preserve user edits. Schema-1 World migration keeps its origin
 Loading/cooking never migrates source. See the [source contract](../../../../specs/014-playobject-components/contracts/level-format.md)
 and [scoped evidence](../../../../specs/014-playobject-components/evidence/authored-components.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in `WorldLevelTool` (`Main.cpp`, `AuthoringOperations.cpp`, `WorldLevelCooker.cpp`).**
 
-The successor owns .jetmodel + .jetmodel.meta parsing/identity/cooking and explicit schema4 authoring. It preserves no-flag schema2, explicit schema3, old keys/bytes, transactional publication and guarded source edits; no bulk migration/import is implied. All newly named commands remain implementation targets.
+Owns `.jetmodel` + `.jetmodel.meta` (`jetasset/1`) parsing, `new-model`, explicit `new-level --schema 4`, `canonicalize`, identity-preserving `duplicate`/`move`, two-pass `--include-optin-models` cooking against `AssetCooker`'s technical catalog, and closed package manifests while preserving no-flag schema `2`, explicit schema `3`, old keys/bytes, transactional publication, and atomic failure preservation.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guides & evidence: [mesh and model authoring](../../../../Docs/Guides/mesh-and-model-authoring.md) and [us5](../../../../specs/015-mesh-model-composition/evidence/us5.md).

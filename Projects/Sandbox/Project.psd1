@@ -13,6 +13,8 @@
         @{Key='house_shell';Source='Content/Source/HouseShell.jetsrc'}
     )
     OptInSectionedLevelRoots=@('Content/Levels/MeshSectionsEntry.jetlevel')
+    OptInModelCookSources=@()
+    OptInModelLevelRoots=@('Content/Levels/MeshModelEntry.jetlevel', 'Content/Levels/ModelsEntry.jetlevel', 'Content/Levels/ModelsStream.jetlevel')
     Title='JetEngine Sandbox';ApplicationId='com.jetengine.sandbox'
     PublicRoot='Projects/Sandbox/Source/Sandbox/Public'
 }

@@ -58,6 +58,41 @@ struct GpuSelectionInfo final {
     RenderResidencyObservation observation{};
 };
 struct GpuContentStats {std::uint32_t tuples=0,meshes=0,materials=0,textures=0,claims=0,heldUnclaimed=0,fencedUnclaimed=0;std::uint64_t peakTuples=0;};
+enum class GpuRetentionReason : std::uint32_t {
+    None = 0,
+    ScopeClaim = 1u << 0,
+    HeldPacket = 1u << 1,
+    IncompleteFence = 1u << 2,
+    ReusableCache = 1u << 3,
+    Retiring = 1u << 4,
+    PendingUpload = 1u << 5,
+};
+inline constexpr GpuRetentionReason operator|(GpuRetentionReason a, GpuRetentionReason b) noexcept {
+    return static_cast<GpuRetentionReason>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+inline constexpr GpuRetentionReason& operator|=(GpuRetentionReason& a, GpuRetentionReason b) noexcept {
+    return a = (a | b);
+}
+inline constexpr bool HasReason(std::uint32_t mask, GpuRetentionReason bit) noexcept {
+    return (mask & static_cast<std::uint32_t>(bit)) != 0u;
+}
+inline constexpr bool HasReason(GpuRetentionReason mask, GpuRetentionReason bit) noexcept {
+    return HasReason(static_cast<std::uint32_t>(mask), bit);
+}
+struct GpuRetentionEntry final {
+    RenderContent content{};
+    std::uint32_t entryIndex = 64, entryGeneration = 0;
+    std::uint64_t tupleGeneration = 0;
+    std::uint32_t reasons = 0, claims = 0, pins = 0, resourceUsers = 0;
+    std::uint64_t submittedFence = 0, completedFence = 0, estimatedGpuBytes = 0;
+};
+struct GpuRetentionObservation final {
+    std::uint64_t deviceEpoch = 0, submittedWatermark = 0, completedWatermark = 0;
+    std::uint64_t gpuAllocatedBytes = 0, gpuRetiringBytes = 0;
+    std::uint32_t reasons = 0, entryCount = 0;
+    std::array<GpuRetentionEntry, 64> entries{};
+    GpuContentStats stats{};
+};
 // Scoped GPU residency over Asset CPU requests. Owner-thread typed resources
 // are shared by qualified Level claims and exact packet pins. Upload APIs copy CPU bytes before return; native
 // allocations/tickets have independent device/fence lifetimes.
@@ -89,6 +124,7 @@ public:
     bool HasPins()const noexcept;
     bool IsClosed()const noexcept;
     GpuContentStats Stats()const noexcept;
+    Core::RuntimeResult ObserveRetention(GpuRetentionObservation&)const;
     void Close()noexcept;
     std::size_t MetadataBytes()const noexcept;
 private:

@@ -7,6 +7,8 @@
 #include "ViewMatrices.h"
 #include "EntityTransform.h"
 #include "EngineRuntime.h"
+#include "StaticMeshComponent.h"
+#include <algorithm>
 #include <cstring>
 
 namespace JetEngine::GameFramework {
@@ -248,21 +250,145 @@ PlayInspectResult PlayLevel::FindErased(PlayObjectRef ref,const ObjectRuntime::C
 PlayRequestResult PlayLevel::RequestDestroy(PlayObjectRef ref)const{
     auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Destroy,result);if(!world)return {result};if(!world->Belongs(ref,ref_))return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument)};return world->RequestDestroy(ref);
 }
-Core::RuntimeResult PlayLevel::FindPreparedModel(Asset::AssetId,PreparedModelRef&)const{
+Core::RuntimeResult PlayLevel::FindPreparedModel(Asset::AssetId id,PreparedModelRef& out)const{
     auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Inspect,result);
-    if(!world)return result;
-    return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Find");
+    return world?world->FindPreparedModel(ref_,id,out):result;
 }
-Core::RuntimeResult PlayLevel::GetPreparedModelInfo(PreparedModelRef,PreparedModelInfo&)const{
+Core::RuntimeResult PlayLevel::GetPreparedModelInfo(PreparedModelRef ref,PreparedModelInfo& out)const{
     auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Inspect,result);
-    if(!world)return result;
-    return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Info");
+    return world?world->GetPreparedModelInfo(ref_,ref,out):result;
 }
-PlayModelCreateResult PlayLevel::CreateModel(PreparedModelRef,const PlayModelDesc&)const{
+PlayModelCreateResult PlayLevel::CreateModel(PreparedModelRef ref,const PlayModelDesc& desc)const{
     auto result=Core::RuntimeResult::Success();auto* world=ResolveLevel(key_,ref_,Detail::Operation::Create,result);
-    PlayModelCreateResult out{};
-    out.result=world?Detail::PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model.Create"):result;
-    return out;
+    if(!world)return {result};
+    return world->CreateModel(ref_,ref,desc);
+}
+namespace Detail {
+namespace {
+std::uint64_t ExpectedLevelDomain(PlayLevelRef levelRef)noexcept{
+    return (static_cast<std::uint64_t>(levelRef.index+1)<<32)|static_cast<std::uint64_t>(levelRef.generation);
+}
+void StampModelRef(std::uint64_t session,PlayLevelRef levelRef,std::uint32_t slot,PreparedModelRef& ref)noexcept{
+    ref.sessionDomain=session;
+    ref.levelDomain=ExpectedLevelDomain(levelRef);
+    if(ref.levelSlot==UINT32_MAX)ref.levelSlot=slot;
+    if(ref.levelGeneration==0)ref.levelGeneration=levelRef.generation;
+}
+struct CreateModelGuard final {
+    bool& flag;
+    explicit CreateModelGuard(bool& f)noexcept:flag(f){flag=true;}
+    ~CreateModelGuard()noexcept{flag=false;}
+};
+} // namespace
+void PlayWorldState::ReleaseRecordModelReservation(Record& record)noexcept{
+    reservedModelComponents_-=std::min(reservedModelComponents_,record.reservedModelComponents);
+    reservedModelBytes_-=std::min(reservedModelBytes_,record.reservedModelBytes);
+    record.reservedModelComponents=0;
+    record.reservedModelBytes=0;
+}
+void PlayWorldState::CancelRecordModelBatch(Record& record)noexcept{
+    if(record.modelBatchId!=0){
+        if(adapter_&&adapter_->content_)(void)adapter_->content_->CancelPreparedModelBatch(record.modelBatchId);
+        record.modelBatchId=0;
+    }
+    record.modelNodeCount=0;
+}
+Core::RuntimeResult PlayWorldState::ResolveModelLevelSlot(PlayLevelRef levelRef,std::uint32_t& outSlot,bool requireReady)const{
+    outSlot=UINT32_MAX;
+    if(!adapter_||!adapter_->content_)return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,"Play.Model");
+    const auto id=NativeLevel(levelRef);
+    if(!levelRef.IsValid()||!native_||!native_->IsLevelAlive(id)||!native_->IsLevelOpen(id))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model");
+    for(std::uint32_t i=0;i<16;++i){
+        const auto& info=adapter_->levelInfo_[i].instance;
+        if(info.world==levelRef.world&&info.worldGeneration==levelRef.worldGeneration&&info.index==levelRef.index&&info.generation==levelRef.generation){
+            outSlot=i;break;
+        }
+    }
+    if(outSlot==UINT32_MAX)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model");
+    if(closing_||adapter_->levelCloseAttempted_[outSlot]||!native_->CanAdmitToLevel(id))return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model");
+    if(requireReady&&!adapter_->levelReadyAttempted_[outSlot])return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Model.State");
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::FindPreparedModel(PlayLevelRef levelRef,Asset::AssetId modelId,PreparedModelRef& out){
+    std::uint32_t slot=UINT32_MAX;
+    auto r=ResolveModelLevelSlot(levelRef,slot,true);if(!r)return r;
+    if(!modelId.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Model.Find");
+    PreparedModelInfo info{};
+    r=adapter_->content_->FindPreparedModel(slot,modelId,info);if(!r)return r;
+    StampModelRef(session_,levelRef,slot,info.ref);
+    if(!info.ref.IsValid())return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,"Play.Model.Find");
+    out=info.ref;
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult PlayWorldState::GetPreparedModelInfo(PlayLevelRef levelRef,PreparedModelRef ref,PreparedModelInfo& out){
+    std::uint32_t slot=UINT32_MAX;
+    auto r=ResolveModelLevelSlot(levelRef,slot,true);if(!r)return r;
+    if(!ref.IsValid()||ref.sessionDomain!=session_||ref.levelDomain!=ExpectedLevelDomain(levelRef)||ref.levelSlot!=slot){
+        return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model.Info");
+    }
+    PreparedModelInfo live{};
+    r=adapter_->content_->FindPreparedModel(slot,ref.modelId,live);
+    if(!r)return r.Code()==Core::RuntimeResultCode::NotFound?PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model.Info"):r;
+    StampModelRef(session_,levelRef,slot,live.ref);
+    if(live.ref!=ref)return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled,"Play.Model.Info");
+    out=live;
+    return Core::RuntimeResult::Success();
+}
+PlayModelCreateResult PlayWorldState::CreateModel(PlayLevelRef levelRef,PreparedModelRef ref,const PlayModelDesc& desc){
+    if(inCreateModel_||inModelComposition_)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Model.Create")};
+    CreateModelGuard guard(inCreateModel_);
+    std::uint32_t slot=UINT32_MAX;
+    auto r=ResolveModelLevelSlot(levelRef,slot,true);if(!r)return {r};
+    if(!PlayAdmission::ValidPlacement(desc.transform))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Model.Create")};
+    if(desc.overrideCount>kMaxPreparedModelOverrides)return {PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,"Play.Model.Create")};
+    if(desc.overrideCount>0&&!desc.overrides)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Model.Create")};
+    PreparedModelInfo live{};
+    r=GetPreparedModelInfo(levelRef,ref,live);if(!r)return {r};
+
+    CompositionRequirements req{};std::uint64_t batchId=0;
+    r=adapter_->content_->ReservePreparedModelBatch(slot,ref.modelIndex,desc,req,batchId);
+    if(!r)return {r};
+    auto cancelFail=[&](Core::RuntimeResultCode code,const char* stage){
+        (void)adapter_->content_->CancelPreparedModelBatch(batchId);
+        return PlayModelCreateResult{PlayAccessArena::Result(code,stage)};
+    };
+    const auto factoryDesc=adapter_->content_->DefaultModelObject();
+    if(!factoryDesc.type||!factoryDesc.factory||!ObjectRuntime::ClassDescendsFrom(factoryDesc.type,PlayObject::StaticClass())||
+       factoryDesc.type->size<sizeof(PlayObject)||req.owners!=1||req.components==0||req.components>=64||req.ownerBytes!=factoryDesc.type->size){
+        return cancelFail(Core::RuntimeResultCode::InvalidArgument,"Play.Model.Create");
+    }
+    if(orderCount_>=limits_.maxObjects||pendingCount_>=limits_.maxPendingPreparations||
+       !limits_.maxComponentsPerOwner||req.components>limits_.maxComponentsPerOwner-1||
+       reservedModelComponents_>=limits_.maxComponents||req.components>limits_.maxComponents-reservedModelComponents_-1||
+       components_.orderCount_>limits_.maxComponents-reservedModelComponents_-1-req.components||
+       req.ownerBytes>limits_.maxObjectBytes||sizeof(SceneComponent)>limits_.maxObjectBytes||
+       req.ownerBytes>limits_.nativeObjectBytes||sizeof(SceneComponent)>limits_.nativeObjectBytes-req.ownerBytes||
+       req.componentBytes>limits_.nativeObjectBytes-req.ownerBytes-sizeof(SceneComponent)||
+       reservedModelBytes_>limits_.nativeObjectBytes-req.ownerBytes-sizeof(SceneComponent)-req.componentBytes||
+       nativeBytes_>limits_.nativeObjectBytes-req.ownerBytes-sizeof(SceneComponent)-req.componentBytes-reservedModelBytes_||
+       nextSequence_>=limits_.maxCreationSequence||limits_.maxCreationSequence-nextSequence_<2u+req.components||
+       boundary_>=limits_.maxBoundarySequence){
+        return cancelFail(Core::RuntimeResultCode::CapacityExceeded,"Play.Model.Create");
+    }
+    PlaySpawnDesc spawn{};spawn.transform=desc.transform;spawn.updateEnabled=false;spawn.visible=desc.visible;spawn.visual={};
+    auto created=Create(*factoryDesc.type,factoryDesc.type->size,spawn,factoryDesc.factory,nullptr,NativeLevel(levelRef),nullptr,true);
+    if(!created){
+        (void)adapter_->content_->CancelPreparedModelBatch(batchId);
+        return {created.result};
+    }
+    auto* record=Locate(created.object);
+    if(!record){
+        (void)adapter_->content_->CancelPreparedModelBatch(batchId);
+        return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Model.Create")};
+    }
+    record->modelBatchId=batchId;
+    record->modelNodeCount=req.components;
+    record->reservedModelComponents=req.components;
+    record->reservedModelBytes=req.componentBytes;
+    reservedModelComponents_+=req.components;
+    reservedModelBytes_+=req.componentBytes;
+    return {Core::RuntimeResult::Success(),created.object,1u,1u+req.components};
+}
 }
 bool Detail::PlayWorldState::SameScope(PlayObjectRef ref)const noexcept{
     return ref.IsValid()&&ref.Object().domain==key_.domain&&ref.WorldId()==key_.world&&ref.WorldGeneration()==key_.worldGeneration;

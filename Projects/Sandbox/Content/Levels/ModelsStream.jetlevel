@@ -1,0 +1,86 @@
+format = 'jetlevel'
+version = 4
+name = 'Sandbox Models Stream'
+dependencies = []
+preparedModels = [ 'Content/Models/House.jetmodel' ]
+runtimeMaterials = [ '71b70d5a-30b8-49dc-bb48-97cc3c300303', '71b70d5a-30b8-49dc-bb48-97cc3c300503' ]
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320421'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'StreamHouse0'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -6.5, -1.9, 10.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.6, 0.6, 0.6 ]
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320422'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'StreamHouse1'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -3.9, -1.9, 10.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.6, 0.6, 0.6 ]
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
+[[objects.model.nodeOverrides]]
+node = 'shell'
+[objects.model.nodeOverrides.materials]
+roof = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320423'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'StreamHouse2'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -1.3, -1.9, 10.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.6, 0.6, 0.6 ]
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
+[[objects.model.nodeOverrides]]
+node = 'porch'
+visible = false
+[[objects.model.nodeOverrides]]
+node = 'trim'
+visible = true
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320424'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'StreamHouse3'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 1.3, -1.9, 10.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.6, 0.6, 0.6 ]
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
+[[objects.model.nodeOverrides]]
+node = 'pivot'
+[objects.model.nodeOverrides.transform]
+translation = [ 0.0, -0.5, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+[[objects.model.nodeOverrides]]
+node = 'shell'
+[objects.model.nodeOverrides.materials]
+wall = '71b70d5a-30b8-49dc-bb48-97cc3c300503'

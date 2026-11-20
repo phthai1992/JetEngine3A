@@ -79,6 +79,7 @@ Core::RuntimeResult PlayLevelManager::LevelStatus(Asset::AssetId asset,PlayLevel
 Core::RuntimeResult PlayLevelManager::RequestStatus(PlayContentRequestId id,PlayLevelStatus& out)const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r);return adapter?adapter->RequestStatus(id,out):r;}
 Core::RuntimeResult PlayLevelManager::StartupStatus(PlayStartupStatus& out)const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r);return adapter?adapter->StartupStatus(out):r;}
 Core::RuntimeResult PlayLevelManager::ContentStatistics(PlayContentStatistics& out)const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r);return adapter?adapter->ContentStatistics(out):r;}
+Core::RuntimeResult PlayLevelManager::ContentRetention(PlayContentRetention& out)const{auto r=Core::RuntimeResult::Success();auto* adapter=Resolve(r);return adapter?adapter->ContentRetention(out):r;}
 Core::RuntimeResult PlayLevelManager::GetLevel(Asset::AssetId asset,PlayLevel& out)const{
     auto result=Core::RuntimeResult::Success();auto* adapter=Resolve(result,true);if(!adapter)return result;if(!AllowsTarget(*adapter,asset))return Fail(Code::InvalidTransition);result=ValidateAsset(*adapter,asset);if(!result)return result;std::uint32_t slot=0;result=FindSlot(*adapter,asset,slot);if(!result)return result;
     auto& world=adapter->world_;auto id=world.NativeLevel(adapter->levelInfo_[slot].instance);if(!id.IsValid()||!world.native_->IsLevelOpen(id))return Fail(Code::NotFound);out=world.LevelView(id,key_);return Core::RuntimeResult::Success();

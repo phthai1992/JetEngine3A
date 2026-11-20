@@ -285,7 +285,7 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes,const CookedPayloadDesc
     if((!v1&&!v2&&!v3) || Read32(header+12)!=96 ||
         !std::equal(expected.id.bytes.begin(),expected.id.bytes.end(),header+16) ||
         !std::equal(expected.key.bytes.begin(),expected.key.bytes.end(),header+32) ||
-        Read64(header+64)!=bytes.size || (v1?(kind<1||kind>3):(v2?(kind<4||kind>5):kind!=1)) || kind!=static_cast<std::uint32_t>(expected.kind) || Read64(header+88)!=0){
+        Read64(header+64)!=bytes.size || (v1?(kind<1||kind>3):(v2?(kind<4||kind>6):kind!=1)) || kind!=static_cast<std::uint32_t>(expected.kind) || Read64(header+88)!=0){
         return Invalid("Asset.Cooked.Header");
     }
     CookedPayloadView candidate;candidate.bytes=bytes;candidate.descriptor=expected;candidate.chunkCount=Read32(header+80);

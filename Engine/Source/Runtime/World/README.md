@@ -92,10 +92,10 @@ Supported Framework composition and authority are described in the
 [authoring guide](../../../../Docs/Guides/component-authoring.md). The technical
 ownership and numerical contracts above are unchanged by that integration.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented within `World` technical drawable extraction (`RenderItem` `144 B`, `RenderContent` `48 B`).**
 
-The successor appends a compact generation-qualified technical selection value and keeps one extracted item per drawable Entity. It introduces no model semantics, component pointer, per-section Entity or object-tier conversion here. Actual record/packet/capture accounting must pass before enabling the new path.
+Stores compact generation-qualified technical `RenderSelectionId` values alongside legacy visual content and keeps one extracted `RenderItem` per drawable `Entity`, introducing zero model semantics, component pointers, per-section Entities, or World:Object stage-3 conversion.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [layout accounting](../../../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).

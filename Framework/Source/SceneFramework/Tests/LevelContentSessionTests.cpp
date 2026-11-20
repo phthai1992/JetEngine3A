@@ -3,6 +3,13 @@
 #include "Host/LevelStreamingApplication.h"
 #include "EngineRuntime.h"
 #include "NullGraphicsDevice.h"
+#include "CookedCatalogFixture.h"
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <vector>
 using namespace JetEngine;
 namespace {
 int decodedPlans=0,constructedPlans=0;
@@ -104,4 +111,252 @@ JET_TEST("Discarded dynamic preparation keeps pending byte charges until the act
     GameFramework::PlayContentAttempt attempt;attempt.rootKind=content.boot.rootKind;attempt.operation={24321,2,2,9,1};JET_CHECK(Asset::TryParseAssetId("138791a3-fef3-4c04-8e3a-0a46b0bcf911",attempt.level));bytes.hold=true;const auto constructors=configConstructors;JET_CHECK(session.PrepareLevel(attempt,assets.Access(later),status)&&assets.Pump());JET_CHECK(session.ContentMemory().retainedOwners==1&&session.ContentMemory().planCurrent==0);const auto charged=assets.Stats().allocatedBytes;JET_CHECK(charged>before&&assets.Stats().pending==1);const auto released=bytes.releases;
     JET_CHECK(session.ReleaseLevel(attempt.operation).releaseReady&&bytes.cancelled);JET_CHECK(assets.CloseScope(later)&&assets.Pump()&&assets.TrimCache());JET_CHECK(session.ContentMemory().retainedOwners==0&&assets.Stats().demands==0&&assets.Stats().allocatedBytes==charged&&bytes.releases==released&&configConstructors==constructors);
     bytes.hold=false;JET_CHECK(assets.Pump()&&assets.TrimCache());JET_CHECK(bytes.releases==released+1&&assets.Stats().pending==0&&assets.Stats().allocatedBytes==before&&configConstructors==constructors);JET_CHECK(session.CloseChecked().releaseReady&&assets.CloseScope(root)&&assets.Shutdown());
+}
+
+namespace {
+using DBytes = std::vector<std::uint8_t>;
+void PutU32(DBytes& b, std::uint32_t n) { for (unsigned i = 0; i < 4; ++i) b.push_back(static_cast<std::uint8_t>(n >> (8 * i))); }
+DBytes DS(std::string_view s) { DBytes b{4}; PutU32(b, static_cast<std::uint32_t>(s.size())); b.insert(b.end(), s.begin(), s.end()); return b; }
+DBytes DI(std::uint64_t n) { DBytes b{2}; for (unsigned i = 0; i < 8; ++i) b.push_back(static_cast<std::uint8_t>(n >> (8 * i))); return b; }
+DBytes DF(double n) { DBytes b{3}; std::uint64_t bits; std::memcpy(&bits, &n, 8); for (unsigned i = 0; i < 8; ++i) b.push_back(static_cast<std::uint8_t>(bits >> (8 * i))); return b; }
+DBytes DA(std::initializer_list<DBytes> v) { DBytes b{5}; PutU32(b, static_cast<std::uint32_t>(v.size())); for (const auto& x : v) b.insert(b.end(), x.begin(), x.end()); return b; }
+DBytes DT(std::map<std::string, DBytes> v) { DBytes b{6}; PutU32(b, static_cast<std::uint32_t>(v.size())); for (const auto& x : v) { PutU32(b, static_cast<std::uint32_t>(x.first.size())); b.insert(b.end(), x.first.begin(), x.first.end()); b.insert(b.end(), x.second.begin(), x.second.end()); } return b; }
+DBytes PackLevelV4(Asset::AssetId id, std::uint8_t keyTag, const DBytes& body, const std::vector<Asset::CookedFileDesc>& deps, Asset::CookedFileDesc& outDesc) {
+    DBytes depRows;
+    for (const auto& dep : deps) {
+        depRows.insert(depRows.end(), dep.payload.id.bytes.begin(), dep.payload.id.bytes.end());
+        depRows.insert(depRows.end(), dep.payload.key.bytes.begin(), dep.payload.key.bytes.end());
+    }
+    const std::uint32_t bodyLen = static_cast<std::uint32_t>(body.size());
+    const std::uint32_t depCount = static_cast<std::uint32_t>(deps.size());
+    const std::uint32_t totalLen = 160u + bodyLen + depCount * 48u;
+    DBytes out(160u, 0);
+    auto w32 = [&](unsigned at, std::uint32_t n) { for (unsigned k = 0; k < 4; ++k) out[at + k] = static_cast<std::uint8_t>(n >> (8 * k)); };
+    std::memcpy(out.data(), "JETCOOK2", 8);
+    w32(8, 2); w32(12, 96);
+    std::copy_n(id.bytes.begin(), 16, out.begin() + 16);
+    Asset::ContentKey key{}; key.bytes[0] = keyTag;
+    std::copy_n(key.bytes.begin(), 32, out.begin() + 32);
+    w32(64, totalLen); w32(72, 96); w32(80, 2); w32(84, 5);
+    w32(96, 0x4c415644); w32(100, 1); w32(104, 160); w32(112, bodyLen); w32(124, 1);
+    w32(128, 0x53504544); w32(132, depCount); w32(136, 160u + bodyLen); w32(144, depCount * 48u); w32(152, 48);
+    out.insert(out.end(), body.begin(), body.end());
+    out.insert(out.end(), depRows.begin(), depRows.end());
+    outDesc.payload.id = id;
+    outDesc.payload.key = key;
+    outDesc.payload.kind = Asset::AssetKind::LevelDocument;
+    outDesc.payload.byteSize = out.size();
+    outDesc.payload.digest = Asset::ComputeSha256({out.data(), out.size()});
+    return out;
+}
+class MergedLevelBytes final : public Asset::IAssetByteSource {
+public:
+    Tests::CookedFixtureSource base;
+    std::map<std::string, DBytes> extra;
+    struct Read { std::string path; std::uint64_t offset = 0; std::uint32_t size = 0; bool open = false; };
+    std::array<Read, 64> reads{};
+    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc, Asset::ByteReadTicket& out) override {
+        if (desc.relativePath) {
+            auto it = extra.find(desc.relativePath);
+            if (it != extra.end()) {
+                for (std::uint32_t i = 0; i < reads.size(); ++i) {
+                    if (!reads[i].open) {
+                        reads[i] = {desc.relativePath, desc.offset, desc.byteCount, true};
+                        out = MakeTicket(i + 1u, 1u);
+                        return Core::RuntimeResult::Success();
+                    }
+                }
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded, "MergedBytes", "Read slots full.");
+            }
+        }
+        return base.BeginRead(desc, out);
+    }
+    Core::RuntimeResult Poll(Asset::ByteReadTicket t, Asset::ByteReadCompletion& out) override {
+        if (Owns(t)) {
+            const auto& r = reads[t.Value() - 1u];
+            const auto& bytes = extra.at(r.path);
+            out.state = Asset::ByteReadState::Ready;
+            out.bytes = {bytes.data() + r.offset, static_cast<std::size_t>(std::min<std::uint64_t>(r.size, bytes.size() - r.offset))};
+            return Core::RuntimeResult::Success();
+        }
+        return base.Poll(t, out);
+    }
+    Core::RuntimeResult Cancel(Asset::ByteReadTicket t) override { return Owns(t) ? Core::RuntimeResult::Success() : base.Cancel(t); }
+    Core::RuntimeResult Release(Asset::ByteReadTicket t) override {
+        if (Owns(t)) { reads[t.Value() - 1u] = {}; return Core::RuntimeResult::Success(); }
+        return base.Release(t);
+    }
+};
+std::string V4FixtureRoot() {
+    const char* value = std::getenv("JETENGINE_COOKED_FIXTURES");
+    return value ? value : "DerivedData/CookedFixtures";
+}
+} // namespace
+
+JET_TEST("US3 Level v4 data-only preload skips unused mesh defaults and keeps shared survivor resident across peer close") {
+    std::array<std::string, 8> paths{};
+    std::array<Asset::CookedFileDesc, 8> fxFiles{};
+    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    std::size_t shaderCount = 0;
+    Asset::MeshSectionsView meshLayout{};
+    Asset::AssetId meshValid{}, matC{};
+    {
+        const char* targets[] = {
+            "MeshSections/tex_a.jec", "MeshSections/tex_b.jec",
+            "MeshSections/mat_a.jec", "MeshSections/mat_b.jec", "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
+            "MeshSections/mesh_valid.jec", "MeshSections/mesh_32slots.jec"
+        };
+        std::ifstream idx(V4FixtureRoot() + "/MeshSections/index.txt");
+        JET_CHECK(idx.good());
+        std::string p, id, k, d; unsigned kind = 0; std::uint64_t sz = 0;
+        while (idx >> p >> kind >> id >> k >> d >> sz) {
+            for (std::size_t i = 0; i < 8; ++i) {
+                if (p != targets[i]) continue;
+                paths[i] = "Cooked/" + p;
+                fxFiles[i].path = paths[i].c_str();
+                JET_CHECK(Asset::TryParseAssetId(id, fxFiles[i].payload.id));
+                JET_CHECK(Asset::TryParseContentKey(k, fxFiles[i].payload.key));
+                JET_CHECK(Asset::TryParseContentKey(d, fxFiles[i].payload.digest));
+                fxFiles[i].payload.kind = static_cast<Asset::AssetKind>(kind);
+                fxFiles[i].payload.byteSize = sz;
+                if (kind == 3) {
+                    std::ifstream f(V4FixtureRoot() + "/" + p, std::ios::binary);
+                    DBytes bytes{std::istreambuf_iterator<char>(f), {}};
+                    Asset::CookedPayloadView view{};
+                    JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, fxFiles[i].payload, {}, view));
+                    Asset::ContentKey sk{};
+                    std::copy_n(bytes.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                    bool seen = false;
+                    for (std::size_t s = 0; s < shaderCount; ++s) if (shaders[s].key == sk) seen = true;
+                    if (!seen) {
+                        JET_CHECK(shaderCount < 2);
+                        auto& sh = shaders[shaderCount++];
+                        sh.key = sk;
+                        sh.variant = bytes[view.chunks[0].offset + 8];
+                        sh.layoutKey = sh.variant;
+                        sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                        sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                    }
+                    if (i == 4) matC = fxFiles[i].payload.id;
+                } else if (i == 6) {
+                    std::ifstream f(V4FixtureRoot() + "/" + p, std::ios::binary);
+                    DBytes bytes{std::istreambuf_iterator<char>(f), {}};
+                    Asset::CookedPayloadView view{};
+                    JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, fxFiles[i].payload, {}, view));
+                    JET_CHECK(Asset::DecodeMeshSections(view, meshLayout));
+                    meshValid = fxFiles[i].payload.id;
+                }
+            }
+        }
+    }
+    JET_CHECK(meshValid.IsValid() && matC.IsValid());
+    std::uint32_t usedSlot = 0;
+    while (usedSlot < meshLayout.slotCount && (meshLayout.usedSlotMask & (1u << usedSlot)) == 0u) ++usedSlot;
+    JET_CHECK(usedSlot < meshLayout.slotCount);
+    Asset::AssetId unusedDefault{};
+    for (std::uint32_t s = 0; s < meshLayout.slotCount; ++s) {
+        if ((meshLayout.usedSlotMask & (1u << s)) == 0u) { unusedDefault = meshLayout.slots[s].defaultMaterial; break; }
+    }
+    JET_CHECK(unusedDefault.IsValid() && unusedDefault != matC);
+
+    std::vector<Asset::CookedFileDesc> files(fxFiles.begin(), fxFiles.end());
+    const Asset::CookedFileDesc* meshDesc = &fxFiles[6];
+    const Asset::CookedFileDesc* matCDesc = &fxFiles[4];
+    std::vector<Asset::CookedFileDesc> effDeps{*meshDesc, *matCDesc};
+    std::sort(effDeps.begin(), effDeps.end(), [](const auto& a, const auto& b) { return a.payload.id.bytes < b.payload.id.bytes; });
+
+    auto trs = DT({{"translation", DA({DF(0), DF(0), DF(0)})}, {"rotation", DA({DF(0), DF(0), DF(0), DF(1)})}, {"scale", DA({DF(1), DF(1), DF(1)})}});
+    auto matsTable = DT({{std::string(meshLayout.slots[usedSlot].key.View()), DS(Asset::ToString(matC))}});
+    auto compData = DT({{"materials", matsTable}, {"mesh", DS(Asset::ToString(meshValid))}});
+    DBytes comps{5}; PutU32(comps, 1);
+    {
+        auto c = DT({{"data", compData}, {"dataVersion", DI(2)}, {"key", DS("body")}, {"scene", DT({{"parent", DS("@root")}})}, {"type", DS("jet.mesh")}, {"updateEnabled", {1, 0}}});
+        comps.insert(comps.end(), c.begin(), c.end());
+    }
+    auto makeLevelBody = [&](const char* name, const char* ownerUuid, bool empty) {
+        DBytes depArray{5};
+        if (!empty) {
+            PutU32(depArray, static_cast<std::uint32_t>(effDeps.size()));
+            for (const auto& d : effDeps) { auto ds = DS(Asset::ToString(d.payload.id)); depArray.insert(depArray.end(), ds.begin(), ds.end()); }
+        } else {
+            PutU32(depArray, 0);
+        }
+        DBytes objs{5};
+        if (!empty) {
+            PutU32(objs, 1);
+            auto o = DT({{"components", comps}, {"data", DT({})}, {"dataVersion", DI(1)}, {"id", DS(ownerUuid)}, {"name", DS("ModelPart")}, {"transform", trs}, {"type", DS("jet.scene.object")}, {"updateEnabled", {1, 0}}, {"visible", {1, 1}}});
+            objs.insert(objs.end(), o.begin(), o.end());
+        } else {
+            PutU32(objs, 0);
+        }
+        return DT({{"dependencies", depArray}, {"format", DS("jetlevel")}, {"name", DS(name)}, {"objects", objs}, {"version", DI(4)}});
+    };
+
+    MergedLevelBytes merged;
+    Asset::AssetId idMain{}, idA{}, idB{};
+    idMain.bytes[0] = 0x91; idA.bytes[0] = 0x92; idB.bytes[0] = 0x93;
+    Asset::CookedFileDesc dMain{}, dA{}, dB{};
+    merged.extra["Cooked/v4_main.jec"] = PackLevelV4(idMain, 0x91, makeLevelBody("Main", "00000000-0000-4000-8000-000000000001", true), {}, dMain);
+    dMain.path = "Cooked/v4_main.jec";
+    merged.extra["Cooked/v4_a.jec"] = PackLevelV4(idA, 0x92, makeLevelBody("RoomA", "00000000-0000-4000-8000-000000000002", false), effDeps, dA);
+    dA.path = "Cooked/v4_a.jec";
+    merged.extra["Cooked/v4_b.jec"] = PackLevelV4(idB, 0x93, makeLevelBody("RoomB", "00000000-0000-4000-8000-000000000003", false), effDeps, dB);
+    dB.path = "Cooked/v4_b.jec";
+    files.push_back(dMain); files.push_back(dA); files.push_back(dB);
+    Asset::ProjectContentDesc customCatalog{};
+    JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), shaders.data(), shaderCount, customCatalog));
+
+    Asset::AssetSessionService assets(&merged, 24510, &customCatalog);
+    JET_CHECK(assets.Initialize());
+    Asset::AssetScope startup, scopeA, scopeB;
+    JET_CHECK(assets.OpenScope(startup) && assets.OpenScope(scopeA) && assets.OpenScope(scopeB));
+    SceneFramework::WorldTypeRegistry registry; JET_CHECK(registry.RegisterSceneObject() && registry.RegisterBuiltinComponents());
+    auto storage = std::make_unique<std::uint8_t[]>(4 * 1024 * 1024);
+    SceneFramework::Detail::LevelContentSession session({storage.get(), 4 * 1024 * 1024}, customCatalog, registry, {});
+    EngineRuntime::ContentOpeningRequest opening{}; opening.rootKind = EngineRuntime::ContentRootKind::LevelDocument; opening.level = idMain; opening.operation = {24510, 0, 1, UINT32_MAX, 1};
+    EngineRuntime::LevelOperationStatus status{};
+    for (int i = 0; i < 64 && status.actual != EngineRuntime::LevelActualState::Loaded; ++i) { JET_CHECK(session.PrepareOpening(opening, assets.Access(startup), status) && assets.Pump()); }
+    JET_CHECK(status.actual == EngineRuntime::LevelActualState::Loaded && session.FinishOpening(opening, true).releaseReady);
+
+    const auto prevConstructed = constructedPlans;
+    GameFramework::PlayContentAttempt attA{}, attB{};
+    attA.rootKind = EngineRuntime::ContentRootKind::LevelDocument; attA.level = idA; attA.operation = {24510, 1, 2, 1, 1};
+    attB.rootKind = EngineRuntime::ContentRootKind::LevelDocument; attB.level = idB; attB.operation = {24510, 1, 3, 2, 1};
+    EngineRuntime::LevelOperationStatus stA{}, stB{};
+    for (int i = 0; i < 64 && (stA.actual != EngineRuntime::LevelActualState::Loaded || stB.actual != EngineRuntime::LevelActualState::Loaded); ++i) {
+        if (stA.actual != EngineRuntime::LevelActualState::Loaded) JET_CHECK(session.PrepareLevel(attA, assets.Access(scopeA), stA));
+        if (stB.actual != EngineRuntime::LevelActualState::Loaded) JET_CHECK(session.PrepareLevel(attB, assets.Access(scopeB), stB));
+        JET_CHECK(assets.Pump());
+    }
+    JET_CHECK(stA.actual == EngineRuntime::LevelActualState::Loaded && stB.actual == EngineRuntime::LevelActualState::Loaded);
+    JET_CHECK(constructedPlans == prevConstructed); // Data-only preload creates zero owners/components!
+    Asset::AssetRetentionObservation ret{};
+    JET_CHECK(assets.ObserveRetention(ret));
+    bool sawUnused = false, sawMesh = false, sawMatC = false, sawB = false;
+    for (std::uint32_t i = 0; i < ret.entryCount; ++i) {
+        if (ret.entries[i].asset == unusedDefault) sawUnused = true;
+        if (ret.entries[i].asset == meshValid && ret.entries[i].demands == 2) sawMesh = true;
+        if (ret.entries[i].asset == matC && ret.entries[i].demands == 2) sawMatC = true;
+        if (ret.entries[i].asset == idB && ret.entries[i].demands == 1) sawB = true;
+    }
+    JET_CHECK(!sawUnused && sawMesh && sawMatC && sawB);
+
+    // Close peer RoomA: surviving RoomB and shared mesh_valid/mat_c stay resident!
+    JET_CHECK(session.ReleaseLevel(attA.operation).releaseReady);
+    JET_CHECK(assets.CloseScope(scopeA) && assets.TrimCache());
+    JET_CHECK(assets.ObserveRetention(ret));
+    sawMesh = sawMatC = sawB = false;
+    bool sawA = false;
+    for (std::uint32_t i = 0; i < ret.entryCount; ++i) {
+        if (ret.entries[i].asset == idA) sawA = true;
+        if (ret.entries[i].asset == meshValid && ret.entries[i].demands == 1 && Asset::HasReason(ret.entries[i].reasons, Asset::AssetRetentionReason::LevelDemand)) sawMesh = true;
+        if (ret.entries[i].asset == matC && ret.entries[i].demands == 1 && Asset::HasReason(ret.entries[i].reasons, Asset::AssetRetentionReason::LevelDemand)) sawMatC = true;
+        if (ret.entries[i].asset == idB && ret.entries[i].demands == 1) sawB = true;
+    }
+    JET_CHECK(!sawA && sawMesh && sawMatC && sawB);
+
+    JET_CHECK(session.ReleaseLevel(attB.operation).releaseReady);
+    JET_CHECK(session.CloseChecked().releaseReady);
+    JET_CHECK(assets.CloseScope(scopeB) && assets.CloseScope(startup) && assets.TrimCache());
+    JET_CHECK(assets.Stats().allocatedBytes == assets.Stats().metadataBytes && assets.Shutdown());
 }

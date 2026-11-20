@@ -43,6 +43,9 @@ struct Record final {
     PlayEndReason reason=PlayEndReason::None;
     std::uint64_t sequence=0,due=0;std::size_t bytes=0;
     FailureSummary failure{};
+    std::uint64_t modelBatchId=0;
+    std::uint32_t modelNodeCount=0,reservedModelComponents=0;
+    std::size_t reservedModelBytes=0;
 };
 enum class WorkKind : std::uint8_t { Owner, Component };
 struct Command final {std::uint32_t record=UINT32_MAX;WorkKind kind=WorkKind::Owner;};
@@ -103,8 +106,14 @@ public:
     Core::RuntimeResult DetachComponents(Record&);
     void ReapComponents()noexcept;
     void ComponentStatistics(PlayContentStatistics&)const noexcept;
-    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={},Factory rootFactory=nullptr);
+    PlayCreateResult Create(const ObjectRuntime::ClassInfo&,std::size_t,const PlaySpawnDesc&,Factory,void*,World::LevelId level={},Factory rootFactory=nullptr,bool allowDefaultModelOwner=false);
     PlayCreateResult CreateNamed(std::string_view,const PlaySpawnDesc&,World::LevelId level={});
+    Core::RuntimeResult ResolveModelLevelSlot(PlayLevelRef,std::uint32_t& outSlot,bool requireReady=true)const;
+    Core::RuntimeResult FindPreparedModel(PlayLevelRef,Asset::AssetId,PreparedModelRef&);
+    Core::RuntimeResult GetPreparedModelInfo(PlayLevelRef,PreparedModelRef,PreparedModelInfo&);
+    PlayModelCreateResult CreateModel(PlayLevelRef,PreparedModelRef,const PlayModelDesc&);
+    void ReleaseRecordModelReservation(Record&)noexcept;
+    void CancelRecordModelBatch(Record&)noexcept;
     bool AdmissionAllowed(const PlayObject&,ObjectRuntime::ObjectId)const noexcept;
     PlayObjectRef Reference(const Record&)const noexcept;
     PlayWorld ActorView(const PlayObject&)const noexcept;
@@ -145,6 +154,7 @@ public:
     Core::RuntimeResult ReadSectionedMeshStatus(const StaticMeshComponent&,PlayMeshSectionsStatus&);
     Core::RuntimeResult ReadMeshSlotCount(const StaticMeshComponent&,std::uint32_t&)const;
     Core::RuntimeResult ReadMeshSlotState(const StaticMeshComponent&,std::uint32_t,PlayMaterialSlotState&)const;
+    PlayMaterialSlotListResult ReadMeshSlotStates(const StaticMeshComponent&,PlayMaterialSlotState*,std::size_t)const;
     Core::RuntimeResult FindMeshSlotState(const StaticMeshComponent&,std::string_view,PlayMaterialSlotState&)const;
     Core::RuntimeResult SetMeshMaterialOverride(StaticMeshComponent&,std::string_view,Asset::AssetId);
     Core::RuntimeResult SetMeshMaterialOverrides(StaticMeshComponent&,const PlayMaterialOverrideBatch&);
@@ -190,7 +200,9 @@ private:
     Core::Owned<Record[]> records_;Core::Owned<std::uint32_t[]> order_;
     Core::Owned<Command[]> commands_;Core::Owned<const ObjectRuntime::ClassInfo*[]> types_;
     std::uint32_t orderCount_=0,commandCount_=0,typeCount_=0,pendingCount_=0;
-    std::size_t nativeBytes_=0,metadataBytes_=0;
+    std::uint32_t reservedModelComponents_=0;
+    std::size_t nativeBytes_=0,metadataBytes_=0,reservedModelBytes_=0;
+    bool inModelComposition_=false,inCreateModel_=false;
     std::uint64_t nextSequence_=1,boundary_=0,cohort_=0;
     std::uint64_t nextOperation_=1;
     std::array<std::uint64_t,5> hookAttempts_{};

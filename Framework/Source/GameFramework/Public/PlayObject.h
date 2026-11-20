@@ -8,6 +8,7 @@
 
 namespace JetEngine::GameFramework {
 namespace Detail { class PlayDispatcher; }
+class IPlayLevelContentSession;
 class PlayObject : public ObjectRuntime::Object {
     JET_OBJECT_BODY(PlayObject,ObjectRuntime::Object)
 public:
@@ -66,7 +67,11 @@ private:
     friend class Detail::PlayDispatcher;
     friend class Detail::PlaySessionAdapter;
     friend struct Detail::PlayComponentTestAccess;
+    friend class IPlayLevelContentSession;
     using ComponentFactory=Core::Owned<ObjectRuntime::Object> (*)(void*);
+    static Core::Owned<ObjectRuntime::Object> CreateDefaultHostObject(void*) {
+        return Core::Owned<ObjectRuntime::Object>(new PlayObject);
+    }
     PlayComponentCreateResult AddComponentErased(const ObjectRuntime::ClassInfo&,std::size_t,const ComponentSpawnDesc&,ComponentFactory,void*);
     PlayComponentInspectResult FindComponentErased(PlayComponentRef,std::string_view,bool,const ObjectRuntime::ClassInfo&,Detail::PlayComponentBorrowAccess&)const;
     PlayComponentListResult ListComponentsErased(const ObjectRuntime::ClassInfo&,PlayComponentRef*,std::size_t)const;

@@ -533,19 +533,19 @@
         }
         @{
             Name='SceneFramework';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{Type='StaticLibrary';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private');Sources=@('Framework/Source/SceneFramework/Private/PreparedLevel.cpp','Framework/Source/SceneFramework/Private/LevelContentSession.cpp','Framework/Source/SceneFramework/Private/LevelStreamingApplication.cpp','Framework/Source/SceneFramework/Private/WorldValue.cpp','Framework/Source/SceneFramework/Private/CookedWorldDocument.cpp','Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp','Framework/Source/SceneFramework/Private/PlanDecodeContext.cpp','Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp')}
+            Common=@{Type='StaticLibrary';UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private');Sources=@('Framework/Source/SceneFramework/Private/PreparedLevel.cpp','Framework/Source/SceneFramework/Private/PreparedModelStore.cpp','Framework/Source/SceneFramework/Private/LevelContentSession.cpp','Framework/Source/SceneFramework/Private/LevelStreamingApplication.cpp','Framework/Source/SceneFramework/Private/WorldValue.cpp','Framework/Source/SceneFramework/Private/CookedWorldDocument.cpp','Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp','Framework/Source/SceneFramework/Private/CookedModelDocument.cpp','Framework/Source/SceneFramework/Private/PlanDecodeContext.cpp','Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp')}
             Platform=@{Windows=@{};Android=@{}}
         }
         @{
             Name='SceneFrameworkTests';Owner='SceneFramework';Platforms=@('Windows','Android')
-            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/ComponentCompositionTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp')}
+            Common=@{UsesFoundationMath=$true;Includes=@('Framework/Source/SceneFramework/Public','Framework/Source/SceneFramework/Private','Engine/Tests');References=@('SceneFramework');Sources=@('Engine/Tests/TestMain.cpp','Framework/Source/SceneFramework/Tests/DocumentCodecTests.cpp','Framework/Source/SceneFramework/Tests/ComponentCompositionTests.cpp','Framework/Source/SceneFramework/Tests/LevelContentSessionTests.cpp','Framework/Source/SceneFramework/Tests/ModelDocumentTests.cpp','Framework/Source/SceneFramework/Tests/ModelPackageTests.cpp','Framework/Source/SceneFramework/Tests/PreparedModelLimitsTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SceneFrameworkTests'};Android=@{Type='NativeExecutable';OutputName='SceneFrameworkTests';StableOutputKey='SceneFrameworkTests';AllowedReferences=@('SceneFramework')}}
         }
         @{
             Name='WorldLevelToolTests';Owner='WorldLevelTool';Platforms=@('Windows')
             Common=@{Type='Application';OutputName='WorldLevelToolTests';UsesFoundationMath=$true;ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private','Engine/Tests');References=@('SceneFramework')
-                Sources=@('Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp','Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp','Framework/Source/Programs/WorldLevelTool/Tests/HostTestMain.cpp','Framework/Source/Programs/WorldLevelTool/Tests/SourceSchemaTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp')}
+                Sources=@('Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp','Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp','Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp','Framework/Source/Programs/WorldLevelTool/Tests/HostTestMain.cpp','Framework/Source/Programs/WorldLevelTool/Tests/SourceSchemaTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/ModelAuthoringOperationsTests.cpp','Framework/Source/Programs/WorldLevelTool/Tests/ModelSourceTests.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
@@ -637,6 +637,7 @@
                     'Framework/Source/GameFramework/Tests/PlayComponentMutationTests.cpp'
                     'Framework/Source/GameFramework/Tests/SceneComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/MeshComponentTests.cpp'
+                    'Framework/Source/GameFramework/Tests/MeshSlotOverrideTests.cpp'
                     'Framework/Source/GameFramework/Tests/CameraComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
@@ -660,6 +661,7 @@
                     'Framework/Source/GameFramework/Tests/PlayLookupInputTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayCloseFailureTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PreparedModelTests.cpp'
                 )
             }
             Platform=@{
@@ -1051,6 +1053,8 @@
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxComponents.cpp'
                     # Feature 014 opt-in production probe; both native graphs.
                     'Projects/Sandbox/Source/Sandbox/Private/SandboxComponentProbe.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxMeshModelProbe.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Private/SandboxModelPrototype.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true
@@ -1200,12 +1204,14 @@
                     # Synthetic production assessors live in the fixture inventory.
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentProbeTests.cpp'
+                    'Projects/Sandbox/Source/Sandbox/Tests/SandboxMeshModelProbeTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentProbeTests.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationMeshModelProbeTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelStartupTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
                     'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
@@ -1220,6 +1226,7 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ContentRetentionTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
@@ -1304,6 +1311,7 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/ContentRetentionTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
                 )
@@ -1399,6 +1407,7 @@
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
                     'Engine/Source/Runtime/Renderer/Tests/SceneRendererTests.cpp'
+                    'Engine/Source/Runtime/Renderer/Tests/MeshSelectionMutationTests.cpp'
                     'Engine/Source/Runtime/GraphicsRHI/Tests/ContentContractTests.cpp'
                 )
                 'UsesFoundationMath' = $true
@@ -1879,6 +1888,8 @@
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.cpp'
                     # Feature 014 opt-in production probe; both native graphs.
                     'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationMeshModelProbe.cpp'
+                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationModelPrototype.cpp'
                 )
                 'Type' = 'StaticLibrary'
                 'UsesFoundationMath' = $true

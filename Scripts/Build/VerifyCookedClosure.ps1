@@ -14,7 +14,7 @@ function Assert-JetCookedClosure([string]$Directory){
     $ids=@{};$paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($asset in $manifest.Assets){
         if($asset.Id -cnotmatch '^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$' -or $ids.ContainsKey($asset.Id) -or !$paths.Add([string]$asset.Path)){throw '[Cooked.Closure] duplicate ID or case-colliding package path.'}
-        if($asset.Path -notmatch '^[A-Za-z0-9_./-]+\.jec$' -or $asset.Path -match '(?:^|/)\.\.?(/|$)|^/|//' -or $asset.Key -cnotmatch '^[0-9a-f]{64}$' -or $asset.Digest -cnotmatch '^[0-9a-f]{64}$' -or $asset.Kind -lt 1 -or $asset.Kind -gt 5){throw '[Cooked.Closure] invalid portable catalog record.'}
+        if($asset.Path -notmatch '^[A-Za-z0-9_./-]+\.jec$' -or $asset.Path -match '(?:^|/)\.\.?(/|$)|^/|//' -or $asset.Key -cnotmatch '^[0-9a-f]{64}$' -or $asset.Digest -cnotmatch '^[0-9a-f]{64}$' -or $asset.Kind -lt 1 -or $asset.Kind -gt 6){throw '[Cooked.Closure] invalid portable catalog record.'}
         $path=[IO.Path]::GetFullPath((Join-Path $root $asset.Path))
         if(!$path.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $path -PathType Leaf)){throw '[Cooked.Closure] missing packaged asset.'}
         if((Get-Item -LiteralPath $path).Length -ne [uint64]$asset.ByteSize -or (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -cne $asset.Digest){throw '[Cooked.Closure] stale asset size/digest.'}

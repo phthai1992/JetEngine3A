@@ -4,7 +4,8 @@ Scope: current engineering navigation. Owner: repository maintainer. Reviewed: 2
 
 JetEngine implements one engine-owned simulation World, explicit typed identities,
 bounded scoped content/GPU lifetimes, native input, checked gameplay and direct
-Level authoring/streaming with extensible components and Level-v3 composition.
+Level authoring/streaming with extensible components, Level-v3/opt-in v4 composition,
+sectioned meshes (`JETMESH2`), and prepared single-owner models.
 Sandbox and ContentValidation are independent consumers
 with Legacy, PlayObjects and LevelStreaming compositions on Windows/Android.
 
@@ -20,6 +21,7 @@ with Legacy, PlayObjects and LevelStreaming compositions on Windows/Android.
 | Build/run | [Windows](Build/Windows.md), [Android](Build/Android.md) |
 | Author/migrate content | [Level guide](Guides/level-authoring-and-migration.md) |
 | Author components | [Component guide](Guides/component-authoring.md) |
+| Author sectioned meshes & models | [Mesh and model guide](Guides/mesh-and-model-authoring.md) |
 | Interpret tests/receipts | [Validation](Validation/README.md), [resource profile](Validation/resource-budgets.md) |
 | Maintain Spec Kit | [Tooling guide](Guides/spec-kit-maintenance.md) |
 | Audit intent/acceptance/follow-ups | [Historical features](../specs/README.md) |
@@ -42,10 +44,10 @@ Historical Windows/MuMu delivery is scoped evidence, not physical ARM64, TSan,
 thermal/battery or OS TERM/INIT acceptance. Follow the history register for remaining
 observations; never turn Deferred/Inconclusive into Passed during editorial work.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented and verified in scoped Windows D3D12 + selected MuMu Android Vulkan Debug coverage; physical ARM64, OS TERM/INIT, thermal/FPS, and TSan remain outside scope.**
 
-Feature 015 mesh sections/material slots and prepared single-owner model composition now have accepted architecture. Existing component/Level-v3 delivery is the implemented baseline; the new mesh/model workflow is not delivered yet.
+Feature 015 delivers `JETMESH2`/`JETCOOK3` sectioned meshes, per-slot material overrides with `InstanceOverride > ModelNode > MeshDefault` resolution, `.jetmodel` (`Model-v1`), opt-in Level semantic schema `4`, prepared single-owner model composition, independent `Sandbox`/`ContentValidation` consumers, and complete layout/production/visual evidence. Existing component/Level-v3, `Legacy`, and `PlayObjects` workflows remain unchanged.
 
-Authority: [ADR-0028](Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Current guides, contracts, and validation scope start at [mesh and model authoring](Guides/mesh-and-model-authoring.md), [Feature 015 traceability](../specs/015-mesh-model-composition/evidence/traceability.md), and [history register](../specs/README.md).

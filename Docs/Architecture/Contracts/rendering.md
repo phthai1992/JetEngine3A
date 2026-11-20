@@ -53,10 +53,10 @@ explicit owner/key only after component Start and commits with main publication.
 See [components](components.md), [GameFramework](../../../Framework/Source/GameFramework/README.md)
 and the separate [production observations](../../../specs/014-playobject-components/evidence/production.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in RenderCore ([RenderContent](../../../Engine/Source/Runtime/RenderCore/Public/RenderContent.h)), EngineRuntime ([EngineRuntime](../../../Engine/Source/Runtime/EngineRuntime/Public/EngineRuntime.h)), and Renderer.**
 
-The successor keeps one item per drawable Entity and expands sections below World from complete immutable pinned selections. JETCOOK1 remains an explicit legacy pair, including model nodes; JETCOOK3 uses a checked technical selection ID; all-zero None remains nondrawable. Existing RHI indexed ranges suffice; actual source/layout/submission proof is pending.
+Extraction keeps one `RenderItem` (`144 B`) per drawable `Entity` with a compact `RenderSelectionId` (`16 B`) inside `RenderContent` (`48 B`) and expands mesh sections below `World` from complete immutable pinned selections. `JETCOOK1` remains an explicit legacy pair (including single-material model nodes); `JETCOOK3` uses a checked technical selection ID; all-zero `None` remains non-drawable. Existing RHI indexed draw ranges submit sections only when the complete mesh and every used slot material are ready, suppressing partial/fallback draws when any slot is `Loading` or `Failed`.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [visual observations](../../../specs/015-mesh-model-composition/evidence/visual-observations.md).

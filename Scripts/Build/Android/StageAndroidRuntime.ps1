@@ -10,7 +10,9 @@ param(
     [string]$ShaderOutputRoot,
     [string]$GpuDataPath,
     [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
-    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
+    [switch]$IncludeOptInModels,
+    [switch]$VerifyCodec
 )
 
 $ErrorActionPreference = 'Stop'
@@ -115,7 +117,7 @@ $jniRoot = Join-Path $Destination "jniLibs\$Abi"
 $assetRoot = Join-Path $Destination 'assets'
 $compiledDestination = Join-Path $assetRoot 'CompiledShaders'
 New-Item -ItemType Directory -Force -Path $jniRoot,$compiledDestination | Out-Null
-& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -Project $Project
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -Project $Project -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec
 
 foreach ($library in $allLibraries) {
     Copy-Item -LiteralPath ([IO.Path]::GetFullPath($library)) -Destination $jniRoot -Force

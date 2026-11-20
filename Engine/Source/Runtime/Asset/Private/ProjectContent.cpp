@@ -78,6 +78,25 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
             }
             if(!result)break;
         }
+        if(view.descriptor.kind==AssetKind::WorldDocument||view.descriptor.kind==AssetKind::LevelDocument||view.descriptor.kind==AssetKind::ModelDocument){
+            const auto& deps=view.chunks[1];
+            for(std::uint32_t d=0;d<deps.count;++d){
+                const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
+                bool matched=false;
+                for(std::size_t j=0;j<candidate.count;++j){
+                    const auto& target=candidate.payloads[j].View().descriptor;
+                    if(std::equal(target.id.bytes.begin(),target.id.bytes.end(),row)&&std::equal(target.key.bytes.begin(),target.key.bytes.end(),row+16)){
+                        const auto tk=static_cast<std::uint32_t>(target.kind);
+                        if(view.descriptor.kind==AssetKind::WorldDocument)matched=(tk==5);
+                        else if(view.descriptor.kind==AssetKind::LevelDocument)matched=((tk>=1&&tk<=3)||tk==5||tk==6);
+                        else matched=(tk==1||tk==3);
+                        break;
+                    }
+                }
+                if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+            }
+            if(!result)break;
+        }
         const auto& material=view;if(material.descriptor.kind!=AssetKind::Material)continue;
         const auto& chunk=material.chunks[0];if(chunk.length!=64)continue;bool found=false;
         for(std::size_t j=0;j<candidate.count;++j){const auto& texture=candidate.payloads[j].View();if(texture.descriptor.kind==AssetKind::Texture&&std::equal(texture.descriptor.id.bytes.begin(),texture.descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48))found=true;}

@@ -106,10 +106,10 @@ versions. Explicit in-place Level upgrade uses separate schema-2
 LevelUpgradeV3 plans/receipts/journals; old schema-1 World-to-Level migration remains
 unchanged. Details: [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in SceneFramework ([ModelDocument](../../../Framework/Source/SceneFramework/Public/ModelDocument.h)) and GameFramework ([PlayLevel](../../../Framework/Source/GameFramework/Public/PlayLevel.h), [PreparedModel](../../../Framework/Source/GameFramework/Public/PreparedModel.h)).**
 
-The successor will add Level-v4 model declarations and package-only alternatives, retained immutable definitions/layouts and finite runtime admission through the current Level authority. It does not add another World, change main/additive semantics, or create objects during data-only preload. Source-initial extras and post-Ready runtime behavior keep their distinct existing cohorts.
+Opt-in Level semantic schema `4` adds `preparedModels`, `runtimeMaterials`, placed model components, and per-node `[objects.components.nodeOverrides]` while retaining immutable `PreparedModelStore` entries (`<= 64` models, `<= 64` layouts) in the unique `4 MiB` `PlanPool` after transient `PreparedLevel` scratch disposal. Preload `Loaded` constructs zero gameplay objects. Source-initial behavior components and post-`Ready` runtime `AddComponent` calls keep their distinct existing cohorts without owner hook replay.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [layout accounting](../../../specs/015-mesh-model-composition/evidence/layout-accounting.md).

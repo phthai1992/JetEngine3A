@@ -2,9 +2,13 @@
 #include "Host/PlayApplication.h"
 #include "PlayGame.h"
 #include "HeadlessHost.h"
+#include "LevelStartupFixture.h"
+#include "ResidencyTestDevice.h"
 #include "TestFramework.h"
 #include "ReloadReason.h"
 #include <climits>
+#include <string>
+#include <vector>
 using namespace JetEngine;using namespace GameFramework;using namespace Sandbox;
 namespace {
 int maximum=100;unsigned visits=0;
@@ -117,4 +121,32 @@ JET_TEST("Sandbox per owner and World component limits include both default heal
         Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeHealthMutation,limits,source));
         Tests::HeadlessHost host(*source,1414);JET_CHECK(host.Initialize({})&&host.Tick(0)&&host.Shutdown());
     }
+}
+JET_TEST("T058 Sandbox opt-in four-part house model prototype executes end-to-end with instance isolation"){
+    Tests::FixtureLevelRecords content("Sandbox");
+    Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    JET_CHECK(CreateSandboxModelPrototypeApplication(content.boot,source));
+    Tests::CookedFixtureSource bytes;Tests::ResidencyTestDevice graphics;graphics.acquireReady=true;
+    struct Witness final : EngineRuntime::IGameDiagnosticSink {
+        std::vector<std::string> logs;
+        bool done=false;
+        void Record(const char* s,const char* m)noexcept override{
+            if(s&&m&&std::string_view(s)=="Sandbox.ModelPrototype"){logs.emplace_back(m);if(logs.back().find("event=done;")!=std::string::npos)done=true;}
+        }
+    } witness;
+    EngineRuntime::EngineRuntime runtime(graphics,*source,15800,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);
+    JET_CHECK(runtime.Initialize({}));
+    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    surf.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surf.imageCount=2;
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
+    for(int i=0;i<256&&!witness.done;++i)JET_CHECK(runtime.Tick(.016,{})&&runtime.RenderFrame());
+    for(const auto& l:witness.logs)std::printf("[T058.Sandbox] %s\n",l.c_str());
+    if(!witness.done){
+        const auto st=runtime.GetStartupStatus();
+        std::printf("[T058.Fail] startupState=%u code=%u world=%d\n",
+            unsigned(st.state),unsigned(st.code),runtime.CurrentWorld()!=nullptr);
+        for(const auto& e:runtime.Diagnostics().Events())std::printf("[T058.Diag] %s: %s\n",e.stage.c_str(),e.message.c_str());
+    }
+    JET_CHECK(witness.done);
+    JET_CHECK(runtime.FinalizeShutdown());
 }

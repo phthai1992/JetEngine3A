@@ -54,10 +54,10 @@ and ordinary observer callbacks keep their original protocol. Group loss remains
 explicit; complete native/headless observations are separate from production
 acceptance.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented without adding any new FoundationHost capability.**
 
-The successor requires composition of future catalog/provider/runtime selection contracts, with no new FoundationHost capability. Cooked IO remains the exact accepted private read-only adapter. Old host lifecycle/input and source behavior remain intact; new model/content wiring and package evidence are pending.
+`Launcher`/`FoundationHost` wires the Feature 015 catalog/provider/runtime selection contracts and opt-in Debug mesh-model probe flag (`JETENGINE_MESH_MODEL_PROBE` / `debug.jetengine.mesh_model_probe`) while keeping `CookedContentByteSource` as the exact read-only foundation IO adapter and preserving Feature 014 `componentProbe` and legacy startup behavior.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [production](../../../../specs/015-mesh-model-composition/evidence/production.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).

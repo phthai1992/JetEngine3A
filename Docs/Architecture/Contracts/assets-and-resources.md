@@ -39,10 +39,10 @@ and technical dependency demands in one source-owned pool. Package closure can
 include manual targets that are not resident demands. See [cooked content](cooked-content.md),
 [Level management](level-management.md) and the [Asset module](../../../Engine/Source/Runtime/Asset/README.md).
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in Asset, AssetSessionService, and RenderCore (`MeshSections`, `ProjectContent`, `GpuContentStore`).**
 
-Generic envelope/catalog support will add JETCOOK3 Mesh and ModelDocument kind6 without gameplay semantics in Asset. Distinguish 64 desired logical choices from 64 resident entries and the independent claim/pin caps. Hidden choices may outlive GPU eviction; qualified sharing, acknowledgement and fence retirement remain mandatory.
+Generic envelope/catalog support adds `JETCOOK3` sectioned meshes ([MeshSections](../../../Engine/Source/Runtime/Asset/Public/MeshSections.h)) and `ModelDocument` `kind = 6` without gameplay semantics inside `Asset`. [RenderContent](../../../Engine/Source/Runtime/RenderCore/Public/RenderContent.h) and [GpuContentStore](../../../Engine/Source/Runtime/RenderCore/Public/GpuContentStore.h) distinguish `64` desired logical selection choices from `64` resident selection entries and independent claim/pin caps. Hidden choices may outlive GPU eviction; generation-qualified sharing, cancellation acknowledgement, and fence-driven retirement remain mandatory.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [layout accounting](../../../specs/015-mesh-model-composition/evidence/layout-accounting.md).

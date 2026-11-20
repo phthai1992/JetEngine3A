@@ -28,7 +28,7 @@ public:
     EngineRuntime::GameCleanupResult OnLevelReleaseChecked(World::World&,World::LevelId)override;
     EngineRuntime::GameCleanupResult CancelLevelPreparation(EngineRuntime::ContentOperationId)override;
     EngineRuntime::GameCleanupResult FinishWorldPreparation(EngineRuntime::ContentOperationId,bool)override;
-    EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{if(!arena_.OnOwnerThread())return {};auto s=content_?content_->ContentMemory():EngineRuntime::ContentMemoryStatistics{};s.nativeRequested=world_.nativeBytes_;s.nativeReserved=world_.nativeBytes_;s.frameworkMetadata=world_.metadataBytes_;return s;}
+    EngineRuntime::ContentMemoryStatistics ContentMemory()const noexcept override{if(!arena_.OnOwnerThread())return {};auto s=content_?content_->ContentMemory():EngineRuntime::ContentMemoryStatistics{};s.nativeRequested=world_.nativeBytes_+world_.reservedModelBytes_;s.nativeReserved=world_.nativeBytes_+world_.reservedModelBytes_;s.frameworkMetadata=world_.metadataBytes_;return s;}
     void OnLevelAssetScope(World::LevelId id,Asset::AssetAccess a)override{if(arena_.OnOwnerThread()&&id.index<16)world_.levelAssets_[id.index]=a;}
     void OnWorldAssetScope(Asset::AssetAccess access)override{if(arena_.OnOwnerThread())openingAssets_=access;}
     Core::RuntimeResult OnWorldOpening(World::World&,const World::WorldDesc&)override;
@@ -45,6 +45,7 @@ public:
     Core::RuntimeResult StartupStatus(PlayStartupStatus&)const;
     Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
     Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
+    Core::RuntimeResult ContentRetention(PlayContentRetention&)const;
     Core::RuntimeResult TrimContentCache();
     Core::RuntimeResult Diagnostic(const char*,const char*,bool critical=false);
     static std::size_t RequestedBytes(const PlayLimits& limits)noexcept{

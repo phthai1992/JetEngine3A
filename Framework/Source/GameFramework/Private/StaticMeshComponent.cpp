@@ -13,7 +13,7 @@ bool EmptySections(const PlayMeshSectionsSettings& s)noexcept{
 }
 StaticMeshComponent::StaticMeshComponent(const PlayMeshSectionsSettings& sections,bool visible) : visible_(visible) {
     if(EmptySections(sections))return;
-    visualMode_=PlayMeshVisualMode::SectionedMesh;
+    fixedLayout_=true;
     sectionedMesh_=sections.mesh;
     sectionedMeshKey_=sections.meshKey;
     layoutRevision_=sections.layoutRevision;
@@ -22,6 +22,43 @@ StaticMeshComponent::StaticMeshComponent(const PlayMeshSectionsSettings& section
     modelNodeMask_=sections.modelNodeMask;
     slotKeys_=sections.slotKeys;
     baseMaterials_=sections.baseMaterials;
+    if(sections.legacySingleton){
+        legacySingleton_=true;
+        bool valid=sections.mesh.IsValid()&&sections.meshKey.IsValid()&&
+            sections.layoutRevision==0u&&
+            sections.slotCount==1u&&
+            sections.usedSlotMask==1u&&
+            (sections.modelNodeMask&~1u)==0u&&
+            sections.slotKeys[0].IsValid()&&
+            sections.slotKeys[0].View()=="material"&&
+            sections.baseMaterials[0].IsValid()&&
+            sections.overrides.count<=1u;
+        for(std::uint32_t i=1;valid&&i<Asset::kMaxMeshSlots;++i){
+            if(sections.slotKeys[i].length!=0||sections.baseMaterials[i]!=Asset::AssetId{}){valid=false;break;}
+        }
+        Asset::AssetId initialOv{};
+        std::uint32_t ovMask=0;
+        if(valid&&sections.overrides.count==1u){
+            const auto& e=sections.overrides.entries[0];
+            if(!e.key.IsValid()||e.key.View()!="material"||!e.material.IsValid()){
+                valid=false;
+            }else{
+                ovMask=1u;
+                initialOv=e.material;
+            }
+        }
+        if(valid){
+            visualMode_=PlayMeshVisualMode::LegacyPair;
+            instanceOverrideMask_=ovMask;
+            instanceOverrides_[0]=initialOv;
+            visual_.mesh=sections.mesh;
+            visual_.material=ovMask?initialOv:sections.baseMaterials[0];
+        }else{
+            sectionedInitInvalid_=true;
+        }
+        return;
+    }
+    visualMode_=PlayMeshVisualMode::SectionedMesh;
     bool valid=sections.mesh.IsValid()&&sections.meshKey.IsValid()&&
         sections.layoutRevision==Asset::kJetCook3MeshLayoutVersion&&
         sections.slotCount>0&&sections.slotCount<=Asset::kMaxMeshSlots&&
@@ -55,11 +92,16 @@ StaticMeshComponent::StaticMeshComponent(const PlayMeshSectionsSettings& section
 Core::RuntimeResult StaticMeshComponent::GetVisual(PlayVisual& out)const{return world_?world_->ReadMesh(*this,out):Unbound();}
 Core::RuntimeResult StaticMeshComponent::SetVisual(PlayVisual value){return world_?world_->SelectMesh(*this,value):Unbound();}
 Core::RuntimeResult StaticMeshComponent::SetMesh(Asset::AssetId value){
+    if(!world_)return Unbound();
+    if(fixedLayout_||visualMode_==PlayMeshVisualMode::SectionedMesh)return world_->SelectMesh(*this,{});
     PlayVisual visual;auto result=GetVisual(visual);if(!result)return result;
     if(!value.IsValid()||!visual.material.IsValid())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Pair");
     visual.mesh=value;return SetVisual(visual);
 }
 Core::RuntimeResult StaticMeshComponent::SetMaterial(Asset::AssetId value){
+    if(!world_)return Unbound();
+    if(legacySingleton_)return world_->SetMeshMaterialOverride(*this,"material",value);
+    if(fixedLayout_||visualMode_==PlayMeshVisualMode::SectionedMesh)return world_->SelectMesh(*this,{});
     PlayVisual visual;auto result=GetVisual(visual);if(!result)return result;
     if(!value.IsValid()||!visual.mesh.IsValid())return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,"Play.Mesh.Pair");
     visual.material=value;return SetVisual(visual);
@@ -71,6 +113,10 @@ Core::RuntimeResult StaticMeshComponent::SetSectionedMesh(const PlayMeshSections
 Core::RuntimeResult StaticMeshComponent::GetSectionedMeshStatus(PlayMeshSectionsStatus& out)const{return world_?world_->ReadSectionedMeshStatus(*this,out):Unbound();}
 Core::RuntimeResult StaticMeshComponent::GetSlotCount(std::uint32_t& out)const{return world_?world_->ReadMeshSlotCount(*this,out):Unbound();}
 Core::RuntimeResult StaticMeshComponent::GetSlotState(std::uint32_t index,PlayMaterialSlotState& out)const{return world_?world_->ReadMeshSlotState(*this,index,out):Unbound();}
+PlayMaterialSlotListResult StaticMeshComponent::GetSlotStates(PlayMaterialSlotState* out,std::size_t capacity)const{
+    if(!world_)return {Unbound(),0,0};
+    return world_->ReadMeshSlotStates(*this,out,capacity);
+}
 Core::RuntimeResult StaticMeshComponent::FindSlotState(std::string_view key,PlayMaterialSlotState& out)const{return world_?world_->FindMeshSlotState(*this,key,out):Unbound();}
 Core::RuntimeResult StaticMeshComponent::SetMaterialOverride(std::string_view key,Asset::AssetId material){return world_?world_->SetMeshMaterialOverride(*this,key,material):Unbound();}
 Core::RuntimeResult StaticMeshComponent::SetMaterialOverrides(const PlayMaterialOverrideBatch& batch){return world_?world_->SetMeshMaterialOverrides(*this,batch):Unbound();}

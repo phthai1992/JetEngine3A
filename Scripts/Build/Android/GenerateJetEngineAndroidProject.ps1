@@ -3,7 +3,8 @@ param(
     [switch]$SkipPrerequisites,
     [string]$RepositoryRoot,
     [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox',
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
+    [switch]$IncludeOptInModels
 )
 
 $ErrorActionPreference = 'Stop'
@@ -181,6 +182,7 @@ $propertiesText += "`nJETENGINE_CMAKE_FILE=$(ConvertTo-CMakePath (Join-Path $bui
 $propertiesText += "`nJETENGINE_REPOSITORY_ROOT=$(ConvertTo-CMakePath $RepositoryRoot)"
 $propertiesText += "`nJETENGINE_SELECTED_PROJECT=$SelectedProject"
 $propertiesText += "`nJETENGINE_COMPOSITION_PROFILE=$CompositionProfile"
+$propertiesText += "`nJETENGINE_INCLUDE_OPTIN_MODELS=$(if($IncludeOptInModels){'true'}else{'false'})"
 $propertiesText += "`nJETENGINE_NATIVE_BUILD_ROOT=$(ConvertTo-CMakePath (Join-Path $intermediateRoot 'NativeShipping'))"
 $propertiesText += "`nJETENGINE_GRADLE_BUILD_ROOT=$(ConvertTo-CMakePath $gradleBuildRoot)`n"
 Write-Utf8 $gradleProperties $propertiesText
@@ -309,7 +311,7 @@ foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' |
 
 $application = $projectMap[$manifest.Target.Name]
 $composition=Join-Path $intermediateRoot "ProjectSelection/$SelectedProject"
-$generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile
+$generated=& (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$IncludeOptInModels
 $application.Includes+=@($composition.Substring($RepositoryRoot.Length+1))
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @($nativeGlue)
 $applicationIncludes = @(Get-ProjectIncludes $application)

@@ -1,0 +1,51 @@
+format = 'jetmodel'
+version = 1
+name = 'House'
+
+[[nodes]]
+key = 'pivot'
+kind = 'scene'
+parent = '@root'
+[nodes.transform]
+translation = [ 0.0, 0.25, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[nodes]]
+key = 'shell'
+kind = 'mesh'
+parent = 'pivot'
+mesh = '71b70d5a-30b8-49dc-bb48-97cc3c310401'
+visible = true
+[nodes.transform]
+translation = [ 0.0, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+[nodes.materials]
+wall = '71b70d5a-30b8-49dc-bb48-97cc3c310103'
+roof = '71b70d5a-30b8-49dc-bb48-97cc3c310203'
+glass = '71b70d5a-30b8-49dc-bb48-97cc3c310303'
+
+[[nodes]]
+key = 'porch'
+kind = 'mesh'
+parent = 'pivot'
+mesh = '71b70d5a-30b8-49dc-bb48-97cc3c300001'
+material = '71b70d5a-30b8-49dc-bb48-97cc3c300003'
+visible = true
+[nodes.transform]
+translation = [ 1.25, -0.25, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.5, 0.5, 0.5 ]
+
+[[nodes]]
+key = 'trim'
+kind = 'mesh'
+parent = 'pivot'
+mesh = '71b70d5a-30b8-49dc-bb48-97cc3c300101'
+material = '71b70d5a-30b8-49dc-bb48-97cc3c300103'
+visible = false
+[nodes.transform]
+translation = [ -1.0, 0.5, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 0.5, 0.5, 0.5 ]

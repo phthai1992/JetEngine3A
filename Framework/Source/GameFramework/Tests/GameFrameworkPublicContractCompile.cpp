@@ -61,7 +61,7 @@ static_assert(std::is_trivially_copyable<PlayLevelRef>::value,"Level identities 
 static_assert(std::is_trivially_copyable<PlayContentRequestId>::value,"Request tokens do not pin work.");
 static_assert(std::is_trivially_copyable<PlayLevelManager>::value,"Manager copies allocate no validation state.");
 template<class Base> [[maybe_unused]] void AllManagerMembers(Base& base,Asset::AssetId asset,PlayContentRequestId token){
-    auto levels=base.GetLevelManager();levels.OpenLevel(asset);levels.LoadStreamLevel(asset);levels.PreloadStreamLevel(asset);levels.UnloadStreamLevel(asset);PlayLevelStatus status;levels.LevelStatus(asset,status);levels.RequestStatus(token,status);PlayStartupStatus startup;levels.StartupStatus(startup);PlayLevel level;levels.GetLevel(asset,level);levels.GetPersistentLevel(level);levels.SetLevelVisible(asset,false);PlayContentStatistics statistics;levels.ContentStatistics(statistics);levels.TrimContentCache();
+    auto levels=base.GetLevelManager();levels.OpenLevel(asset);levels.LoadStreamLevel(asset);levels.PreloadStreamLevel(asset);levels.UnloadStreamLevel(asset);PlayLevelStatus status;levels.LevelStatus(asset,status);levels.RequestStatus(token,status);PlayStartupStatus startup;levels.StartupStatus(startup);PlayLevel level;levels.GetLevel(asset,level);levels.GetPersistentLevel(level);levels.SetLevelVisible(asset,false);PlayContentStatistics statistics;levels.ContentStatistics(statistics);PlayContentRetention retention;levels.ContentRetention(retention);levels.TrimContentCache();
 }
 template void AllManagerMembers<PlayGame>(PlayGame&,Asset::AssetId,PlayContentRequestId);
 template void AllManagerMembers<PlayObject>(PlayObject&,Asset::AssetId,PlayContentRequestId);

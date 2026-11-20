@@ -27,6 +27,50 @@ struct GameVisualObservation final {
     World::WorldId world{};
     World::WorldGeneration worldGeneration = 0;
     Asset::AssetScope sceneScope{};
+    std::uint32_t failingSlot = 0xFFFFFFFFu;
+    std::uint32_t failingSection = 0xFFFFFFFFu;
+    Asset::AssetId failingMaterial{};
+};
+enum class GameContentRetentionReason : std::uint32_t {
+    None = 0,
+    LevelDemand = 1u << 0,
+    PreparationOrCancellation = 1u << 1,
+    ReusableCache = 1u << 2,
+    HeldPacket = 1u << 3,
+    IncompleteFence = 1u << 4,
+    GpuClaim = 1u << 5,
+    Retiring = 1u << 6,
+    PendingUpload = 1u << 7,
+};
+inline constexpr GameContentRetentionReason operator|(GameContentRetentionReason a, GameContentRetentionReason b) noexcept {
+    return static_cast<GameContentRetentionReason>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+}
+inline constexpr GameContentRetentionReason& operator|=(GameContentRetentionReason& a, GameContentRetentionReason b) noexcept {
+    return a = (a | b);
+}
+inline constexpr bool HasRetentionReason(std::uint32_t mask, GameContentRetentionReason bit) noexcept {
+    return (mask & static_cast<std::uint32_t>(bit)) != 0u;
+}
+struct GameContentRetentionEntry final {
+    Asset::AssetId asset{};
+    RenderCore::RenderSelectionId selection{};
+    std::uint64_t generation = 0;
+    std::uint32_t reasons = 0;
+    std::uint32_t demands = 0, claims = 0, pins = 0, resourceUsers = 0;
+    std::uint64_t currentBytes = 0, retiringBytes = 0;
+    std::uint64_t submittedWatermark = 0, completedWatermark = 0;
+};
+struct GameContentRetentionObservation final {
+    RuntimeSessionGeneration sessionGeneration = 0;
+    std::uint64_t deviceEpoch = 0;
+    std::uint64_t submittedWatermark = 0, completedWatermark = 0;
+    std::uint64_t cpuAllocatedBytes = 0, cpuMetadataBytes = 0;
+    std::uint64_t gpuAllocatedBytes = 0, gpuRetiringBytes = 0;
+    std::uint64_t currentBytes = 0, retiringBytes = 0;
+    std::uint32_t reasons = 0;
+    std::uint32_t demands = 0, claims = 0, pins = 0, tuples = 0, heldPackets = 0;
+    std::uint32_t entryCount = 0;
+    std::array<GameContentRetentionEntry, 128> entries{};
 };
 class IGameVisualStatus {
 public:

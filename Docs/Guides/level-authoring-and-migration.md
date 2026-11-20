@@ -77,3 +77,14 @@ become legacy_visual with inferred assets materialized as explicit dependencies;
 the old viewpoint becomes legacy_camera with identity local placement. Conflicting
 keys or changed preimages/checker/codec artifacts reject. Apply never starts from
 load/cook, and this implementation's fixtures migrate only isolated source copies.
+
+## Model-v1 and opt-in Level semantic schema 4
+
+[ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md)
+adds `.jetmodel`/`.jetmodel.meta` assets (`format = 'jetmodel'`, `version = 1`) and
+opt-in Level semantic schema `4` (`new-level --schema 4`). Schema `4` adds
+`preparedModels`, `runtimeMaterials`, placed model components, and optional
+`[objects.components.nodeOverrides]` while leaving no-flag schema `2`, explicit
+schema `3`, and `LevelUpgradeV3` unchanged (no bulk v4 migration). `WorldLevelTool`
+also supports `new-model`, `canonicalize`, `duplicate`, `move`, and `--include-optin-models`
+two-pass cooking; see [mesh and model authoring](mesh-and-model-authoring.md).

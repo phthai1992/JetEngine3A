@@ -22,18 +22,35 @@
 namespace JetEngine::SceneFramework::Host {
 namespace fs=std::filesystem;
 namespace {
-Asset::AssetKind Kind(std::string_view path){return path.size()>=9&&path.substr(path.size()-9)==".jetworld"?Asset::AssetKind::WorldDocument:Asset::AssetKind::LevelDocument;}
-bool Extension(std::string_view p){return (p.size()>=9&&(p.substr(p.size()-9)==".jetworld"||p.substr(p.size()-9)==".jetlevel"));}
+Asset::AssetKind Kind(std::string_view path){return path.size()>=9&&path.substr(path.size()-9)==".jetworld"?Asset::AssetKind::WorldDocument:(path.size()>=9&&path.substr(path.size()-9)==".jetmodel"?Asset::AssetKind::ModelDocument:Asset::AssetKind::LevelDocument);}
+bool Extension(std::string_view p){return (p.size()>=9&&(p.substr(p.size()-9)==".jetworld"||p.substr(p.size()-9)==".jetlevel"||p.substr(p.size()-9)==".jetmodel"));}
 Asset::AssetId NewId(){std::random_device random;Asset::AssetId id;for(auto& b:id.bytes)b=static_cast<std::uint8_t>(random());id.bytes[6]=(id.bytes[6]&15)|64;id.bytes[8]=(id.bytes[8]&63)|128;return id;}
-std::string Meta(Asset::AssetId id,Asset::AssetKind kind){return "format = 'jetasset'\nversion = 1\nassetId = '"+Asset::ToString(id)+"'\nkind = '"+(kind==Asset::AssetKind::WorldDocument?"world":"level")+"'\n";}
+std::string Meta(Asset::AssetId id,Asset::AssetKind kind){const char* k=kind==Asset::AssetKind::WorldDocument?"world":(kind==Asset::AssetKind::ModelDocument?"model":"level");return "format = 'jetasset'\nversion = 1\nassetId = '"+Asset::ToString(id)+"'\nkind = '"+k+"'\n";}
+std::string FoldLower(std::string_view s){std::string o(s);for(char& c:o)if(c>='A'&&c<='Z')c=char(c-'A'+'a');return o;}
+bool HasFoldedSourceCollision(const fs::path& root,std::string_view relative){
+    std::error_code ec;const auto content=HostFilePath(root)/"Content";
+    if(!fs::exists(content,ec))return false;
+    const auto folded=FoldLower(relative),foldedMeta=FoldLower(std::string(relative)+".meta");
+    for(const auto& entry:fs::recursive_directory_iterator(content,ec)){
+        if(ec)break;
+        if(!entry.is_regular_file(ec)&&!entry.is_symlink(ec))continue;
+        const auto rel=FoldLower(LogicalFilePath(entry.path()).lexically_relative(LogicalFilePath(HostFilePath(root))).generic_u8string());
+        if(rel==folded||rel==foldedMeta)return true;
+    }
+    return false;
+}
 std::string Format(const toml::table& table){std::ostringstream out;out<<toml::toml_formatter{table}<<'\n';return out.str();}
 Core::RuntimeResult Pair(const fs::path& root,std::string_view relative,std::string_view source,Asset::AssetId id){
-    if(!Extension(relative))return DocumentError("Document extension");fs::path path;auto r=CheckedPath(root,relative,path);if(!r)return r;if(fs::exists(path)||fs::exists(SidecarPath(path)))return DocumentError("Destination exists; refusing overwrite");
-    SourceDocument parsed;r=ParseSource(source,Kind(relative),[&](auto p,auto& asset){return ReadIdentity(root,p,Asset::AssetKind::LevelDocument,asset);},parsed);if(!r)return r;
+    if(!Extension(relative))return DocumentError("Document extension");fs::path path;auto r=CheckedPath(root,relative,path);if(!r)return r;if(fs::exists(path)||fs::exists(SidecarPath(path))||HasFoldedSourceCollision(root,relative))return DocumentError("Destination exists; refusing overwrite");
+    const auto kind=Kind(relative);
+    SourceDocument parsed;r=ParseSource(source,kind,[&](auto p,auto& asset){
+        const auto targetKind=(p.size()>=9&&p.substr(p.size()-9)==".jetmodel")?Asset::AssetKind::ModelDocument:Asset::AssetKind::LevelDocument;
+        return ReadIdentity(root,p,targetKind,asset);
+    },parsed);if(!r)return r;
     r=WriteChanged(path,parsed.canonical,true);if(!r)return r;
     // The sidecar is the new pair's commit marker. An interrupted source-only
     // publication is diagnosed by every scan/read; no identity is fabricated.
-    return WriteChanged(SidecarPath(path),Meta(id,Kind(relative)),true);
+    return WriteChanged(SidecarPath(path),Meta(id,kind),true);
 }
 }
 Core::RuntimeResult WriteChanged(const fs::path& path,std::string_view bytes,bool noOverwrite){
@@ -51,8 +68,34 @@ Core::RuntimeResult WriteChanged(const fs::path& path,std::string_view bytes,boo
 #endif
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult ReadSource(const fs::path& root,std::string_view relative,SourceDocument& out){fs::path path;auto r=CheckedPath(root,relative,path);if(!r)return r;Asset::AssetId id;r=ReadIdentity(root,relative,Kind(relative),id);if(!r)return r;std::string text;r=ReadText(path,text);if(!r)return r;SourceDocument next;r=ParseSource(text,Kind(relative),[&](auto p,auto& asset){return ReadIdentity(root,p,Asset::AssetKind::LevelDocument,asset);},next);if(!r)return r;if(next.kind==Asset::AssetKind::LevelDocument){WorldValue value;r=DecodeWorldValue({next.body.data(),next.body.size()},value);if(!r)return r;LevelDocument level;r=DecodeLevelDocument(value,level);if(!r)return r;for(unsigned i=0;i<level.initialStreamingCount;++i)if(level.initialStreamingLevels[i]==id)return DocumentError("Level self reference");}out=std::move(next);return Core::RuntimeResult::Success();}
+Core::RuntimeResult ReadSource(const fs::path& root,std::string_view relative,SourceDocument& out){
+    if(!Extension(relative))return DocumentError("Document extension");
+    fs::path path;auto r=CheckedPath(root,relative,path);if(!r)return r;
+    Asset::AssetId id;const auto kind=Kind(relative);r=ReadIdentity(root,relative,kind,id);if(!r)return r;
+    std::string text;r=ReadText(path,text);if(!r)return r;
+    SourceDocument next;r=ParseSource(text,kind,[&](auto p,auto& asset){
+        const auto targetKind=(p.size()>=9&&p.substr(p.size()-9)==".jetmodel")?Asset::AssetKind::ModelDocument:Asset::AssetKind::LevelDocument;
+        return ReadIdentity(root,p,targetKind,asset);
+    },next);if(!r)return r;
+    if(next.kind==Asset::AssetKind::LevelDocument){WorldValue value;r=DecodeWorldValue({next.body.data(),next.body.size()},value);if(!r)return r;LevelDocument level;r=DecodeLevelDocument(value,level);if(!r)return r;for(unsigned i=0;i<level.initialStreamingCount;++i)if(level.initialStreamingLevels[i]==id)return DocumentError("Level self reference");}
+    out=std::move(next);return Core::RuntimeResult::Success();
+}
 Core::RuntimeResult NewLevel(const fs::path& root,std::string_view path,std::string_view name,std::uint32_t schema){if((schema!=2&&schema!=3&&schema!=4)||path.size()<9||path.substr(path.size()-9)!=".jetlevel"||name.empty()||name.size()>128||!ValidUtf8(name))return DocumentError("New Level path/name");toml::table table{{"format","jetlevel"},{"version",schema},{"name",std::string(name)},{"dependencies",toml::array{}},{"objects",toml::array{}}};return Pair(root,path,Format(table),NewId());}
+Core::RuntimeResult NewModel(const fs::path& root,std::string_view path,std::string_view name){
+    if(path.size()<9||path.substr(path.size()-9)!=".jetmodel"||name.empty()||name.size()>128||!ValidUtf8(name))return DocumentError("New Model path/name");
+    toml::table pivot{
+        {"key","pivot"},
+        {"kind","scene"},
+        {"parent","@root"},
+        {"transform",toml::table{
+            {"translation",toml::array{0.0,0.0,0.0}},
+            {"rotation",toml::array{0.0,0.0,0.0,1.0}},
+            {"scale",toml::array{1.0,1.0,1.0}}
+        }}
+    };
+    toml::table table{{"format","jetmodel"},{"version",1},{"name",std::string(name)},{"nodes",toml::array{std::move(pivot)}}};
+    return Pair(root,path,Format(table),NewId());
+}
 Core::RuntimeResult Canonicalize(const fs::path& root,std::string_view path){SourceDocument source;auto r=ReadSource(root,path,source);if(!r)return r;fs::path destination;r=CheckedPath(root,path,destination);if(!r)return r;return WriteChanged(destination,source.canonical);}
 Core::RuntimeResult Duplicate(const fs::path& root,std::string_view source,std::string_view destination){if(Kind(source)!=Kind(destination))return DocumentError("Duplicate document kind");SourceDocument parsed;auto r=ReadSource(root,source,parsed);if(!r)return r;return Pair(root,destination,parsed.canonical,NewId());}
 Core::RuntimeResult ValidateProject(const fs::path& root,std::vector<SourceEntry>* entries,StartupConfig* config){
@@ -64,21 +107,38 @@ Core::RuntimeResult ValidateProject(const fs::path& root,std::vector<SourceEntry
     if(entries)*entries=std::move(sources);if(config)*config=std::move(startup);return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult Move(const fs::path& root,std::string_view source,std::string_view destination){
-    if(Kind(source)!=Kind(destination)||!Extension(destination))return DocumentError("Move document kind");fs::path from,to;auto r=CheckedPath(root,source,from);if(!r)return r;r=CheckedPath(root,destination,to);if(!r)return r;
-    if(fs::exists(to)||fs::exists(SidecarPath(to)))return DocumentError("Move destination exists");Asset::AssetId id;r=ReadIdentity(root,source,Kind(source),id);if(!r)return r;SourceDocument parsed;r=ReadSource(root,source,parsed);if(!r)return r;
+    if(Kind(source)!=Kind(destination)||!Extension(destination))return DocumentError("Move document kind");
+    if(FoldLower(source)==FoldLower(destination))return DocumentError("Move destination case conflict");
+    fs::path from,to;auto r=CheckedPath(root,source,from);if(!r)return r;r=CheckedPath(root,destination,to);if(!r)return r;
+    if(fs::exists(to)||fs::exists(SidecarPath(to))||HasFoldedSourceCollision(root,destination))return DocumentError("Move destination exists");Asset::AssetId id;r=ReadIdentity(root,source,Kind(source),id);if(!r)return r;SourceDocument parsed;r=ReadSource(root,source,parsed);if(!r)return r;
     std::vector<SourceEntry> entries;r=ScanSources(root,entries);if(!r)return r;
     struct Edit {fs::path path;std::string before,after;};std::vector<Edit> edits;
     for(const auto& entry:entries){SourceDocument validWorld;r=ReadSource(root,entry.path,validWorld);if(!r)return r;std::string text;r=ReadText(root/entry.path,text);if(!r)return r;auto toml=toml::parse(text);if(!toml)return DocumentError("Move referencer TOML");auto& table=toml.table();bool changed=false;
         if(table["persistentLevel"].value<std::string>()==source){table.insert_or_assign("persistentLevel",std::string(destination));changed=true;}
         if(auto* levels=table["levels"].as_array())for(auto& slot:*levels)if(auto* t=slot.as_table())if((*t)["asset"].value<std::string>()==source){t->insert_or_assign("asset",std::string(destination));changed=true;}
         if(auto* initial=table["initialStreamingLevels"].as_array())for(auto& item:*initial)if(item.value<std::string>()==source){*item.as_string()=std::string(destination);changed=true;}
+        if(Kind(source)==Asset::AssetKind::ModelDocument){
+            if(auto* pms=table["preparedModels"].as_array())for(auto& item:*pms)if(item.value<std::string>()==source){*item.as_string()=std::string(destination);changed=true;}
+            if(auto* objs=table["objects"].as_array())for(auto& obj:*objs)if(auto* ot=obj.as_table())if(auto* m=(*ot)["model"].as_table())if((*m)["asset"].value<std::string>()==source){m->insert_or_assign("asset",std::string(destination));changed=true;}
+        }
         if(changed)edits.push_back({root/entry.path,text,Format(table)});
     }
-    auto ini=root/"Config/DefaultEngine.ini";if(fs::exists(ini)){std::string text;r=ReadText(ini,text);if(!r)return r;StartupConfig c;r=ParseStartupConfig(text,c);if(!r)return r;bool changed=false;auto& game=c.levelRoot?c.gameDefaultLevel:c.gameDefaultWorld;auto& editor=c.levelRoot?c.editorStartupLevel:c.editorStartupWorld;if(game==source){game=destination;changed=true;}if(editor==source){editor=destination;changed=true;}if(changed)edits.push_back({ini,text,std::string(c.levelRoot?"[Levels]\nGameDefaultLevel=":"[Worlds]\nGameDefaultWorld=")+game+"\n"+(editor.empty()?"":std::string(c.levelRoot?"EditorStartupLevel=":"EditorStartupWorld=")+editor+"\n")});}
-    auto metadata=root/"Project.psd1";if(fs::exists(metadata)){
-        std::string before;r=ReadText(metadata,before);if(!r)return r;std::vector<std::string> roots;std::size_t begin=0,length=0;r=Kind(source)==Asset::AssetKind::LevelDocument?ParseAdditionalLevelRoots(before,roots,begin,length):ParseAdditionalWorldRoots(before,roots,begin,length);if(!r)return r;bool changed=false;
-        for(auto& path:roots)if(path==source){path=destination;changed=true;}
-        if(changed){std::string literal="@(";for(std::size_t i=0;i<roots.size();++i){if(i)literal+=", ";literal+='\'';for(char c:roots[i]){literal+=c;if(c=='\'')literal+='\'';}literal+='\'';}literal+=')';auto after=before;after.replace(begin,length,literal);edits.push_back({metadata,before,after});}
+    auto ini=root/"Config/DefaultEngine.ini";if(Kind(source)!=Asset::AssetKind::ModelDocument&&fs::exists(ini)){std::string text;r=ReadText(ini,text);if(!r)return r;StartupConfig c;r=ParseStartupConfig(text,c);if(!r)return r;bool changed=false;auto& game=c.levelRoot?c.gameDefaultLevel:c.gameDefaultWorld;auto& editor=c.levelRoot?c.editorStartupLevel:c.editorStartupWorld;if(game==source){game=destination;changed=true;}if(editor==source){editor=destination;changed=true;}if(changed)edits.push_back({ini,text,std::string(c.levelRoot?"[Levels]\nGameDefaultLevel=":"[Worlds]\nGameDefaultWorld=")+game+"\n"+(editor.empty()?"":std::string(c.levelRoot?"EditorStartupLevel=":"EditorStartupWorld=")+editor+"\n")});}
+    auto metadata=root/"Project.psd1";if(Kind(source)!=Asset::AssetKind::ModelDocument&&fs::exists(metadata)){
+        std::string before;r=ReadText(metadata,before);if(!r)return r;std::string after=before;bool anyChanged=false;
+        auto updateRootsArray=[&](std::string_view keyName)->Core::RuntimeResult{
+            std::vector<std::string> roots;std::size_t begin=0,length=0;
+            auto pr=Kind(source)==Asset::AssetKind::LevelDocument?ParseNamedLevelRoots(after,keyName,roots,begin,length):ParseAdditionalWorldRoots(after,roots,begin,length);
+            if(!pr)return pr;
+            if(begin==std::string_view::npos)return Core::RuntimeResult::Success();
+            bool changed=false;for(auto& path:roots)if(path==source){path=destination;changed=true;}
+            if(changed){std::string literal="@(";for(std::size_t i=0;i<roots.size();++i){if(i)literal+=", ";literal+='\'';for(char c:roots[i]){literal+=c;if(c=='\'')literal+='\'';}literal+='\'';}literal+=')';after.replace(begin,length,literal);anyChanged=true;}
+            return Core::RuntimeResult::Success();
+        };
+        if(Kind(source)==Asset::AssetKind::LevelDocument){
+            for(auto k:{"AdditionalLevelRoots","OptInSectionedLevelRoots","OptInModelLevelRoots"}){r=updateRootsArray(k);if(!r)return r;}
+        }else{r=updateRootsArray("AdditionalWorldRoots");if(!r)return r;}
+        if(anyChanged)edits.push_back({metadata,before,after});
     }
     fs::create_directories(to.parent_path());std::error_code ec;fs::rename(from,to,ec);if(ec)return DocumentError("Move source",Core::RuntimeResultCode::IoFailure);fs::rename(SidecarPath(from),SidecarPath(to),ec);if(ec){std::error_code ignored;fs::rename(to,from,ignored);return DocumentError("Move sidecar",Core::RuntimeResultCode::IoFailure);}
     std::size_t done=0;for(;done<edits.size();++done){r=WriteChanged(edits[done].path,edits[done].after);if(!r)break;}

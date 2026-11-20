@@ -48,7 +48,7 @@ PlayObjectRef Detail::PlayWorldState::Reference(const Record& record)const noexc
     PlayObjectRef ref;ref.object_=record.id;ref.world_=key_.world;ref.worldGeneration_=key_.worldGeneration;ref.levelIndex_=record.level.index;ref.levelGeneration_=record.level.generation;return ref;
 }
 PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& info,std::size_t bytes,
-    const PlaySpawnDesc& desc,Factory factory,void* state,World::LevelId level,Factory rootFactory){
+    const PlaySpawnDesc& desc,Factory factory,void* state,World::LevelId level,Factory rootFactory,bool allowDefaultModelOwner){
     using Code=Core::RuntimeResultCode;
     auto failure=[](Code code){return PlayCreateResult{PlayAccessArena::Result(code,"Play.Create")};};
     if(!native_)return failure(Code::InvalidTransition);
@@ -56,16 +56,21 @@ PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& 
     if(!native_->CanAdmitToLevel(level))return failure(Code::Cancelled);
     if(!factory||bytes!=info.size||!PlayAdmission::ValidPlacement(desc.transform))return failure(Code::InvalidArgument);
     if(!ObjectRuntime::ClassDescendsFrom(&info,PlayObject::StaticClass()))return failure(Code::InvalidArgument);
+    if(allowDefaultModelOwner&&(desc.visual.mesh.IsValid()||desc.visual.material.IsValid()))return failure(Code::InvalidArgument);
     bool registered=false;for(std::uint32_t i=0;i<typeCount_;++i)if(types_[i]==&info){registered=true;break;}
-    if(!registered)return failure(Code::NotFound);
+    if(!registered&&!allowDefaultModelOwner)return failure(Code::NotFound);
     auto visual=CheckVisual(desc.visual);if(!visual)return {visual};visual=ReserveTuple(desc.visual,false);if(!visual)return {visual};
     auto* slot=arena_.OwnedSlot(key_);if(!slot)return failure(Code::Cancelled);
     const auto stage=slot->stage==Stage::Visitor?slot->baseStage:slot->stage;
     const std::uint64_t delay=stage==Stage::LevelSetup?0:candidate_.IsValid()?2:1;
     if(orderCount_>=limits_.maxObjects||pendingCount_>=limits_.maxPendingPreparations||
         bytes>limits_.maxObjectBytes||sizeof(SceneComponent)>limits_.maxObjectBytes||
-        bytes>limits_.nativeObjectBytes||sizeof(SceneComponent)>limits_.nativeObjectBytes-bytes||nativeBytes_>limits_.nativeObjectBytes-bytes-sizeof(SceneComponent)||
-        !limits_.maxComponentsPerOwner||components_.orderCount_>=limits_.maxComponents||
+        bytes>limits_.nativeObjectBytes||sizeof(SceneComponent)>limits_.nativeObjectBytes-bytes||
+        reservedModelBytes_>limits_.nativeObjectBytes-bytes-sizeof(SceneComponent)||
+        nativeBytes_>limits_.nativeObjectBytes-bytes-sizeof(SceneComponent)-reservedModelBytes_||
+        !limits_.maxComponentsPerOwner||
+        reservedModelComponents_>=limits_.maxComponents||
+        components_.orderCount_>=limits_.maxComponents-reservedModelComponents_||
         nextSequence_>=limits_.maxCreationSequence||limits_.maxCreationSequence-nextSequence_<2||boundary_>=limits_.maxBoundarySequence||
         delay>limits_.maxBoundarySequence-boundary_)return failure(Code::CapacityExceeded);
     std::uint32_t index=0;while(index<limits_.maxObjects&&records_[index].occupied)++index;

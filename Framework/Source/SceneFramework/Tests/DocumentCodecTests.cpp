@@ -189,18 +189,23 @@ JET_OBJECT_IMPL(V4TrackedOwner,GameFramework::PlayObject)
 class V4TestGame final:public GameFramework::PlayGame {};
 Core::Owned<GameFramework::PlayGame> MakeV4Game(){return std::make_unique<V4TestGame>();}
 }
-JET_TEST("Level v4 rejects model declarations as Unsupported and decodes jet.mesh v2 without constructors") {
-    for(const char* rootField:{"models","preparedModels","runtimeMaterials"}){
+JET_TEST("Level v4 accepts preparedModels/runtimeMaterials and model bindings, rejects unknown models/top-level nodeOverrides, and decodes jet.mesh v2") {
+    for(const char* rootField:{"preparedModels","runtimeMaterials"}){
         auto body=WireTable({{"dependencies",WireArray({})},{"format",WireText("jetlevel")},{"name",WireText("M")},{"objects",WireArray({})},{rootField,WireArray({})},{"version",WireInt(4)}});
         WorldValue v;JET_CHECK(DecodeWorldValue({body.data(),body.size()},v));
-        LevelDocument doc;JET_CHECK(DecodeLevelDocument(v,doc).Code()==Core::RuntimeResultCode::Unsupported);
+        LevelDocument doc;JET_CHECK(DecodeLevelDocument(v,doc));
+    }
+    {
+        auto body=WireTable({{"dependencies",WireArray({})},{"format",WireText("jetlevel")},{"models",WireArray({})},{"name",WireText("M")},{"objects",WireArray({})},{"version",WireInt(4)}});
+        WorldValue v;JET_CHECK(DecodeWorldValue({body.data(),body.size()},v));
+        LevelDocument doc;JET_CHECK(!DecodeLevelDocument(v,doc));
     }
     const auto ownerUuid=WireText("79c77b44-ef79-4b40-a42a-5c1d29b90091");
     for(const char* objField:{"model","nodeOverrides"}){
         auto obj=WireTable({{"components",WireArray({})},{"data",WireTable({})},{"dataVersion",WireInt(1)},{"id",ownerUuid},{"name",WireText("O")},{objField,WireTable({})},{"transform",WireTransform()},{"type",WireText("jet.scene.object")},{"updateEnabled",WireBool(false)},{"visible",WireBool(true)}});
         auto body=WireTable({{"dependencies",WireArray({})},{"format",WireText("jetlevel")},{"name",WireText("M")},{"objects",WireArray({obj})},{"version",WireInt(4)}});
         WorldValue v;JET_CHECK(DecodeWorldValue({body.data(),body.size()},v));
-        LevelDocument doc;JET_CHECK(DecodeLevelDocument(v,doc).Code()==Core::RuntimeResultCode::Unsupported);
+        LevelDocument doc;JET_CHECK(!DecodeLevelDocument(v,doc));
     }
     WorldTypeRegistry reg;JET_CHECK(reg.RegisterSceneObject()&&reg.RegisterBuiltinComponents());
     const char* meshId="79c77b44-ef79-4b40-a42a-5c1d29b90010";

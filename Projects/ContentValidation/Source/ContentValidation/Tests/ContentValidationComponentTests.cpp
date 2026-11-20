@@ -2,9 +2,13 @@
 #include "Host/PlayApplication.h"
 #include "PlayGame.h"
 #include "HeadlessHost.h"
+#include "LevelStartupFixture.h"
+#include "ResidencyTestDevice.h"
 #include "TestFramework.h"
 #include "ReloadReason.h"
 #include <limits>
+#include <string>
+#include <vector>
 using namespace JetEngine;using namespace GameFramework;using namespace ContentValidation;
 namespace {
 float duration=1;unsigned observations=0;float lastElapsed=0;
@@ -102,4 +106,32 @@ JET_TEST("Validation lifetime self removal zero delta key reuse and owner close 
     state.step=0;JET_CHECK(host.Tick(0));state.step=1;JET_CHECK(host.Tick(0));state.step=5;JET_CHECK(host.Tick(0));
     JET_CHECK(!host.Runtime().Objects().Resolve(state.members[0].Object())&&host.Runtime().Objects().Resolve(state.members[1].Object()));
     JET_CHECK(host.Shutdown()&&!host.Runtime().Objects().Resolve(state.members[1].Object()));
+}
+JET_TEST("T059 ContentValidation opt-in four-part assembly model prototype executes end-to-end with chained hierarchy"){
+    Tests::FixtureLevelRecords content("ContentValidation");
+    Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    JET_CHECK(CreateContentValidationModelPrototypeApplication(content.boot,source));
+    Tests::CookedFixtureSource bytes;Tests::ResidencyTestDevice graphics;graphics.acquireReady=true;
+    struct Witness final : EngineRuntime::IGameDiagnosticSink {
+        std::vector<std::string> logs;
+        bool done=false;
+        void Record(const char* s,const char* m)noexcept override{
+            if(s&&m&&std::string_view(s)=="ContentValidation.ModelPrototype"){logs.emplace_back(m);if(logs.back().find("event=done;")!=std::string::npos)done=true;}
+        }
+    } witness;
+    EngineRuntime::EngineRuntime runtime(graphics,*source,15900,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);
+    JET_CHECK(runtime.Initialize({}));
+    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    surf.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surf.imageCount=2;
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
+    for(int i=0;i<256&&!witness.done;++i)JET_CHECK(runtime.Tick(.016,{})&&runtime.RenderFrame());
+    for(const auto& l:witness.logs)std::printf("[T059.ContentValidation] %s\n",l.c_str());
+    if(!witness.done){
+        const auto st=runtime.GetStartupStatus();
+        std::printf("[T059.Fail] startupState=%u code=%u world=%d\n",
+            unsigned(st.state),unsigned(st.code),runtime.CurrentWorld()!=nullptr);
+        for(const auto& e:runtime.Diagnostics().Events())std::printf("[T059.Diag] %s: %s\n",e.stage.c_str(),e.message.c_str());
+    }
+    JET_CHECK(witness.done);
+    JET_CHECK(runtime.FinalizeShutdown());
 }

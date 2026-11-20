@@ -40,10 +40,10 @@ implies GPU/display readiness. GameFramework adapters now use these existing
 contracts; the [validation guide](../../../../Docs/Validation/README.md)
 separates native/synthetic observations from production/device acceptance.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented in [RenderContent](Public/RenderContent.h) (`RenderSelectionId` `16 B`, `RenderContent` `48 B`, `RenderItem` `144 B`) and [GpuContentStore](Public/GpuContentStore.h).**
 
-The successor generalizes resident tuples to64 complete immutable selections, retaining shared geometry and each distinct used material once. Desired logical state, resident entries, scope claims and packet pins are separate bounds. Shared slot/section metadata must fit the existing guard; new metadata/layout/native proof remains pending.
+Generalizes resident render selections to `64` complete immutable entries, sharing each resident mesh vertex/index buffer and distinct used material once, separating desired logical selections from resident tuples/claims/pins, and reporting qualified hold reasons and unused-slot zero-residency invariants.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [layout accounting](../../../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).

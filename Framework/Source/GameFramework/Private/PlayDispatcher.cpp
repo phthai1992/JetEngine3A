@@ -192,6 +192,8 @@ Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world,Record& record)
         record.object->nativeReleaseReady_=true;record.object->owner_=nullptr;record.object=nullptr;
     }
     record.phase=RecordPhase::Retiring;
+    world.ReleaseRecordModelReservation(record);
+    world.CancelRecordModelBatch(record);
     if(!world.closing_&&world.objects_->Resolve(record.id)&&!world.objects_->Destroy(record.id))
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Detach.Native");
     return Core::RuntimeResult::Success();
@@ -258,6 +260,8 @@ EngineRuntime::GameCleanupResult PlayDispatcher::Close(PlayWorldState& world,Obj
     result=world.CloseComponents(access);if(!result)return {result,false};
     for(std::uint32_t i=world.orderCount_;i>0;--i){
         auto& record=world.records_[world.order_[i-1]];
+        world.ReleaseRecordModelReservation(record);
+        world.CancelRecordModelBatch(record);
         if(world.objects_->Resolve(record.id)&&!access.DestroyImmediate(record.id))return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Close.Native"),false};
     }
     Reap(world);if(world.orderCount_)return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,"Play.Close.Census"),false};

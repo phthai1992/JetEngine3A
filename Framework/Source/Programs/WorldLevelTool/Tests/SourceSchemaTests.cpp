@@ -108,7 +108,7 @@ JET_TEST("Level v3 normalizes nested scene and camera floats while preserving cu
     for(unsigned version:{1u,2u,3u,4u})JET_CHECK(Host::ParseSource("format='jetlevel'\nversion="+std::to_string(version)+"\nname='Empty'\ndependencies=[]\nobjects=[]\n",Asset::AssetKind::LevelDocument,{},out));
 }
 
-JET_TEST("Level v4 normalizes direct component transforms, resolves initialStreamingLevels, and rejects model declarations as Unsupported") {
+JET_TEST("Level v4 normalizes direct component transforms, resolves initialStreamingLevels, and validates model fields") {
     const std::string mesh="71b70d5a-30b8-49dc-bb48-97cc3c300001",matC="71b70d5a-30b8-49dc-bb48-97cc3c300005";
     const std::string head="format='jetlevel'\nversion=4\nname='ShellLevel'\ndependencies=['"+mesh+"','"+matC+"']\ninitialStreamingLevels=['Content/Levels/Child.jetlevel']\n";
     const std::string owner="[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90001'\ntype='jet.scene.object'\ndataVersion=1\nname='Shell'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n";
@@ -121,6 +121,6 @@ JET_TEST("Level v4 normalizes direct component transforms, resolves initialStrea
     SceneFramework::WorldValue v;JET_CHECK(SceneFramework::DecodeWorldValue({out.body.data(),out.body.size()},v));
     SceneFramework::LevelDocument lvl;JET_CHECK(SceneFramework::DecodeLevelDocument(v,lvl)&&lvl.semanticVersion==4&&lvl.initialStreamingCount==1&&lvl.dependencyCount==2);
     double n=0;JET_CHECK(v.Get("objects").At(0).Get("components").At(0).Get("data").Get("nearPlane").Number(n)&&n==double(.1f));
-    JET_CHECK(Host::ParseSource("format='jetlevel'\nversion=4\nname='U'\ndependencies=[]\nobjects=[]\npreparedModels=[]\n",Asset::AssetKind::LevelDocument,{},out).Code()==Core::RuntimeResultCode::Unsupported);
-    JET_CHECK(Host::ParseSource("format='jetlevel'\nversion=4\nname='U'\ndependencies=[]\nobjects=[]\nmodels=[]\n",Asset::AssetKind::LevelDocument,{},out).Code()==Core::RuntimeResultCode::Unsupported);
+    JET_CHECK(Host::ParseSource("format='jetlevel'\nversion=4\nname='U'\ndependencies=[]\nobjects=[]\npreparedModels=[]\n",Asset::AssetKind::LevelDocument,{},out));
+    JET_CHECK(!Host::ParseSource("format='jetlevel'\nversion=4\nname='U'\ndependencies=[]\nobjects=[]\nmodels=[]\n",Asset::AssetKind::LevelDocument,{},out));
 }

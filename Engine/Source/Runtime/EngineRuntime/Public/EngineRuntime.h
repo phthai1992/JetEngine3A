@@ -22,6 +22,7 @@
 #include <memory>
 
 namespace JetEngine::EngineRuntime {
+struct GameContentRetentionObservation;
 
 // Coordinates one engine session: the play session (IGameInstance), the World
 // slot, frame phases, time, and calls into public graphics contracts. The
@@ -72,6 +73,8 @@ public:
     // Tick/Render remain blocked until this certifies all retained ownership.
     Core::RuntimeResult RetryContentCleanup();
     ContentResourceStatistics ContentResources()const noexcept;
+    Core::RuntimeResult ContentRetention(GameContentRetentionObservation&)const;
+    Core::RuntimeResult DrainContent(std::uint64_t targetSubmission=0,bool waitIdle=true);
     Core::RuntimeResult TrimContentCache();
     // Owner-thread value requests; effects occur only at WorldTransition.
     Core::RuntimeResult RequestLevel(std::uint32_t,LevelTarget,LevelRequestReceipt&);

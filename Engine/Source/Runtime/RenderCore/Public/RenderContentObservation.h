@@ -10,6 +10,9 @@ struct RenderResidencyObservation final {
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
     RenderObservationStage stage=RenderObservationStage::None;
     std::uint64_t deviceEpoch=0,generation=0;
+    std::uint32_t failingSlot=0xFFFFFFFFu;
+    std::uint32_t failingSection=0xFFFFFFFFu;
+    Asset::AssetId failingMaterial{};
 };
 enum class RenderContentState : std::uint8_t { NotRequested, Loading, Ready, Failed, Unavailable };
 struct RenderContentQuery final { Asset::AssetScope scope{};RenderContent content{}; };
@@ -21,5 +24,8 @@ struct RenderContentObservation final {
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;
     RenderObservationStage stage=RenderObservationStage::None;
     std::uint64_t deviceEpoch=0,surfaceGeneration=0,frame=0,generation=0;
+    std::uint32_t failingSlot=0xFFFFFFFFu;
+    std::uint32_t failingSection=0xFFFFFFFFu;
+    Asset::AssetId failingMaterial{};
 };
 }

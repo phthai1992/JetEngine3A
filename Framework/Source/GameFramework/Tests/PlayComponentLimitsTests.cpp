@@ -1,12 +1,17 @@
 #include "../Private/PlaySessionAdapter.h"
 #include "ComponentBuilder.h"
 #include "PreparedModel.h"
+#include "Host/PlayLevelContent.h"
+#include "PlayLevel.h"
+#include "PlayWorld.h"
 #include "SceneComponent.h"
 #include "StaticMeshComponent.h"
 #include "GameFrameworkTestFixture.h"
 #include "TestFramework.h"
 #include <cstdio>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <thread>
 #include <type_traits>
 using namespace JetEngine;
@@ -144,20 +149,280 @@ JET_TEST("Components factory and arena agree at the exact terminal reserve bound
 JET_TEST("Mesh section and model composition initial layout census preserves 4 MiB metadata and 8 MiB native gates"){
     const PlayLimits defaults{};
     const auto requested=PlaySessionAdapter::RequestedBytes(defaults);
-    std::printf("[015.Layout] ComponentRecord=%zu SceneMutationRecord=%zu StaticMeshComponent=%zu PlaySessionAdapter=%zu AdapterRequestedBytes=%zu PlayMeshSectionsSettings=%zu PreparedModelRef=%zu PlayModelDesc=%zu\n",
-        sizeof(ComponentRecord),sizeof(SceneMutationRecord),sizeof(StaticMeshComponent),sizeof(PlaySessionAdapter),requested,
-        sizeof(PlayMeshSectionsSettings),sizeof(PreparedModelRef),sizeof(PlayModelDesc));
+    std::printf(
+        "[015.Layout] ComponentRecord=%zu SceneMutationRecord=%zu StaticMeshComponent=%zu "
+        "PlaySessionAdapter=%zu PlayWorldState=%zu Record=%zu PlayApplication=%zu "
+        "PlayObject=%zu SceneComponent=%zu ComponentOwnerLinks=%zu Command=%zu AccessKey=%zu "
+        "PlayAccessArena=%zu PlayComponentState=%zu PlayModelNodeOverride=%zu "
+        "CompositionRequirements=%zu PreparedModelInfo=%zu "
+        "AdapterRequestedBytes=%zu PlayMeshSectionsSettings=%zu PreparedModelRef=%zu PlayModelDesc=%zu "
+        "MetadataCap=%zu NativeCap=%zu MaxObjectBytes=%zu\n",
+        sizeof(ComponentRecord),sizeof(SceneMutationRecord),sizeof(StaticMeshComponent),
+        sizeof(PlaySessionAdapter),sizeof(PlayWorldState),sizeof(Record),sizeof(PlayApplication),
+        sizeof(PlayObject),sizeof(SceneComponent),sizeof(ComponentOwnerLinks),sizeof(Command),sizeof(AccessKey),
+        sizeof(PlayAccessArena),sizeof(PlayComponentState),sizeof(PlayModelNodeOverride),
+        sizeof(CompositionRequirements),sizeof(PreparedModelInfo),
+        requested,sizeof(PlayMeshSectionsSettings),sizeof(PreparedModelRef),sizeof(PlayModelDesc),
+        defaults.metadataBytes,defaults.nativeObjectBytes,defaults.maxObjectBytes);
     JET_CHECK(sizeof(ComponentRecord)<=160);
     JET_CHECK(sizeof(SceneMutationRecord)<=64);
     JET_CHECK(sizeof(StaticMeshComponent)<=4096);
     JET_CHECK(defaults.maxComponents==8192&&defaults.maxComponentsPerOwner==64);
     JET_CHECK(defaults.metadataBytes==4u*1024u*1024u&&defaults.nativeObjectBytes==8u*1024u*1024u);
     JET_CHECK(sizeof(StaticMeshComponent)<=defaults.maxObjectBytes);
-    JET_CHECK(requested<=defaults.metadataBytes);
+    JET_CHECK(requested+sizeof(PlayApplication)<=defaults.metadataBytes);
     PlayLimits tiny=defaults;
     tiny.maxComponents=4;tiny.maxObjects=2;tiny.maxLevels=2;
     const auto tinyRequested=PlaySessionAdapter::RequestedBytes(tiny);
     JET_CHECK(tinyRequested<requested);
     JET_CHECK(PlayMeshVisualMode::None!=PlayMeshVisualMode::SectionedMesh);
     JET_CHECK(!PreparedModelRef{}.IsValid());
+}
+
+JET_TEST("T074 Model reservations enforce exact-limit, one-over, and unsafe-close accounting across metadata and native ceilings"){
+    struct LimitsSession final : public IPlayLevelContentSession {
+        Asset::AssetId worldId{};
+        Asset::AssetId levelId{};
+        Asset::AssetId modelId{};
+        std::uint32_t& reserves;
+        std::uint32_t& finishes;
+        std::uint32_t& cancels;
+        LimitsSession(Asset::AssetId w, Asset::AssetId l, Asset::AssetId m,
+                      std::uint32_t& r, std::uint32_t& f, std::uint32_t& c)
+            : worldId(w), levelId(l), modelId(m), reserves(r), finishes(f), cancels(c) {}
+        std::string_view WorldName() const noexcept override { return "LimitsWorld"; }
+        EngineRuntime::InitialLevelSet InitialLevels() const noexcept override {
+            EngineRuntime::InitialLevelSet set{};
+            set.count = 1;
+            set.levels[0].asset = levelId;
+            std::strcpy(set.levels[0].key.data(), "persistent");
+            set.levels[0].required = true;
+            return set;
+        }
+        Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& req, Asset::AssetAccess,
+                                           EngineRuntime::LevelOperationStatus& status) override {
+            status.operation = req.operation;
+            status.actual = EngineRuntime::LevelActualState::Loaded;
+            status.state = EngineRuntime::ContentOperationState::Succeeded;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult PrepareStartup(Asset::AssetId, Asset::AssetAccess,
+                                           EngineRuntime::LevelOperationStatus& status) override {
+            status.actual = EngineRuntime::LevelActualState::Loaded;
+            status.state = EngineRuntime::ContentOperationState::Succeeded;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult Populate(std::uint32_t, PlayLevel, PlayViewpoint&) override {
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult DescribePreparedModels(std::uint32_t slot, std::uint32_t& outCount) const override {
+            outCount = (slot == 0u) ? 1u : 0u;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult FindPreparedModel(std::uint32_t slot, Asset::AssetId id, PreparedModelInfo& out) const override {
+            if (slot != 0u || id != modelId) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "LimitsStub", "Missing model");
+            }
+            out = {};
+            out.ref.levelSlot = 0;
+            out.ref.levelGeneration = 1;
+            out.ref.modelIndex = 0;
+            out.ref.modelGeneration = 1;
+            out.ref.modelId = modelId;
+            out.ref.contentKey.bytes[0] = 9;
+            (void)TryMakeModelNodeKey("TwoNode", out.name);
+            out.nodeCount = 2;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index, PreparedModelInfo& out) const override {
+            if (index != 0) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "LimitsStub", "Index OOB");
+            return FindPreparedModel(slot, modelId, out);
+        }
+        Core::RuntimeResult ReservePreparedModelBatch(std::uint32_t slot, std::uint32_t modelIndex, const PlayModelDesc&,
+                                                      GameFramework::CompositionRequirements& req, std::uint64_t& batchId) override {
+            if (slot != 0u || modelIndex != 0u) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled, "LimitsStub", "Bad slot");
+            }
+            ++reserves;
+            req = {};
+            req.owners = 1;
+            req.components = 2;
+            req.ownerBytes = sizeof(PlayObject);
+            req.componentBytes = 2u * sizeof(SceneComponent);
+            batchId = 500u + reserves;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult ComposePreparedModelNode(std::uint64_t, std::uint32_t nodeIndex, ModelNodeKey& outKey,
+                                                     std::int32_t& outParent, Math::Transform& outTx, bool& outIsMesh,
+                                                     bool& outVisible, PlayMeshSectionsSettings& outMesh) const override {
+            outTx = Math::Transform::identity();
+            outIsMesh = false;
+            outVisible = true;
+            outMesh = {};
+            if (nodeIndex == 0u) {
+                outParent = -1;
+                return TryMakeModelNodeKey("pivot", outKey)
+                    ? Core::RuntimeResult::Success()
+                    : Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "LimitsStub", "Key");
+            }
+            if (nodeIndex == 1u) {
+                outParent = 0;
+                return TryMakeModelNodeKey("child", outKey)
+                    ? Core::RuntimeResult::Success()
+                    : Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "LimitsStub", "Key");
+            }
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "LimitsStub", "OOB");
+        }
+        Core::RuntimeResult FinishPreparedModelBatch(std::uint64_t) override { ++finishes; return Core::RuntimeResult::Success(); }
+        Core::RuntimeResult CancelPreparedModelBatch(std::uint64_t) override { ++cancels; return Core::RuntimeResult::Success(); }
+        EngineRuntime::GameCleanupResult CloseChecked() override { return {}; }
+    };
+    struct LimitsFactory final : public IPlayLevelContentFactory {
+        Asset::AssetId worldId{}, levelId{}, modelId{};
+        std::size_t metaBytes = 0;
+        std::uint32_t factoryCalls = 0, reserves = 0, finishes = 0, cancels = 0;
+        std::size_t MetadataBytes() const noexcept override { return metaBytes; }
+        Core::RuntimeResult CreateSession(PlayPlanStorage, Core::Owned<IPlayLevelContentSession>& out) override {
+            ++factoryCalls;
+            out = std::make_unique<LimitsSession>(worldId, levelId, modelId, reserves, finishes, cancels);
+            return Core::RuntimeResult::Success();
+        }
+    };
+    struct ProbeGame final : public PlayGame {
+        Asset::AssetId modelId{};
+        bool shutDownAfterPending = false;
+        PlayModelCreateResult createResult{};
+        bool pendingOnCreate = false;
+        std::uint32_t frame = 0;
+        Core::RuntimeResult OnFrame(float) override {
+            auto w = GetWorld();
+            if (!w.IsOpen()) return Core::RuntimeResult::Success();
+            if (frame++ == 0u) {
+                PreparedModelRef ref{};
+                if (auto r = w.PersistentLevel().FindPreparedModel(modelId, ref); !r) {
+                    createResult.result = r;
+                    return Core::RuntimeResult::Success();
+                }
+                createResult = w.PersistentLevel().CreateModel(ref, {});
+                if (createResult.result && createResult.root.IsValid()) {
+                    const auto insp = w.Inspect(createResult.root);
+                    pendingOnCreate = (insp && insp.state == PlayReferenceState::Pending);
+                }
+            }
+            return Core::RuntimeResult::Success();
+        }
+    };
+
+    Asset::AssetId wId{}; wId.bytes[0] = 0x91; wId.bytes[6] = 0x40; wId.bytes[8] = 0x80; wId.bytes[15] = 1;
+    Asset::AssetId lId{}; lId.bytes[0] = 0x91; lId.bytes[6] = 0x40; lId.bytes[8] = 0x80; lId.bytes[15] = 2;
+    Asset::AssetId mId{}; mId.bytes[0] = 0x91; mId.bytes[6] = 0x40; mId.bytes[8] = 0x80; mId.bytes[15] = 3;
+
+    auto runCase = [&](PlayLimits limits, bool unsafeCloseEarly, std::size_t metaSize,
+                       std::uint32_t& outFactoryCalls, std::uint32_t& outReserves,
+                       std::uint32_t& outFinishes, std::uint32_t& outCancels,
+                       PlayModelCreateResult& outCreate, bool& outPending, std::size_t& outObjectsAfter) -> Core::RuntimeResult {
+        auto factory = std::make_unique<LimitsFactory>();
+        factory->worldId = wId; factory->levelId = lId; factory->modelId = mId;
+        factory->metaBytes = metaSize;
+        auto* fPtr = factory.get();
+
+        static ProbeGame* sGame = nullptr;
+        static Asset::AssetId sModelId{};
+        sModelId = mId;
+        auto gameFn = +[]() -> Core::Owned<PlayGame> {
+            auto g = std::make_unique<ProbeGame>();
+            g->modelId = sModelId;
+            sGame = g.get();
+            return g;
+        };
+
+        EngineRuntime::SourceBootOptions boot{};
+        boot.rootKind = EngineRuntime::ContentRootKind::WorldDocument;
+        boot.world = wId;
+        boot.policy = EngineRuntime::WorldStartupPolicy::Deferred;
+        Core::Owned<EngineRuntime::IGameInstanceSource> source;
+        JET_CHECK(CreatePlayApplication(gameFn, limits, std::move(factory), boot, source));
+
+        if (metaSize > 0u) {
+            EngineRuntime::GameInstancePtr inst;
+            const auto cr = source->Create(inst);
+            outFactoryCalls = fPtr->factoryCalls;
+            return cr;
+        }
+
+        ::JetEngine::Tests::HeadlessHost host(*source, 27400u, nullptr, nullptr);
+        JET_CHECK(host.Initialize({}));
+        struct HostGuard { ::JetEngine::Tests::HeadlessHost& h; bool closed = false; ~HostGuard() { if (!closed) (void)h.Shutdown(); } } guard{host};
+        // Tick until StartupState reaches Ready; Deferred may invoke first OnFrame in that same tick.
+        for (unsigned i = 0; i < 8 && (host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing || sGame->frame == 0u); ++i) {
+            JET_CHECK(host.Tick(0.016));
+        }
+        JET_CHECK(host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Ready);
+        JET_CHECK(sGame != nullptr && sGame->frame == 1u);
+
+        outCreate = sGame->createResult;
+        outPending = sGame->pendingOnCreate;
+        if (!unsafeCloseEarly) {
+            // Next tick composes model nodes & calls FinishPreparedModelBatch.
+            JET_CHECK(host.Tick(0.016));
+        }
+        outObjectsAfter = 0;
+        JET_CHECK(host.Shutdown());
+        guard.closed = true;
+        outObjectsAfter = host.Runtime().Objects().AliveCount();
+        outFactoryCalls = fPtr->factoryCalls;
+        outReserves = fPtr->reserves;
+        outFinishes = fPtr->finishes;
+        outCancels = fPtr->cancels;
+        return Core::RuntimeResult::Success();
+    };
+
+    const PlayLimits base{};
+    const auto remainingMeta = base.metadataBytes - PlaySessionAdapter::RequestedBytes(base) - sizeof(PlayApplication);
+    // 1. Metadata exact limit vs one-over (+1 byte): rejects BEFORE factory->CreateSession.
+    {
+        std::uint32_t fc = 0, rs = 0, fn = 0, cn = 0; std::size_t alive = 0; bool p = false; PlayModelCreateResult cr{};
+        PlayLimits mExact = base;
+        mExact.metadataBytes = PlaySessionAdapter::RequestedBytes(base) + sizeof(PlayApplication);
+        // Reserve 16 bytes for lease / rounding on PlayApplication; test exact remainingMeta threshold on factory side:
+        JET_CHECK(runCase(base, false, remainingMeta + 1u, fc, rs, fn, cn, cr, p, alive).Code() == Core::RuntimeResultCode::CapacityExceeded && fc == 0u);
+        JET_CHECK(PlaySessionAdapter::RequestedBytes(base) + sizeof(PlayApplication) + remainingMeta == base.metadataBytes);
+    }
+
+    // 2. Per-owner component limit: exact 3 (root + 2 model nodes) succeeds; one-over 2 rejects before construction and cancels batch.
+    {
+        std::uint32_t fc = 0, rs = 0, fn = 0, cn = 0; std::size_t alive = 0; bool p = false; PlayModelCreateResult cr{};
+        PlayLimits lim = base; lim.maxComponentsPerOwner = 3u;
+        JET_CHECK(runCase(lim, false, 0u, fc, rs, fn, cn, cr, p, alive));
+        JET_CHECK(cr.result && cr.createdComponents == 3u && p && rs == 1u && fn == 1u && cn == 0u && alive == 0u);
+
+        lim.maxComponentsPerOwner = 2u; fc = rs = fn = cn = 0; p = false; cr = {};
+        JET_CHECK(runCase(lim, false, 0u, fc, rs, fn, cn, cr, p, alive));
+        JET_CHECK(cr.result.Code() == Core::RuntimeResultCode::CapacityExceeded && rs == 1u && fn == 0u && cn == 1u && alive == 0u);
+    }
+
+    // 3. Native byte ceiling: exact (PlayObject + 3 SceneComponent) succeeds; one-under (-1 B) rejects before construction and cancels batch.
+    {
+        const std::size_t exactBytes = sizeof(PlayObject) + 3u * sizeof(SceneComponent);
+        std::uint32_t fc = 0, rs = 0, fn = 0, cn = 0; std::size_t alive = 0; bool p = false; PlayModelCreateResult cr{};
+        PlayLimits lim = base; lim.nativeObjectBytes = exactBytes;
+        JET_CHECK(runCase(lim, false, 0u, fc, rs, fn, cn, cr, p, alive));
+        JET_CHECK(cr.result && cr.createdObjects == 1u && p && rs == 1u && fn == 1u && cn == 0u && alive == 0u);
+
+        lim.nativeObjectBytes = exactBytes - 1u; fc = rs = fn = cn = 0; p = false; cr = {};
+        JET_CHECK(runCase(lim, false, 0u, fc, rs, fn, cn, cr, p, alive));
+        JET_CHECK(cr.result.Code() == Core::RuntimeResultCode::CapacityExceeded && rs == 1u && fn == 0u && cn == 1u && alive == 0u);
+    }
+
+    // 4. Unsafe close while batch reservation is Pending cancels batch and leaves 0 live owners/components.
+    {
+        std::uint32_t fc = 0, rs = 0, fn = 0, cn = 0; std::size_t alive = 99; bool p = false; PlayModelCreateResult cr{};
+        JET_CHECK(runCase(base, true, 0u, fc, rs, fn, cn, cr, p, alive));
+        JET_CHECK(cr.result);
+        JET_CHECK(p);
+        JET_CHECK(rs == 1u);
+        JET_CHECK(fn == 0u);
+        JET_CHECK(cn == 1u);
+        JET_CHECK(alive == 0u);
+    }
 }

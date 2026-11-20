@@ -22,6 +22,7 @@ Core::RuntimeResult ScanSources(const std::filesystem::path&,std::vector<SourceE
 // and escaped quoted strings; no PowerShell execution. Range is its value span.
 Core::RuntimeResult ParseAdditionalWorldRoots(std::string_view,std::vector<std::string>&,std::size_t& begin,std::size_t& length);
 Core::RuntimeResult ParseAdditionalLevelRoots(std::string_view,std::vector<std::string>&,std::size_t& begin,std::size_t& length);
+Core::RuntimeResult ParseNamedLevelRoots(std::string_view,std::string_view key,std::vector<std::string>&,std::size_t& begin,std::size_t& length);
 Core::RuntimeResult ParseProjectRoots(std::string_view,bool levelRoot,std::vector<std::string>&);
 Core::RuntimeResult ConvertProjectRoots(std::string_view,const std::vector<std::string>& levels,std::string&);
 }

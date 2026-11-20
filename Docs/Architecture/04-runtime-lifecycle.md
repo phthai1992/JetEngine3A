@@ -91,10 +91,10 @@ there is no render thread or fixed-step promise. Worker ownership, cancellation,
 callback affinity and join are part of each [current contract](Contracts/README.md).
 See [validation](../Validation/README.md) for historical platform limits.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented within the nine runtime phases, finite managed cohorts, and certified close order.**
 
-The nine phases, finite managed cohorts and certified close remain unchanged. New runtime creation will reserve finite model credits before constructors and retain definition leases through cancellation/cleanup. Complete selection pins and real fences remain independent of logical owner/Level close; the new lifetime category is not implemented yet.
+`CreateModel` reserves finite model batch credits before owner/component construction and retains definition/batch leases through cancellation and unsafe-close cleanup (`CancelPreparedModelBatch`). Complete selection pins (`RenderSelectionId`) and GPU fence retirement remain decoupled from logical owner/Level close; preloaded `Loaded` Levels construct zero gameplay objects while retaining `PreparedModelStore` entries in the shared `4 MiB` `PlanPool`.
 
-Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md). Scoped proof: [layout accounting](../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [production](../../specs/015-mesh-model-composition/evidence/production.md).

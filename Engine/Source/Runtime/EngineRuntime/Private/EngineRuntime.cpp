@@ -120,7 +120,7 @@ public:
         }
         gameInstance_ = std::move(provisional);
 
-        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;componentProbe_=source_&&source_->BootOptions().componentProbe;
+        deferred_=gameInstance_->StartupPolicy()==WorldStartupPolicy::Deferred||(source_&&source_->BootOptions().policy==WorldStartupPolicy::Deferred);resourceProbe_=source_&&source_->BootOptions().resourceProbe;componentProbe_=source_&&source_->BootOptions().componentProbe;meshModelProbe_=source_&&source_->BootOptions().meshModelProbe;
         Record("Game.Init");
         try {
             result = gameInstance_->OnInit(GameInstanceContext{sessionGeneration_, *Owner(),contentLoader_.get(),startupContent_,assets_->Access(sessionAssets_),objectTable_.Domain(),&gameDiagnosticSink_,&gameVisualSink_,&gameMeshSelectionSink_});
@@ -509,6 +509,10 @@ public:
             if (!result) { return result; }
         }
         Record("SceneRenderer.SurfaceUnloading");
+        for(auto& held:heldPackets_)held.Reset();
+        framePackets_.CollectReturned();
+        sceneRenderer_.CollectContent();
+        if(shutdown&&!framePackets_.Drain()){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);}
         sceneRenderer_.UnloadSurface(surface_.generation);
         Record("GraphicsSurface.Unload");
         graphics_.UnloadRenderSurface(surface_.generation);
@@ -547,7 +551,16 @@ public:
         if (graphicsInitialized_) {
             // Renderer-owned GPU resources are released strictly before the
             // graphics device is shut down.
-            sceneRenderer_.Shutdown();
+            sceneRenderer_.CollectContent();
+            if (!sceneRenderer_.Shutdown()) {
+                graphicsIdleForShutdown_ = false;
+                auto failure = Core::RuntimeResult::Failure(
+                    Core::RuntimeResultCode::InvalidTransition, "Renderer.Drain",
+                    "Held content pins or incomplete fences block shutdown.",
+                    Core::RuntimeResultSeverity::Recoverable);
+                RememberCleanupFailure(failure);
+                return failure;
+            }
             sceneRendererLoaded_ = false;
             selectionTickets_ = {};
             Record("EngineServices.Finalize");
@@ -643,6 +656,10 @@ public:
     }
     Core::RuntimeResult RetryContentCleanup(){
         if(auto r=ValidateThread("Content.Retry");!r)return r;if(sessionState_!=SessionState::Running)return Invalid("Content.Retry","a running session");
+        for(auto& held:heldPackets_)held.Reset();
+        framePackets_.CollectReturned();
+        if(assets_)(void)assets_->Pump();
+        sceneRenderer_.CollectContent();
         if(worldContext_.HasRetainedWorld()){
             EnterPhase(FramePhase::WorldTransition);auto r=worldContext_.RetryLevels(*gameInstance_,objectTable_.Control());ClearPhase();if(!r)return r;
             if(worldContext_.HasRetainedWorld()){auto closed=CloseWorldOutsideTheFrame(WorldCloseReason::StartupFailed);if(!closed.releaseReady)return closed.result?Invalid("Content.Retry","release-ready World"):closed.result;}
@@ -653,7 +670,101 @@ public:
     }
     StartupStatus GetStartupStatus()const noexcept{return startup_;}
     ContentResourceStatistics ContentResources()const noexcept{ContentResourceStatistics s;if(gameInstance_)s.memory=gameInstance_->ContentMemory();auto residency=sceneRenderer_.ResidencyStats();s.tuples=residency.tuples;s.meshes=residency.meshes;s.materials=residency.materials;s.textures=residency.textures;s.claims=residency.claims;if(assets_){auto a=assets_->Stats();s.scopes=a.scopes;s.demands=a.demands;s.requests=a.requests;s.pending=a.pending;s.cpuAllocated=a.allocatedBytes;}GraphicsRHI::GraphicsResourceStats gpu;if(graphics_.QueryResourceStats(gpu)){s.gpuAllocated=gpu.allocatedBytes;s.gpuRetiring=gpu.retiringBytes;s.submitted=gpu.submittedSerial;s.completed=gpu.completedSerial;}for(const auto& held:heldPackets_)s.heldPackets+=bool(held);return s;}
-    Core::RuntimeResult TrimContentCache(){if(auto r=ValidateThread("Content.Trim");!r)return r;sceneRenderer_.TrimContent();return assets_?assets_->TrimCache():Core::RuntimeResult::Success();}
+    Core::RuntimeResult ContentRetention(GameContentRetentionObservation& out)const{
+        if(auto r=ValidateThread("Content.Retention");!r)return r;
+        GameContentRetentionObservation obs{};
+        obs.sessionGeneration=sessionGeneration_;
+        obs.deviceEpoch=graphicsInitialized_?graphics_.DeviceEpoch():0;
+        if(assets_){
+            Asset::AssetRetentionObservation assetObs{};
+            auto ar=assets_->ObserveRetention(assetObs);if(!ar)return ar;
+            obs.cpuAllocatedBytes=assetObs.allocatedBytes;
+            obs.cpuMetadataBytes=assetObs.metadataBytes;
+            obs.demands=assets_->Stats().demands;
+            for(std::uint32_t i=0;i<assetObs.entryCount&&obs.entryCount<obs.entries.size();++i){
+                const auto& e=assetObs.entries[i];
+                GameContentRetentionEntry item{};
+                item.asset=e.asset;item.generation=e.generation;item.demands=e.demands;
+                item.currentBytes=e.currentBytes;item.retiringBytes=e.pendingBytes;
+                if(Asset::HasReason(e.reasons,Asset::AssetRetentionReason::LevelDemand))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::LevelDemand);
+                if(Asset::HasReason(e.reasons,Asset::AssetRetentionReason::Preparation)||Asset::HasReason(e.reasons,Asset::AssetRetentionReason::Cancellation))
+                    item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::PreparationOrCancellation);
+                if(Asset::HasReason(e.reasons,Asset::AssetRetentionReason::ReusableCache))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::ReusableCache);
+                if(Asset::HasReason(e.reasons,Asset::AssetRetentionReason::RetiringFailure))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::Retiring);
+                obs.reasons|=item.reasons;obs.currentBytes+=item.currentBytes;obs.retiringBytes+=item.retiringBytes;
+                obs.entries[obs.entryCount++]=item;
+            }
+        }
+        RenderCore::GpuRetentionObservation gpuObs{};
+        auto gr=sceneRenderer_.ObserveResidencyRetention(gpuObs);if(!gr)return gr;
+        obs.claims=gpuObs.stats.claims;obs.tuples=gpuObs.stats.tuples;
+        obs.submittedWatermark=gpuObs.submittedWatermark;obs.completedWatermark=gpuObs.completedWatermark;
+        obs.gpuAllocatedBytes=gpuObs.gpuAllocatedBytes;obs.gpuRetiringBytes=gpuObs.gpuRetiringBytes;
+        for(const auto& held:heldPackets_)obs.heldPackets+=bool(held);
+        if(obs.heldPackets>0)obs.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::HeldPacket);
+        GraphicsRHI::GraphicsResourceStats gpuStats{};
+        if(graphicsInitialized_&&graphics_.QueryResourceStats(gpuStats)){
+            obs.submittedWatermark=std::max(obs.submittedWatermark,gpuStats.submittedSerial);
+            obs.completedWatermark=gpuStats.completedSerial;
+            obs.gpuAllocatedBytes=gpuStats.allocatedBytes;obs.gpuRetiringBytes=gpuStats.retiringBytes;
+        }
+        for(std::uint32_t i=0;i<gpuObs.entryCount&&obs.entryCount<obs.entries.size();++i){
+            const auto& g=gpuObs.entries[i];
+            GameContentRetentionEntry item{};
+            item.asset=g.content.selection.IsValid()?Asset::AssetId{}:g.content.mesh;
+            item.selection=g.content.selection;
+            item.generation=g.tupleGeneration?g.tupleGeneration:g.entryGeneration;
+            item.claims=g.claims;item.pins=g.pins;item.resourceUsers=g.resourceUsers;
+            item.currentBytes=g.estimatedGpuBytes;
+            item.submittedWatermark=g.submittedFence;item.completedWatermark=g.completedFence;
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::ScopeClaim))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::GpuClaim);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::HeldPacket))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::HeldPacket);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::IncompleteFence))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::IncompleteFence);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::ReusableCache))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::ReusableCache);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::Retiring))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::Retiring);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::PendingUpload))item.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::PendingUpload);
+            if(RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::Retiring)||RenderCore::HasReason(g.reasons,RenderCore::GpuRetentionReason::IncompleteFence))
+                item.retiringBytes=g.estimatedGpuBytes;
+            obs.pins+=g.pins;
+            obs.reasons|=item.reasons;obs.currentBytes+=item.currentBytes;obs.retiringBytes+=item.retiringBytes;
+            obs.entries[obs.entryCount++]=item;
+        }
+        out=obs;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult DrainContent(std::uint64_t targetSubmission,bool waitIdle){
+        if(auto r=ValidateThread("Content.Drain");!r)return r;
+        for(auto& held:heldPackets_)held.Reset();
+        if(!framePackets_.Drain()){
+            sceneRenderer_.CollectContent();
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);
+        }
+        GraphicsRHI::GraphicsResourceStats gpu{};
+        if(graphicsInitialized_&&graphics_.QueryResourceStats(gpu)){
+            const auto watermark=targetSubmission>0?targetSubmission:gpu.submittedSerial;
+            if(watermark>0&&gpu.completedSerial<watermark){
+                if(waitIdle){
+                    auto waited=graphics_.WaitIdle();
+                    if(!waited){sceneRenderer_.CollectContent();return waited;}
+                    (void)graphics_.QueryResourceStats(gpu);
+                }
+                if(gpu.completedSerial<watermark){
+                    sceneRenderer_.CollectContent();
+                    return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
+                }
+            }
+        }
+        if(assets_){auto pumped=assets_->Pump();if(!pumped)return pumped;}
+        sceneRenderer_.TrimContent();
+        if(assets_){
+            auto trimmed=assets_->TrimCache();if(!trimmed)return trimmed;
+            if(assets_->Stats().pending>0)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"Content.Drain","Pending CPU preparation or cancellation remains.",Core::RuntimeResultSeverity::Recoverable);
+        }
+        if(sceneRenderer_.HasPins())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"Content.Drain","Held packet content pins remain.",Core::RuntimeResultSeverity::Recoverable);
+        if(targetSubmission>0&&sceneRenderer_.ResidencyStats().fencedUnclaimed>0)return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult TrimContentCache(){if(auto r=ValidateThread("Content.Trim");!r)return r;for(auto& held:heldPackets_)held.Reset();framePackets_.CollectReturned();sceneRenderer_.TrimContent();return assets_?assets_->TrimCache():Core::RuntimeResult::Success();}
     Core::RuntimeResult RequestLevel(std::uint32_t slot,LevelTarget target,LevelRequestReceipt& out){
         if(auto r=ValidateThread("Level.Request");!r)return r;
         if(sessionState_!=SessionState::Running)return Invalid("Level.Request","a running session");
@@ -732,17 +843,18 @@ public:
         // Those legacy single records exceed Core's 95-byte cap. Preserve their
         // ordinary protocol outside this opt-in; retain complete ASCII context
         // here in a separate, bounded group namespace. No Core capacity grows.
-        if(componentProbe_&&stage&&message&&std::strlen(message)>95&&
+        if((componentProbe_||meshModelProbe_)&&stage&&message&&std::strlen(message)>95&&
             (!std::strcmp(stage,"Content.Operation")||!std::strcmp(stage,"Play.Census"))){
             char payload[576]{};const auto length=std::snprintf(payload,sizeof(payload),"stage=%s;message=%s",stage,message);
             bool valid=length>0&&length<static_cast<int>(sizeof(payload))&&nextProbeContext_!=UINT64_MAX;
             if(valid)for(int i=0;i<length;++i)if(static_cast<unsigned char>(payload[i])<32||static_cast<unsigned char>(payload[i])>126){valid=false;break;}
             if(!valid){Record("Probe.ContextLoss",Core::DiagnosticOutcome::Failure,"Unrepresentable or exhausted probe context");return;}
             const auto serial=nextProbeContext_++;const auto count=(static_cast<unsigned>(length)+47)/48;
+            const auto partRetention=componentProbe_?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Ordinary;
             for(unsigned part=0;part<count;++part){char text[96]{};const auto offset=part*48;const auto bytes=std::min(48u,static_cast<unsigned>(length)-offset);
                 std::snprintf(text,sizeof(text),"g=%llx:%llx;p=%u/%u;%.*s",static_cast<unsigned long long>(objectTable_.Domain()),static_cast<unsigned long long>(serial),part,count,static_cast<int>(bytes),payload+offset);
                 diagnostics_.Record("Probe.ContextPart",Core::DiagnosticOutcome::Success,sessionGeneration_,surfaceGeneration_,text,
-                    currentPhase_?FramePhaseName(*currentPhase_):"",worldContext_.Generation(),true,Core::DiagnosticRetentionClass::Critical);
+                    currentPhase_?FramePhaseName(*currentPhase_):"",worldContext_.Generation(),true,partRetention);
             }
             return;
         }
@@ -921,6 +1033,9 @@ private:
         if(info.observation.state==RenderCore::RenderResidencyState::Failed){
             observed.state=GameVisualState::Failed;observed.code=info.observation.code;
             observed.stage=static_cast<std::uint32_t>(info.observation.stage);
+            observed.failingSlot=info.observation.failingSlot;
+            observed.failingSection=info.observation.failingSection;
+            observed.failingMaterial=info.observation.failingMaterial;
         }
         if(surfaceState_==SurfaceState::Loaded&&sceneRendererLoaded_&&observed.deviceEpoch!=0){
             RenderCore::RenderContentObservation lower{};
@@ -934,6 +1049,11 @@ private:
                 }
                 observed.code=lower.code;observed.stage=static_cast<std::uint32_t>(lower.stage);observed.frame=lower.frame;
                 observed.deviceEpoch=lower.deviceEpoch;observed.surfaceGeneration=lower.surfaceGeneration;
+                if(lower.state==RenderCore::RenderContentState::Failed){
+                    observed.failingSlot=lower.failingSlot;
+                    observed.failingSection=lower.failingSection;
+                    observed.failingMaterial=lower.failingMaterial;
+                }
             }else if(info.observation.state!=RenderCore::RenderResidencyState::Failed){
                 switch(info.observation.state){
                 case RenderCore::RenderResidencyState::NotRequested:observed.state=GameVisualState::NotRequested;break;
@@ -1060,7 +1180,12 @@ private:
             objectTable_.Control().CloseRegistrations();
         }
         gameInitialized_ = false;
-        sceneRenderer_.Shutdown();
+        if(!sceneRenderer_.Shutdown()){
+            sessionState_ = SessionState::ShuttingDown;
+            RememberCleanupFailure(failure);
+            RememberCleanupFailure(Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"Renderer.Drain","Held content pins or incomplete fences block shutdown.",Core::RuntimeResultSeverity::Recoverable));
+            return failure;
+        }
         sceneRendererLoaded_ = false;
         selectionTickets_ = {};
         if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
@@ -1250,7 +1375,7 @@ private:
     Asset::AssetScope worldPrepareScope_{};bool worldPreparationRetained_=false;
     bool worldFinishCommitted_=false;
     std::uint32_t lastHeldUnclaimed_=0,lastFencedUnclaimed_=0;
-    bool resourceProbe_=false,componentProbe_=false;std::uint64_t nextProbeContext_=1;std::array<Private::FramePacketPool::Lease,2> heldPackets_{};
+    bool resourceProbe_=false,componentProbe_=false,meshModelProbe_=false;std::uint64_t nextProbeContext_=1;std::array<Private::FramePacketPool::Lease,2> heldPackets_{};
     std::uint64_t candidateWorldCommit_=0;
     bool failureConsumed_ = false;
     bool graphicsIdleForShutdown_ = false;
@@ -1324,6 +1449,8 @@ Core::RuntimeResult EngineRuntime::StreamLevelStatus(Asset::AssetId asset,LevelO
 Core::RuntimeResult EngineRuntime::LevelDescriptor(std::uint32_t slot,InitialLevelDesc& out,std::uint64_t& rank)const{return impl_->LevelDescriptor(slot,out,rank);}
 Core::RuntimeResult EngineRuntime::RetryContentCleanup(){return impl_->RetryContentCleanup();}
 ContentResourceStatistics EngineRuntime::ContentResources()const noexcept{return impl_->ContentResources();}
+Core::RuntimeResult EngineRuntime::ContentRetention(GameContentRetentionObservation& out)const{return impl_->ContentRetention(out);}
+Core::RuntimeResult EngineRuntime::DrainContent(std::uint64_t targetSubmission,bool waitIdle){return impl_->DrainContent(targetSubmission,waitIdle);}
 Core::RuntimeResult EngineRuntime::TrimContentCache(){return impl_->TrimContentCache();}
 
 StartupStatus EngineRuntime::GetStartupStatus()const noexcept{return impl_->GetStartupStatus();}

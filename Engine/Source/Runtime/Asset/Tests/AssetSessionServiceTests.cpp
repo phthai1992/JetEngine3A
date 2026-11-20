@@ -106,3 +106,36 @@ JET_TEST("A new asset scope waits for cancelled preparation acknowledgement befo
     JET_CHECK(service.ApplyPreparation(newWork));JET_CHECK(access.Poll(newDemand,status)&&status.state==Asset::AssetRequestState::Ready);
     JET_CHECK(service.CloseScope(newScope)&&service.Shutdown());
 }
+JET_TEST("US3 Asset retention observation tracks preload demand, held cancellation, reusable cache, and wrong-thread guard") {
+    Delayed bytes;Tests::FixtureProjectRecords project("Sandbox");Asset::AssetSessionService service(&bytes,92,&project.descriptor);JET_CHECK(service.Initialize());
+    Asset::AssetScope a,b;JET_CHECK(service.OpenScope(a)&&service.OpenScope(b));
+    const auto id=project.descriptor.files[0].payload.id;
+    Asset::AssetDemand da{},db{};JET_CHECK(service.Access(a).Request(id,da)&&service.Pump());
+    Asset::AssetRetentionObservation obs{};
+    Asset::AssetRetentionObservation sentinel{};sentinel.domain=999;sentinel.entryCount=7;
+    Core::RuntimeResultCode offThread=Core::RuntimeResultCode::Success;
+    std::thread worker([&]{offThread=service.ObserveRetention(sentinel).Code();});worker.join();
+    JET_CHECK(offThread==Core::RuntimeResultCode::ThreadViolation&&sentinel.domain==999&&sentinel.entryCount==7);
+    JET_CHECK(service.ObserveRetention(obs));
+    JET_CHECK(obs.entryCount==1&&obs.entries[0].asset==id&&obs.entries[0].demands==1&&obs.entries[0].generation!=0);
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::LevelDemand));
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::Preparation));
+    const auto firstGen=obs.entries[0].generation;
+    JET_CHECK(service.CloseScope(a));
+    JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==1);
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::Cancellation));
+    JET_CHECK(service.Access(b).Request(id,db));
+    JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==1);
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::LevelDemand));
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::Cancellation));
+    bytes.delayed=false;Ready(service,service.Access(b),db);
+    JET_CHECK(service.CloseScope(b));
+    JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==1&&obs.entries[0].demands==0);
+    JET_CHECK(Asset::HasReason(obs.entries[0].reasons,Asset::AssetRetentionReason::ReusableCache));
+    JET_CHECK(service.TrimCache());
+    JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==0&&obs.allocatedBytes==obs.metadataBytes);
+    Asset::AssetScope c;JET_CHECK(service.OpenScope(c));Asset::AssetDemand dc{};JET_CHECK(service.Access(c).Request(id,dc));
+    Ready(service,service.Access(c),dc);
+    JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==1&&obs.entries[0].generation>firstGen);
+    JET_CHECK(service.CloseScope(c)&&service.Shutdown());
+}

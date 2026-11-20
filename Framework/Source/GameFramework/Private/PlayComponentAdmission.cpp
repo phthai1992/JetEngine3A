@@ -27,8 +27,13 @@ PlayComponentCreateResult PlayWorldState::CreateComponent(PlayObjectRef owner,co
     auto parent=desc.scene?desc.scene->parent:PlayComponentRef{};if(scene&&!root&&!parent.IsValid())parent=RootComponent(owner);
     if(scene&&!root){auto* p=LocateComponent(parent);if(!p||parent.Owner()!=owner||!ObjectRuntime::ClassDescendsFrom(p->type,SceneComponent::StaticClass())||p->phase==ComponentPhase::Ending||p->phase==ComponentPhase::Retiring)return fail(C::InvalidArgument);}
     if(components_.KeyReserved(index,actor->id.generation,key))return fail(C::InvalidArgument);
-    if(!links||links->count>=limits_.maxComponentsPerOwner||components_.orderCount_>=limits_.maxComponents||bytes>limits_.maxObjectBytes||bytes>limits_.nativeObjectBytes||
-        nativeBytes_>limits_.nativeObjectBytes-bytes||nextSequence_>=limits_.maxCreationSequence||boundary_>=limits_.maxBoundarySequence)return fail(C::CapacityExceeded);
+    const std::uint32_t ownerReserved=inModelComposition_?0u:actor->reservedModelComponents;
+    const std::uint32_t globalReservedComps=reservedModelComponents_;
+    if(!links||ownerReserved>=limits_.maxComponentsPerOwner||links->count>=limits_.maxComponentsPerOwner-ownerReserved||
+        globalReservedComps>=limits_.maxComponents||components_.orderCount_>=limits_.maxComponents-globalReservedComps||
+        bytes>limits_.maxObjectBytes||bytes>limits_.nativeObjectBytes||
+        reservedModelBytes_>limits_.nativeObjectBytes-bytes||nativeBytes_>limits_.nativeObjectBytes-bytes-reservedModelBytes_||
+        nextSequence_>=limits_.maxCreationSequence||boundary_>=limits_.maxBoundarySequence)return fail(C::CapacityExceeded);
     const bool deferred=!root&&stage!=Stage::Compose;
     if(deferred&&commandCount_>=limits_.maxCommands)return fail(C::CapacityExceeded);
     const std::uint64_t delay=candidate_.IsValid()?2:1;

@@ -87,10 +87,10 @@ a reviewed correction; silently lowering 8192/64 or enlarging a budget does not
 satisfy this contract. Native, production and device acceptance remain separate
 observations in the feature evidence; editing this profile establishes none of them.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented and verified within existing aggregate pools on both Windows MSVC x64 and Android Clang ARM64 (selected MuMu).**
 
-All numeric tables and current limits above are unchanged. Accepted successor targets add at most32 sections/slots,63 model nodes plus the existing root,64 retained model/layout records and a native mesh target<=4096 B, all subject to the existing pools. No measured aligned fit is claimed. The 64 desired/resident selection meanings, separate claim/pin caps, retained plan bytes and appended packet field require new accounting/evidence; receipts must bind this actual document hash rather than relabel older profiles.
+All numeric tables and pool limits above are unchanged. Feature 015 stays strictly inside the existing ceilings (`<= 32` sections/slots per mesh, `<= 63` model nodes + `@root = 64` components/owner, `<= 64` retained model/layout records in the shared `4 MiB` `PlanPool`, `4 MiB` Framework metadata with `ComponentRecord = 160 B`, `StaticMeshComponent = 3616 B <= 4096 B`, `PlaySessionAdapter = 10800 B` Win / `10784 B` And, `AdapterRequestedBytes = 2960944 B` Win / `2960928 B` And, `LevelContentSession = 100600 B` Win / `100568 B` And, `8 MiB` native object pool, `FramePacketPool = 784 B` inside the `4 MiB` packet pool with `RenderSelectionId = 16 B`, `RenderContent = 48 B`, `RenderItem = 144 B`, and `PreparedModelStore` saturation peak `173056 B` / retained `49432 B` Win / `49440 B` And). Production runs bind the SHA-256 hash of this file directly; see [layout accounting](../../specs/015-mesh-model-composition/evidence/layout-accounting.md).
 
-Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../specs/015-mesh-model-composition/evidence/traceability.md), [platform matrix](../../specs/015-mesh-model-composition/evidence/platform-matrix.md), and [production](../../specs/015-mesh-model-composition/evidence/production.md).

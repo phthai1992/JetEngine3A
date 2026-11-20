@@ -20,7 +20,7 @@ Spec theo hướng này:
 [014-playobject-components](../../specs/014-playobject-components/spec.md).
 Feature gồm component foundation, scene/mesh/camera adapters và component
 authoring; material sections/model composition, importer và project tools tiếp
-tục là các bước sau.
+tục là các bước sau. (Cập nhật trạng thái 2026-11-18: [014-playobject-components](../../specs/014-playobject-components/closure.md) và [015-mesh-model-composition](../../specs/015-mesh-model-composition/evidence/traceability.md) đã hoàn thành phần component foundation, sectioned meshes, material slots và model composition trong phạm vi Windows/MuMu; importer glTF/GLB và ProjectTool vẫn là bước sau.)
 
 ## 1. Mục tiêu
 

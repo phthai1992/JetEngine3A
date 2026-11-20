@@ -38,10 +38,10 @@ The first adapter is whole-mesh/single-material; sections/material slots remain
 outside scope. View selection and empty-view policy stay above Renderer.
 Native fence/pin contracts and observed production results retain separate scope.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented via section-range grouping over immutable complete pinned selections.**
 
-The successor groups by complete selection and issues existing indexed draw ranges only after all required sections/resources/pipelines are ready. A loading/failed slot suppresses its complete component. No gameplay traversal, per-section Entity, new backend API or current source support is implied.
+`Renderer` resolves `JETCOOK3` `RenderSelectionId` entries from complete pinned selections and issues indexed section draws through existing RHI indexed draw ranges only when the mesh and every required slot material are ready, suppressing draws cleanly without wrong-material fallback when any slot is `Loading` or `Failed`. No gameplay traversal or per-section `Entity` is introduced.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us1](../../../../specs/015-mesh-model-composition/evidence/us1.md) and [visual observations](../../../../specs/015-mesh-model-composition/evidence/visual-observations.md).

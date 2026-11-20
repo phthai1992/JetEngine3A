@@ -64,10 +64,10 @@ protocols retain their bytes. No Core buffer, phase, gameplay traversal or modul
 edge changes. See the [consumer checkpoint](../../../../specs/014-playobject-components/evidence/consumer-probes.md)
 for reconstruction controls and the distinction from production acceptance.
 
-## Accepted mesh/model target (ADR-0028)
+## Mesh sections and model composition (ADR-0028, Feature 015)
 
-**Accepted target on 2026-11-12; implementation and verification pending.**
+**Implemented via writable selection admission downward to `Renderer`/`RenderCore`.**
 
-The successor adds a writable selection-admission facade, implemented privately by delegating downward to Renderer/RenderCore; the existing visual-status Query remains read-only. The facade/store must outlive checked component/World close and packet/native obligations. Phases, one World and current sequencing remain unchanged; source work is pending.
+Adds the `EngineRuntime`-owned writable selection facade (`SelectSectionedMesh`, `ClearMeshSelection`, `QueryMeshSelectionStatus`, `QueryContentRetention`) implemented by its private downward adapter while keeping visual-status query paths read-only, separating `meshModelProbe` ordinary context from the Feature 014 critical ring, and keeping runtime phases and certified teardown unchanged.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us3](../../../../specs/015-mesh-model-composition/evidence/us3.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).

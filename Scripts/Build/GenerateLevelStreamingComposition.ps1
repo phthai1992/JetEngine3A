@@ -1,12 +1,13 @@
 [CmdletBinding()]
-param([string]$Project,[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot)
+param([string]$Project,[string]$OutputDirectory,[string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot,[switch]$IncludeOptInModels,[switch]$VerifyCodec)
 $ErrorActionPreference='Stop'
 if(!$ProjectRoot){$ProjectRoot=Join-Path $RepositoryRoot "Projects/$Project"}
 $descriptor=Import-PowerShellDataFile (Join-Path $ProjectRoot 'Project.psd1')
 if($descriptor.SchemaVersion -notin @(2,3) -or $descriptor.LevelStreamingApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or $descriptor.LevelStreamingApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$'){throw '[Composition.LevelStreaming] explicit checked factory required; fallback is forbidden.'}
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $cooked=Join-Path $OutputDirectory 'cooked'
-& (Join-Path $PSScriptRoot 'CookLevelStreamingContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -Project $Project -ProjectRoot $ProjectRoot|Out-Null
+$receiptPath=if($VerifyCodec){Join-Path $OutputDirectory 'cooked.codec-receipt.json'}else{''}
+& (Join-Path $PSScriptRoot 'CookLevelStreamingContent.ps1') -Platform $Platform -RepositoryRoot $RepositoryRoot -OutputDirectory $cooked -Project $Project -ProjectRoot $ProjectRoot -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec -CodecReceiptPath $receiptPath|Out-Null
 . (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
 $manifest=Assert-JetCookedClosure $cooked
 $levelRoot=$manifest.SchemaVersion -eq 2

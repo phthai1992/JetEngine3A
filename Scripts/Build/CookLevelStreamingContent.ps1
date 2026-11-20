@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[Parameter(Mandatory=$true)][string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot)
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[Parameter(Mandatory=$true)][string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot,[switch]$IncludeOptInModels,[switch]$VerifyCodec,[string]$CodecReceiptPath)
 $ErrorActionPreference='Stop'
 if(!$ProjectRoot){$ProjectRoot=Join-Path $RepositoryRoot "Projects/$Project"}
 $projectRoot=[IO.Path]::GetFullPath($ProjectRoot)
@@ -32,20 +32,25 @@ function Merge-TechnicalManifest($Manifest){
         $id=[string]$asset.Id
         if($assetsById.ContainsKey($id)){
             $prior=$assetsById[$id]
-            $priorDeps=(@($prior.Dependencies)|Sort-Object) -join ','
-            $newDeps=(@($asset.Dependencies)|Sort-Object) -join ','
-            if($prior.Key -cne $asset.Key -or $prior.Digest -cne $asset.Digest -or [int]$prior.Kind -ne [int]$asset.Kind -or $prior.Path -cne $asset.Path -or [uint64]$prior.ByteSize -ne [uint64]$asset.ByteSize -or $priorDeps -cne $newDeps){
+            $priorDeps=@($prior.Dependencies) -join ','
+            $newDeps=@($asset.Dependencies) -join ','
+            if($prior.Key -cne $asset.Key -or $prior.Digest -cne $asset.Digest -or [int]$prior.Kind -ne [int]$asset.Kind -or $prior.Path -cne $asset.Path -or [uint64]$prior.ByteSize -ne [uint64]$asset.ByteSize -or @($prior.Dependencies).Count -ne @($asset.Dependencies).Count -or $priorDeps -cne $newDeps){
                 throw '[Cooker.LevelStreaming] conflicting shared dependency asset in technical catalog.'
             }
         }else{$assetsById[$id]=$asset;$script:assets+=$asset}
     }
     foreach($shader in $Manifest.Shaders){
         $prior=@($script:shaders|Where-Object Key -ceq $shader.Key)
-        if($prior.Count){if($prior[0].LayoutKey -ne $shader.LayoutKey -or $prior[0].Variant -ne $shader.Variant -or $prior[0].Vertex -cne $shader.Vertex -or $prior[0].Fragment -cne $shader.Fragment){throw '[Cooker.LevelStreaming] conflicting shader recipe.'}}
+        if($prior.Count){if($prior[0].LayoutKey -ne $shader.LayoutKey -or $prior[0].LayoutVersion -ne $shader.LayoutVersion -or $prior[0].Variant -ne $shader.Variant -or $prior[0].Vertex -cne $shader.Vertex -or $prior[0].Fragment -cne $shader.Fragment){throw '[Cooker.LevelStreaming] conflicting shader recipe.'}}
         else{$shader|Add-Member -NotePropertyName Project -NotePropertyValue $Project;$script:shaders+=$shader}
     }
 }
-foreach($inputSet in $descriptor.LevelStreamingCookSources){
+$selectedCookSources=@($descriptor.LevelStreamingCookSources)
+if($IncludeOptInModels){
+    $selectedCookSources+=@($descriptor.OptInSectionedCookSources|Where-Object {$_})
+    $selectedCookSources+=@($descriptor.OptInModelCookSources|Where-Object {$_})
+}
+foreach($inputSet in $selectedCookSources){
     if($inputSet.Key -cnotmatch '^[a-z][a-z0-9_]{0,63}$' -or $keys.ContainsKey($inputSet.Key) -or $inputSet.Source -cnotmatch '^Content/Source/[^:]*\.jetsrc$' -or $inputSet.Source -match '(?:^|/)\.\.?(/|$)|\\|//'){throw '[Cooker.LevelStreaming] invalid/duplicate technical input.'}
     $keys[$inputSet.Key]=$true
     $source=[IO.Path]::GetFullPath((Join-Path $projectRoot $inputSet.Source))
@@ -78,11 +83,24 @@ if($pass2.Count){
     $json=[ordered]@{SchemaVersion=1;Profile="cooker-v1-$Platform";Assets=@($assets|Sort-Object Id);Shaders=@($shaders|Sort-Object Key)}|ConvertTo-Json -Depth 10
     if([IO.File]::ReadAllText($manifestPath) -cne $json){[IO.File]::WriteAllText($manifestPath,$json)}
 }
+$worldArgs=@('cook','--project-root',$projectRoot,'--platform',$Platform,'--asset-manifest',$manifestPath,'--out',$OutputDirectory)
+if($IncludeOptInModels){$worldArgs+='--include-optin-models'}
 $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
-try{$message=(& $worldTool cook --project-root $projectRoot --platform $Platform --asset-manifest $manifestPath --out $OutputDirectory 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
+try{$message=(& $worldTool @worldArgs 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
 if($code){throw "[Cooker.LevelStreaming] $message"}
 . (Join-Path $PSScriptRoot 'VerifyCookedClosure.ps1')
-[void](Assert-JetCookedClosure $stage)
+$stagedManifest=Assert-JetCookedClosure $stage
+if($VerifyCodec -or $CodecReceiptPath){
+    $checkTarget=$Project+'LevelStreamingContentCheck'
+    $checkerTool=& (Join-Path $PSScriptRoot 'BuildWorldLevelTool.ps1') -RepositoryRoot $RepositoryRoot -Target $checkTarget
+    $checkArgs=@($stage)
+    if($stagedManifest.SchemaVersion -eq 2){$checkArgs+='--level-roots-only'}
+    $oldCheck=$ErrorActionPreference;$ErrorActionPreference='Continue'
+    try{$checkText=(& $checkerTool @checkArgs 2>&1|Out-String);$checkCode=$LASTEXITCODE}finally{$ErrorActionPreference=$oldCheck}
+    if($checkCode -ne 0 -or $checkText -notmatch 'gameplayConstructors=0'){
+        throw "[Cooker.LevelStreaming.Codec] $checkTarget failed before publish (exit=$checkCode): $checkText"
+    }
+}
 $same=Test-Path -LiteralPath $requestedOutput -PathType Container
 if($same){
     $old=@(Get-ChildItem -LiteralPath $requestedOutput -Recurse -File)
@@ -95,6 +113,25 @@ if(!$same){
     if(Test-Path -LiteralPath $requestedOutput){Move-Item -LiteralPath (Assert-CookOutput $requestedOutput) -Destination (Assert-CookOutput $backup)}
     try{Move-Item -LiteralPath (Assert-CookOutput $stage) -Destination (Assert-CookOutput $requestedOutput)}
     catch{if(Test-Path -LiteralPath $backup){Move-Item -LiteralPath (Assert-CookOutput $backup) -Destination (Assert-CookOutput $requestedOutput)};throw}
+}
+if($CodecReceiptPath){
+    $receiptFull=Assert-CookOutput $CodecReceiptPath
+    New-Item -ItemType Directory -Force (Split-Path -Parent $receiptFull)|Out-Null
+    $receipt=[ordered]@{
+        SchemaVersion=1
+        Project=$Project
+        Platform=$Platform
+        IncludeOptInModels=[bool]$IncludeOptInModels
+        PackageSchemaVersion=$stagedManifest.SchemaVersion
+        ManifestHash=(Get-FileHash -LiteralPath (Join-Path $requestedOutput 'manifest.json') -Algorithm SHA256).Hash
+        CheckerTarget=$checkTarget
+        CheckerHash=(Get-FileHash -LiteralPath $checkerTool -Algorithm SHA256).Hash
+        AssetCount=@($stagedManifest.Assets).Count
+        GameplayConstructors=0
+        OutputDirectory=$requestedOutput
+        CheckerOutput=$checkText.Trim()
+    }|ConvertTo-Json -Depth 6
+    [IO.File]::WriteAllText($receiptFull,$receipt)
 }
 return $requestedOutput
 }finally{

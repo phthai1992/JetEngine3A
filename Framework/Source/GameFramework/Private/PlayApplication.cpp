@@ -219,6 +219,15 @@ public:
     EngineRuntime::GameCleanupResult ReleaseLevel(EngineRuntime::ContentOperationId id)override{return inner_->ReleaseLevel(id);}
     Core::RuntimeResult PopulationRequirements(std::uint32_t slot,std::uint32_t& count,std::size_t& bytes)const override{return inner_->PopulationRequirements(slot,count,bytes);}
     Core::RuntimeResult Cancel(EngineRuntime::ContentOperationId id)override{return inner_->Cancel(id);}
+    Core::RuntimeResult DescribePreparedModels(std::uint32_t s,std::uint32_t& c)const override{return inner_->DescribePreparedModels(s,c);}
+    Core::RuntimeResult FindPreparedModel(std::uint32_t s,Asset::AssetId id,GameFramework::PreparedModelInfo& out)const override{return inner_->FindPreparedModel(s,id,out);}
+    Core::RuntimeResult DescribePreparedModelAt(std::uint32_t s,std::uint32_t i,GameFramework::PreparedModelInfo& out)const override{return inner_->DescribePreparedModelAt(s,i,out);}
+    Core::RuntimeResult ReservePreparedModelBatch(std::uint32_t s,std::uint32_t i,const GameFramework::PlayModelDesc& d,GameFramework::CompositionRequirements& r,std::uint64_t& id)override{return inner_->ReservePreparedModelBatch(s,i,d,r,id);}
+    Core::RuntimeResult ComposePreparedModelNode(std::uint64_t id,std::uint32_t n,GameFramework::ModelNodeKey& k,std::int32_t& p,Math::Transform& t,bool& m,bool& v,GameFramework::PlayMeshSectionsSettings& s)const override{return inner_->ComposePreparedModelNode(id,n,k,p,t,m,v,s);}
+    Core::RuntimeResult FinishPreparedModelBatch(std::uint64_t id)override{return inner_->FinishPreparedModelBatch(id);}
+    Core::RuntimeResult CancelPreparedModelBatch(std::uint64_t id)override{return inner_->CancelPreparedModelBatch(id);}
+    Core::RuntimeResult DescribePreparedSectionedMesh(std::uint32_t s,Asset::AssetId id,GameFramework::PlayMeshSectionsSettings& out)const override{return inner_->DescribePreparedSectionedMesh(s,id,out);}
+    PlayModelObjectFactory DefaultModelObject()const noexcept override{return inner_->DefaultModelObject();}
     EngineRuntime::GameCleanupResult CloseChecked()override{return inner_->CloseChecked();}
 private:Core::Owned<IPlayLevelContentSession> inner_;bool& leased_;
 };

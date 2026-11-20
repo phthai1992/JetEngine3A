@@ -32,15 +32,24 @@ Core::RuntimeResult ReadText(const std::filesystem::path& path,std::string& out)
 }
 Core::RuntimeResult CheckedPath(const std::filesystem::path& root,std::string_view relative,std::filesystem::path& out,bool contentOnly){
     if(contentOnly&&!PortableSourcePath(relative))return DocumentError("Nonportable project Content path");if(!contentOnly&&relative!="Config/DefaultEngine.ini"&&relative!="Project.psd1")return DocumentError("Unsupported project configuration path");
-    std::error_code ec;auto base=std::filesystem::weakly_canonical(HostFilePath(root),ec);if(ec)return DocumentError("Project root",Core::RuntimeResultCode::IoFailure);auto path=std::filesystem::weakly_canonical(base/std::filesystem::u8path(relative),ec);if(ec)return DocumentError("Source path",Core::RuntimeResultCode::IoFailure);
+    std::error_code ec;auto base=std::filesystem::weakly_canonical(HostFilePath(root),ec);if(ec)return DocumentError("Project root",Core::RuntimeResultCode::IoFailure);
+    {
+        auto cursor=base;
+        for(const auto& part:std::filesystem::u8path(relative)){
+            cursor/=part;
+            const auto st=std::filesystem::symlink_status(cursor,ec);
+            if(!ec&&std::filesystem::is_symlink(st))return DocumentError("Source symlink forbidden");
+        }
+    }
+    auto path=std::filesystem::weakly_canonical(base/std::filesystem::u8path(relative),ec);if(ec)return DocumentError("Source path",Core::RuntimeResultCode::IoFailure);
     auto child=LogicalFilePath(path).lexically_relative(LogicalFilePath(base));if(child.empty()||*child.begin()==".."||child.is_absolute())return DocumentError("Source path escapes project root");out=path;return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult ReadIdentity(const std::filesystem::path& root,std::string_view relative,Asset::AssetKind kind,Asset::AssetId& out){std::filesystem::path path;auto result=CheckedPath(root,relative,path);if(!result)return result;std::string source,meta;result=ReadText(path,source);if(!result)return result;result=ReadText(SidecarPath(path),meta);if(!result)return DocumentError("Incomplete source/sidecar pair: "+std::string(relative));return ParseSidecar(meta,kind,out);}
 Core::RuntimeResult ScanSources(const std::filesystem::path& root,std::vector<SourceEntry>& out){
     std::vector<SourceEntry> next;std::set<std::string> paths,ids;std::error_code ec;auto content=HostFilePath(root)/"Content";if(!std::filesystem::exists(content))return DocumentError("Missing Content source root");
     for(auto& entry:std::filesystem::recursive_directory_iterator(content)){if(entry.is_symlink())return DocumentError("Source symlink forbidden");if(!entry.is_regular_file())continue;auto path=LogicalFilePath(entry.path()).lexically_relative(LogicalFilePath(HostFilePath(root))).generic_u8string();auto lower=Lower(path);if(!paths.insert(lower).second)return DocumentError("Source case-folding collision");auto ext=entry.path().extension().string();
-        if(ext==".meta"){auto original=entry.path();original.replace_extension();auto originalExt=original.extension().string();if((originalExt==".jetworld"||originalExt==".jetlevel")&&!std::filesystem::is_regular_file(original))return DocumentError("Orphan sidecar");continue;}
-        if(ext!=".jetworld"&&ext!=".jetlevel")continue;SourceEntry item;item.path=path;item.kind=ext==".jetworld"?Asset::AssetKind::WorldDocument:Asset::AssetKind::LevelDocument;auto result=ReadIdentity(root,path,item.kind,item.id);if(!result)return result;if(!ids.insert(Asset::ToString(item.id)).second)return DocumentError("Duplicate source AssetId");next.push_back(std::move(item));
+        if(ext==".meta"){auto original=entry.path();original.replace_extension();auto originalExt=original.extension().string();if((originalExt==".jetworld"||originalExt==".jetlevel"||originalExt==".jetmodel")&&!std::filesystem::is_regular_file(original))return DocumentError("Orphan sidecar");continue;}
+        if(ext!=".jetworld"&&ext!=".jetlevel"&&ext!=".jetmodel")continue;SourceEntry item;item.path=path;item.kind=ext==".jetworld"?Asset::AssetKind::WorldDocument:(ext==".jetmodel"?Asset::AssetKind::ModelDocument:Asset::AssetKind::LevelDocument);auto result=ReadIdentity(root,path,item.kind,item.id);if(!result)return result;if(!ids.insert(Asset::ToString(item.id)).second)return DocumentError("Duplicate source AssetId");next.push_back(std::move(item));
     }std::sort(next.begin(),next.end(),[](auto& a,auto& b){return a.path<b.path;});out=std::move(next);return Core::RuntimeResult::Success();
 }
 namespace {
@@ -70,6 +79,7 @@ Core::RuntimeResult ParseRoots(std::string_view text,std::string_view rootKey,st
 }
 Core::RuntimeResult ParseAdditionalWorldRoots(std::string_view text,std::vector<std::string>& out,std::size_t& begin,std::size_t& length){return ParseRoots(text,"additionalworldroots",".jetworld",out,begin,length);}
 Core::RuntimeResult ParseAdditionalLevelRoots(std::string_view text,std::vector<std::string>& out,std::size_t& begin,std::size_t& length){return ParseRoots(text,"additionallevelroots",".jetlevel",out,begin,length);}
+Core::RuntimeResult ParseNamedLevelRoots(std::string_view text,std::string_view key,std::vector<std::string>& out,std::size_t& begin,std::size_t& length){return ParseRoots(text,Lower(std::string(key)),".jetlevel",out,begin,length);}
 Core::RuntimeResult ParseProjectRoots(std::string_view text,bool levelRoot,std::vector<std::string>& out){
     std::vector<std::string> roots,other;std::size_t begin=0,length=0,otherBegin=0,otherLength=0;int schema=-1;
     auto r=ParseRoots(text,levelRoot?"additionallevelroots":"additionalworldroots",levelRoot?".jetlevel":".jetworld",roots,begin,length,&schema);if(!r)return r;

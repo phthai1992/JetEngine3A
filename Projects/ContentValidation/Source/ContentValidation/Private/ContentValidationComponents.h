@@ -1,6 +1,7 @@
 #pragma once
 #include "PlayObject.h"
 #include "PlayTypeRegistry.h"
+#include "IGameInstanceSource.h"
 namespace JetEngine::ContentValidation {
 class ValidationLifetimeComponent final:public GameFramework::PlayComponent {
     JET_OBJECT_BODY(ValidationLifetimeComponent,GameFramework::PlayComponent)
@@ -22,4 +23,6 @@ class ValidationProbe final:public GameFramework::PlayObject {
 protected:Core::RuntimeResult OnCompose(GameFramework::ComponentBuilder&)override;
 };
 Core::RuntimeResult RegisterValidationComponents(GameFramework::PlayTypeRegistry&);
+Core::RuntimeResult CreateContentValidationModelPrototypeApplication(const EngineRuntime::SourceBootOptions&,
+    Core::Owned<EngineRuntime::IGameInstanceSource>& out);
 }

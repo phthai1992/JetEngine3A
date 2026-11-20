@@ -1,0 +1,78 @@
+format = 'jetlevel'
+version = 4
+name = 'Sandbox Mesh Model Entry'
+dependencies = []
+preparedModels = [ 'Content/Models/House.jetmodel' ]
+runtimeMaterials = [ '71b70d5a-30b8-49dc-bb48-97cc3c300303' ]
+
+[viewpoint]
+object = '71b70d5a-30b8-49dc-bb48-97cc3c320301'
+component = 'camera'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320301'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'HousePrimary'
+updateEnabled = false
+visible = true
+[objects.data]
+
+[objects.transform]
+translation = [ 0.0, 0.0, 4.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
+
+[[objects.model.nodeOverrides]]
+node = 'trim'
+visible = true
+[objects.model.nodeOverrides.materials]
+material = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+
+[[objects.model.nodeOverrides]]
+node = 'shell'
+[objects.model.nodeOverrides.materials]
+roof = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+
+[[objects.components]]
+key = 'health'
+type = 'sandbox.health'
+dataVersion = 1
+updateEnabled = false
+[objects.components.data]
+maximum = 250
+
+[[objects.components]]
+key = 'camera'
+type = 'jet.camera'
+dataVersion = 1
+[objects.components.scene]
+parent = 'pivot'
+[objects.components.scene.transform]
+translation = [ 0.0, 1.0, -5.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+[objects.components.data]
+verticalFovRadians = 1.0
+nearPlane = 0.1
+farPlane = 1000.0
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320302'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'HouseSecondary'
+updateEnabled = false
+visible = true
+[objects.data]
+
+[objects.transform]
+translation = [ 5.0, 0.0, 4.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[objects.model]
+asset = 'Content/Models/House.jetmodel'
