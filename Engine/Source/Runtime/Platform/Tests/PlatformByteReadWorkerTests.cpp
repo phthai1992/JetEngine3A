@@ -214,11 +214,14 @@ JET_TEST("PlatformByteReadWorker reports terminal failure and rejects bad paths/
     JET_CHECK(source.Release(ticket));
 
     source.StopAndJoin();
+    source.StopAndJoin(); // Idempotent double stop must be safe.
     JET_CHECK(!source.BeginRead({"Cooked/a.jec", 0, 16, 1}, bad));
     JET_CHECK(source.Restart());
     JET_CHECK(source.BeginRead({"Cooked/a.jec", 0, 16, 1}, ticket));
     JET_CHECK(AwaitCompletion(source, ticket).state == PlatformByteReadState::Ready);
     JET_CHECK(source.Release(ticket));
+    source.StopAndJoin();
+    source.StopAndJoin();
 }
 
 } // namespace

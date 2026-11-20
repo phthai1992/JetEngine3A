@@ -36,11 +36,14 @@ private:
     IPlatformAppHooks* hooks_ = nullptr;
     std::uint32_t loadedWidth_ = 0;
     std::uint32_t loadedHeight_ = 0;
+    bool initialized_ = false;
+    bool hasEverLoadedSurface_ = false;
     bool surfaceLoaded_ = false;
     bool quitRequested_ = false;
     bool resetRequested_ = false;
     bool hasPendingReload_ = false;
     PlatformReloadKind pendingReload_ = PlatformReloadKind::Resize;
+    Application::ReloadReason deferredLoadReason_ = Application::ReloadReason::InitialLoad;
 };
 
 } // namespace JetEngine::Platform::Private

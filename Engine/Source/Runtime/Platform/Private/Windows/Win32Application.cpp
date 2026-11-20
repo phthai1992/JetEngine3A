@@ -46,7 +46,7 @@ LRESULT Win32Application::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, 
     case WM_ACTIVATEAPP: {
         const bool active = (wParam != 0);
         window_.SetFocused(active);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnFocusChanged(active);
             if (!active) {
                 hooks_->OnInterrupted();
@@ -56,13 +56,13 @@ LRESULT Win32Application::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, 
     }
     case WM_SETFOCUS:
         window_.SetFocused(true);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnFocusChanged(true);
         }
         return 0;
     case WM_KILLFOCUS:
         window_.SetFocused(false);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnFocusChanged(false);
             hooks_->OnInterrupted();
         }
@@ -71,8 +71,19 @@ LRESULT Win32Application::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, 
         quitRequested_ = true;
         return 0;
     case WM_DESTROY:
+        // If destroyed externally, synchronously unload surface while HWND is still valid.
+        if (hooks_ != nullptr && surfaceLoaded_) {
+            hooks_->OnUnloadSurface(Application::ReloadReason::Shutdown);
+            surfaceLoaded_ = false;
+            loadedWidth_ = 0;
+            loadedHeight_ = 0;
+        }
         quitRequested_ = true;
         return 0;
+    case WM_NCDESTROY:
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+        window_.OnNativeDestroyed();
+        return DefWindowProcW(hwnd, message, wParam, lParam);
     default:
         break;
     }
@@ -81,10 +92,15 @@ LRESULT Win32Application::HandleMessage(HWND hwnd, UINT message, WPARAM wParam, 
 
 int Win32Application::Run(IPlatformAppHooks& hooks) {
     hooks_ = &hooks;
+    initialized_ = false;
+    hasEverLoadedSurface_ = false;
     quitRequested_ = false;
     resetRequested_ = false;
     hasPendingReload_ = false;
     surfaceLoaded_ = false;
+    loadedWidth_ = 0;
+    loadedHeight_ = 0;
+    deferredLoadReason_ = Application::ReloadReason::InitialLoad;
 
     const auto createResult = window_.Create(desc_, &WindowProc, this);
     if (!createResult) {
@@ -104,8 +120,20 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
 
     window_.Show(true);
 
-    bool initialized = false;
     int exitCode = 0;
+
+    auto mapReloadReason = [&](PlatformReloadKind kind) noexcept -> Application::ReloadReason {
+        switch (kind) {
+        case PlatformReloadKind::RenderTarget:
+            return Application::ReloadReason::RenderTargetChange;
+        case PlatformReloadKind::All:
+            return hasEverLoadedSurface_ ? Application::ReloadReason::SurfaceRecreated
+                                         : Application::ReloadReason::InitialLoad;
+        case PlatformReloadKind::Resize:
+        default:
+            return Application::ReloadReason::Resize;
+        }
+    };
 
     auto teardownSession = [&]() {
         if (surfaceLoaded_) {
@@ -114,10 +142,12 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
             loadedWidth_ = 0;
             loadedHeight_ = 0;
         }
-        if (initialized) {
+        if (initialized_) {
+            initialized_ = false;
             hooks.OnExit();
-            initialized = false;
         }
+        hasEverLoadedSurface_ = false;
+        deferredLoadReason_ = Application::ReloadReason::InitialLoad;
     };
 
     auto startSession = [&]() -> bool {
@@ -129,7 +159,7 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                               initResult.Message().c_str());
             return false;
         }
-        initialized = true;
+        initialized_ = true;
         window_.RefreshExtent();
         if (window_.HasDrawableExtent()) {
             const auto loadResult =
@@ -143,6 +173,7 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                 return false;
             }
             surfaceLoaded_ = true;
+            hasEverLoadedSurface_ = true;
             loadedWidth_ = window_.ClientWidth();
             loadedHeight_ = window_.ClientHeight();
         }
@@ -151,8 +182,8 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
 
     if (!startSession()) {
         input_.Shutdown();
-        window_.Destroy();
         hooks_ = nullptr;
+        window_.Destroy();
         return 1;
     }
 
@@ -193,17 +224,18 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
         if (hasPendingReload_) {
             const PlatformReloadKind reloadKind = pendingReload_;
             hasPendingReload_ = false;
-            const Application::ReloadReason reason =
-                reloadKind == PlatformReloadKind::RenderTarget
-                    ? Application::ReloadReason::RenderTargetChange
-                    : Application::ReloadReason::Resize;
+            const Application::ReloadReason reason = mapReloadReason(reloadKind);
             if (surfaceLoaded_) {
                 hooks.OnUnloadSurface(reason);
                 surfaceLoaded_ = false;
+                loadedWidth_ = 0;
+                loadedHeight_ = 0;
             }
+            deferredLoadReason_ =
+                hasEverLoadedSurface_ ? reason : Application::ReloadReason::InitialLoad;
             window_.RefreshExtent();
             if (window_.HasDrawableExtent()) {
-                const auto reloadResult = hooks.OnLoadSurface(reason, window_);
+                const auto reloadResult = hooks.OnLoadSurface(deferredLoadReason_, window_);
                 if (!reloadResult) {
                     JET_PLATFORM_LOGF(PlatformLogLevel::Error,
                                       "Platform.Win32",
@@ -213,12 +245,15 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                     break;
                 }
                 surfaceLoaded_ = true;
+                hasEverLoadedSurface_ = true;
                 loadedWidth_ = window_.ClientWidth();
                 loadedHeight_ = window_.ClientHeight();
             }
         } else if (!surfaceLoaded_ && window_.HasDrawableExtent()) {
-            const auto loadResult =
-                hooks.OnLoadSurface(Application::ReloadReason::InitialLoad, window_);
+            const Application::ReloadReason reason =
+                hasEverLoadedSurface_ ? deferredLoadReason_
+                                      : Application::ReloadReason::InitialLoad;
+            const auto loadResult = hooks.OnLoadSurface(reason, window_);
             if (!loadResult) {
                 JET_PLATFORM_LOGF(PlatformLogLevel::Error,
                                   "Platform.Win32",
@@ -228,6 +263,7 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                 break;
             }
             surfaceLoaded_ = true;
+            hasEverLoadedSurface_ = true;
             loadedWidth_ = window_.ClientWidth();
             loadedHeight_ = window_.ClientHeight();
         }
@@ -248,8 +284,8 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
 
     input_.Shutdown();
     teardownSession();
-    window_.Destroy();
     hooks_ = nullptr;
+    window_.Destroy();
     return exitCode;
 }
 

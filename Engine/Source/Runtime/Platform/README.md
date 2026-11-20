@@ -1,8 +1,8 @@
 # Platform
 
-Scope: module contract (target accepted; M3 implementation pending). Owner: Platform. Reviewed: 2026-11-20.
+Scope: module contract (M3 implemented; Launcher Composition Root migration pending M6.1). Owner: Platform. Reviewed: 2026-11-20.
 
-- Status: planned / target accepted (pre-M3)
+- Status: implemented (M3; Windows + Android NDK)
 - Layer: L1 (Engine)
 - Owns: OS window/surface lifecycle, native application loop, native input collection/normalization, read-only packaged byte-range IO, and platform logging
 - Allowed dependencies: `Core`, `Application`
@@ -10,7 +10,7 @@ Scope: module contract (target accepted; M3 implementation pending). Owner: Plat
 
 ## Current implemented behavior
 
-`Engine/Source/Runtime/Platform/` is currently an uncompiled directory placeholder and is not yet registered in `Scripts/Build/JetEngineModules.psd1`. During the pre-M3/M6 transition authorized by [Constitution 5.0.0](../../../../.specify/memory/constitution.md), transitional Windows and Android application hosting, native input collection, and read-only cooked-byte IO remain inside `Launcher`'s private `FoundationHost` tree.
+`Engine/Source/Runtime/Platform/` is an active compiled L1 static library registered in `Scripts/Build/JetEngineModules.psd1` alongside its headless `PlatformTests` suite. It implements the OS-neutral `Public/` contracts, pure Win32 implementation under `Private/Windows/`, standalone Android NDK implementation under `Private/Android/`, and shared bounded worker `Private/PlatformByteReadWorker.cpp` with zero `Asset`, graphics, or The Forge dependencies. During the M3–M5 staged transition authorized by [Constitution 5.0.0](../../../../.specify/memory/constitution.md), production `Launcher` retains transitional `FoundationHost` wiring until `LauncherApp.cpp` switches to `Platform` + `FilamentBackend` in M6.1.
 
 ## Accepted target contract (M3 / M6)
 

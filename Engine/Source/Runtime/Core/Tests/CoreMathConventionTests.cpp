@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace {
 
@@ -168,8 +169,21 @@ JET_TEST("Core Math Convention - Inverse") {
     const Quaternion rotation = Quaternion::RotationZ(0.375f);
     const Vec3 scale(2.0f, 3.0f, 4.0f);
     const Mat4 trs = MakeTrs(translation, rotation, scale);
-    const Mat4 actual = Mat4::Inverse(trs) * trs;
-    CheckMatrix(actual, kExpected[4]);
+    const Mat4 inv = Mat4::Inverse(trs);
+    CheckMatrix(inv * trs, kExpected[4]);
+    CheckMatrix(trs * inv, kExpected[4]);
+
+    // Singular matrices and non-finite inputs/overflows fall back safely to identity.
+    const Mat4 zeroScale = Mat4::Scale(Vec3(1.0f, 0.0f, 1.0f));
+    CheckMatrix(Mat4::Inverse(zeroScale), kExpected[4]);
+
+    Mat4 nanOffDiagonal = Mat4::Identity();
+    nanOffDiagonal.SetElem(3, 0, std::numeric_limits<float>::quiet_NaN());
+    CheckMatrix(Mat4::Inverse(nanOffDiagonal), kExpected[4]);
+
+    Mat4 overflowInverse = Mat4::Scale(Vec3(1e-20f, 1e-20f, 1e-20f));
+    overflowInverse.SetElem(3, 0, 1e30f);
+    CheckMatrix(Mat4::Inverse(overflowInverse), kExpected[4]);
 }
 
 JET_TEST("Core Math Convention - Parent Child") {

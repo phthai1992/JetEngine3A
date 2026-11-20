@@ -125,6 +125,14 @@ void Win32Window::Destroy() noexcept {
     minimized_ = false;
 }
 
+void Win32Window::OnNativeDestroyed() noexcept {
+    hwnd_ = nullptr;
+    width_ = 0;
+    height_ = 0;
+    focused_ = false;
+    minimized_ = false;
+}
+
 void Win32Window::Show(bool show) noexcept {
     if (hwnd_ != nullptr) {
         ShowWindow(hwnd_, show ? SW_SHOW : SW_HIDE);

@@ -504,7 +504,11 @@ struct alignas(16) Mat4 {
         double aug[4][8] = {};
         for (int row = 0; row < 4; ++row) {
             for (int col = 0; col < 4; ++col) {
-                aug[row][col] = static_cast<double>(m.Elem(col, row));
+                const float element = m.Elem(col, row);
+                if (!std::isfinite(element)) {
+                    return Identity();
+                }
+                aug[row][col] = static_cast<double>(element);
             }
             aug[row][row + 4] = 1.0;
         }
@@ -527,6 +531,9 @@ struct alignas(16) Mat4 {
                 }
             }
             const double invPivot = 1.0 / aug[col][col];
+            if (!std::isfinite(invPivot)) {
+                return Identity();
+            }
             for (int k = 0; k < 8; ++k) {
                 aug[col][k] *= invPivot;
             }
@@ -543,7 +550,11 @@ struct alignas(16) Mat4 {
         Mat4 result = Identity();
         for (int row = 0; row < 4; ++row) {
             for (int col = 0; col < 4; ++col) {
-                result.SetElem(col, row, static_cast<float>(aug[row][col + 4]));
+                const float value = static_cast<float>(aug[row][col + 4]);
+                if (!std::isfinite(value)) {
+                    return Identity();
+                }
+                result.SetElem(col, row, value);
             }
         }
         return result;

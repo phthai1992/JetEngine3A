@@ -89,7 +89,7 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
         break;
     }
     case APP_CMD_TERM_WINDOW: {
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnInterrupted();
         }
         input_.QueueRebaseline();
@@ -117,11 +117,16 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
     case APP_CMD_RESUME:
         resumed_ = true;
         window_.SetMinimized(false);
+        window_.RefreshExtent();
+        if (surfaceLoaded_ && window_.HasDrawableExtent() &&
+            (window_.ClientWidth() != loadedWidth_ || window_.ClientHeight() != loadedHeight_)) {
+            RequestSurfaceReload(PlatformReloadKind::Resize);
+        }
         break;
     case APP_CMD_PAUSE:
         resumed_ = false;
         window_.SetMinimized(true);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnInterrupted();
         }
         break;
@@ -132,14 +137,14 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
     case APP_CMD_GAINED_FOCUS:
         focused_ = true;
         window_.SetFocused(true);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnFocusChanged(true);
         }
         break;
     case APP_CMD_LOST_FOCUS:
         focused_ = false;
         window_.SetFocused(false);
-        if (hooks_ != nullptr) {
+        if (hooks_ != nullptr && initialized_) {
             hooks_->OnFocusChanged(false);
             hooks_->OnInterrupted();
         }
@@ -230,9 +235,11 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
     while (!quitRequested_ && !app_->destroyRequested) {
         int events = 0;
         android_poll_source* source = nullptr;
-        int pollTimeout =
-            (resumed_ && surfaceLoaded_ && window_.HasDrawableExtent() && !hasPendingReload_) ? 0
-                                                                                              : -1;
+        const bool hasImmediateWork =
+            resetRequested_ || hasPendingReload_ ||
+            (!surfaceLoaded_ && window_.HasDrawableExtent()) ||
+            (resumed_ && surfaceLoaded_ && window_.HasDrawableExtent());
+        int pollTimeout = hasImmediateWork ? 0 : -1;
         while (ALooper_pollOnce(pollTimeout,
                                 nullptr,
                                 &events,
@@ -266,10 +273,13 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
         if (hasPendingReload_) {
             const PlatformReloadKind reloadKind = pendingReload_;
             hasPendingReload_ = false;
-            const Application::ReloadReason reason =
-                reloadKind == PlatformReloadKind::RenderTarget
-                    ? Application::ReloadReason::RenderTargetChange
-                    : Application::ReloadReason::Resize;
+            Application::ReloadReason reason = Application::ReloadReason::Resize;
+            if (reloadKind == PlatformReloadKind::RenderTarget) {
+                reason = Application::ReloadReason::RenderTargetChange;
+            } else if (reloadKind == PlatformReloadKind::All) {
+                reason = hasEverLoadedSurface_ ? Application::ReloadReason::SurfaceRecreated
+                                               : Application::ReloadReason::InitialLoad;
+            }
             if (surfaceLoaded_) {
                 UnloadSurface(reason);
             }

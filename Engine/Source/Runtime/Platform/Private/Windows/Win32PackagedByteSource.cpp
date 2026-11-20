@@ -146,6 +146,25 @@ struct Win32ByteSourceContext final {
     std::wstring finalCookedRootPrefix;
 };
 
+std::wstring ResolveFinalDirectoryPrefix(const std::wstring& directoryPath) {
+    HANDLE dirHandle = CreateFileW(directoryPath.c_str(),
+                                   FILE_READ_ATTRIBUTES,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   nullptr,
+                                   OPEN_EXISTING,
+                                   FILE_FLAG_BACKUP_SEMANTICS,
+                                   nullptr);
+    if (dirHandle == INVALID_HANDLE_VALUE) {
+        return {};
+    }
+    std::wstring finalRoot = GetFinalHandlePath(dirHandle);
+    CloseHandle(dirHandle);
+    if (!finalRoot.empty() && finalRoot.back() != L'\\') {
+        finalRoot.push_back(L'\\');
+    }
+    return finalRoot;
+}
+
 void DeleteWin32Context(void* ptr) {
     delete static_cast<Win32ByteSourceContext*>(ptr);
 }
@@ -231,14 +250,20 @@ Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
         return Failed(Core::RuntimeResultCode::IoFailure, "CreateFileW failed.");
     }
 
-    // Verify canonical final path (resolving symlinks/junctions) stays under Cooked/.
-    if (!ctx.finalCookedRootPrefix.empty()) {
-        const std::wstring finalFilePath = GetFinalHandlePath(file.value);
-        if (finalFilePath.empty() ||
-            !StartsWithPathPrefix(finalFilePath, ctx.finalCookedRootPrefix)) {
-            return Failed(Core::RuntimeResultCode::InvalidArgument,
-                          "Resolved file target escapes anchored Cooked directory.");
-        }
+    // Fail-closed: verify regular disk file and canonical final path (resolving
+    // symlinks/junctions) stays strictly under anchored Cooked/.
+    if (GetFileType(file.value) != FILE_TYPE_DISK) {
+        return Failed(Core::RuntimeResultCode::InvalidArgument,
+                      "Packaged target must be a regular disk file.");
+    }
+    const std::wstring resolvedRootPrefix = !ctx.finalCookedRootPrefix.empty()
+                                                ? ctx.finalCookedRootPrefix
+                                                : ResolveFinalDirectoryPrefix(ctx.cookedRoot);
+    const std::wstring finalFilePath = GetFinalHandlePath(file.value);
+    if (resolvedRootPrefix.empty() || finalFilePath.empty() ||
+        !StartsWithPathPrefix(finalFilePath, resolvedRootPrefix)) {
+        return Failed(Core::RuntimeResultCode::InvalidArgument,
+                      "Resolved file target escapes anchored Cooked directory.");
     }
 
     LARGE_INTEGER fileSize{};
@@ -282,7 +307,7 @@ Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
     void* platformContext) {
     (void)platformContext;
 
-    auto* ctx = new Win32ByteSourceContext{};
+    auto ctx = std::make_unique<Win32ByteSourceContext>();
     std::wstring baseDir = (rootDirectory != nullptr && *rootDirectory != '\0')
                                ? CanonicalizePath(Utf8ToWide(rootDirectory))
                                : ResolveExecutableDirectory();
@@ -297,30 +322,16 @@ Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
             if (ctx->cookedRootPrefix.back() != L'\\') {
                 ctx->cookedRootPrefix.push_back(L'\\');
             }
-            HANDLE rootDirHandle = CreateFileW(ctx->cookedRoot.c_str(),
-                                               FILE_READ_ATTRIBUTES,
-                                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                               nullptr,
-                                               OPEN_EXISTING,
-                                               FILE_FLAG_BACKUP_SEMANTICS,
-                                               nullptr);
-            if (rootDirHandle != INVALID_HANDLE_VALUE) {
-                std::wstring finalRoot = GetFinalHandlePath(rootDirHandle);
-                CloseHandle(rootDirHandle);
-                if (!finalRoot.empty()) {
-                    ctx->finalCookedRootPrefix = std::move(finalRoot);
-                    if (ctx->finalCookedRootPrefix.back() != L'\\') {
-                        ctx->finalCookedRootPrefix.push_back(L'\\');
-                    }
-                }
-            }
+            ctx->finalCookedRootPrefix = ResolveFinalDirectoryPrefix(ctx->cookedRoot);
         }
     }
 
-    return std::make_unique<PlatformByteReadWorker>(limits,
-                                                    &ReadWin32PackagedRange,
-                                                    ctx,
-                                                    &DeleteWin32Context);
+    auto worker = std::make_unique<PlatformByteReadWorker>(limits,
+                                                           &ReadWin32PackagedRange,
+                                                           ctx.get(),
+                                                           &DeleteWin32Context);
+    ctx.release();
+    return worker;
 }
 
 } // namespace JetEngine::Platform

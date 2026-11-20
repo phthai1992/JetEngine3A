@@ -26,6 +26,7 @@ public:
                                              WNDPROC wndProc,
                                              void* userData);
     void Destroy() noexcept;
+    void OnNativeDestroyed() noexcept;
     void Show(bool show = true) noexcept;
     void RefreshExtent() noexcept;
     void OnSize(std::uint32_t width, std::uint32_t height, bool minimized) noexcept;
