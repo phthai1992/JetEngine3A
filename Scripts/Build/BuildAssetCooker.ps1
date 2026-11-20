@@ -24,28 +24,31 @@ if(!$ucrt){throw '[Cooker.Build] UCRT headers are required before the Core Math.
 $includePaths=(Xml $ucrt)+';'+(@($includes|ForEach-Object {Xml (Join-Path $RepositoryRoot $_)}) -join ';')
 $defines=@($selected.Values|ForEach-Object {$_.Defines}|Where-Object {$_}|Select-Object -Unique) -join ';'
 if($includes -contains 'Engine/Source/Runtime/Core/Public'){$includePaths+=';'+(Xml (Join-Path $RepositoryRoot 'Engine/Source/Runtime'))}
+$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+$vsInstall=& $vswhere -products '*' -latest -property installationPath|Select-Object -First 1
+$msbuild=& $vswhere -products '*' -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
+if(!$msbuild -or !$vsInstall){throw '[Cooker.Build] Native MSBuild toolchain required.'}
+$toolsets=@(Get-ChildItem -Path (Join-Path $vsInstall 'MSBuild/Microsoft/VC/*/Platforms/x64/PlatformToolsets/*') -Directory -ErrorAction SilentlyContinue|Select-Object -ExpandProperty Name|Sort-Object -Unique -Descending)
+$platformToolset=if('v142' -in $toolsets){'v142'}elseif($toolsets.Count){$toolsets[0]}else{'v142'}
 $project=@"
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
-<PropertyGroup Label="Globals"><ProjectGuid>{16730B45-7BFC-4540-A7F3-0DEB06DB1BAE}</ProjectGuid><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+<PropertyGroup Label="Globals"><ProjectGuid>{16730B45-7BFC-4540-A7F3-0DEB06DB1BAE}</ProjectGuid><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion><PreferredToolArchitecture>x64</PreferredToolArchitecture></PropertyGroup>
 <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>v142</PlatformToolset></PropertyGroup>
+<PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType><PlatformToolset>$platformToolset</PlatformToolset></PropertyGroup>
 <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.props" />
 <PropertyGroup><OutDir>$(Xml $output)\</OutDir><IntDir>$(Xml $directory)\obj\</IntDir><TargetName>$Target</TargetName></PropertyGroup>
 <ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><PreprocessorDefinitions>NDEBUG;JETENGINE_RELEASE;JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0;$defines;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$includePaths;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile><Link><SubSystem>Console</SubSystem><AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions></Link></ItemDefinitionGroup>
 <ItemGroup>$sourceItems</ItemGroup><Import Project="`$(VCTargetsPath)\Microsoft.Cpp.targets" /></Project>
 "@
 if(!(Test-Path $projectFile) -or [IO.File]::ReadAllText($projectFile) -cne $project){[IO.File]::WriteAllText($projectFile,$project)}
-$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-$msbuild=& $vswhere -products '*' -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
-if(!$msbuild){throw '[Cooker.Build] Native MSBuild/v142 toolchain required.'}
 $log=Join-Path $directory 'build.log'
 $stdoutPath="$log.stdout";$stderrPath="$log.stderr"
 $oldNodeReuse=[Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Process')
 [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE','1','Process')
 $code=-1
 try{
-    $proc=Start-Process -FilePath $msbuild -ArgumentList ('"'+$projectFile+'" /p:Configuration=Release;Platform=x64 /m /nr:false /nologo /verbosity:minimal') -WorkingDirectory $RepositoryRoot -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
+    $proc=Start-Process -FilePath $msbuild -ArgumentList ('"'+$projectFile+'" /p:Configuration=Release;Platform=x64;PreferredToolArchitecture=x64;TrackFileAccess=false /m:1 /nr:false /nologo /verbosity:minimal') -WorkingDirectory $RepositoryRoot -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -NoNewWindow -PassThru
     $null=$proc.Handle;$proc.WaitForExit();$code=[int]$proc.ExitCode
 }finally{
     [Environment]::SetEnvironmentVariable('MSBUILDDISABLENODEREUSE',$oldNodeReuse,'Process')

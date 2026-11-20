@@ -9,6 +9,17 @@ struct CookedShaderVariant final {
     ContentKey key{};std::uint64_t layoutKey=0;std::uint32_t layoutVersion=1,variant=0;
     const char* vertex=nullptr;const char* fragment=nullptr;
 };
+struct CookedMaterialPackageDesc final {
+    ContentKey key{};
+    const char* path=nullptr;
+    std::uint64_t byteSize=0;
+    ContentKey digest{};
+    std::uint32_t materialVariant=0; // 1 = UnlitColor, 2 = UnlitTextured
+    std::uint32_t layoutVersion=1;
+};
+inline constexpr std::size_t kMaxMaterialPackages=16;
+[[nodiscard]] bool IsValidMaterialPackagePath(const char* path) noexcept;
+[[nodiscard]] bool IsValidMaterialPackageDesc(const CookedMaterialPackageDesc& desc) noexcept;
 template<class T> struct CatalogView final {
     const T* data=nullptr;std::size_t count=0;
     const T* begin()const noexcept{return data;}const T* end()const noexcept{return data?data+count:data;}
@@ -18,14 +29,33 @@ template<class T> struct CatalogView final {
 // Existing authored three-file initializers remain a mesh/texture/material bridge.
 struct ProjectContentDesc final {
     std::array<CookedFileDesc,3> files;std::array<CookedShaderVariant,2> shaders{};std::uint32_t shaderCount=0;
-    CatalogView<CookedFileDesc> countedFiles{};CatalogView<CookedShaderVariant> countedShaders{};bool counted=false;
+    std::array<CookedMaterialPackageDesc,kMaxMaterialPackages> materials{};std::uint32_t materialCount=0;
+    CatalogView<CookedFileDesc> countedFiles{};CatalogView<CookedShaderVariant> countedShaders{};
+    CatalogView<CookedMaterialPackageDesc> countedMaterials{};
+    bool counted=false;bool countedMaterialPackages=false;
     CatalogView<CookedFileDesc> Files()const noexcept{return counted?countedFiles:CatalogView<CookedFileDesc>{files.data(),files.size()};}
     CatalogView<CookedShaderVariant> Shaders()const noexcept{return counted?countedShaders:CatalogView<CookedShaderVariant>{shaders.data(),shaderCount};}
-    bool ValidCatalog()const noexcept{auto f=Files();auto s=Shaders();return f.size()<=64&&s.size()<=2&&(!f.size()||f.data)&&(!s.size()||s.data);}
+    CatalogView<CookedMaterialPackageDesc> Materials()const noexcept{
+        if(countedMaterialPackages)return countedMaterials;
+        if(counted&&countedMaterials.data)return countedMaterials;
+        return CatalogView<CookedMaterialPackageDesc>{materials.data(),materialCount};
+    }
+    bool ValidCatalog()const noexcept{
+        auto f=Files();auto s=Shaders();auto m=Materials();
+        return f.size()<=64&&s.size()<=2&&m.size()<=kMaxMaterialPackages&&(!f.size()||f.data)&&(!s.size()||s.data)&&(!m.size()||m.data);
+    }
 };
 inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files,std::size_t count,const CookedShaderVariant* shaders,std::size_t shaderCount,ProjectContentDesc& out)noexcept{
     if(count>64||shaderCount>2||(count&&!files)||(shaderCount&&!shaders))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
     auto next=out;next.counted=true;next.countedFiles={files,count};next.countedShaders={shaders,shaderCount};out=next;return Core::RuntimeResult::Success();
+}
+inline Core::RuntimeResult SetProjectMaterialPackages(const CookedMaterialPackageDesc* materials,std::size_t materialCount,ProjectContentDesc& out)noexcept{
+    if(materialCount>kMaxMaterialPackages||(materialCount&&!materials))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted material packages.",Core::RuntimeResultSeverity::Recoverable);
+    auto next=out;next.countedMaterialPackages=true;next.countedMaterials={materials,materialCount};out=next;return Core::RuntimeResult::Success();
+}
+inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files,std::size_t count,const CookedShaderVariant* shaders,std::size_t shaderCount,const CookedMaterialPackageDesc* materials,std::size_t materialCount,ProjectContentDesc& out)noexcept{
+    if(count>64||shaderCount>2||materialCount>kMaxMaterialPackages||(count&&!files)||(shaderCount&&!shaders)||(materialCount&&!materials))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
+    auto next=out;next.counted=true;next.countedMaterialPackages=true;next.countedFiles={files,count};next.countedShaders={shaders,shaderCount};next.countedMaterials={materials,materialCount};out=next;return Core::RuntimeResult::Success();
 }
 struct ProjectContentLimits final {
     CookedValidationLimits validation;

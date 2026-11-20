@@ -47,20 +47,27 @@ bool Same(AssetScope a,AssetScope b){return a.domain==b.domain&&a.index==b.index
 }
 struct AssetSessionService::Impl final {
     enum class ScopeState:std::uint8_t{Free,Open,Closing};
+    enum class NodeKind:std::uint8_t{Asset,MaterialPackage};
     enum class NodeState:std::uint8_t{Free,Queued,Reading,Cancelling,AwaitingPreparation,Preparing,Ready,Failed};
     struct Scope final{std::uint32_t generation=1;ScopeState state=ScopeState::Free;};
     struct Demand final{std::uint32_t generation=1,node=0;AssetScope scope{};bool active=false;};
     struct Entry final{std::array<char,256> path{};CookedPayloadDesc descriptor;};
+    struct MaterialEntry final{std::array<char,256> path{};CookedMaterialPackageDesc descriptor{};};
     struct Node final{
         Private::PayloadPages bytes;CookedPayloadView view{};ByteReadTicket io{};
         std::uint64_t offset=0,generation=0;std::uint32_t entry=0,references=0,readSize=0;
         std::atomic<bool> cancelPreparation{false},preparationDone{false};
         std::uint64_t preparationToken=0,preparationBytes=0;
+        NodeKind kind=NodeKind::Asset;
         NodeState state=NodeState::Free;Core::RuntimeResultCode error=Core::RuntimeResultCode::Success;
     };
-    struct Storage final{std::array<Scope,32> scopes{};std::array<Demand,1024> demands{};std::array<Entry,64> entries{};std::array<Node,64> nodes{};};
+    struct Storage final{
+        std::array<Scope,32> scopes{};std::array<Demand,1024> demands{};
+        std::array<Entry,64> entries{};std::array<MaterialEntry,kMaxMaterialPackages> materialEntries{};
+        std::array<Node,64> nodes{};
+    };
     IAssetByteSource* source;std::uint64_t session,domain=Domain();const ProjectContentDesc* selected;AssetServiceLimits limits;
-    Private::PayloadPages metadata;Storage* data=nullptr;std::uint32_t entryCount=0;
+    Private::PayloadPages metadata;Storage* data=nullptr;std::uint32_t entryCount=0,materialEntryCount=0;
     std::uint64_t nextPreparation=1,nextNodeGeneration=1;
     AssetServiceStats stats{};std::thread::id owner=std::this_thread::get_id();bool initialized=false,stopping=false;
     Impl(IAssetByteSource* bytes,std::uint64_t generation,const ProjectContentDesc* content,AssetServiceLimits cfg):source(bytes),session(generation),selected(content),limits(cfg){}
@@ -68,8 +75,10 @@ struct AssetSessionService::Impl final {
     Core::RuntimeResult Thread()const{return owner==std::this_thread::get_id()?Core::RuntimeResult::Success():Fail(Core::RuntimeResultCode::ThreadViolation);}
     Scope* Find(AssetScope scope){if(!data||scope.domain!=domain||!scope.IsValid()||scope.index>=limits.scopes)return nullptr;auto& item=data->scopes[scope.index];return item.state!=ScopeState::Free&&item.generation==scope.generation?&item:nullptr;}
     Demand* Find(AssetDemand demand,AssetScope scope){if(!data||demand.domain!=domain||!demand.IsValid()||demand.index>=limits.demands)return nullptr;auto& item=data->demands[demand.index];return item.active&&item.generation==demand.generation&&Same(item.scope,scope)?&item:nullptr;}
+    std::uint64_t NodeByteSize(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].descriptor.byteSize:data->entries[node.entry].descriptor.byteSize;}
+    const char* NodePath(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].path.data():data->entries[node.entry].path.data();}
     void FreeBytes(Node& node){const auto bytes=node.bytes.Bytes();node.bytes.Reset();node.view={};stats.allocatedBytes-=bytes;}
-    void FreeNode(Node& node){FreeBytes(node);node.state=NodeState::Free;node.io={};node.references=0;node.offset=0;node.generation=0;node.error=Core::RuntimeResultCode::Success;--stats.requests;}
+    void FreeNode(Node& node){FreeBytes(node);node.kind=NodeKind::Asset;node.state=NodeState::Free;node.io={};node.references=0;node.offset=0;node.generation=0;node.error=Core::RuntimeResultCode::Success;--stats.requests;}
     bool Evict(std::uint64_t wanted,Node* except=nullptr){
         for(auto& node:data->nodes){if(wanted<=limits.content.maxCpuBytes-stats.allocatedBytes)return true;
             if(&node!=except&&!node.references&&(node.state==NodeState::Ready||node.state==NodeState::Failed)&&!node.io.IsValid())FreeNode(node);
@@ -96,6 +105,14 @@ struct AssetSessionService::Impl final {
     // Private sequential preparation consumer. Reads immutable admitted bytes;
     // publishes no service state. Pump alone applies the prepared value.
     Core::RuntimeResult Prepare(const Node& node, CookedPayloadView& prepared) const {
+        if(node.kind==NodeKind::MaterialPackage){
+            const auto& desc=data->materialEntries[node.entry].descriptor;
+            if(!node.bytes.Data()||!desc.byteSize||desc.byteSize>limits.content.validation.maxPayloadBytes)return Fail(Core::RuntimeResultCode::DataInvalid);
+            if(ComputeSha256({node.bytes.Data(),static_cast<std::size_t>(desc.byteSize)})!=desc.digest){
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,"Asset.MaterialPackage.Hash","Material package SHA-256 digest mismatch.",Core::RuntimeResultSeverity::Recoverable);
+            }
+            return Core::RuntimeResult::Success();
+        }
         const auto& entry = data->entries[node.entry];
         auto result = ValidateCookedPayload(
             {node.bytes.Data(), static_cast<std::size_t>(entry.descriptor.byteSize)},
@@ -106,10 +123,34 @@ struct AssetSessionService::Impl final {
             : Fail(Core::RuntimeResultCode::DataInvalid);
     }
     void Start(Node& node){
-        const auto& entry=data->entries[node.entry];node.readSize=static_cast<std::uint32_t>(std::min<std::uint64_t>(entry.descriptor.byteSize-node.offset,limits.content.readChunkBytes));
-        const auto started=source->BeginRead({entry.path.data(),node.offset,node.readSize,session},node.io);
+        const std::uint64_t totalSize=NodeByteSize(node);
+        node.readSize=static_cast<std::uint32_t>(std::min<std::uint64_t>(totalSize-node.offset,limits.content.readChunkBytes));
+        const auto started=source->BeginRead({NodePath(node),node.offset,node.readSize,session},node.io);
         if(started)node.state=NodeState::Reading;
         else if(started.Code()!=Core::RuntimeResultCode::CapacityExceeded)FinishFailure(node,started.Code());
+    }
+    Core::RuntimeResult RequestNode(NodeKind kind,std::uint32_t entry,std::uint64_t byteSize,AssetScope scope,AssetDemand& output){
+        Demand* demand=nullptr;std::uint32_t demandIndex=0;
+        for(std::uint32_t i=0;i<limits.demands;++i)if(!data->demands[i].active&&data->demands[i].generation){demand=&data->demands[i];demandIndex=i;break;}
+        if(!demand)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        Node* node=nullptr;std::uint32_t nodeIndex=0;
+        for(std::uint32_t i=0;i<limits.requests;++i){auto& candidate=data->nodes[i];if(candidate.state!=NodeState::Free&&candidate.kind==kind&&candidate.entry==entry){node=&candidate;nodeIndex=i;break;}}
+        if(node&&node->state==NodeState::Failed&&!node->references){FreeNode(*node);node=nullptr;}
+        if(node&&node->state==NodeState::Cancelling&&!node->references&&node->error!=Core::RuntimeResultCode::Cancelled){node->error=Core::RuntimeResultCode::Cancelled;}
+        if(!node){
+            for(std::uint32_t i=0;i<limits.requests;++i)if(data->nodes[i].state==NodeState::Free){node=&data->nodes[i];nodeIndex=i;break;}
+            if(!node)for(std::uint32_t i=0;i<limits.requests;++i){auto& candidate=data->nodes[i];if(!candidate.references&&!candidate.io.IsValid()&&(candidate.state==NodeState::Ready||candidate.state==NodeState::Failed)){FreeNode(candidate);node=&candidate;nodeIndex=i;break;}}
+            if(!node||nextNodeGeneration==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+            if(byteSize>limits.content.validation.maxPayloadBytes)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+            const auto charged=Private::PayloadPages::Reservation(byteSize);
+            if(!charged||!Evict(charged,node))return Fail(Core::RuntimeResultCode::CapacityExceeded);
+            stats.allocatedBytes+=charged;
+            if(!node->bytes.Allocate(charged)){stats.allocatedBytes-=charged;return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+            stats.peakBytes=std::max(stats.peakBytes,stats.allocatedBytes);node->kind=kind;node->entry=entry;node->offset=0;node->generation=nextNodeGeneration++;node->error=Core::RuntimeResultCode::Success;node->state=NodeState::Queued;++stats.requests;++stats.pending;
+        }else if(node->state==NodeState::Ready)++stats.cacheHits;
+        demand->active=true;demand->node=nodeIndex;demand->scope=scope;++node->references;++stats.demands;
+        if(node->state==NodeState::Queued)Start(*node);
+        output={domain,demandIndex,demand->generation};return Core::RuntimeResult::Success();
     }
 };
 
@@ -119,6 +160,7 @@ struct AssetSessionService::PreparationWork::Data final {
     std::array<CookedPayloadDesc,64> catalog{};std::uint32_t catalogCount=0;
     std::array<AssetId,64> textures{};std::uint32_t textureCount=0,index=0;
     std::uint64_t domain=0,session=0,token=0,charge=0;
+    bool isMaterialPackage=false;std::uint64_t materialByteSize=0;ContentKey materialDigest{};
     std::uint8_t* bytes=nullptr;
     std::atomic<bool>* cancelled=nullptr;std::atomic<bool>* done=nullptr;
     Core::RuntimeResultCode result=Core::RuntimeResultCode::Success;
@@ -140,17 +182,23 @@ Core::RuntimeResult AssetSessionService::CapturePreparation(PreparationWork& out
     if(output.data_ || !self.initialized || self.stopping)return Fail(Core::RuntimeResultCode::InvalidTransition);
     for(std::uint32_t i=0;i<self.limits.requests;++i){auto& node=self.data->nodes[i];
         if(node.state!=Impl::NodeState::AwaitingPreparation)continue;
-        const auto& desc=self.data->entries[node.entry].descriptor;
-        if(self.nextPreparation==UINT64_MAX || desc.byteSize>SIZE_MAX-sizeof(PreparationWork::Data))return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        const auto charge=Private::PayloadPages::Reservation(sizeof(PreparationWork::Data)+desc.byteSize);
+        const auto byteSize=self.NodeByteSize(node);
+        if(self.nextPreparation==UINT64_MAX || byteSize>SIZE_MAX-sizeof(PreparationWork::Data))return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        const auto charge=Private::PayloadPages::Reservation(sizeof(PreparationWork::Data)+byteSize);
         if(!charge || !self.Evict(charge,&node))return Fail(Core::RuntimeResultCode::CapacityExceeded);
         Private::PayloadPages storage;if(!storage.Allocate(charge))return Fail(Core::RuntimeResultCode::CapacityExceeded);
         auto* data=new(storage.Data())PreparationWork::Data{};
-        data->allocation=std::move(storage);data->charge=charge;data->descriptor=desc;data->limits=self.limits.content.validation;
+        data->allocation=std::move(storage);data->charge=charge;data->limits=self.limits.content.validation;
         data->bytes=data->allocation.Data()+sizeof(PreparationWork::Data);
-        std::memcpy(data->bytes,node.bytes.Data(),static_cast<std::size_t>(desc.byteSize));
-        for(std::uint32_t entry=0;entry<self.entryCount;++entry)if(self.data->entries[entry].descriptor.kind==AssetKind::Texture)data->textures[data->textureCount++]=self.data->entries[entry].descriptor.id;
-        data->catalogCount=self.entryCount;for(std::uint32_t entry=0;entry<self.entryCount;++entry)data->catalog[entry]=self.data->entries[entry].descriptor;
+        std::memcpy(data->bytes,node.bytes.Data(),static_cast<std::size_t>(byteSize));
+        if(node.kind==Impl::NodeKind::MaterialPackage){
+            const auto& mat=self.data->materialEntries[node.entry].descriptor;
+            data->isMaterialPackage=true;data->materialByteSize=mat.byteSize;data->materialDigest=mat.digest;
+        }else{
+            data->descriptor=self.data->entries[node.entry].descriptor;
+            for(std::uint32_t entry=0;entry<self.entryCount;++entry)if(self.data->entries[entry].descriptor.kind==AssetKind::Texture)data->textures[data->textureCount++]=self.data->entries[entry].descriptor.id;
+            data->catalogCount=self.entryCount;for(std::uint32_t entry=0;entry<self.entryCount;++entry)data->catalog[entry]=self.data->entries[entry].descriptor;
+        }
         data->index=i;data->domain=self.domain;data->session=self.session;data->token=self.nextPreparation++;
         node.preparationToken=data->token;node.preparationBytes=charge;
         node.cancelPreparation.store(false);node.preparationDone.store(false);
@@ -165,7 +213,10 @@ void AssetSessionService::Prepare(PreparationWork& work) {
     if(data.done->load(std::memory_order_acquire))return;
     try {
     if(data.cancelled->load(std::memory_order_acquire))data.result=Core::RuntimeResultCode::Cancelled;
-    else {
+    else if(data.isMaterialPackage){
+        data.result=(ComputeSha256({data.bytes,static_cast<std::size_t>(data.materialByteSize)})==data.materialDigest)
+            ? Core::RuntimeResultCode::Success : Core::RuntimeResultCode::DataInvalid;
+    }else {
         const auto validated=ValidateCookedPayload({data.bytes,static_cast<std::size_t>(data.descriptor.byteSize)},data.descriptor,data.limits,data.prepared);
         data.result=validated.Code();
         if(validated&&!DefinitionDependencies(data.prepared,data.catalog.data(),data.catalogCount))data.result=Core::RuntimeResultCode::DataInvalid;
@@ -193,7 +244,9 @@ Core::RuntimeResult AssetSessionService::ApplyPreparation(PreparationWork& work)
         work.Reset();return Core::RuntimeResult::Success();
     }
     if(data.result!=Core::RuntimeResultCode::Success){self.FinishFailure(node,data.result);work.Reset();return Core::RuntimeResult::Success();}
-    node.view=data.prepared;node.view.bytes={node.bytes.Data(),static_cast<std::size_t>(data.descriptor.byteSize)};
+    if(node.kind==Impl::NodeKind::Asset){
+        node.view=data.prepared;node.view.bytes={node.bytes.Data(),static_cast<std::size_t>(data.descriptor.byteSize)};
+    }
     node.state=Impl::NodeState::Ready;--self.stats.pending;work.Reset();return Core::RuntimeResult::Success();
 }
 AssetSessionService::AssetSessionService(IAssetByteSource* source,std::uint64_t session,const ProjectContentDesc* selected,AssetServiceLimits limits):impl_(std::make_unique<Impl>(source,session,selected,limits)){}
@@ -213,6 +266,11 @@ Core::RuntimeResult AssetSessionService::Initialize(){
             if(!shader.key.IsValid()||!shader.layoutKey||!shader.layoutVersion||!shader.variant||!IsPortableCookedPath(shader.vertex)||!IsPortableCookedPath(shader.fragment))return Fail(Core::RuntimeResultCode::DataInvalid);
             for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Shaders()[previous].key==shader.key)return Fail(Core::RuntimeResultCode::DataInvalid);
         }
+        for(std::uint32_t i=0;i<self.selected->Materials().size();++i){const auto& mat=self.selected->Materials()[i];
+            if(!IsValidMaterialPackageDesc(mat))return Fail(Core::RuntimeResultCode::DataInvalid);
+            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Materials()[previous].key==mat.key)return Fail(Core::RuntimeResultCode::DataInvalid);
+            auto& dst=self.data->materialEntries[self.materialEntryCount++];std::strcpy(dst.path.data(),mat.path);dst.descriptor=mat;dst.descriptor.path=dst.path.data();
+        }
         for(const auto& file:self.selected->Files()){
             if(!IsPortableCookedPath(file.path)||std::strlen(file.path)>=256||!file.payload.id.IsValid()||!file.payload.key.IsValid()||file.payload.byteSize<96)return Fail(Core::RuntimeResultCode::DataInvalid);
             for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==file.payload.id)return Fail(Core::RuntimeResultCode::DataInvalid);
@@ -226,6 +284,12 @@ Core::RuntimeResult AssetSessionService::Shader(AssetScope scope,ContentKey key,
     if(!found||found->state!=Impl::ScopeState::Open)return Fail(Core::RuntimeResultCode::InvalidTransition);
     if(!self.selected)return Fail(Core::RuntimeResultCode::NotFound);
     for(std::uint32_t i=0;i<self.selected->Shaders().size();++i)if(self.selected->Shaders()[i].key==key){output=self.selected->Shaders()[i];return Core::RuntimeResult::Success();}
+    return Fail(Core::RuntimeResultCode::NotFound);
+}
+Core::RuntimeResult AssetSessionService::MaterialPackage(AssetScope scope,ContentKey key,CookedMaterialPackageDesc& output)const{
+    auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;const auto* found=self.Find(scope);
+    if(!found||found->state!=Impl::ScopeState::Open)return Fail(Core::RuntimeResultCode::InvalidTransition);
+    for(std::uint32_t i=0;i<self.materialEntryCount;++i)if(self.data->materialEntries[i].descriptor.key==key){output=self.data->materialEntries[i].descriptor;return Core::RuntimeResult::Success();}
     return Fail(Core::RuntimeResultCode::NotFound);
 }
 Core::RuntimeResult AssetSessionService::OpenScope(AssetScope& output){
@@ -250,53 +314,60 @@ Core::RuntimeResult AssetSessionService::Request(AssetScope scope,AssetId asset,
     if(!owner||owner->state!=Impl::ScopeState::Open||self.stopping)return Fail(Core::RuntimeResultCode::InvalidTransition);
     std::uint32_t entry=0;while(entry<self.entryCount&&self.data->entries[entry].descriptor.id!=asset)++entry;
     if(entry==self.entryCount)return Fail(Core::RuntimeResultCode::NotFound);
-    Impl::Demand* demand=nullptr;std::uint32_t demandIndex=0;
-    for(std::uint32_t i=0;i<self.limits.demands;++i)if(!self.data->demands[i].active&&self.data->demands[i].generation){demand=&self.data->demands[i];demandIndex=i;break;}
-    if(!demand)return Fail(Core::RuntimeResultCode::CapacityExceeded);
-    Impl::Node* node=nullptr;std::uint32_t nodeIndex=0;
-    for(std::uint32_t i=0;i<self.limits.requests;++i){auto& candidate=self.data->nodes[i];if(candidate.state!=Impl::NodeState::Free&&candidate.entry==entry){node=&candidate;nodeIndex=i;break;}}
-    if(node&&node->state==Impl::NodeState::Failed&&!node->references){self.FreeNode(*node);node=nullptr;}
-    if(node&&node->state==Impl::NodeState::Cancelling&&!node->references&&node->error!=Core::RuntimeResultCode::Cancelled){node->error=Core::RuntimeResultCode::Cancelled;}
-    if(!node){
-        for(std::uint32_t i=0;i<self.limits.requests;++i)if(self.data->nodes[i].state==Impl::NodeState::Free){node=&self.data->nodes[i];nodeIndex=i;break;}
-        if(!node)for(std::uint32_t i=0;i<self.limits.requests;++i){auto& candidate=self.data->nodes[i];if(!candidate.references&&!candidate.io.IsValid()&&(candidate.state==Impl::NodeState::Ready||candidate.state==Impl::NodeState::Failed)){self.FreeNode(candidate);node=&candidate;nodeIndex=i;break;}}
-        if(!node||self.nextNodeGeneration==UINT64_MAX)return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        const auto& descriptor=self.data->entries[entry].descriptor;
-        if(descriptor.byteSize>self.limits.content.validation.maxPayloadBytes)return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        const auto charged=Private::PayloadPages::Reservation(descriptor.byteSize);
-        if(!charged||!self.Evict(charged,node))return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        self.stats.allocatedBytes+=charged;
-        if(!node->bytes.Allocate(charged)){self.stats.allocatedBytes-=charged;return Fail(Core::RuntimeResultCode::CapacityExceeded);}
-        self.stats.peakBytes=std::max(self.stats.peakBytes,self.stats.allocatedBytes);node->entry=entry;node->offset=0;node->generation=self.nextNodeGeneration++;node->error=Core::RuntimeResultCode::Success;node->state=Impl::NodeState::Queued;++self.stats.requests;++self.stats.pending;
-    }else if(node->state==Impl::NodeState::Ready)++self.stats.cacheHits;
-    demand->active=true;demand->node=nodeIndex;demand->scope=scope;++node->references;++self.stats.demands;
-    if(node->state==Impl::NodeState::Queued)self.Start(*node);
-    output={self.domain,demandIndex,demand->generation};return Core::RuntimeResult::Success();
+    return self.RequestNode(Impl::NodeKind::Asset,entry,self.data->entries[entry].descriptor.byteSize,scope,output);
+}
+Core::RuntimeResult AssetSessionService::RequestMaterialPackage(AssetScope scope,ContentKey key,AssetDemand& output){
+    auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* owner=self.Find(scope);
+    if(!owner||owner->state!=Impl::ScopeState::Open||self.stopping)return Fail(Core::RuntimeResultCode::InvalidTransition);
+    std::uint32_t entry=0;while(entry<self.materialEntryCount&&self.data->materialEntries[entry].descriptor.key!=key)++entry;
+    if(entry==self.materialEntryCount)return Fail(Core::RuntimeResultCode::NotFound);
+    return self.RequestNode(Impl::NodeKind::MaterialPackage,entry,self.data->materialEntries[entry].descriptor.byteSize,scope,output);
 }
 Core::RuntimeResult AssetSessionService::Poll(AssetScope scope,AssetDemand demand,AssetRequestStatus& output){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* owner=self.Find(scope);auto* found=self.Find(demand,scope);
     if(!owner||!found)return Fail(Core::RuntimeResultCode::InvalidArgument);
-    AssetRequestStatus status;const auto& node=self.data->nodes[found->node];
+    const auto& node=self.data->nodes[found->node];
+    if(node.kind!=Impl::NodeKind::Asset)return Fail(Core::RuntimeResultCode::InvalidArgument);
+    AssetRequestStatus status;
     if(owner->state==Impl::ScopeState::Closing){status.state=AssetRequestState::Cancelled;status.result=Fail(Core::RuntimeResultCode::Cancelled);}
     else if(node.state==Impl::NodeState::Ready){status.state=AssetRequestState::Ready;status.payload=&node.view;}
     else if(node.state==Impl::NodeState::Failed){status.state=AssetRequestState::Failed;status.result=Fail(node.error);}
+    output=std::move(status);return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult AssetSessionService::PollMaterialPackage(AssetScope scope,AssetDemand demand,MaterialPackageStatus& output)const{
+    auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* owner=self.Find(scope);auto* found=self.Find(demand,scope);
+    if(!owner||!found)return Fail(Core::RuntimeResultCode::InvalidArgument);
+    const auto& node=self.data->nodes[found->node];
+    if(node.kind!=Impl::NodeKind::MaterialPackage)return Fail(Core::RuntimeResultCode::InvalidArgument);
+    MaterialPackageStatus status;
+    if(owner->state==Impl::ScopeState::Closing){status.state=AssetRequestState::Cancelled;status.result=Fail(Core::RuntimeResultCode::Cancelled);}
+    else if(node.state==Impl::NodeState::Ready){
+        const auto& desc=self.data->materialEntries[node.entry].descriptor;
+        status.state=AssetRequestState::Ready;status.descriptor=desc;
+        status.bytes={node.bytes.Data(),static_cast<std::size_t>(desc.byteSize)};
+    }else if(node.state==Impl::NodeState::Failed){status.state=AssetRequestState::Failed;status.result=Fail(node.error);}
     output=std::move(status);return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult AssetSessionService::Release(AssetScope scope,AssetDemand demand){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* found=self.Find(demand,scope);if(!found)return Fail(Core::RuntimeResultCode::InvalidArgument);
     self.Drop(*found);return Core::RuntimeResult::Success();
 }
+Core::RuntimeResult AssetSessionService::ReleaseMaterialPackage(AssetScope scope,AssetDemand demand){
+    auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* found=self.Find(demand,scope);
+    if(!found||self.data->nodes[found->node].kind!=Impl::NodeKind::MaterialPackage)return Fail(Core::RuntimeResultCode::InvalidArgument);
+    self.Drop(*found);return Core::RuntimeResult::Success();
+}
 Core::RuntimeResult AssetSessionService::Pump(bool deferPreparation){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;if(!self.initialized)return Fail(Core::RuntimeResultCode::InvalidTransition);
     for(std::uint32_t index=0;index<self.limits.requests;++index){auto& node=self.data->nodes[index];
         if(node.state==Impl::NodeState::Free||node.state==Impl::NodeState::Ready||node.state==Impl::NodeState::Failed)continue;
-        const auto& entry=self.data->entries[node.entry];
         if(node.state==Impl::NodeState::Preparing)continue;
         if(node.state==Impl::NodeState::AwaitingPreparation){
             if(deferPreparation)continue;
             CookedPayloadView prepared{};const auto ready=self.Prepare(node,prepared);
             if(!ready){self.FinishFailure(node,ready.Code());continue;}
-            node.view=prepared;node.state=Impl::NodeState::Ready;--self.stats.pending;continue;
+            if(node.kind==Impl::NodeKind::Asset)node.view=prepared;
+            node.state=Impl::NodeState::Ready;--self.stats.pending;continue;
         }
         if(node.state==Impl::NodeState::Queued){
             self.Start(node);if(node.state!=Impl::NodeState::Reading)continue;
@@ -315,12 +386,12 @@ Core::RuntimeResult AssetSessionService::Pump(bool deferPreparation){
         const auto code=completion.result?Core::RuntimeResultCode::IoFailure:completion.result.Code();
         const auto released=self.source->Release(node.io);if(!released)return released;node.io={};
         if(!complete){self.FinishFailure(node,code);continue;}
-        if(node.offset<entry.descriptor.byteSize){node.state=Impl::NodeState::Queued;continue;}
+        if(node.offset<self.NodeByteSize(node)){node.state=Impl::NodeState::Queued;continue;}
         if(deferPreparation){node.state=Impl::NodeState::AwaitingPreparation;continue;}
         CookedPayloadView prepared{};
         const auto validated = self.Prepare(node, prepared);
         if (!validated) { self.FinishFailure(node, validated.Code()); continue; }
-        node.view = std::move(prepared); // owner-thread apply after successful preparation
+        if(node.kind==Impl::NodeKind::Asset)node.view = std::move(prepared); // owner-thread apply after successful preparation
         node.state=Impl::NodeState::Ready;--self.stats.pending;
     }
     return Core::RuntimeResult::Success();
@@ -356,7 +427,7 @@ Core::RuntimeResult AssetSessionService::ObserveRetention(AssetRetentionObservat
         const auto& node=self.data->nodes[i];
         if(node.state==Impl::NodeState::Free)continue;
         AssetRetentionEntry item{};
-        item.asset=self.data->entries[node.entry].descriptor.id;
+        item.asset=node.kind==Impl::NodeKind::Asset?self.data->entries[node.entry].descriptor.id:AssetId{};
         item.generation=node.generation;
         item.demands=node.references;
         item.currentBytes=node.bytes.Bytes();
@@ -387,4 +458,8 @@ Core::RuntimeResult AssetAccess::Request(AssetId asset,AssetDemand& output)const
 Core::RuntimeResult AssetAccess::Poll(AssetDemand demand,AssetRequestStatus& output)const{return owner_?owner_->Poll(scope_,demand,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult AssetAccess::Release(AssetDemand demand)const{return owner_?owner_->Release(scope_,demand):Fail(Core::RuntimeResultCode::InvalidTransition);}
 Core::RuntimeResult AssetAccess::Shader(ContentKey key,CookedShaderVariant& output)const{return owner_?owner_->Shader(scope_,key,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult AssetAccess::MaterialPackage(ContentKey key,CookedMaterialPackageDesc& output)const{return owner_?owner_->MaterialPackage(scope_,key,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult AssetAccess::RequestMaterialPackage(ContentKey key,AssetDemand& output)const{return owner_?owner_->RequestMaterialPackage(scope_,key,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult AssetAccess::PollMaterialPackage(AssetDemand demand,MaterialPackageStatus& output)const{return owner_?owner_->PollMaterialPackage(scope_,demand,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
+Core::RuntimeResult AssetAccess::ReleaseMaterialPackage(AssetDemand demand)const{return owner_?owner_->ReleaseMaterialPackage(scope_,demand):Fail(Core::RuntimeResultCode::InvalidTransition);}
 }

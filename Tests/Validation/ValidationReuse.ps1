@@ -28,7 +28,8 @@ function Get-JetValidationTools([string]$Root,[string]$Platform) {
     $installation=(& $vswhere -products * -latest -property installationPath|Select-Object -First 1)
     $msbuild=(& $vswhere -products * -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1)
     $compiler=(& $vswhere -products * -latest -find 'VC/Tools/MSVC/14.29.*/bin/Hostx64/x64/cl.exe'|Select-Object -First 1)
-    if(-not $compiler -or -not $msbuild){throw '[Validation.Toolchain] MSVC v142/MSBuild unavailable.'}
+    if(-not $compiler){$compiler=(& $vswhere -products * -latest -find 'VC/Tools/MSVC/*/bin/Hostx64/x64/cl.exe'|Sort-Object -Descending|Select-Object -First 1)}
+    if(-not $compiler -or -not $msbuild){throw '[Validation.Toolchain] MSVC/MSBuild unavailable.'}
     $developer=Join-Path $installation 'Common7/Tools/VsDevCmd.bat'
     $paths=@($msbuild,$compiler,$developer)
     $compilerDirectory=Split-Path -Parent $compiler

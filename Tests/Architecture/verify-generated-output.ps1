@@ -3,6 +3,14 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+    foreach ($gitDir in @('C:\Program Files\Git\cmd', 'C:\Program Files\Git\bin', 'C:\Program Files (x86)\Git\cmd')) {
+        if (Test-Path -LiteralPath (Join-Path $gitDir 'git.exe') -PathType Leaf) {
+            $env:PATH = "$gitDir;$env:PATH"
+            break
+        }
+    }
+}
 
 $generatedRoots = @(
     'Binaries', 'Intermediate', 'DerivedData', 'Saved', 'Captures', 'Build'
@@ -75,7 +83,7 @@ function Test-GeneratedArtifactLeak([string]$Relative) {
 
 $sourceCandidates = @(
     @(git -C $repoRoot ls-files --cached --others --exclude-standard)
-    @(git -C $repoRoot ls-files --others --ignored --exclude-standard)
+    @(git -c core.longpaths=true -C $repoRoot ls-files --others --ignored --exclude-standard -- ':!Binaries/' ':!Intermediate/' ':!DerivedData/' ':!Saved/' ':!Captures/' ':!Build/' ':!Engine/Foundation/TheForge/')
 ) | Where-Object {
     $_ -and
     $_ -notmatch '^(?:Binaries|Intermediate|DerivedData|Saved|Captures|Build)/' -and

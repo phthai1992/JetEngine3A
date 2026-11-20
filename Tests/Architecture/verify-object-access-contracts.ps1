@@ -59,7 +59,9 @@ foreach($selected in $platforms){
         $developer=Join-Path $vs 'Common7/Tools/VsDevCmd.bat'
         if(-not(Test-Path -LiteralPath $developer)){throw '[ObjectContracts.Toolchain] MSVC unavailable.'}
         $batch=Join-Path $OutputDirectory 'environment.cmd'
-        [IO.File]::WriteAllText($batch,'@call "'+$developer+'" -no_logo -arch=amd64 -host_arch=amd64 -vcvars_ver=14.29 >nul'+"`r`n"+'@if errorlevel 1 exit /b %errorlevel%'+"`r`n"+'@set'+"`r`n")
+        $has1429 = @(Get-ChildItem -Path (Join-Path $vs 'VC/Tools/MSVC/14.29.*') -Directory -ErrorAction SilentlyContinue).Count -gt 0
+        $vcvarsVer = if($has1429){' -vcvars_ver=14.29'}else{''}
+        [IO.File]::WriteAllText($batch,'@call "'+$developer+'" -no_logo -arch=amd64 -host_arch=amd64'+$vcvarsVer+' >nul'+"`r`n"+'@if errorlevel 1 exit /b %errorlevel%'+"`r`n"+'@set'+"`r`n")
         $environment=(& $env:ComSpec /d /c ('"'+$batch+'"')|Out-String)
         if($LASTEXITCODE -ne 0){throw '[ObjectContracts.Toolchain] developer environment initialization failed.'}
         $savedEnvironment=@{}

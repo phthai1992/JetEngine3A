@@ -1921,6 +1921,7 @@
                     'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp'
                     'Engine/Source/Runtime/Asset/Tests/LevelAssetScopeTests.cpp'
+                    'Engine/Source/Runtime/Asset/Tests/MaterialPackageTests.cpp'
                 )
             }
             'Name' = 'AssetFormatTests'

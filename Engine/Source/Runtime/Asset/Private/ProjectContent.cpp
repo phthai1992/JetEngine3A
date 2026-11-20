@@ -8,6 +8,23 @@
 
 namespace JetEngine::Asset {
 namespace {Core::RuntimeResult Fail(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"Asset.TypedLoad","Load rejected.",Core::RuntimeResultSeverity::Recoverable);}}
+bool IsValidMaterialPackagePath(const char* path) noexcept {
+    if(!IsPortableCookedPath(path)){return false;}
+    const std::size_t len=std::strlen(path);
+    constexpr char kPrefix[]="Materials/";
+    constexpr char kSuffix[]=".filamat";
+    constexpr std::size_t kPrefixLen=sizeof(kPrefix)-1;
+    constexpr std::size_t kSuffixLen=sizeof(kSuffix)-1;
+    if(len<=kPrefixLen+kSuffixLen || len>=256){return false;}
+    if(std::memcmp(path,kPrefix,kPrefixLen)!=0){return false;}
+    if(std::memcmp(path+len-kSuffixLen,kSuffix,kSuffixLen)!=0){return false;}
+    if(path[len-kSuffixLen-1]=='/'){return false;}
+    return true;
+}
+bool IsValidMaterialPackageDesc(const CookedMaterialPackageDesc& desc) noexcept {
+    return desc.key.IsValid() && desc.digest.IsValid() && desc.byteSize>0 &&
+        desc.materialVariant!=0 && desc.layoutVersion!=0 && IsValidMaterialPackagePath(desc.path);
+}
 struct LoadedCookedPayload::Storage {
     std::unique_ptr<std::uint8_t[]> bytes;CookedPayloadView view;std::uint64_t charged=0;ProjectContentStats* stats=nullptr;
     ~Storage(){if(stats){stats->currentBytes-=charged;}}

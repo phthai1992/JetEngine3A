@@ -9,7 +9,7 @@ function Assert-JetCookedClosure([string]$Directory){
         $roots=@($manifest.LevelRoots);$startup=$manifest.StartupLevel;$rootKind=5
     }else{
         if('LevelRoots' -in $properties -or 'StartupLevel' -in $properties){throw '[Cooked.Closure] schema 1 cannot contain Level-root fields.'}
-        $roots=@($manifest.WorldRoots);$startup=$manifest.StartupWorld;$rootKind=4
+        $roots=if('WorldRoots' -in $properties){@($manifest.WorldRoots)}else{@()};$startup=$manifest.StartupWorld;$rootKind=4
     }
     $ids=@{};$paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($asset in $manifest.Assets){
@@ -25,5 +25,22 @@ function Assert-JetCookedClosure([string]$Directory){
     if($startup -and ($startup -notin $roots)){throw '[Cooked.Closure] startup is not a package root.'}
     $shaderKeys=@{}
     foreach($shader in $manifest.Shaders){if($shaderKeys.ContainsKey($shader.Key) -or $shader.Key -cnotmatch '^[0-9a-f]{64}$' -or $shader.Variant -notin @(1,2) -or $shader.LayoutVersion -ne 1){throw '[Cooked.Closure] duplicate/invalid shader recipe.'};$shaderKeys[$shader.Key]=$true}
+    if('materialPackages' -in $properties){
+        $pkgList=@($manifest.materialPackages)
+        if($pkgList.Count -gt 16){throw '[Cooked.Closure] materialPackages cap exceeded.'}
+        $pkgKeys=@{};$pkgPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($pkg in $pkgList){
+            if($null -eq $pkg){throw '[Cooked.Closure] null materialPackage entry.'}
+            $key=[string]$pkg.key;$digest=[string]$pkg.digest;$rel=[string]$pkg.path
+            if($key -cnotmatch '^[0-9a-f]{64}$' -or $key -ceq ('0'*64) -or $pkgKeys.ContainsKey($key)){throw '[Cooked.Closure] duplicate/invalid materialPackage key.'}
+            if($digest -cnotmatch '^[0-9a-f]{64}$' -or $digest -ceq ('0'*64)){throw '[Cooked.Closure] invalid materialPackage digest.'}
+            if([uint64]$pkg.byteSize -eq 0 -or [uint32]$pkg.materialVariant -eq 0 -or [uint32]$pkg.layoutVersion -eq 0){throw '[Cooked.Closure] invalid materialPackage size/variant/layout.'}
+            if($rel -cmatch '(?:^|/)\.\.?(/|$)|^/|//|\\|:' -or $rel -cnotmatch '^Materials/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.filamat$' -or !$pkgPaths.Add($rel)){throw '[Cooked.Closure] invalid/colliding materialPackage path.'}
+            $pkgPath=[IO.Path]::GetFullPath((Join-Path $root $rel))
+            if(!$pkgPath.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $pkgPath -PathType Leaf)){throw '[Cooked.Closure] missing packaged material file.'}
+            if((Get-Item -LiteralPath $pkgPath).Length -ne [uint64]$pkg.byteSize -or (Get-FileHash -LiteralPath $pkgPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest){throw '[Cooked.Closure] stale materialPackage size/digest.'}
+            $pkgKeys[$key]=$true
+        }
+    }
     return $manifest
 }

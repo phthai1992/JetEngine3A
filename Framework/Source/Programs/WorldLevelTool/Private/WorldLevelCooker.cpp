@@ -3,6 +3,7 @@
 #include "HostJson.h"
 #include "MeshSections.h"
 #include "ModelDocument.h"
+#include "ProjectContent.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -60,6 +61,34 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
         std::vector<SourceEntry> entries;StartupConfig startup;Check(ValidateProject(root,&entries,&startup));std::map<std::string,SourceEntry> sourceById;for(auto& entry:entries)sourceById.emplace(Asset::ToString(entry.id),entry);
         auto bytes=ReadBytes(technicalManifest,1024*1024);std::string_view text(reinterpret_cast<const char*>(bytes.data()),bytes.size());if(text.substr(0,3)=="\xef\xbb\xbf")text.remove_prefix(3);JsonReader reader{text};auto manifest=reader.Read();reader.Space();if(reader.at!=text.size()||manifest.At("SchemaVersion").UInt()!=1)throw std::runtime_error("technical manifest schema/trailing bytes");
         std::map<std::string,Record> records;std::set<std::string> paths;auto& assets=manifest.At("Assets");if(assets.type!=Json::Array||assets.array.size()>64)FailCode("technical catalog cap >64",assets.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
+        struct MaterialPackageRecord { std::string path; Bytes bytes; };
+        std::vector<MaterialPackageRecord> materialPackages;
+        const auto itMatPkgs=manifest.table.find("materialPackages");
+        const bool hasMaterialPackages=(itMatPkgs!=manifest.table.end());
+        if(hasMaterialPackages){
+            const auto& pkgs=itMatPkgs->second;
+            if(pkgs.type!=Json::Array||pkgs.array.size()>Asset::kMaxMaterialPackages)
+                FailCode("technical materialPackages cap exceeded",pkgs.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
+            std::set<std::array<std::uint8_t,32>> pkgKeys;
+            auto base=fs::weakly_canonical(technicalManifest.parent_path());
+            for(const auto& pkg:pkgs.array){
+                Asset::ContentKey key{},digest{};
+                if(!Asset::TryParseContentKey(pkg.At("key").String(),key)||!pkgKeys.insert(key.bytes).second)throw std::runtime_error("technical materialPackage key");
+                if(!Asset::TryParseContentKey(pkg.At("digest").String(),digest))throw std::runtime_error("technical materialPackage digest");
+                const auto pkgPath=pkg.At("path").String();
+                const auto byteSize=pkg.At("byteSize").UInt();
+                const auto variant=pkg.At("materialVariant").UInt();
+                const auto layoutVer=pkg.At("layoutVersion").UInt();
+                if(!Asset::IsValidMaterialPackagePath(pkgPath.c_str())||!byteSize||!variant||!layoutVer)throw std::runtime_error("technical materialPackage descriptor");
+                auto folded=pkgPath;std::transform(folded.begin(),folded.end(),folded.begin(),[](char c){return c>='A'&&c<='Z'?char(c-'A'+'a'):c;});
+                if(!paths.insert(folded).second)throw std::runtime_error("technical materialPackage path collision");
+                auto resolved=fs::weakly_canonical(base/pkgPath);auto relative=resolved.lexically_relative(base);
+                if(relative.empty()||*relative.begin()=="..")throw std::runtime_error("technical materialPackage path escape");
+                Bytes raw=ReadBytes(resolved);
+                if(raw.size()!=byteSize||Asset::ComputeSha256({raw.data(),raw.size()})!=digest)throw std::runtime_error("technical materialPackage digest/size mismatch");
+                materialPackages.push_back({pkgPath,std::move(raw)});
+            }
+        }
         for(auto& asset:assets.array){Record r;if(!CanonicalId(asset.At("Id").String(),r.desc.id)||!Asset::TryParseContentKey(asset.At("Key").String(),r.desc.key)||!Asset::TryParseContentKey(asset.At("Digest").String(),r.desc.digest))throw std::runtime_error("technical identity/key/digest");auto kind=asset.At("Kind").UInt();if(kind<1||kind>3)throw std::runtime_error("technical kind");r.desc.kind=static_cast<Asset::AssetKind>(kind);r.desc.byteSize=asset.At("ByteSize").UInt();r.path=asset.At("Path").String();if(!Asset::IsPortableCookedPath(r.path.c_str()))throw std::runtime_error("technical path");auto folded=r.path;std::transform(folded.begin(),folded.end(),folded.begin(),[](char c){return c>='A'&&c<='Z'?char(c-'A'+'a'):c;});if(!paths.insert(folded).second)throw std::runtime_error("technical path collision");
             auto base=fs::weakly_canonical(technicalManifest.parent_path()),path=fs::weakly_canonical(base/r.path);auto relative=path.lexically_relative(base);if(relative.empty()||*relative.begin()=="..")throw std::runtime_error("technical path escape");r.bytes=ReadBytes(path);Asset::CookedPayloadView view;Check(Asset::ValidateCookedPayload({r.bytes.data(),r.bytes.size()},r.desc,{},view));
             auto& deps=asset.At("Dependencies");if(deps.type!=Json::Array||deps.array.size()>64)FailCode("technical dependency array >64",deps.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);for(auto& dep:deps.array){Asset::AssetId id;if(!CanonicalId(dep.String(),id))throw std::runtime_error("technical dependency UUID");r.dependencies.push_back(id);}if(!records.emplace(Asset::ToString(r.desc.id),std::move(r)).second)throw std::runtime_error("duplicate technical AssetId");}
@@ -252,22 +281,26 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
         }
         std::set<std::string> visiting;std::function<void(const std::string&)> select=[&](const std::string& id){auto at=records.find(id);if(at==records.end())throw std::runtime_error("package missing dependency "+id);if(visiting.count(id))throw std::runtime_error("package dependency cycle");if(at->second.selected)return;visiting.insert(id);for(auto dep:at->second.dependencies)select(Asset::ToString(dep));visiting.erase(id);at->second.selected=true;};for(auto& id:cookedRoots)select(id);
         std::vector<const Record*> selected;for(auto& pair:records)if(pair.second.selected)selected.push_back(&pair.second);if(selected.size()>64)FailCode("merged catalog >64 files",Core::RuntimeResultCode::CapacityExceeded);
-        auto& shaders=manifest.At("Shaders");if(shaders.type!=Json::Array||shaders.array.size()>2)FailCode("merged shader cap >2",shaders.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
+        const auto itShaders=manifest.table.find("Shaders");Json emptyShaders;emptyShaders.type=Json::Array;const auto& shaders=(itShaders!=manifest.table.end())?itShaders->second:emptyShaders;if(shaders.type!=Json::Array||shaders.array.size()>2)FailCode("merged shader cap >2",shaders.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
         Asset::AssetId boot;Check(ReadIdentity(root,startup.GamePath(),startup.RootKind(),boot));
         std::string result="{\"SchemaVersion\":"+std::to_string(startup.levelRoot?2:1)+",\"Profile\":"+Q(std::string("LevelStreaming-")+std::string(platform))+","+Q(startup.levelRoot?"StartupLevel":"StartupWorld")+":"+Q(Asset::ToString(boot))+","+Q(startup.levelRoot?"LevelRoots":"WorldRoots")+":[";
         bool first=true;for(auto& id:cookedRoots){if(!first)result+=',';first=false;result+=Q(id);}result+="],\"Assets\":[";std::string index;
         for(std::size_t i=0;i<selected.size();++i){const auto& r=*selected[i];if(i)result+=',';result+=RecordJson(r);index+=r.path+" "+std::to_string(static_cast<unsigned>(r.desc.kind))+" "+Asset::ToString(r.desc.id)+" "+Asset::ToString(r.desc.key)+" "+Asset::ToString(r.desc.digest)+" "+std::to_string(r.desc.byteSize)+"\n";}
-        result+="],\"Shaders\":"+JsonText(shaders)+"}\n";
+        result+="],\"Shaders\":"+JsonText(shaders);
+        if(hasMaterialPackages)result+=",\"materialPackages\":"+JsonText(itMatPkgs->second);
+        result+="}\n";
         // Validate the complete closure before writing any success marker. The
         // caller stages this directory transactionally before package replace.
         bool unchanged=fs::is_regular_file(output/"manifest.json");
         if(unchanged){auto prior=ReadBytes(output/"manifest.json",1024*1024);unchanged=std::string_view(reinterpret_cast<const char*>(prior.data()),prior.size())==result;}
         for(auto* record:selected)if(unchanged)unchanged=fs::is_regular_file(output/record->path)&&ReadBytes(output/record->path)==record->bytes;
+        for(const auto& mp:materialPackages)if(unchanged)unchanged=fs::is_regular_file(output/mp.path)&&ReadBytes(output/mp.path)==mp.bytes;
         if(unchanged)return Core::RuntimeResult::Success();
         static std::uint64_t sequence=0;auto pending=output;pending+=".pending-"+std::to_string(++sequence)+".tmp";auto previous=output;previous+=".previous.tmp";
         if(fs::exists(pending)||fs::exists(previous))throw std::runtime_error("interrupted cook transaction requires inspection");
         struct PendingCleanup {fs::path path;~PendingCleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{pending};
         for(auto* record:selected){auto destination=pending/record->path;WriteBytes(destination,record->bytes);if(fs::is_regular_file(output/record->path)&&ReadBytes(output/record->path)==record->bytes)fs::last_write_time(destination,fs::last_write_time(output/record->path));}
+        for(const auto& mp:materialPackages){auto destination=pending/mp.path;WriteBytes(destination,mp.bytes);if(fs::is_regular_file(output/mp.path)&&ReadBytes(output/mp.path)==mp.bytes)fs::last_write_time(destination,fs::last_write_time(output/mp.path));}
         Check(WriteChanged(pending/"index.txt",index));Check(WriteChanged(pending/"manifest.json",result));
         const bool existing=fs::exists(output);if(existing)fs::rename(output,previous);
         try{fs::rename(pending,output);}catch(...){if(existing)fs::rename(previous,output);throw;}

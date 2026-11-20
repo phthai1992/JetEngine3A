@@ -53,6 +53,22 @@ function Find-UcrtIncludeDirectory {
 
 $ucrtIncludeDirectory = Find-UcrtIncludeDirectory
 
+function Resolve-PlatformToolset([string]$PreferredToolset) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+        $vsInstall = (& $vswhere -products '*' -latest -property installationPath | Select-Object -First 1)
+        if ($vsInstall) {
+            $toolsets = @(Get-ChildItem -Path (Join-Path $vsInstall 'MSBuild\Microsoft\VC\*\Platforms\x64\PlatformToolsets\*') -Directory -ErrorAction SilentlyContinue |
+                Select-Object -ExpandProperty Name | Sort-Object -Unique -Descending)
+            if ($PreferredToolset -in $toolsets) { return $PreferredToolset }
+            if ($toolsets.Count) { return $toolsets[0] }
+        }
+    }
+    return $PreferredToolset
+}
+
+$resolvedToolset = Resolve-PlatformToolset $manifest.Foundation.Toolset
+
 function Convert-FoundationProject {
     param([string]$SourceRelative, [string]$DestinationName)
     $source = Resolve-RepoPath $SourceRelative
@@ -86,10 +102,19 @@ function Convert-FoundationProject {
         }
         [void]$node.ParentNode.InsertAfter($clone, $node)
     }
-    $guidNode = $xml.SelectSingleNode('//m:PropertyGroup[@Label="Globals"]/m:ProjectGuid', $ns)
+    $globalsNode = $xml.SelectSingleNode('//m:PropertyGroup[@Label="Globals"]', $ns)
+    $guidNode = $globalsNode.SelectSingleNode('m:ProjectGuid', $ns)
     $guidNode.InnerText = Get-ProjectGuid $DestinationName
-    $sdkNode = $xml.SelectSingleNode('//m:PropertyGroup[@Label="Globals"]/m:WindowsTargetPlatformVersion', $ns)
+    $sdkNode = $globalsNode.SelectSingleNode('m:WindowsTargetPlatformVersion', $ns)
     if ($sdkNode) { $sdkNode.InnerText = '10.0' }
+    if (-not $globalsNode.SelectSingleNode('m:PreferredToolArchitecture', $ns)) {
+        $prefNode = $xml.CreateElement('PreferredToolArchitecture', 'http://schemas.microsoft.com/developer/msbuild/2003')
+        $prefNode.InnerText = 'x64'
+        [void]$globalsNode.AppendChild($prefNode)
+    }
+    foreach ($toolsetNode in @($xml.SelectNodes('//m:PlatformToolset', $ns))) {
+        $toolsetNode.InnerText = $resolvedToolset
+    }
 
     $settings = [System.Xml.XmlWriterSettings]::new()
     $settings.Indent = $true
@@ -137,9 +162,9 @@ function New-EngineProject {
         $debug = if ($configuration -eq 'Debug') { 'true' } else { 'false' }
         $optimization = if ($configuration -eq 'Debug') { 'Disabled' } else { 'MaxSpeed' }
         $compileDiagnostics = if ($configuration -eq 'Debug') {
-            '<DebugInformationFormat>ProgramDatabase</DebugInformationFormat>'
+            '<DebugInformationFormat>OldStyle</DebugInformationFormat>'
         } elseif ($configuration -eq 'Automation') {
-            '<DebugInformationFormat>ProgramDatabase</DebugInformationFormat>'
+            '<DebugInformationFormat>OldStyle</DebugInformationFormat>'
         } else {
             '<DebugInformationFormat>None</DebugInformationFormat>'
         }
@@ -153,7 +178,7 @@ function New-EngineProject {
         @"
   <PropertyGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'" Label="Configuration">
     <ConfigurationType>$configurationType</ConfigurationType><UseDebugLibraries>$debug</UseDebugLibraries>
-    <PlatformToolset>$($manifest.Foundation.Toolset)</PlatformToolset><CharacterSet>Unicode</CharacterSet>
+    <PlatformToolset>$resolvedToolset</PlatformToolset><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
     <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + @($Project.Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
@@ -186,7 +211,7 @@ $($shaderItems -join "`r`n")
   <ItemGroup>
 $($referenceItems -join "`r`n")
   </ItemGroup>
-  <PropertyGroup Label="Globals"><ProjectGuid>$guid</ProjectGuid><Keyword>Win32Proj</Keyword><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion><ProjectName>$name</ProjectName></PropertyGroup>
+  <PropertyGroup Label="Globals"><ProjectGuid>$guid</ProjectGuid><Keyword>Win32Proj</Keyword><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion><PreferredToolArchitecture>x64</PreferredToolArchitecture><ProjectName>$name</ProjectName></PropertyGroup>
   <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
 $($configurationGroups -join "`r`n")
   <Import Project="`$(VCTargetsPath)\Microsoft.Cpp.props" />

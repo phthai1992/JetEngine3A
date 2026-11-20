@@ -29,8 +29,11 @@ foreach($project in @('Sandbox','ContentValidation')){
     $accepted=Get-Content -LiteralPath (Join-Path $cooked 'manifest.json') -Raw|ConvertFrom-Json
     $technicalAssets=@($accepted.Assets|Where-Object Kind -le 3)
     foreach($asset in $technicalAssets){$target=Join-Path $technicalRoot $asset.Path;New-Item -ItemType Directory -Force (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath (Join-Path $cooked $asset.Path) -Destination $target}
+    foreach($pkg in @($accepted.materialPackages|Where-Object {$_})){$target=Join-Path $technicalRoot $pkg.path;New-Item -ItemType Directory -Force (Split-Path -Parent $target)|Out-Null;Copy-Item -LiteralPath (Join-Path $cooked $pkg.path) -Destination $target}
     $technical=Join-Path $technicalRoot 'manifest.json'
-    [IO.File]::WriteAllText($technical,(@{SchemaVersion=1;Profile='cooker-v1-Windows';Assets=$technicalAssets;Shaders=$accepted.Shaders}|ConvertTo-Json -Depth 10))
+    $techManifest=[ordered]@{SchemaVersion=1;Profile='cooker-v1-Windows';Assets=$technicalAssets;Shaders=$accepted.Shaders}
+    if($accepted.PSObject.Properties.Name -contains 'materialPackages'){$techManifest['materialPackages']=@($accepted.materialPackages)}
+    [IO.File]::WriteAllText($technical,($techManifest|ConvertTo-Json -Depth 10))
     $argsList=@('cook','--project-root',$root,'--platform','Windows','--asset-manifest',$technical,'--out',$cooked)
     $before=Snapshot $cooked;Invoke-World $argsList
     if((Snapshot $cooked) -cne $before){throw '[Startup.Determinism] unchanged output hash/timestamps changed.'}

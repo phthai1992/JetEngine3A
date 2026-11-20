@@ -18,6 +18,14 @@ struct AssetRequestStatus final {
     // scope remain open; copied handles do not extend storage lifetime.
     const CookedPayloadView* payload=nullptr;
 };
+struct MaterialPackageStatus final {
+    AssetRequestState state=AssetRequestState::Pending;
+    Core::RuntimeResult result=Core::RuntimeResult::Success();
+    CookedMaterialPackageDesc descriptor{};
+    // Service-owned immutable bytes. Borrow only while this demand and its
+    // scope remain open; copied handles do not extend storage lifetime.
+    ByteView bytes{};
+};
 struct AssetServiceLimits final {
     ProjectContentLimits content;
     std::uint32_t demands=1024,requests=64,scopes=32;
@@ -72,6 +80,10 @@ public:
     Core::RuntimeResult Poll(AssetDemand,AssetRequestStatus&)const;
     Core::RuntimeResult Release(AssetDemand)const;
     Core::RuntimeResult Shader(ContentKey,CookedShaderVariant&)const;
+    Core::RuntimeResult MaterialPackage(ContentKey,CookedMaterialPackageDesc&)const;
+    Core::RuntimeResult RequestMaterialPackage(ContentKey,AssetDemand&)const;
+    Core::RuntimeResult PollMaterialPackage(AssetDemand,MaterialPackageStatus&)const;
+    Core::RuntimeResult ReleaseMaterialPackage(AssetDemand)const;
     AssetScope Scope()const noexcept{return scope_;}
     bool IsValid()const noexcept{return owner_&&scope_.IsValid();}
     bool IsOpen()const noexcept;
@@ -121,6 +133,10 @@ private:
     Core::RuntimeResult Poll(AssetScope,AssetDemand,AssetRequestStatus&);
     Core::RuntimeResult Release(AssetScope,AssetDemand);
     Core::RuntimeResult Shader(AssetScope,ContentKey,CookedShaderVariant&);
+    Core::RuntimeResult MaterialPackage(AssetScope,ContentKey,CookedMaterialPackageDesc&)const;
+    Core::RuntimeResult RequestMaterialPackage(AssetScope,ContentKey,AssetDemand&);
+    Core::RuntimeResult PollMaterialPackage(AssetScope,AssetDemand,MaterialPackageStatus&)const;
+    Core::RuntimeResult ReleaseMaterialPackage(AssetScope,AssetDemand);
     bool IsOpen(AssetScope)const noexcept;
     Core::RuntimeResult Descriptor(AssetScope,AssetId,CookedPayloadDesc&)const;
     struct Impl;std::unique_ptr<Impl> impl_;

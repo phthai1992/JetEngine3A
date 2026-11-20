@@ -1,5 +1,6 @@
 #include "CookedPayload.h"
 #include "MeshSections.h"
+#include "ProjectContent.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -175,10 +176,65 @@ struct JsonReader{
 };
 struct ManifestAsset{A::AssetId id{};std::uint32_t kind=0;A::ContentKey key{},digest{};std::string path;std::uint64_t byteSize=0;std::vector<A::AssetId> dependencies;};
 struct ManifestShader{A::ContentKey key{};std::uint64_t layoutKey=0;std::uint32_t layoutVersion=0,variant=0;std::string vertex,fragment;};
-struct TechnicalCatalog{fs::path rootDir;std::vector<ManifestAsset> assets;std::vector<ManifestShader> shaders;};
+struct ManifestMaterialPackage{A::ContentKey key{};std::string path;std::uint64_t byteSize=0;A::ContentKey digest{};std::uint32_t materialVariant=0,layoutVersion=1;};
+struct TechnicalCatalog{fs::path rootDir;std::vector<ManifestAsset> assets;std::vector<ManifestShader> shaders;std::vector<ManifestMaterialPackage> materialPackages;};
 bool PortableRelPath(const std::string& p){
     if(p.empty()||p[0]=='/'||p.find("//")!=std::string::npos||p.find("..")!=std::string::npos||p.find('\\')!=std::string::npos)return false;
     return true;
+}
+std::string MaterialPackagesJson(const std::vector<ManifestMaterialPackage>& packages){
+    std::string out="[";
+    for(std::size_t i=0;i<packages.size();++i){
+        const auto& p=packages[i];
+        if(i)out+=",";
+        out+="{\"key\":\""+Hex(p.key)+"\",\"path\":\""+p.path+"\",\"byteSize\":"+std::to_string(p.byteSize)+
+             ",\"digest\":\""+Hex(p.digest)+"\",\"materialVariant\":"+std::to_string(p.materialVariant)+
+             ",\"layoutVersion\":"+std::to_string(p.layoutVersion)+"}";
+    }
+    out+="]";
+    return out;
+}
+void LoadCompiledMaterialPackage(const fs::path& materialRoot,const std::string& platform,std::uint32_t variantId,ManifestMaterialPackage& outPkg,Bytes& outBytes){
+    if(variantId!=1&&variantId!=2)throw std::runtime_error("unsupported material variant");
+    const std::string variant=variantId==1?"UnlitColor":"UnlitTextured";
+    const std::string relPath="Materials/"+variant+".filamat";
+    outBytes=Read(materialRoot/(variant+".filamat"));
+    if(outBytes.empty())throw std::runtime_error("empty compiled material package");
+    const A::ContentKey digest=Hash(outBytes);
+    const std::uint64_t byteSize=outBytes.size();
+    const fs::path manifestPath=materialRoot/"materials-manifest.json";
+    if(fs::exists(manifestPath)){
+        const Bytes mRaw=Read(manifestPath);const std::string mText(mRaw.begin(),mRaw.end());
+        JsonReader reader{mText,0};JsonValue root=reader.ReadVal();reader.Skip();
+        if(reader.pos!=mText.size()||root.type!=JsonValue::Type::Object)throw std::runtime_error("invalid materials-manifest.json");
+        auto itPlat=root.objVal.find("platform");
+        if(itPlat!=root.objVal.end()&&itPlat->second.type==JsonValue::Type::String&&itPlat->second.strVal!=platform){
+            throw std::runtime_error("compiled materials platform mismatch");
+        }
+        auto itMats=root.objVal.find("materials");
+        if(itMats==root.objVal.end()||itMats->second.type!=JsonValue::Type::Array)throw std::runtime_error("missing materials in materials-manifest.json");
+        bool matched=false;
+        for(const auto& item:itMats->second.arrVal){
+            if(item.type!=JsonValue::Type::Object)continue;
+            auto itName=item.objVal.find("name");
+            if(itName==item.objVal.end()||itName->second.type!=JsonValue::Type::String||itName->second.strVal!=variant)continue;
+            auto itSize=item.objVal.find("byteSize");
+            auto itSha=item.objVal.find("sha256");
+            if(itSize==item.objVal.end()||itSize->second.type!=JsonValue::Type::Number||itSize->second.numVal!=byteSize)throw std::runtime_error("filamat manifest byteSize mismatch");
+            A::ContentKey expectedDigest{};
+            if(itSha==item.objVal.end()||itSha->second.type!=JsonValue::Type::String||!A::TryParseContentKey(itSha->second.strVal,expectedDigest)||expectedDigest!=digest){
+                throw std::runtime_error("filamat manifest sha256 mismatch");
+            }
+            matched=true;break;
+        }
+        if(!matched)throw std::runtime_error("material missing from materials-manifest.json");
+    }
+    Bytes pkgCanonical;
+    Raw(pkgCanonical,std::string("JetEngineMaterialPackage/1/"));
+    Raw(pkgCanonical,platform);Raw(pkgCanonical,std::string("/"));
+    Raw(pkgCanonical,variant);Raw(pkgCanonical,std::string("/"));
+    Raw(pkgCanonical,digest.bytes);
+    outPkg={Hash(pkgCanonical),relPath,byteSize,digest,variantId,1};
 }
 TechnicalCatalog ParseTechnicalCatalog(const fs::path& manifestPath){
     const Bytes raw=Read(manifestPath);const std::string text(raw.begin(),raw.end());
@@ -203,18 +259,39 @@ TechnicalCatalog ParseTechnicalCatalog(const fs::path& manifestPath){
         }
         cat.assets.push_back(std::move(ma));
     }
-    auto itShaders=root.objVal.find("Shaders");if(itShaders==root.objVal.end()||itShaders->second.type!=JsonValue::Type::Array)throw std::runtime_error("missing Shaders in technical manifest");
-    std::set<std::array<std::uint8_t,32>> seenShaders;
-    for(const auto& item:itShaders->second.arrVal){
-        if(item.type!=JsonValue::Type::Object)throw std::runtime_error("invalid Shader entry");
-        const auto getStr=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::String)throw std::runtime_error("missing shader string field");return it->second.strVal;};
-        const auto getNum=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::Number)throw std::runtime_error("missing shader numeric field");return it->second.numVal;};
-        ManifestShader ms{};
-        if(!A::TryParseContentKey(getStr("Key"),ms.key)||!seenShaders.insert(ms.key.bytes).second)throw std::runtime_error("invalid/duplicate shader key");
-        ms.layoutKey=getNum("LayoutKey");ms.layoutVersion=static_cast<std::uint32_t>(getNum("LayoutVersion"));ms.variant=static_cast<std::uint32_t>(getNum("Variant"));
-        ms.vertex=getStr("Vertex");ms.fragment=getStr("Fragment");
-        if(!ms.layoutKey||!ms.layoutVersion||ms.vertex.empty()||ms.fragment.empty())throw std::runtime_error("invalid shader metadata");
-        cat.shaders.push_back(std::move(ms));
+    auto itShaders=root.objVal.find("Shaders");
+    if(itShaders!=root.objVal.end()){
+        if(itShaders->second.type!=JsonValue::Type::Array)throw std::runtime_error("invalid Shaders in technical manifest");
+        std::set<std::array<std::uint8_t,32>> seenShaders;
+        for(const auto& item:itShaders->second.arrVal){
+            if(item.type!=JsonValue::Type::Object)throw std::runtime_error("invalid Shader entry");
+            const auto getStr=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::String)throw std::runtime_error("missing shader string field");return it->second.strVal;};
+            const auto getNum=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::Number)throw std::runtime_error("missing shader numeric field");return it->second.numVal;};
+            ManifestShader ms{};
+            if(!A::TryParseContentKey(getStr("Key"),ms.key)||!seenShaders.insert(ms.key.bytes).second)throw std::runtime_error("invalid/duplicate shader key");
+            ms.layoutKey=getNum("LayoutKey");ms.layoutVersion=static_cast<std::uint32_t>(getNum("LayoutVersion"));ms.variant=static_cast<std::uint32_t>(getNum("Variant"));
+            ms.vertex=getStr("Vertex");ms.fragment=getStr("Fragment");
+            if(!ms.layoutKey||!ms.layoutVersion||ms.vertex.empty()||ms.fragment.empty())throw std::runtime_error("invalid shader metadata");
+            cat.shaders.push_back(std::move(ms));
+        }
+    }
+    auto itMatPkgs=root.objVal.find("materialPackages");
+    if(itMatPkgs!=root.objVal.end()){
+        if(itMatPkgs->second.type!=JsonValue::Type::Array||itMatPkgs->second.arrVal.size()>A::kMaxMaterialPackages)throw std::runtime_error("invalid materialPackages in technical manifest");
+        std::set<std::array<std::uint8_t,32>> seenPkgs;
+        for(const auto& item:itMatPkgs->second.arrVal){
+            if(item.type!=JsonValue::Type::Object)throw std::runtime_error("invalid materialPackage entry");
+            const auto getStr=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::String)throw std::runtime_error("missing materialPackage string field");return it->second.strVal;};
+            const auto getNum=[&](const char* k){auto it=item.objVal.find(k);if(it==item.objVal.end()||it->second.type!=JsonValue::Type::Number)throw std::runtime_error("missing materialPackage numeric field");return it->second.numVal;};
+            ManifestMaterialPackage mp{};
+            if(!A::TryParseContentKey(getStr("key"),mp.key)||!seenPkgs.insert(mp.key.bytes).second)throw std::runtime_error("invalid/duplicate materialPackage key");
+            mp.path=getStr("path");mp.byteSize=getNum("byteSize");
+            if(!A::TryParseContentKey(getStr("digest"),mp.digest))throw std::runtime_error("invalid materialPackage digest");
+            mp.materialVariant=static_cast<std::uint32_t>(getNum("materialVariant"));
+            mp.layoutVersion=static_cast<std::uint32_t>(getNum("layoutVersion"));
+            if(!A::IsValidMaterialPackagePath(mp.path.c_str())||!mp.byteSize||!mp.materialVariant||!mp.layoutVersion)throw std::runtime_error("invalid materialPackage metadata");
+            cat.materialPackages.push_back(std::move(mp));
+        }
     }
     return cat;
 }
@@ -270,6 +347,7 @@ int main(int argc,char** argv){
 
             std::vector<ManifestAsset> closureAssets;std::set<std::array<std::uint8_t,16>> visitedAssets;
             std::vector<ManifestShader> closureShaders;std::set<std::array<std::uint8_t,32>> visitedShaders;
+            std::vector<ManifestMaterialPackage> closurePackages;std::set<std::array<std::uint8_t,32>> visitedPackages;
             Bytes depsBytes,keyDeps;depsBytes.reserve(defaultMats.size()*48);keyDeps.reserve(defaultMats.size()*32);
             std::vector<std::string> meshDepStrings;
             for(const auto& matId:defaultMats){
@@ -282,8 +360,15 @@ int main(int argc,char** argv){
                 if(!A::ValidateCookedPayload({matRaw.data(),matRaw.size()},matExpected,{},matView))throw std::runtime_error("dependency material failed payload validation");
                 A::ContentKey shaderKey{};std::copy_n(matRaw.data()+matView.chunks[0].offset+16,32,shaderKey.bytes.begin());
                 auto itShader=std::find_if(catalog.shaders.begin(),catalog.shaders.end(),[&](const ManifestShader& s){return s.key==shaderKey;});
-                if(itShader==catalog.shaders.end())throw std::runtime_error("dependency material shader missing from technical manifest");
-                if(visitedShaders.insert(itShader->key.bytes).second)closureShaders.push_back(*itShader);
+                auto itPkg=std::find_if(catalog.materialPackages.begin(),catalog.materialPackages.end(),[&](const ManifestMaterialPackage& p){return p.key==shaderKey;});
+                if(itShader==catalog.shaders.end()&&itPkg==catalog.materialPackages.end())throw std::runtime_error("dependency material shader/package missing from technical manifest");
+                if(itShader!=catalog.shaders.end()&&visitedShaders.insert(itShader->key.bytes).second)closureShaders.push_back(*itShader);
+                if(itPkg!=catalog.materialPackages.end()&&visitedPackages.insert(itPkg->key.bytes).second){
+                    const Bytes pkgRaw=Read(catalog.rootDir/itPkg->path);
+                    if(pkgRaw.size()!=itPkg->byteSize||Hash(pkgRaw)!=itPkg->digest)throw std::runtime_error("dependency material package digest/size mismatch");
+                    Write(output/itPkg->path,pkgRaw);
+                    closurePackages.push_back(*itPkg);
+                }
                 if(matView.chunks[0].length==64){
                     A::AssetId texId{};std::copy_n(matRaw.data()+matView.chunks[0].offset+48,16,texId.bytes.begin());
                     if(std::find(matAsset->dependencies.begin(),matAsset->dependencies.end(),texId)==matAsset->dependencies.end())throw std::runtime_error("manifest material Dependencies missing texture");
@@ -315,6 +400,7 @@ int main(int argc,char** argv){
             closureAssets.push_back(std::move(selfAsset));
             std::sort(closureAssets.begin(),closureAssets.end(),[](const ManifestAsset& a,const ManifestAsset& b){return a.path<b.path;});
             std::sort(closureShaders.begin(),closureShaders.end(),[](const ManifestShader& a,const ManifestShader& b){return a.key.bytes<b.key.bytes;});
+            std::sort(closurePackages.begin(),closurePackages.end(),[](const ManifestMaterialPackage& a,const ManifestMaterialPackage& b){return a.key.bytes<b.key.bytes;});
 
             std::string index,manifest="{\"SchemaVersion\":1,\"Profile\":\"cooker-v1-"+platform+"\",\"Assets\":[";
             for(std::size_t i=0;i<closureAssets.size();++i){
@@ -329,20 +415,36 @@ int main(int argc,char** argv){
                 const auto& sh=closureShaders[s];if(s)manifest+=",";
                 manifest+="{\"Key\":\""+Hex(sh.key)+"\",\"LayoutKey\":"+std::to_string(sh.layoutKey)+",\"LayoutVersion\":"+std::to_string(sh.layoutVersion)+",\"Variant\":"+std::to_string(sh.variant)+",\"Vertex\":\""+sh.vertex+"\",\"Fragment\":\""+sh.fragment+"\"}";
             }
-            manifest+="]}\n";
+            manifest+="],\"materialPackages\":"+MaterialPackagesJson(closurePackages)+"}\n";
             Text(output/(manifestName+".index.txt"),index);Text(output/(manifestName+".manifest.json"),manifest);
             std::cout<<"Cooked "<<project<<" for "<<platform<<"; assets="<<closureAssets.size()<<"; schema=1\n";return 0;
         }
 
-        const fs::path shaderRoot=Argument(argc,argv,"--shader-root");
+        std::string materialRootArg,shaderRootArg;
+        const bool hasMaterialRoot=TryOptionalArg(argc,argv,"--material-root",materialRootArg);
+        const bool hasShaderRoot=TryOptionalArg(argc,argv,"--shader-root",shaderRootArg);
+        if(!hasMaterialRoot&&!hasShaderRoot)throw std::runtime_error("missing argument --material-root or --shader-root");
         const auto input=Parse(source);Bytes indices;std::uint32_t indexSize=0;PackIndices(input.indices,indexSize,indices);
         auto mesh=Encode(input.mesh,1,{{1,input.vertexCount,32,0,input.vertices},{2,input.indexCount,indexSize,0,indices}},{});
         Bytes textureInfo;for(auto value:{input.width,input.height,1U,1U,input.colorSpace,0U,0U,0U})U32(textureInfo,value);
         auto texture=Encode(input.texture,2,{{4,1,32,0,textureInfo},{3,input.height,input.width*4,0,input.pixels}},{});
-        const std::string variant=input.variant==1?"UnlitColor":"UnlitTextured";Bytes shaderInput;Raw(shaderInput,std::string("JetEngineShaderABI/1/"));Raw(shaderInput,platform);
-        for(const auto& file:{variant+".vert.fsl",variant+".frag.fsl",std::string("Unlit.srt.h"),std::string("shaders.list")}){Raw(shaderInput,file);Raw(shaderInput,Read(shaderRoot/file));}
-        const auto shader=Hash(shaderInput);Bytes materialBytes;U64(materialBytes,input.variant);U32(materialBytes,input.variant);U32(materialBytes,input.variant==2?1:0);Raw(materialBytes,shader.bytes);
-        Bytes dependency;Raw(dependency,shader.bytes);if(input.variant==2){Raw(materialBytes,input.texture.bytes);Raw(dependency,texture.key.bytes);}
+        const std::string variant=input.variant==1?"UnlitColor":"UnlitTextured";
+        A::ContentKey materialKey{};
+        std::vector<ManifestMaterialPackage> emittedMaterialPackages;
+        if(hasMaterialRoot){
+            ManifestMaterialPackage pkg{};Bytes filamatBytes;
+            LoadCompiledMaterialPackage(fs::path(materialRootArg),platform,input.variant,pkg,filamatBytes);
+            Write(output/pkg.path,filamatBytes);
+            materialKey=pkg.key;
+            emittedMaterialPackages.push_back(std::move(pkg));
+        }else{
+            const fs::path shaderRoot(shaderRootArg);
+            Bytes shaderInput;Raw(shaderInput,std::string("JetEngineShaderABI/1/"));Raw(shaderInput,platform);
+            for(const auto& file:{variant+".vert.fsl",variant+".frag.fsl",std::string("Unlit.srt.h"),std::string("shaders.list")}){Raw(shaderInput,file);Raw(shaderInput,Read(shaderRoot/file));}
+            materialKey=Hash(shaderInput);
+        }
+        Bytes materialBytes;U64(materialBytes,input.variant);U32(materialBytes,input.variant);U32(materialBytes,input.variant==2?1:0);Raw(materialBytes,materialKey.bytes);
+        Bytes dependency;Raw(dependency,materialKey.bytes);if(input.variant==2){Raw(materialBytes,input.texture.bytes);Raw(dependency,texture.key.bytes);}
         auto material=Encode(input.material,3,{{5,1,0,0,materialBytes}},dependency);
         if(input.variant==2)material.dependencies.push_back(A::ToString(input.texture));
         std::array<Cooked,3> assets={std::move(mesh),std::move(texture),std::move(material)};const char* names[]={"mesh","texture","material"};
@@ -352,7 +454,12 @@ int main(int argc,char** argv){
             if(i)manifest+=",";manifest+="{\"Id\":\""+A::ToString(asset.id)+"\",\"Kind\":"+std::to_string(asset.kind)+",\"Key\":\""+Hex(asset.key)+"\",\"Digest\":\""+Hex(asset.digest)+"\",\"Path\":\""+asset.path+"\",\"ByteSize\":"+std::to_string(asset.bytes.size())+",\"Dependencies\":[";
             for(std::size_t d=0;d<asset.dependencies.size();++d){if(d)manifest+=",";manifest+="\""+asset.dependencies[d]+"\"";}manifest+="]}";
         }
-        manifest+="],\"Shaders\":[{\"Key\":\""+Hex(shader)+"\",\"LayoutKey\":"+std::to_string(input.variant)+",\"LayoutVersion\":1,\"Variant\":"+std::to_string(input.variant)+",\"Vertex\":\""+variant+".vert\",\"Fragment\":\""+variant+".frag\"}]}\n";Text(output/(manifestName+".index.txt"),index);Text(output/(manifestName+".manifest.json"),manifest);
+        manifest+="],\"Shaders\":[";
+        if(hasShaderRoot){
+            manifest+="{\"Key\":\""+Hex(materialKey)+"\",\"LayoutKey\":"+std::to_string(input.variant)+",\"LayoutVersion\":1,\"Variant\":"+std::to_string(input.variant)+",\"Vertex\":\""+variant+".vert\",\"Fragment\":\""+variant+".frag\"}";
+        }
+        manifest+="],\"materialPackages\":"+MaterialPackagesJson(emittedMaterialPackages)+"}\n";
+        Text(output/(manifestName+".index.txt"),index);Text(output/(manifestName+".manifest.json"),manifest);
         std::cout<<"Cooked "<<project<<" for "<<platform<<"; assets=3; schema=1\n";return 0;
     }catch(const std::exception& failure){std::cerr<<"[AssetCooker.DataInvalid] "<<failure.what()<<"\n";return 2;}
 }
