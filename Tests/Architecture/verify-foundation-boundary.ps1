@@ -18,11 +18,25 @@ $allowedFoundation = @(
 $mathGateway = [System.IO.Path]::GetFullPath((Join-Path $scanRoot 'Engine\Source\Runtime\Core\Public\Math.h'))
 $mathHeader = 'Common_3/Utilities/Math/MathTypes.h'
 
-$files = @(Get-ChildItem -LiteralPath $scanRoot -Recurse -File | Where-Object {
-    $extensions -contains $_.Extension.ToLowerInvariant() -and
-    ($FixtureRoot -or $_.FullName -notmatch '[\\/]Tests[\\/]Architecture[\\/]fixtures[\\/]') -and
-    $_.FullName -notmatch '[\\/](?:Engine[\\/]Foundation[\\/]TheForge|Build|Binaries|Intermediate|DerivedData|Saved|Captures|\.git)[\\/]'
-})
+$files = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+$pendingDirs = [System.Collections.Generic.Stack[string]]::new()
+$pendingDirs.Push($scanRoot)
+while ($pendingDirs.Count -gt 0) {
+    $currentDir = $pendingDirs.Pop()
+    foreach ($subDir in @(Get-ChildItem -LiteralPath $currentDir -Directory -Force -ErrorAction SilentlyContinue)) {
+        $subFull = $subDir.FullName
+        if ((-not $FixtureRoot -and $subFull -match '[\\/]Tests[\\/]Architecture[\\/]fixtures(?:[\\/]|$)') -or
+            $subFull -match '[\\/](?:Engine[\\/]Foundation[\\/]TheForge|Build|Binaries|Intermediate|DerivedData|Saved|Captures|\.git)(?:[\\/]|$)') {
+            continue
+        }
+        $pendingDirs.Push($subFull)
+    }
+    foreach ($candidateFile in @(Get-ChildItem -LiteralPath $currentDir -File -ErrorAction SilentlyContinue)) {
+        if ($extensions -contains $candidateFile.Extension.ToLowerInvariant()) {
+            $files.Add($candidateFile)
+        }
+    }
+}
 
 if ($RunFixtureTests) {
     $fixtureBase = Join-Path $PSScriptRoot 'fixtures\foundation-boundary'
@@ -130,7 +144,7 @@ foreach ($file in $files) {
     if($ordinaryGameplay -and $codeOnly -match '#\s*include\s*[<"](?:[^>"\r\n]*[/\\])?(?:EngineRuntime|IGameInstance|IGameInstanceSource|World|EntityId|LevelTransitionTypes|IGraphicsDevice|RenderScene|PlaySessionAdapter|PlayWorldState|SourceDocumentParser|StartupConfigParser)\.h[>"]'){
         $violations.Add("Native integration or Private implementation include in ordinary gameplay: $path")
     }
-    if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|jni\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
+    if ($isPublic -and $codeOnly -match '#\s*include\s*[<"](?:windows\.h|windowsx\.h|commctrl\.h|jni\.h|android/[^>"]+|vulkan/[^>"]+|d3d\w*\.h)[>"]') {
         $violations.Add("Native SDK include leaked into a public header: $path")
     }
     if ($isPublic -and $codeOnly -match $publicForbiddenSymbol) {

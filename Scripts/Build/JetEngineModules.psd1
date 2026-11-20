@@ -60,6 +60,7 @@
             'SandboxPublicContractCompile'
             'AssetFormatTests'
             'ForgeRetirementTests'
+            'PlatformTests'
         )
     }
     'ExpectedTargets' = @{
@@ -144,6 +145,8 @@
             'ForgeRetirementTests'
             'ContentValidation'
             'JetEngineContentValidation'
+            'Platform'
+            'PlatformTests'
         )
     }
     'Modules' = @(
@@ -207,6 +210,26 @@
                 'Engine/Source/Runtime/Application/Public'
             )
             'Root' = 'Engine/Source/Runtime/Application'
+        }
+        @{
+            'Capabilities' = @()
+            'Name' = 'Platform'
+            'Platforms' = @(
+                'Windows'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/Platform/Private'
+                'Engine/Source/Runtime/Platform/Private/Windows'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'Application'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/Platform/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/Platform'
         }
         @{
             'Capabilities' = @()
@@ -748,6 +771,67 @@
             'Platforms' = @(
                 'Windows'
                 'Android'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/Platform/Public'
+                    'Engine/Source/Runtime/Platform/Private'
+                    'Engine/Source/Runtime/Platform/Private/Windows'
+                )
+                'Sources' = @(
+                    'Engine/Source/Runtime/Platform/Private/PlatformByteReadWorker.cpp'
+                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Window.cpp'
+                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Application.cpp'
+                    'Engine/Source/Runtime/Platform/Private/Windows/Win32NativeInput.cpp'
+                    'Engine/Source/Runtime/Platform/Private/Windows/Win32PackagedByteSource.cpp'
+                    'Engine/Source/Runtime/Platform/Private/Windows/Win32Log.cpp'
+                )
+                'Type' = 'StaticLibrary'
+            }
+            'Name' = 'Platform'
+            'Owner' = 'Platform'
+            'Platform' = @{
+                'Windows' = @{}
+            }
+            'Platforms' = @(
+                'Windows'
+            )
+        }
+        @{
+            'Common' = @{
+                'Includes' = @(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/Application/Public'
+                    'Engine/Source/Runtime/Platform/Public'
+                    'Engine/Source/Runtime/Platform/Private'
+                )
+                'References' = @(
+                    'JetEngineCore'
+                    'Platform'
+                )
+                'Sources' = @(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/Platform/Tests/PlatformLifecyclePolicyTests.cpp'
+                    'Engine/Source/Runtime/Platform/Tests/PlatformByteReadWorkerTests.cpp'
+                    'Engine/Source/Runtime/Platform/Tests/Win32PackagedByteSourceTests.cpp'
+                    'Engine/Source/Runtime/Platform/Tests/PlatformInputTests.cpp'
+                )
+            }
+            'Name' = 'PlatformTests'
+            'Owner' = 'Platform'
+            'Platform' = @{
+                'Windows' = @{
+                    'OutputName' = 'JetEngineSandboxPlatformTests'
+                    'Type' = 'Application'
+                }
+            }
+            'Platforms' = @(
+                'Windows'
             )
         }
         @{
