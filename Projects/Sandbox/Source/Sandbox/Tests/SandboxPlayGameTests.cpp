@@ -1,7 +1,7 @@
 #include "SandboxPlayApplication.h"
 #include "TestFramework.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include <string>
 #include <vector>
@@ -15,9 +15,9 @@ struct SandboxManagedWitness final : EngineRuntime::IGameDiagnosticSink {
 };
 JET_TEST("Sandbox managed source runs full scene input time and plain manager through the public entry"){
     Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxPlayApplication(source));JET_CHECK(source!=nullptr);
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("Sandbox");Tests::NullGraphicsDevice graphics;SandboxManagedWitness witness;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("Sandbox");Tests::NullRenderBackend graphics;SandboxManagedWitness witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,2001,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);JET_CHECK(runtime.Initialize({}));
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());
     JET_CHECK(runtime.LastExtractedItemCount()==194);
     JET_CHECK(runtime.RequestOpenWorld({"ImmediateManagedReplacement"}));JET_CHECK(runtime.Tick(0,{}));

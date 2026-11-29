@@ -69,6 +69,26 @@ function Resolve-PlatformToolset([string]$PreferredToolset) {
 
 $resolvedToolset = Resolve-PlatformToolset $manifest.Foundation.Toolset
 
+$filamentPin = Import-PowerShellDataFile (Resolve-RepoPath 'Engine/Foundation/Revisions/filament.psd1')
+function Resolve-FilamentCacheDir([string]$ConfigurationName) {
+    $cacheConfig = if ($ConfigurationName -eq 'Debug') { 'debug' } else { 'release' }
+    $cacheRoot = Resolve-RepoPath 'DerivedData/Foundation/Filament'
+    $candidate = Get-ChildItem -LiteralPath $cacheRoot -Directory -Filter "windows-x64-$cacheConfig-*" -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'cache-receipt.json') -PathType Leaf } |
+        Sort-Object Name -Descending |
+        Select-Object -First 1
+    if (-not $candidate) {
+        throw "Filament prebuilt cache for Windows $ConfigurationName not found under $cacheRoot. Run Scripts/Build/BuildFilamentFoundation.ps1 -Platform Windows -Configuration $(if ($cacheConfig -eq 'debug') {'Debug'} else {'Release'})."
+    }
+    return $candidate.FullName
+}
+$filamentCacheDirs = @{
+    Debug      = Resolve-FilamentCacheDir 'Debug'
+    Release    = Resolve-FilamentCacheDir 'Release'
+    Automation = Resolve-FilamentCacheDir 'Release'
+}
+$filamentStaticLibs = @($filamentPin.Windows.StaticLibraries)
+
 function Convert-FoundationProject {
     param([string]$SourceRelative, [string]$DestinationName)
     $source = Resolve-RepoPath $SourceRelative
@@ -158,9 +178,14 @@ function New-EngineProject {
         if ($shader -like '*.srt.h') { '    <ClInclude Include="{0}" />' -f $path }
         else { '    <FSLShader Include="{0}" />' -f $path }
     }
+    $usesFilamentHeaders = [bool]$Project.UsesFilamentFoundation
+    $linksFilamentLibs = ($configurationType -eq 'Application') -and ((@($Project.References) -contains 'FilamentBackend') -or $usesFilamentHeaders)
     $configurationGroups = foreach ($configuration in @('Debug','Release','Automation')) {
         $debug = if ($configuration -eq 'Debug') { 'true' } else { 'false' }
         $optimization = if ($configuration -eq 'Debug') { 'Disabled' } else { 'MaxSpeed' }
+        $filamentInc = if ($usesFilamentHeaders) { (Join-Path $filamentCacheDirs[$configuration] 'include') + ';' } else { '' }
+        $filamentLibDir = if ($linksFilamentLibs) { '<AdditionalLibraryDirectories>{0};%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>' -f (Escape-Xml (Join-Path $filamentCacheDirs[$configuration] 'lib')) } else { '' }
+        $filamentLibs = if ($linksFilamentLibs) { ($filamentStaticLibs -join ';') + ';' } else { '' }
         $compileDiagnostics = if ($configuration -eq 'Debug') {
             '<DebugInformationFormat>OldStyle</DebugInformationFormat>'
         } elseif ($configuration -eq 'Automation') {
@@ -181,8 +206,8 @@ function New-EngineProject {
     <PlatformToolset>$resolvedToolset</PlatformToolset><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'`$(Configuration)|`$(Platform)'=='$configuration|x64'">
-    <ClCompile><LanguageStandard>stdcpp17</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + @($Project.Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
-    <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile<AdditionalDependencies>dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
+    <ClCompile><LanguageStandard>$(if ($usesFilamentHeaders) {'stdcpp20'} else {'stdcpp17'})</LanguageStandard><Optimization>$optimization</Optimization>$compileDiagnostics<AdditionalIncludeDirectories>$(Escape-Xml $ucrtIncludeDirectory);$(Escape-Xml $includeDirs);$(Escape-Xml $filamentInc)%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories><PreprocessorDefinitions>$((@($manifest.Configurations[$configuration].Defines) + @($Project.Defines) + '_WINDOWS') -join ';');%(PreprocessorDefinitions)</PreprocessorDefinitions><MultiProcessorCompilation>true</MultiProcessorCompilation></ClCompile>
+    <Link><SubSystem>$(if ($configurationType -eq 'Application') {'Console'} else {'NotSet'})</SubSystem>$linkProfile$filamentLibDir<AdditionalDependencies>${filamentLibs}dxgi.lib;d3d12.lib;Xinput9_1_0.lib;ws2_32.lib;gdi32.lib;user32.lib;shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies><AdditionalOptions>$(if ($configurationType -eq 'Application') {'/NODEFAULTLIB:dxguid.lib '} else {''})%(AdditionalOptions)</AdditionalOptions></Link>
     <FSLShader><OutDir>`$(IntDir)Shaders</OutDir><BinaryOutDir>`$(IntDir)CompiledShaders</BinaryOutDir><Compile>true</Compile><Language>DIRECT3D12</Language></FSLShader>
   </ItemDefinitionGroup>
 "@

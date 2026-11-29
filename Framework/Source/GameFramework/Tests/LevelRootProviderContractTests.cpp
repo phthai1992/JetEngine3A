@@ -3,7 +3,7 @@
 #include "PlayLevelManager.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <cstring>
 
@@ -78,7 +78,7 @@ EngineRuntime::SourceBootOptions LeaseBoot(LeaseProbe& p){EngineRuntime::SourceB
 JET_TEST("Real application factory lease forwards tagged root finish stream target and retained memory without losing releaseReady") {
     LeaseProbe p;Core::Owned<EngineRuntime::IGameInstanceSource> source;
     JET_CHECK(GameFramework::CreatePlayApplication(MakeLeaseGame,{},std::make_unique<LeaseFactory>(p),LeaseBoot(p),source));
-    Tests::NullGraphicsDevice graphics;Tests::CookedFixtureSource bytes;EngineRuntime::EngineRuntime runtime(graphics,*source,21311,EngineRuntime::RuntimeFailureInjection{},&bytes,&p.catalog);
+    Tests::NullRenderBackend graphics;Tests::CookedFixtureSource bytes;EngineRuntime::EngineRuntime runtime(graphics,*source,21311,EngineRuntime::RuntimeFailureInjection{},&bytes,&p.catalog);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(p.created==1&&p.configured==1);
     p.holdFinish=true;JET_CHECK(!runtime.Tick(0,{}));JET_CHECK(!runtime.CanTick()&&p.finished==1&&p.destroyed==0);
     JET_CHECK(p.root.rootKind==EngineRuntime::ContentRootKind::LevelDocument&&!p.root.world.IsValid()&&p.root.level==ProviderAsset(1));
@@ -97,7 +97,7 @@ JET_TEST("Real application factory lease forwards tagged root finish stream targ
 JET_TEST("Leased provider cancellation preserves full old root qualification across supersession") {
     LeaseProbe p;p.loading=true;Core::Owned<EngineRuntime::IGameInstanceSource> source;
     JET_CHECK(GameFramework::CreatePlayApplication(MakeLeaseGame,{},std::make_unique<LeaseFactory>(p),LeaseBoot(p),source));
-    Tests::NullGraphicsDevice graphics;Tests::CookedFixtureSource bytes;EngineRuntime::EngineRuntime runtime(graphics,*source,21312,EngineRuntime::RuntimeFailureInjection{},&bytes,&p.catalog);JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto first=p.root;
+    Tests::NullRenderBackend graphics;Tests::CookedFixtureSource bytes;EngineRuntime::EngineRuntime runtime(graphics,*source,21312,EngineRuntime::RuntimeFailureInjection{},&bytes,&p.catalog);JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto first=p.root;
     EngineRuntime::LevelRequestReceipt next;JET_CHECK(runtime.RequestOpenLevel(ProviderAsset(3),next));p.loading=false;JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(p.cancelled==1&&p.cancel.operation==first.operation&&p.cancel.level==first.level&&p.cancel.rootKind==first.rootKind&&!p.cancel.world.IsValid());
     JET_CHECK(p.root.level==ProviderAsset(3)&&p.root.operation==next.operation&&runtime.CurrentWorld());JET_CHECK(runtime.FinalizeShutdown());

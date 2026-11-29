@@ -1,14 +1,14 @@
 #include "TestFramework.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "SandboxGameInstance.h"
 #include "../Private/SandboxGameplayPrototypes.h"
 #include <cmath>
 namespace {
 using namespace JetEngine;
 JET_TEST("Sandbox consumes selected cooked content through actual runtime World open close and reset") {
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("Sandbox");Tests::NullGraphicsDevice graphics;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("Sandbox");Tests::NullRenderBackend graphics;
     for(std::uint64_t session=401;session<403;++session){
         EngineRuntime::EngineRuntime runtime(graphics,&Sandbox::CreateSandboxGameInstance,session,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);
         JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.CurrentWorld()!=nullptr);
@@ -45,7 +45,7 @@ JET_TEST("Sandbox concrete mover and target have independent input time and plac
 
 JET_TEST("Sandbox prototypes expose manual removal and stale World coordination needs") {
     Tests::CookedFixtureSource bytes; Tests::FixtureProjectRecords content("Sandbox");
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &Sandbox::CreateSandboxGameInstance, 811,
         EngineRuntime::RuntimeFailureInjection{}, &bytes, &content.descriptor);
     JET_CHECK(runtime.Initialize({}));

@@ -1,12 +1,12 @@
 #include "GpuContentStore.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "CookedCatalogFixture.h"
 using namespace JetEngine;
 namespace {
 struct ResidencyFixture {
- Tests::FixtureCatalogRecords catalog{"Sandbox"};Tests::CookedFixtureSource bytes;Asset::AssetSessionService assets{&bytes,22000,&catalog.descriptor};Tests::ResidencyTestDevice device;RenderCore::GpuContentStore store{device};Asset::AssetScope a{},b{};
+ Tests::FixtureCatalogRecords catalog{"Sandbox"};Tests::CookedFixtureSource bytes;Asset::AssetSessionService assets{&bytes,22000,&catalog.descriptor};Tests::ResidencyTestBackend backend;RenderCore::GpuContentStore store{backend.Resources(),&backend.Diagnostics()};Asset::AssetScope a{},b{};
  ResidencyFixture(){JET_CHECK(assets.Initialize()&&assets.OpenScope(a)&&assets.OpenScope(b));JET_CHECK(store.InitializeLifetime(assets));}
- ~ResidencyFixture(){device.completed=UINT64_MAX;device.holdUploads=false;store.Close();(void)assets.Shutdown();}
+ ~ResidencyFixture(){backend.completed=UINT64_MAX;backend.holdUploads=false;store.Close();(void)assets.Shutdown();}
  std::array<Asset::AssetId,9> Ids(Asset::AssetKind kind){std::array<Asset::AssetId,9> out{};unsigned n=0;for(const auto& f:catalog.descriptor.Files())if(f.payload.kind==kind){JET_CHECK(n<9);out[n++]=f.payload.id;}JET_CHECK(n==9);return out;}
  RenderCore::GpuContentView Ready(RenderCore::RenderContent c,Asset::AssetScope scope){RenderCore::GpuContentView view;for(unsigned i=0;i<100;++i){JET_CHECK(assets.Pump());JET_CHECK(store.Ensure(c,assets.Access(scope),view));if(view.state==RenderCore::GpuResidency::Resident)return view;}JET_CHECK(false);return {};}
 };
@@ -14,12 +14,13 @@ struct ResidencyFixture {
 JET_TEST("Scoped GPU claims share typed mesh material and texture resources across distinct draw tuples") {
  ResidencyFixture f;auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
  auto aa=f.Ready({meshes[0],materials[1]},f.a),ab=f.Ready({meshes[0],materials[0]},f.a),ba=f.Ready({meshes[1],materials[1]},f.b);
- JET_CHECK(aa.vertices==ab.vertices&&aa.indices==ab.indices);JET_CHECK(aa.texture.IsValid()&&aa.layout==ba.layout&&aa.texture==ba.texture);JET_CHECK(f.store.Stats().tuples==3&&f.store.Stats().meshes==2&&f.store.Stats().materials==2&&f.store.Stats().textures==1);
- JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.store.Stats().meshes==1);JET_CHECK(f.Ready({meshes[1],materials[1]},f.b).vertices==ba.vertices);
+ JET_CHECK(aa.mesh==ab.mesh&&aa.mesh.IsValid());JET_CHECK(aa.materialInstance.IsValid()&&aa.materialInstance==ba.materialInstance);JET_CHECK(f.store.Stats().tuples==3&&f.store.Stats().meshes==2&&f.store.Stats().materials==2&&f.store.Stats().textures==1);
+ JET_CHECK(f.backend.meshes[aa.mesh.Index()].boundsMin[0]<=f.backend.meshes[aa.mesh.Index()].boundsMax[0]);
+ JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.store.Stats().meshes==1);JET_CHECK(f.Ready({meshes[1],materials[1]},f.b).mesh==ba.mesh);
 }
 JET_TEST("Exact packet pins preserve shared Level resources through claim close and incomplete submitted fence") {
- ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent c{m[0],mat[0]};auto view=f.Ready(c,f.a);JET_CHECK(f.Ready(c,f.b).vertices==view.vertices);Asset::AssetScope scope=f.a;RenderCore::ContentPin pin;JET_CHECK(f.store.Pin(&c,&scope,1,f.a,pin));JET_CHECK(f.store.Submitted(pin,8));f.device.submitted=8;
- JET_CHECK(f.assets.CloseScope(f.a)&&f.assets.CloseScope(f.b));f.store.Collect();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.device.deleted[view.vertices.Index()]==0);RenderCore::GpuContentView retained;JET_CHECK(f.store.EnsurePinned(c,pin,retained));pin.reset();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.device.deleted[view.vertices.Index()]==0);f.device.completed=8;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[view.vertices.Index()]==1);
+ ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent c{m[0],mat[0]};auto view=f.Ready(c,f.a);JET_CHECK(f.Ready(c,f.b).mesh==view.mesh);Asset::AssetScope scope=f.a;RenderCore::ContentPin pin;JET_CHECK(f.store.Pin(&c,&scope,1,f.a,pin));JET_CHECK(f.store.Submitted(pin,8));f.backend.submitted=8;
+ JET_CHECK(f.assets.CloseScope(f.a)&&f.assets.CloseScope(f.b));f.store.Collect();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.backend.meshes[view.mesh.Index()].alive);RenderCore::GpuContentView retained;JET_CHECK(f.store.EnsurePinned(c,pin,retained));pin.reset();f.store.Trim();JET_CHECK(f.store.Stats().tuples==1&&f.backend.meshes[view.mesh.Index()].alive);f.backend.completed=8;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&!f.backend.meshes[view.mesh.Index()].alive);
 }
 JET_TEST("One hundred distinct combination visits reuse at most 64 tuples and final trim keeps the exact Common set") {
  ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent common{m[0],mat[0]};f.Ready(common,f.a);
@@ -28,30 +29,30 @@ JET_TEST("One hundred distinct combination visits reuse at most 64 tuples and fi
  RenderCore::RenderResidencyObservation observed;JET_CHECK(f.store.Observe(common,f.a,observed));JET_CHECK(observed.state==RenderCore::RenderResidencyState::Resident);JET_CHECK(f.assets.CloseScope(f.a));JET_CHECK(f.store.Observe(common,f.a,observed));JET_CHECK(observed.state!=RenderCore::RenderResidencyState::Resident);
 }
 JET_TEST("Frame reconciliation expires absent claims without closing a live peer scope or pin") {
- ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent c{m[0],mat[1]};auto a=f.Ready(c,f.a);f.Ready(c,f.b);Asset::AssetScope scope=f.a;RenderCore::ContentPin pin;JET_CHECK(f.store.Pin(&c,&scope,1,f.a,pin));scope=f.b;f.store.Reconcile(&c,&scope,1);RenderCore::RenderResidencyObservation observed;JET_CHECK(f.store.Observe(c,f.a,observed)&&observed.state==RenderCore::RenderResidencyState::NotRequested);JET_CHECK(f.store.Observe(c,f.b,observed)&&observed.state==RenderCore::RenderResidencyState::Resident);RenderCore::GpuContentView retained;JET_CHECK(f.store.EnsurePinned(c,pin,retained)&&retained.vertices==a.vertices);pin.reset();
+ ResidencyFixture f;auto m=f.Ids(Asset::AssetKind::Mesh),mat=f.Ids(Asset::AssetKind::Material);RenderCore::RenderContent c{m[0],mat[1]};auto a=f.Ready(c,f.a);f.Ready(c,f.b);Asset::AssetScope scope=f.a;RenderCore::ContentPin pin;JET_CHECK(f.store.Pin(&c,&scope,1,f.a,pin));scope=f.b;f.store.Reconcile(&c,&scope,1);RenderCore::RenderResidencyObservation observed;JET_CHECK(f.store.Observe(c,f.a,observed)&&observed.state==RenderCore::RenderResidencyState::NotRequested);JET_CHECK(f.store.Observe(c,f.b,observed)&&observed.state==RenderCore::RenderResidencyState::Resident);RenderCore::GpuContentView retained;JET_CHECK(f.store.EnsurePinned(c,pin,retained)&&retained.mesh==a.mesh);pin.reset();
 }
 JET_TEST("Four mesh part instances share Level claims and held packet resources survive the final incomplete fence") {
     ResidencyFixture f;const auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
     const RenderCore::RenderContent a{meshes[0],materials[0]},b{meshes[0],materials[1]};std::array<RenderCore::RenderContent,4> parts{a,a,b,b};std::array<Asset::AssetScope,4> scopes{f.a,f.a,f.a,f.a};
     const auto before=f.assets.Stats().scopes;const auto first=f.Ready(a,f.a);f.Ready(b,f.a);for(const auto& part:parts)f.Ready(part,f.a);
     JET_CHECK(f.assets.Stats().scopes==before&&f.store.Stats().tuples==2&&f.store.Stats().meshes==1);
-    RenderCore::ContentPin packet;JET_CHECK(f.store.Pin(parts.data(),scopes.data(),parts.size(),f.a,packet));JET_CHECK(f.store.Submitted(packet,12));f.device.submitted=12;
+    RenderCore::ContentPin packet;JET_CHECK(f.store.Pin(parts.data(),scopes.data(),parts.size(),f.a,packet));JET_CHECK(f.store.Submitted(packet,12));f.backend.submitted=12;
     f.store.Reconcile(nullptr,nullptr,0);JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();f.store.Trim();
-    for(const auto& part:parts){RenderCore::GpuContentView view;JET_CHECK(f.store.EnsurePinned(part,packet,view)&&view.vertices==first.vertices);}
-    packet.reset();f.device.completed=11;f.store.Trim();JET_CHECK(f.store.Stats().tuples==2&&f.device.deleted[first.vertices.Index()]==0);
-    f.device.completed=12;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[first.vertices.Index()]==1);
+    for(const auto& part:parts){RenderCore::GpuContentView view;JET_CHECK(f.store.EnsurePinned(part,packet,view)&&view.mesh==first.mesh);}
+    packet.reset();f.backend.completed=11;f.store.Trim();JET_CHECK(f.store.Stats().tuples==2&&f.backend.meshes[first.mesh.Index()].alive);
+    f.backend.completed=12;f.store.Trim();JET_CHECK(f.store.Stats().tuples==0&&!f.backend.meshes[first.mesh.Index()].alive);
 }
 JET_TEST("US3 Cross-Level selections share geometry/materials, enforce 64 claim/pin pressure, and report delayed-fence retention") {
     ResidencyFixture f;
     const auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
     RenderCore::RenderContent cA{meshes[0],materials[0]},cB{meshes[0],materials[1]};
     auto vA=f.Ready(cA,f.a),vB=f.Ready(cB,f.b);
-    JET_CHECK(vA.vertices==vB.vertices&&f.store.Stats().meshes==1&&f.store.Stats().claims==2);
+    JET_CHECK(vA.mesh==vB.mesh&&f.store.Stats().meshes==1&&f.store.Stats().claims==2);
     auto vAB=f.Ready(cA,f.b);
-    JET_CHECK(vAB.vertices==vA.vertices&&f.store.Stats().tuples==2&&f.store.Stats().claims==3);
+    JET_CHECK(vAB.mesh==vA.mesh&&f.store.Stats().tuples==2&&f.store.Stats().claims==3);
     Asset::AssetScope pinScope=f.a;
     RenderCore::ContentPin pin{};JET_CHECK(f.store.Pin(&cA,&pinScope,1,f.a,pin));
-    JET_CHECK(f.store.Submitted(pin,21));f.device.submitted=21;f.device.completed=20;
+    JET_CHECK(f.store.Submitted(pin,21));f.backend.submitted=21;f.backend.completed=20;
     JET_CHECK(f.assets.CloseScope(f.a));f.store.Collect();
     JET_CHECK(f.store.Stats().meshes==1&&f.store.Stats().claims==2);
     RenderCore::GpuRetentionObservation ret{};
@@ -69,9 +70,9 @@ JET_TEST("US3 Cross-Level selections share geometry/materials, enforce 64 claim/
     JET_CHECK(f.store.ObserveRetention(ret));
     bool sawFence=false;
     for(std::uint32_t i=0;i<ret.entryCount;++i)if(ret.entries[i].content==cA&&RenderCore::HasReason(ret.entries[i].reasons,RenderCore::GpuRetentionReason::IncompleteFence))sawFence=true;
-    JET_CHECK(sawFence&&f.store.Stats().tuples==2&&f.device.deleted[vA.vertices.Index()]==0);
-    f.device.completed=21;f.store.Trim();
-    JET_CHECK(f.store.Stats().tuples==1&&f.store.Stats().meshes==1&&f.device.deleted[vA.vertices.Index()]==0);
+    JET_CHECK(sawFence&&f.store.Stats().tuples==2&&f.backend.meshes[vA.mesh.Index()].alive);
+    f.backend.completed=21;f.store.Trim();
+    JET_CHECK(f.store.Stats().tuples==1&&f.store.Stats().meshes==1&&f.backend.meshes[vA.mesh.Index()].alive);
     JET_CHECK(f.assets.CloseScope(f.b));f.store.Collect();
     JET_CHECK(f.store.ObserveRetention(ret)&&ret.entryCount==1&&RenderCore::HasReason(ret.entries[0].reasons,RenderCore::GpuRetentionReason::ReusableCache));
     std::array<Asset::AssetScope,30> extraScopes{};
@@ -84,5 +85,5 @@ JET_TEST("US3 Cross-Level selections share geometry/materials, enforce 64 claim/
     for(auto& p:pins)p.reset();
     for(auto& s:extraScopes)JET_CHECK(f.assets.CloseScope(s));
     JET_CHECK(f.assets.CloseScope(cScope));f.store.Trim();
-    JET_CHECK(f.store.Stats().tuples==0&&f.device.deleted[vA.vertices.Index()]==1);
+    JET_CHECK(f.store.Stats().tuples==0&&!f.backend.meshes[vA.mesh.Index()].alive);
 }

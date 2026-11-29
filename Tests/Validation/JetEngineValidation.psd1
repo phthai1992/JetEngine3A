@@ -70,6 +70,8 @@
         @{ Id='PublicContract'; Owner='Sandbox'; Windows='SandboxPublicContractCompile'; Android='SandboxPublicContractCompile'; Kind='Compile' }
         @{ Id='AssetFormatTests'; Owner='Asset'; Windows='AssetFormatTests'; Android='AssetFormatTests'; Kind='Tests' }
         @{ Id='ForgeRetirementTests'; Owner='ForgeBackend'; Windows='ForgeRetirementTests'; Android='ForgeRetirementTests'; Kind='Tests' }
+        @{ Id='PlatformTests'; Owner='Platform'; Windows='PlatformTests'; Android='PlatformTests'; Kind='Tests' }
+        @{ Id='FilamentBackendTests'; Owner='FilamentBackend'; Windows='FilamentBackendTests'; Android='FilamentBackendTests'; Kind='Tests' }
     )
     P1RequiredLegs = @(
         @{ Id='US1.NativeInventory'; State='Implemented' }

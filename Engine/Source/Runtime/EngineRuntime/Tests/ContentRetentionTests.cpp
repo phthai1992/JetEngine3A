@@ -5,8 +5,8 @@
 #include "GpuContentStore.h"
 #include "CookedCatalogFixture.h"
 #include "CookedFixtureSource.h"
-#include "ResidencyTestDevice.h"
-#include "NullGraphicsDevice.h"
+#include "ResidencyTestBackend.h"
+#include "NullRenderBackend.h"
 #include "SceneRenderer.h"
 #include <algorithm>
 #include <array>
@@ -191,8 +191,8 @@ private:
     const Asset::MeshSectionsView& layout_;
 };
 
-GraphicsRHI::RenderSurfaceDesc TestSurface(std::uint64_t gen) {
-    GraphicsRHI::RenderSurfaceDesc s{};
+RenderBackend::RenderSurfaceDesc TestSurface(std::uint64_t gen) {
+    RenderBackend::RenderSurfaceDesc s{};
     s.width = 640;
     s.height = 480;
     s.generation = gen;
@@ -204,8 +204,8 @@ JET_TEST("US3 Bounded retention observation separates zero claims from held pack
     RetentionCatalog cat;
     Tests::CookedFixtureSource bytes;
 
-    Tests::ResidencyTestDevice device;
-    device.acquireReady = true;
+    Tests::ResidencyTestBackend device;
+    device.submitReady = true;
     device.completionLag = 1; // submitted=N, completed=N-1 until WaitIdle or explicit completion
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);
@@ -258,8 +258,8 @@ JET_TEST("US3 Surface reload, device epoch bump, and certified shutdown refuse e
     RetentionCatalog cat;
     Tests::CookedFixtureSource bytes;
 
-    Tests::ResidencyTestDevice device;
-    device.acquireReady = true;
+    Tests::ResidencyTestBackend device;
+    device.submitReady = true;
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);
     EngineRuntime::EngineRuntime runtime(device, src, 51020, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
@@ -287,60 +287,34 @@ JET_TEST("US3 Surface reload, device epoch bump, and certified shutdown refuse e
 }
 
 namespace {
-class FenceHoldDevice final : public GraphicsRHI::IGraphicsDevice {
+class FenceHoldDevice final : public RenderBackend::IRenderBackend,
+                              public RenderBackend::IRenderDevice {
 public:
-    Tests::ResidencyTestDevice inner;
+    Tests::ResidencyTestBackend inner;
     bool holdIdle = false;
-    Core::RuntimeResult QueryResourceStats(GraphicsRHI::GraphicsResourceStats& out) const override {
-        return inner.QueryResourceStats(out);
-    }
+
+    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
+    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
+    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner.Resources(); }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner.Resources(); }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return inner.Submitter(); }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return inner.Submitter(); }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner.Diagnostics(); }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner.Diagnostics(); }
+
     Core::RuntimeResult Initialize() override { return inner.Initialize(); }
     Core::RuntimeResult WaitIdle() override {
-        if (holdIdle) return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure, "FenceHold.WaitIdle");
+        if (holdIdle) return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure, "FenceHold.WaitIdle");
         inner.completed = inner.submitted;
         return Core::RuntimeResult::Success();
     }
     void Shutdown() noexcept override { inner.Shutdown(); }
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& s) override { return inner.LoadRenderSurface(s); }
-    void UnloadRenderSurface(std::uint64_t g) noexcept override { inner.UnloadRenderSurface(g); }
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc& d, const void* p, std::size_t s, GraphicsRHI::BufferHandle& o) override {
-        return inner.CreateBuffer(d, p, s, o);
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle h) noexcept override { inner.DestroyBuffer(h); }
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle h, const void* d, std::size_t s) override {
-        return inner.UpdateBuffer(h, d, s);
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& d, GraphicsRHI::PipelineHandle& o) override {
-        return inner.CreateGraphicsPipeline(d, o);
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle h) noexcept override { inner.DestroyGraphicsPipeline(h); }
-    GraphicsRHI::GraphicsCapabilities Capabilities() const noexcept override { return inner.Capabilities(); }
     std::uint64_t DeviceEpoch() const noexcept override { return inner.DeviceEpoch(); }
-    Core::RuntimeResult CreateBindingLayout(const GraphicsRHI::BindingLayoutDesc& d, GraphicsRHI::BindingLayoutHandle& o) override {
-        return inner.CreateBindingLayout(d, o);
-    }
-    Core::RuntimeResult CreateBindingSet(const GraphicsRHI::BindingSetDesc& d, GraphicsRHI::BindingSetHandle& o) override {
-        return inner.CreateBindingSet(d, o);
-    }
-    Core::RuntimeResult CreateSampler(const GraphicsRHI::SamplerDesc& d, GraphicsRHI::SamplerHandle& o) override {
-        return inner.CreateSampler(d, o);
-    }
-    Core::RuntimeResult UploadBuffer(const GraphicsRHI::BufferDesc& d, const void* p, std::size_t s, GraphicsRHI::BufferHandle& o, GraphicsRHI::UploadTicket& t) override {
-        return inner.UploadBuffer(d, p, s, o, t);
-    }
-    Core::RuntimeResult CreateTexture2D(const GraphicsRHI::Texture2DDesc& d, const GraphicsRHI::TextureMipData* m, std::size_t n, GraphicsRHI::TextureHandle& o, GraphicsRHI::UploadTicket& t) override {
-        return inner.CreateTexture2D(d, m, n, o, t);
-    }
-    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket t, GraphicsRHI::UploadStatus& s) override {
-        return inner.PollUpload(t, s);
-    }
-    Core::RuntimeResult CancelUpload(GraphicsRHI::UploadTicket t) override { return inner.CancelUpload(t); }
-    Core::RuntimeResult ReleaseUpload(GraphicsRHI::UploadTicket t) override { return inner.ReleaseUpload(t); }
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t f, GraphicsRHI::FrameContext& c) override {
-        return inner.AcquireFrame(f, c);
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& c) override { return inner.SubmitFrame(c); }
-    void DiscardFrame(GraphicsRHI::FrameContext& c) noexcept override { inner.DiscardFrame(c); }
+    RenderBackend::DeviceHealth Health() const noexcept override { return inner.Health(); }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner.AttachNativeSurface(h); }
+    void DetachNativeSurface() noexcept override { inner.DetachNativeSurface(); }
+    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& s) override { return inner.LoadRenderSurface(s); }
+    void UnloadRenderSurface(std::uint64_t g) noexcept override { inner.UnloadRenderSurface(g); }
 };
 } // namespace
 
@@ -349,7 +323,7 @@ JET_TEST("US3 FinalizeShutdown refuses destroying services while fence remains i
     Tests::CookedFixtureSource bytes;
 
     FenceHoldDevice device;
-    device.inner.acquireReady = true;
+    device.inner.submitReady = true;
     device.inner.completionLag = 1;
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);

@@ -13,7 +13,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
-#include "ICommandList.h"
+#include "NullRenderBackend.h"
 #include "IGameInstance.h"
 #include "InputSnapshot.h"
 #include "World.h"
@@ -132,63 +132,14 @@ EngineRuntime::GameInstancePtr CreateRecordingGameInstance() {
     return std::make_unique<RecordingGameInstance>();
 }
 
-class NoopCommandList final : public GraphicsRHI::ICommandList {
-public:
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle) override {}
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
-    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
-    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
+struct ReadyGraphics final {
+    Tests::NullRenderBackend inner;
+    ReadyGraphics() { inner.submitStatus = RenderBackend::SubmitStatus::Submitted; }
+    operator RenderBackend::IRenderBackend&() noexcept { return inner; }
 };
 
-class ReadyGraphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
-        surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
-        surface.imageCount = 2;
-        activeSurfaceGeneration = surface.generation;
-        return Core::RuntimeResult::Success();
-    }
-    void UnloadRenderSurface(std::uint64_t) noexcept override { activeSurfaceGeneration = 0; }
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t frameNumber,
-                                                 GraphicsRHI::FrameContext& outFrame) override {
-        outFrame = {activeSurfaceGeneration, frameNumber, &commandList,
-                    GraphicsRHI::RenderTargetHandle{1, 1}};
-        return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override { frame.Invalidate(); }
-
-    NoopCommandList commandList;
-    std::uint64_t activeSurfaceGeneration = 0;
-};
-
-GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation) {
-    return {640, 480, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation) {
+    return {640, 480, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
 } // namespace

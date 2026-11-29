@@ -4,7 +4,7 @@
 #include "ClassRegistry.h"
 #include "EngineRuntime.h"
 #include "InputSnapshot.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "ObjectTable.h"
 #include "SandboxGameInstance.h"
 #include "World.h"
@@ -26,7 +26,7 @@ EngineRuntime::GameInstancePtr CreateSandbox() { return Sandbox::CreateSandboxGa
 // ADR names as the thing not to do.
 
 JET_TEST("The project-owned object is released by the runtime close sequencer") {
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 9);
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     auto objects=engine.Objects();
@@ -39,7 +39,7 @@ JET_TEST("The project-owned object is released by the runtime close sequencer") 
 }
 JET_TEST("An unregistered type name is a reported rejection, not a crash or a half-built "
          "object (SC-004)") {
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &NoopGameFactory, 0);
     Sandbox::SandboxGameInstance sandbox;
     JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engine}));
@@ -59,7 +59,7 @@ JET_TEST("An unregistered type name is a reported rejection, not a crash or a ha
 
 JET_TEST("Across a real session the object is built on world open, used during ticks, and "
          "released with the World it belongs to") {
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 1);
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
 
@@ -110,7 +110,7 @@ JET_TEST("A session that shuts down without ever ticking still leaves nothing al
     // is created during Initialize and released during BeginShutdown, with no
     // frame in between to carry a flush -- so this is the case that would look
     // fine only because nothing ever had a chance to go wrong.
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 1);
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(engine.Objects().AliveCount() == 1);

@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "GameContentStatus.h"
 #include <thread>
@@ -55,7 +55,7 @@ Application::ApplicationLaunchDesc Launch(){Application::ApplicationLaunchDesc d
 }
 JET_TEST("Runtime pumps real session asset completions before game Tick and expires replaced World scopes"){
     for(std::uint32_t workers=0;workers<3;++workers){
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullRenderBackend graphics;
     AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
     EngineRuntime::EngineRuntime runtime(graphics,&Make,1,EngineRuntime::RuntimeFailureInjection{EngineRuntime::RuntimeFailureStage::None},&bytes,&project.descriptor,Asset::ProjectContentLimits{},nullptr,workers);JET_CHECK(runtime.Initialize(Launch()));
     JET_CHECK(runtime.Tick(0.01,{}));JET_CHECK(probe.ready==1&&probe.opened==1);
@@ -67,7 +67,7 @@ JET_TEST("Runtime pumps real session asset completions before game Tick and expi
     }
 }
 JET_TEST("Runtime visual query validates candidate identity scope and immutable owner without admitting work"){
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullRenderBackend graphics;
     AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
     EngineRuntime::EngineRuntime runtime(graphics,&Make,760,EngineRuntime::RuntimeFailureInjection{},&bytes,&project.descriptor);
     JET_CHECK(runtime.Initialize(Launch()));JET_CHECK(probe.visual&&probe.openingVisual);
@@ -77,7 +77,7 @@ JET_TEST("Runtime visual query validates candidate identity scope and immutable 
     JET_CHECK(!probe.visual->Query(invalid,out)&&out.frame==77);
     auto code=Core::RuntimeResultCode::Success;std::thread other([&]{code=probe.visual->Query(probe.visualQuery,out).Code();});other.join();
     JET_CHECK(code==Core::RuntimeResultCode::ThreadViolation&&out.frame==77);
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
     JET_CHECK(probe.visual->Query(probe.visualQuery,out)&&out.state==EngineRuntime::GameVisualState::Unavailable);
     const auto after=runtime.AssetStats();JET_CHECK(before.demands==after.demands&&before.requests==after.requests);
@@ -87,7 +87,7 @@ JET_TEST("Runtime visual query validates candidate identity scope and immutable 
 }
 JET_TEST("Runtime cancels demands created by failed OnInit and failed World open before teardown"){
     for(bool failedInit:{true,false}){
-        Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;
+        Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullRenderBackend graphics;
         AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;probe.failInit=failedInit;probe.failOpen=!failedInit;active=&probe;
         EngineRuntime::EngineRuntime runtime(graphics,&Make,2,EngineRuntime::RuntimeFailureInjection{EngineRuntime::RuntimeFailureStage::None},&bytes,&project.descriptor);
         JET_CHECK(!runtime.Initialize(Launch()));JET_CHECK(runtime.FinalizeShutdown());
@@ -95,7 +95,7 @@ JET_TEST("Runtime cancels demands created by failed OnInit and failed World open
     }
 }
 JET_TEST("Runtime World replacement suppresses delayed old-scope IO and restarts only after acknowledgement"){
-    HeldBytes bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
+    HeldBytes bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullRenderBackend graphics;AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
     EngineRuntime::EngineRuntime runtime(graphics,&Make,3,EngineRuntime::RuntimeFailureInjection{},&bytes,&project.descriptor);JET_CHECK(runtime.Initialize(Launch()));
     JET_CHECK(runtime.Tick(0.01,{}));JET_CHECK(probe.ready==0&&runtime.AssetStats().pending==1);
     JET_CHECK(runtime.RequestOpenWorld({"ReplacementDuringIO"})&&runtime.Tick(0.01,{}));
@@ -106,7 +106,7 @@ JET_TEST("Runtime World replacement suppresses delayed old-scope IO and restarts
 
 JET_TEST("Measured preparation modes keep real Asset and World results identical") {
     for(std::uint32_t workers=0;workers<3;++workers){
-        Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullGraphicsDevice graphics;
+        Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords project("Sandbox");Tests::NullRenderBackend graphics;
         AssetProbe probe;probe.id=project.descriptor.files[0].payload.id;active=&probe;
         EngineRuntime::EngineRuntime runtime(graphics,&Make,701,EngineRuntime::RuntimeFailureInjection{},&bytes,&project.descriptor,{},nullptr,workers);
         JET_CHECK(runtime.Initialize(Launch()));

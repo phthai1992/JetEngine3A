@@ -1,7 +1,7 @@
 #include "SandboxLevelStreamingApplication.h"
 #include "LevelStartupFixture.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include <vector>
 #include <cstring>
 #include <cstdio>
@@ -16,7 +16,7 @@ struct AdditiveWitness final:EngineRuntime::IGameDiagnosticSink {
 };
 JET_TEST("Sandbox real profile keeps Common Player state across authored RoomB load RoomA dynamic unload and fresh reload") {
     Tests::FixtureLevelRecords content("Sandbox");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));
-    Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;AdditiveWitness witness;
+    Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;AdditiveWitness witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,19300,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);JET_CHECK(runtime.Initialize({}));
     for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));
     auto* world=runtime.CurrentWorld();JET_CHECK(world);auto id=world->Id();auto generation=world->Generation();
@@ -27,7 +27,7 @@ JET_TEST("Sandbox real profile keeps Common Player state across authored RoomB l
     press(Application::InputButton::Down);advance();JET_CHECK(world->AliveEntityCount()==3&&runtime.Objects().AliveCount()==6);JET_CHECK(witness.Count("Sandbox.Saved.Closing;room_a")==1);
     press(Application::InputButton::Up);advance();JET_CHECK(witness.Count("Sandbox.Saved.Ready;room_a")==2&&world->AliveEntityCount()==4);
     JET_CHECK(!witness.Player("load_b").empty());JET_CHECK(witness.Player("load_b")==witness.Player("unload_a")&&witness.Player("load_b")==witness.Player("reload_a"));JET_CHECK(witness.Count("Sandbox.Additive;","code=0")==3);JET_CHECK(witness.Value("reload_a","score=")>witness.Value("load_b","score=")&&witness.Value("load_b","score=")>0);
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==2);
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==2);
     press(Application::InputButton::Left);advance();JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==2);
     press(Application::InputButton::Right);advance();JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0);
     JET_CHECK(witness.Count("Sandbox.Saved.Ready;persistent")==1);JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.Objects().AliveCount()==0);
@@ -36,7 +36,7 @@ JET_TEST("Sandbox real profile keeps Common Player state across authored RoomB l
 
 JET_TEST("Sandbox saved World travel validates destination while old content survives and admits later additive work") {
     using namespace JetEngine;Tests::FixtureLevelRecords content("Sandbox"),alternate("Sandbox","Alternate");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));
-    Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19700,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));
+    Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19700,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));
     for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld());auto old=runtime.CurrentWorld()->Id();
     EngineRuntime::LevelRequestReceipt travel;JET_CHECK(runtime.RequestOpenWorld(alternate.boot.world,travel));JET_CHECK(runtime.CurrentWorld()->Id()==old);JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()->Id()==old);
     for(unsigned i=0;i<128&&runtime.CurrentWorld()->Id()==old;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()->Id()!=old);EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(travel.operation,status));JET_CHECK(status.state==EngineRuntime::ContentOperationState::Succeeded);
@@ -44,10 +44,10 @@ JET_TEST("Sandbox saved World travel validates destination while old content sur
 }
 
 JET_TEST("Sandbox streams an included undeclared entry without its opening settings then opens it as a fresh main") {
-    using namespace JetEngine;Tests::FixtureLevelRecords content("Sandbox","Main","LevelRootEmpty"),alternate("Sandbox","Main","LevelRootAlternate");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;AdditiveWitness witness;
+    using namespace JetEngine;Tests::FixtureLevelRecords content("Sandbox","Main","LevelRootEmpty"),alternate("Sandbox","Main","LevelRootAlternate");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;AdditiveWitness witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,24160,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);JET_CHECK(runtime.Initialize({}));for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()&&runtime.CurrentWorld()->AliveEntityCount()==1);const auto old=runtime.CurrentWorld()->Id();const auto session=runtime.SessionGeneration();
     auto player=witness.Player("bind_main");JET_CHECK(!player.empty());unsigned long long domain=0;unsigned index=0,generation=0;JET_CHECK(std::sscanf(player.c_str(),"player=%llu:%u:%u",&domain,&index,&generation)==3);ObjectRuntime::ObjectId oldObject{domain,index,generation};JET_CHECK(runtime.Objects().Resolve(oldObject));
     EngineRuntime::LevelRequestReceipt load;JET_CHECK(runtime.RequestStreamLevel(alternate.boot.level,EngineRuntime::LevelTarget::Active,load));for(unsigned i=0;i<64;++i){JET_CHECK(runtime.Tick(.01,{}));EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(load.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;JET_CHECK(status.state!=EngineRuntime::ContentOperationState::Failed);}JET_CHECK(runtime.CurrentWorld()->Id()==old&&runtime.CurrentWorld()->AliveEntityCount()==2&&runtime.Objects().Resolve(oldObject));
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface)&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0); // Streamed viewpoint and initial RoomB were not applied.
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface)&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0); // Streamed viewpoint and initial RoomB were not applied.
     EngineRuntime::LevelRequestReceipt opened;JET_CHECK(runtime.RequestOpenLevel(alternate.boot.level,opened));for(unsigned i=0;i<128;++i){JET_CHECK(runtime.Tick(0,{}));EngineRuntime::LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(opened.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;JET_CHECK(status.state!=EngineRuntime::ContentOperationState::Failed);}JET_CHECK(runtime.CurrentWorld()&&runtime.CurrentWorld()->Id()!=old&&runtime.CurrentWorld()->AliveEntityCount()==3&&runtime.SessionGeneration()==session);JET_CHECK(!runtime.Objects().Resolve(oldObject));EngineRuntime::LevelOperationStatus history;JET_CHECK(runtime.LevelStatus(load.operation,history)&&history.state==EngineRuntime::ContentOperationState::Succeeded&&history.operation.world==old.Value());JET_CHECK(runtime.RenderFrame()&&runtime.LastExtractedItemCount()==1);EngineRuntime::LevelRequestReceipt same;JET_CHECK(runtime.RequestStreamLevel(alternate.boot.level,EngineRuntime::LevelTarget::Active,same)&&same.disposition==EngineRuntime::LevelRequestDisposition::AlreadyAtTarget);JET_CHECK(!runtime.RequestStreamLevel(alternate.boot.level,EngineRuntime::LevelTarget::Unloaded,same));JET_CHECK(runtime.FinalizeShutdown()&&runtime.Objects().AliveCount()==0);
 }

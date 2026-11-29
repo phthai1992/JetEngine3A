@@ -6,7 +6,7 @@
 #include "CookedPayload.h"
 #include "MeshSections.h"
 #include "AssetSessionService.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "TestFramework.h"
 #include <algorithm>

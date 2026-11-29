@@ -1,7 +1,7 @@
 #include "TestFramework.h"
 #include "EngineRuntime.h"
 #include "GameContentStatus.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include <stdexcept>
 #include <cstdlib>
 #include <vector>
@@ -95,7 +95,7 @@ struct RestoreSafety {
 }
 
 JET_TEST("Application source creates one adapter with actual domain and ready before publication"){
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,910);RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));JET_CHECK(o.creates==1&&o.init==1&&o.opens==1&&o.ready==1);
     JET_CHECK(o.domainMatches&&o.playing&&o.unpublished);JET_CHECK(o.events==std::vector<int>({1,2}));
@@ -121,7 +121,7 @@ JET_TEST("Default checked seats delegate each legacy callback exactly once"){
 }
 JET_TEST("Source null success exception failure and provisional output never publish an adapter"){
     for(int mode=1;mode<=4;++mode){
-        Observation o;o.sourceMode=mode;Source source(o);Tests::NullGraphicsDevice graphics;
+        Observation o;o.sourceMode=mode;Source source(o);Tests::NullRenderBackend graphics;
         Runtime::EngineRuntime runtime(graphics,source,911+mode);RestoreSafety restore{o};
         JET_CHECK(!runtime.Initialize({}));JET_CHECK(o.creates==1&&o.init==0&&runtime.CurrentWorld()==nullptr);
         JET_CHECK(o.destroyed==(mode>=3?1:0));JET_CHECK(runtime.FinalizeShutdown());
@@ -129,7 +129,7 @@ JET_TEST("Source null success exception failure and provisional output never pub
 }
 JET_TEST("Failed or throwing ready rolls back the candidate with StartupFailed before any tick"){
     for(bool throwing:{false,true}){
-        Observation o;o.failReady=!throwing;o.throwReady=throwing;Source source(o);Tests::NullGraphicsDevice graphics;
+        Observation o;o.failReady=!throwing;o.throwReady=throwing;Source source(o);Tests::NullRenderBackend graphics;
         Runtime::EngineRuntime runtime(graphics,source,920);RestoreSafety restore{o};
         auto result=runtime.Initialize({});JET_CHECK(!result);
         JET_CHECK(o.ready==1&&o.closes==1&&o.reason==WorldCloseReason::StartupFailed&&o.ticks==0);
@@ -138,7 +138,7 @@ JET_TEST("Failed or throwing ready rolls back the candidate with StartupFailed b
     }
 }
 JET_TEST("Incomplete World close retains native ownership and rejects tick until a safe retry"){
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,930);RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));o.closeReady=false;
     JET_CHECK(!runtime.BeginShutdown());JET_CHECK(runtime.Session()==SessionState::ShuttingDown);
@@ -147,7 +147,7 @@ JET_TEST("Incomplete World close retains native ownership and rejects tick until
     o.closeReady=true;JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(o.destroyed==1);
 }
 JET_TEST("Completed close error prevents replacement but permits safe shutdown with the error retained"){
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,940);RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));o.failClose=true;
     World::WorldDesc next;next.name="ShouldNotPublish";JET_CHECK(runtime.RequestOpenWorld(next));
@@ -156,7 +156,7 @@ JET_TEST("Completed close error prevents replacement but permits safe shutdown w
     auto result=runtime.FinalizeShutdown();JET_CHECK(!result);JET_CHECK(runtime.Session()==SessionState::Terminated);
 }
 JET_TEST("Checked shutdown reports completed errors through Terminated without replay"){
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,950);RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));o.failShutdown=true;
     auto result=runtime.FinalizeShutdown();JET_CHECK(!result&&result.Stage()=="Shutdown.Injected");
@@ -165,7 +165,7 @@ JET_TEST("Checked shutdown reports completed errors through Terminated without r
 }
 JET_TEST("Unsafe or throwing checked shutdown retains the adapter and native objects for retry"){
     for(bool throwing:{false,true}){
-        Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+        Observation o;Source source(o);Tests::NullRenderBackend graphics;
         Runtime::EngineRuntime runtime(graphics,source,960);RestoreSafety restore{o};
         JET_CHECK(runtime.Initialize({}));o.shutdownReady=false;o.throwShutdown=throwing;
         JET_CHECK(!runtime.FinalizeShutdown());JET_CHECK(runtime.Session()==SessionState::ShuttingDown);
@@ -177,7 +177,7 @@ JET_TEST("Unsafe or throwing checked shutdown retains the adapter and native obj
 }
 
 JET_TEST("Failed ready retains an unsafe candidate and primary error until explicit checked shutdown"){
-    Observation o;o.failReady=true;o.closeReady=false;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;o.failReady=true;o.closeReady=false;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,970);RestoreSafety restore{o};
     auto opened=runtime.Initialize({});JET_CHECK(!opened&&opened.Stage()=="Ready.Injected");
     JET_CHECK(runtime.Session()==SessionState::ShuttingDown&&runtime.CurrentWorld()==nullptr);
@@ -188,7 +188,7 @@ JET_TEST("Failed ready retains an unsafe candidate and primary error until expli
     JET_CHECK(runtime.Session()==SessionState::Terminated&&o.shutdown==1&&o.destroyed==1);
 }
 JET_TEST("Failed game tick returns before native flush and unsafe close preserves pending ownership"){
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     Runtime::EngineRuntime runtime(graphics,source,971);RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));o.failTick=true;
     JET_CHECK(!runtime.Tick(0.01,{}));
@@ -202,7 +202,7 @@ JET_TEST("Failed game tick returns before native flush and unsafe close preserve
 JET_TEST("Opening exceptions close the owned candidate and ready rollback discards its level request"){
     for(bool openingException:{false,true}){
         Observation o;o.throwOpening=openingException;o.failReady=!openingException;o.requestFromReady=!openingException;
-        Source source(o);Tests::NullGraphicsDevice graphics;
+        Source source(o);Tests::NullRenderBackend graphics;
         Runtime::EngineRuntime runtime(graphics,source,972);RestoreSafety restore{o};
         JET_CHECK(!runtime.Initialize({}));
         JET_CHECK(o.closes==1&&o.closingEntityAlive&&o.reason==WorldCloseReason::StartupFailed&&o.destroyed==1);
@@ -215,21 +215,21 @@ JET_TEST("Opening exceptions close the owned candidate and ready rollback discar
 }
 JET_CHILD_PROBE("checked-world-cleanup-terminal"){
     std::set_terminate([]{std::_Exit(86);});
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     {Runtime::EngineRuntime runtime(graphics,source,980);
      if(!runtime.Initialize({}))std::_Exit(87);o.closeReady=false;}
     std::_Exit(88); // destructor must not free protected backing ownership
 }
 JET_CHILD_PROBE("checked-session-cleanup-terminal"){
     std::set_terminate([]{std::_Exit(86);});
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     {Runtime::EngineRuntime runtime(graphics,source,981);
      if(!runtime.Initialize({}))std::_Exit(87);o.shutdownReady=false;}
     std::_Exit(88);
 }
 JET_CHILD_PROBE("completed-cleanup-error-safe"){
     std::set_terminate([]{std::_Exit(86);});
-    Observation o;Source source(o);Tests::NullGraphicsDevice graphics;
+    Observation o;Source source(o);Tests::NullRenderBackend graphics;
     {Runtime::EngineRuntime runtime(graphics,source,982);
      if(!runtime.Initialize({}))std::_Exit(87);o.failShutdown=true;
      if(runtime.FinalizeShutdown()||runtime.Session()!=SessionState::Terminated)std::_Exit(88);}

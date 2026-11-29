@@ -50,7 +50,7 @@ JET_TEST("Camera invalidated by a singular ancestor clears permanently and surfa
     JET_CHECK(f.Host().Tick(0));JET_CHECK(!w.NativeViewpoint().entity.IsValid());
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.receiver->SetTransform(Math::Transform::Identity()));}JET_CHECK(f.Host().Tick(0));JET_CHECK(!w.NativeViewpoint().entity.IsValid());
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.world.SetCamera(ref));}
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(f.Host().UnloadRenderSurface(Application::ReloadReason::Resize));surface.generation=2;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::Resize,surface));
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(f.Host().UnloadRenderSurface(Application::ReloadReason::Resize));surface.generation=2;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::Resize,surface));
     JET_CHECK(w.NativeViewpoint().entity==A::Member(w,ref).entity&&s.ownerStarts==1);JET_CHECK(f.Close());
 }
 JET_TEST("Camera invalid constructor lens fails before owner Prepare and never publishes a view"){

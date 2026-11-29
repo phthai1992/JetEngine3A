@@ -3,16 +3,16 @@
 #include "ApplicationLaunchDesc.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
+#include "NullRenderBackend.h"
 #include "EntityId.h"
 #include "EntityTransform.h"
 #include "FrameTime.h"
 #include "GameContentStatus.h"
-#include "ICommandList.h"
 #include "InputSnapshot.h"
 #include "MeshSections.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "ReloadReason.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "World.h"
 
 #include <algorithm>
@@ -94,20 +94,20 @@ EngineRuntime::GameInstancePtr CreateObservedGame() {
     return std::make_unique<ObservedGame>();
 }
 
-class NoopCommandList final : public GraphicsRHI::ICommandList {
+class ObservedGraphics final : public RenderBackend::IRenderBackend,
+                               public RenderBackend::IRenderDevice,
+                               public RenderBackend::ISceneSubmitter {
 public:
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle) override {}
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
-    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
-    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
-};
+    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
+    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
+    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
 
-class ObservedGraphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
+    Core::RuntimeResult Initialize() override { return inner_.Initialize(); }
     Core::RuntimeResult WaitIdle() override {
         ++waitIdleCalls;
         teardownLog.push_back("WaitIdle");
@@ -116,85 +116,55 @@ public:
                                                 "WaitIdle", "Injected wait failure");
         }
         inFlight = false;
-        return Core::RuntimeResult::Success();
+        return inner_.WaitIdle();
     }
-    void Shutdown() noexcept override { teardownLog.push_back("DeviceShutdown"); }
+    void Shutdown() noexcept override {
+        teardownLog.push_back("DeviceShutdown");
+        inner_.Shutdown();
+    }
+    std::uint64_t DeviceEpoch() const noexcept override { return inner_.DeviceEpoch(); }
+    RenderBackend::DeviceHealth Health() const noexcept override { return inner_.Health(); }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner_.AttachNativeSurface(h); }
+    void DetachNativeSurface() noexcept override { inner_.DetachNativeSurface(); }
 
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
+    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         ++surfaceLoadCalls;
-        surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
+        surface.colorFormat = RenderBackend::SurfaceFormat::R8G8B8A8Unorm;
         surface.imageCount = 2;
         activeSurfaceGeneration = surface.generation;
-        return Core::RuntimeResult::Success();
+        return inner_.LoadRenderSurface(surface);
     }
 
     void UnloadRenderSurface(std::uint64_t generation) noexcept override {
         ++surfaceUnloadCalls;
         unloadedGenerations.push_back(generation);
         activeSurfaceGeneration = 0;
+        inner_.UnloadRenderSurface(generation);
     }
 
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        ++createdBuffers;
-        outBuffer = GraphicsRHI::BufferHandle{createdBuffers, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {
-        if (inFlight) { releasedInFlight = true; }
-        teardownLog.push_back("DestroyBuffer");
-    }
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc& desc,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        ++createdPipelines;
-        if (!desc.depthTest || !desc.depthWrite) { everyPipelineOptedIntoDepth = false; }
-        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {
-        if (inFlight) { releasedInFlight = true; }
-        teardownLog.push_back("DestroyPipeline");
-    }
-
-    GraphicsRHI::FrameAcquireResult AcquireFrame(
-        std::uint64_t frameNumber, GraphicsRHI::FrameContext& outFrame) override {
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
+                                            const RenderBackend::RenderDrawItem*,
+                                            std::size_t,
+                                            std::uint64_t& outSerial) override {
+        outSerial = 0;
         ++acquireCalls;
-        const std::uint64_t generation =
-            acquireGenerationOverride != 0 ? acquireGenerationOverride : activeSurfaceGeneration;
-        // The lease carries a depth target, as a real device's does: its handle
-        // takes the depth index namespace and the same surface generation as
-        // the colour handle, so a stale lease is rejected on both alike.
-        outFrame = {generation, frameNumber, &commandList,
-                    GraphicsRHI::RenderTargetHandle{1, 1},
-                    GraphicsRHI::RenderTargetHandle{0x8000'0000U,
-                                                    static_cast<std::uint32_t>(generation)}};
-        if (!outFrame.depthTarget.IsValid()) { everyFrameCarriedDepth = false; }
-        return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
-    }
-
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
+        if (acquireGenerationOverride != 0 && acquireGenerationOverride != view.surfaceGeneration) {
+            ++discardCalls;
+            return {RenderBackend::SubmitStatus::Failed,
+                    Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
+                                                 "ObservedGraphics.SubmitScene",
+                                                 "Surface generation mismatch.")};
+        }
         ++submitCalls;
         inFlight = true;
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override {
-        ++discardCalls;
-        frame.Invalidate();
+        outSerial = submitCalls;
+        return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
     }
 
-    NoopCommandList commandList;
     bool failWait = false;
     bool inFlight = false;
     bool releasedInFlight = false;
     std::uint64_t activeSurfaceGeneration = 0;
-    // Non-zero: the next acquired frame lease reports this generation instead
-    // of the loaded one, modelling a surface replaced between Extract and
-    // Render -- the lease the renderer receives no longer matches its own.
     std::uint64_t acquireGenerationOverride = 0;
     std::uint32_t waitIdleCalls = 0;
     std::uint32_t surfaceLoadCalls = 0;
@@ -208,11 +178,13 @@ public:
     bool everyFrameCarriedDepth = true;
     std::vector<std::uint64_t> unloadedGenerations;
     std::vector<std::string> teardownLog;
+private:
+    Tests::NullRenderBackend inner_;
 };
 
-GraphicsRHI::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
-                                       std::uint64_t generation) {
-    return {width, height, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+RenderBackend::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
+                                         std::uint64_t generation) {
+    return {width, height, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
 JET_TEST("Submitted pipelines remain alive until resize wait confirms completion") {
@@ -997,7 +969,7 @@ std::unique_ptr<EngineRuntime::IGameInstance> CreateMeshSelectionGame() {
     return std::make_unique<MeshSelectionGame>();
 }
 
-JET_TEST("Runtime mesh selections reject NullGraphicsDevice as Unsupported") {
+JET_TEST("Runtime mesh selections reject NullRenderBackend as Unsupported") {
     MeshSectionsFixtureCatalog catalog;
     JET_CHECK(MeshSectionsFixtureCatalog::Load(catalog));
     MeshSelectionProbe probe;
@@ -1005,7 +977,7 @@ JET_TEST("Runtime mesh selections reject NullGraphicsDevice as Unsupported") {
     probe.reserveOnFirstOpen = false;
     gMeshSelectionProbe = &probe;
     Tests::CookedFixtureSource bytes;
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1701,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
@@ -1032,8 +1004,8 @@ JET_TEST("Runtime mesh selections operate before surface load, across surface ga
     probe.catalog = &catalog;
     gMeshSelectionProbe = &probe;
     Tests::CookedFixtureSource bytes;
-    Tests::ResidencyTestDevice graphics;
-    graphics.acquireReady = true;
+    Tests::ResidencyTestBackend graphics;
+    graphics.submitReady = true;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1702,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));

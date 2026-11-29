@@ -4,7 +4,8 @@
 #include "CameraComponent.h"
 #include "StaticMeshComponent.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
+#include "ResidencyTestBackend.h"
 #include "TestFramework.h"
 #include <cstdlib>
 #include <fstream>
@@ -124,22 +125,22 @@ Core::Owned<EngineRuntime::IGameInstanceSource> Source(const Asset::ProjectConte
 JET_TEST("Authored forward graph matches code composition and source camera binds after Start"){
  for(bool code:{false,true}){codeComposition=code;mode=0;observedX=0;ownerStarts=ownerComposes=0;
   auto members=code?A({}):A({Member("child","jet.scene",T({}),T({{"parent",S("parent")},{"transform",TRS(3)}})),Member("parent"),Member("camera","jet.camera",Lens())});
-  Fixture f(Level(members,code?Bytes{}:T({{"object",S(ownerId)},{"component",S("camera")}})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullGraphicsDevice graphics;auto source=Source(f.catalog,f.desc.id);ObservedSource observed(*source);EngineRuntime::EngineRuntime runtime(graphics,observed,25100+code,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);
+  Fixture f(Level(members,code?Bytes{}:T({{"object",S(ownerId)},{"component",S("camera")}})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullRenderBackend graphics;auto source=Source(f.catalog,f.desc.id);ObservedSource observed(*source);EngineRuntime::EngineRuntime runtime(graphics,observed,25100+code,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);
   JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready&&ownerStarts==1&&ownerComposes==1&&observedX==5);JET_CHECK(runtime.Objects().AliveCount()==5&&runtime.CurrentWorld()->AliveEntityCount()==4);JET_CHECK(observed.session&&observed.session->CurrentViewpoint().entity.IsValid()==!code);if(!code){auto view=observed.session->CurrentViewpoint();JET_CHECK(view.nearPlane==.1f&&view.farPlane==1000.f);}JET_CHECK(runtime.ContentResources().memory.planCurrent==0);CheckLegacyDelegate(composedOwner);JET_CHECK(runtime.FinalizeShutdown());
  }codeComposition=false;
 }
 JET_TEST("Lying component constructors reject invalid root foreign wrong type preexisting extra and failure admissions atomically"){
- codeComposition=false;for(int m=0;m<=8;++m){mode=m;ownerComposes=ownerStarts=0;Fixture f(Level(A({Member("earlier","test.behavior"),Member("child","test.behavior")})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullGraphicsDevice graphics;auto source=Source(f.catalog,f.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25200+m,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);
+ codeComposition=false;for(int m=0;m<=8;++m){mode=m;ownerComposes=ownerStarts=0;Fixture f(Level(A({Member("earlier","test.behavior"),Member("child","test.behavior")})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullRenderBackend graphics;auto source=Source(f.catalog,f.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25200+m,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);
   JET_CHECK(runtime.GetStartupStatus().state==(m==0?EngineRuntime::StartupState::Ready:EngineRuntime::StartupState::Failed));if(m==0){foreign=prior;JET_CHECK(ownerComposes==1&&ownerStarts==1);}else JET_CHECK(ownerComposes==0&&ownerStarts==0&&runtime.Objects().AliveCount()==0);JET_CHECK(runtime.FinalizeShutdown());
  }mode=0;
 }
 JET_TEST("Declared components and mandatory roots reject aggregate native or count overflow before owner construction"){
- for(unsigned control=0;control<3;++control){Fixture f(Level(A({Member("child")})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullGraphicsDevice graphics;GameFramework::PlayLimits limits;if(control==0)limits.maxComponents=1;if(control==1)limits.maxComponentsPerOwner=1;if(control==2)limits.nativeObjectBytes=sizeof(TestOwner)+sizeof(GameFramework::SceneComponent);auto source=Source(f.catalog,f.desc.id,limits);ownerConstructors=0;EngineRuntime::EngineRuntime runtime(graphics,*source,25300+control,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed&&ownerConstructors==0);JET_CHECK(runtime.FinalizeShutdown());}
+ for(unsigned control=0;control<3;++control){Fixture f(Level(A({Member("child")})));Asset::CookedFileDesc file{"Cooked/main.jec",f.desc};JET_CHECK(Asset::SetProjectCatalog(&file,1,nullptr,0,f.catalog));MemoryBytes io;io.files[file.path]=&f.bytes;Tests::NullRenderBackend graphics;GameFramework::PlayLimits limits;if(control==0)limits.maxComponents=1;if(control==1)limits.maxComponentsPerOwner=1;if(control==2)limits.nativeObjectBytes=sizeof(TestOwner)+sizeof(GameFramework::SceneComponent);auto source=Source(f.catalog,f.desc.id,limits);ownerConstructors=0;EngineRuntime::EngineRuntime runtime(graphics,*source,25300+control,EngineRuntime::RuntimeFailureInjection{},&io,&f.catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed&&ownerConstructors==0);JET_CHECK(runtime.FinalizeShutdown());}
 }
 
 JET_TEST("Component preload Loaded holds charged plans with zero constructors and activation consumes retained decode"){
  mode=0;codeComposition=false;Fixture main(T({{"format",S("jetlevel")},{"version",I(3)},{"name",S("Empty")},{"dependencies",A({})},{"objects",A({})}}));Fixture target(Level(A({Member("child","test.behavior")})));target.desc.id.bytes[0]=10;target.bytes[16]=10;target.desc.digest=Asset::ComputeSha256({target.bytes.data(),target.bytes.size()});
- std::array<Asset::CookedFileDesc,2> files{{{"Cooked/main.jec",main.desc},{"Cooked/target.jec",target.desc}}};Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(files.data(),2,nullptr,0,catalog));MemoryBytes io;io.files[files[0].path]=&main.bytes;io.files[files[1].path]=&target.bytes;Tests::NullGraphicsDevice graphics;auto source=Source(catalog,main.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25400,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);
+ std::array<Asset::CookedFileDesc,2> files{{{"Cooked/main.jec",main.desc},{"Cooked/target.jec",target.desc}}};Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(files.data(),2,nullptr,0,catalog));MemoryBytes io;io.files[files[0].path]=&main.bytes;io.files[files[1].path]=&target.bytes;Tests::NullRenderBackend graphics;auto source=Source(catalog,main.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25400,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);
  ownerConstructors=componentConstructors=0;EngineRuntime::LevelRequestReceipt loaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Loaded,loaded));EngineRuntime::LevelOperationStatus status;
  for(unsigned i=0;i<32;++i){JET_CHECK(runtime.Tick(0,{})&&runtime.LevelStatus(loaded.operation,status));if(status.state==EngineRuntime::ContentOperationState::Succeeded)break;}
  JET_CHECK(status.actual==EngineRuntime::LevelActualState::Loaded&&ownerConstructors==0&&componentConstructors==0&&runtime.Objects().AliveCount()==0&&runtime.ContentResources().memory.planCurrent>0);const auto decodes=pureDecodes;
@@ -169,7 +170,7 @@ JET_TEST("V3 aggregate owner and component custom data cannot exceed the shared 
 
 JET_TEST("Component preload cancellation releases validated plans without constructing gameplay"){
  mode=0;codeComposition=false;Fixture main(T({{"format",S("jetlevel")},{"version",I(3)},{"name",S("Empty")},{"dependencies",A({})},{"objects",A({})}}));Fixture target(Level(A({Member("child","test.behavior")})));target.desc.id.bytes[0]=11;target.bytes[16]=11;target.desc.digest=Asset::ComputeSha256({target.bytes.data(),target.bytes.size()});
- std::array<Asset::CookedFileDesc,2> files{{{"Cooked/main.jec",main.desc},{"Cooked/target.jec",target.desc}}};Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(files.data(),2,nullptr,0,catalog));MemoryBytes io;io.files[files[0].path]=&main.bytes;io.files[files[1].path]=&target.bytes;Tests::NullGraphicsDevice graphics;auto source=Source(catalog,main.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25401,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);
+ std::array<Asset::CookedFileDesc,2> files{{{"Cooked/main.jec",main.desc},{"Cooked/target.jec",target.desc}}};Asset::ProjectContentDesc catalog;JET_CHECK(Asset::SetProjectCatalog(files.data(),2,nullptr,0,catalog));MemoryBytes io;io.files[files[0].path]=&main.bytes;io.files[files[1].path]=&target.bytes;Tests::NullRenderBackend graphics;auto source=Source(catalog,main.desc.id);EngineRuntime::EngineRuntime runtime(graphics,*source,25401,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);Boot(runtime);JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready);
  ownerConstructors=componentConstructors=0;EngineRuntime::LevelRequestReceipt loaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Loaded,loaded));EngineRuntime::LevelOperationStatus status;
  for(unsigned i=0;i<32;++i){JET_CHECK(runtime.Tick(0,{})&&runtime.LevelStatus(loaded.operation,status));if(status.actual==EngineRuntime::LevelActualState::Loaded)break;}
  JET_CHECK(status.actual==EngineRuntime::LevelActualState::Loaded&&runtime.ContentResources().memory.planCurrent>0);EngineRuntime::LevelRequestReceipt unloaded;JET_CHECK(runtime.RequestStreamLevel(target.desc.id,EngineRuntime::LevelTarget::Unloaded,unloaded));
@@ -241,116 +242,7 @@ protected:
 };
 JET_OBJECT_IMPL(JetMeshV2Owner, GameFramework::PlayObject)
 
-class SectionedV2Cmds final : public GraphicsRHI::ICommandList {
-public:
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle) override {}
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
-    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
-    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
-    Core::RuntimeResult BindIndexBuffer(GraphicsRHI::BufferHandle, GraphicsRHI::IndexFormat,
-                                        std::uint64_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult BindBindingSet(GraphicsRHI::BindingSetHandle) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult DrawIndexed(std::uint32_t, std::uint32_t, std::int32_t,
-                                    std::uint32_t) override {
-        return Core::RuntimeResult::Success();
-    }
-};
-
-class SectionedV2Graphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& s) override {
-        s.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
-        s.imageCount = 2;
-        return Core::RuntimeResult::Success();
-    }
-    void UnloadRenderSurface(std::uint64_t) noexcept override {}
-    GraphicsRHI::GraphicsCapabilities Capabilities() const noexcept override {
-        GraphicsRHI::GraphicsCapabilities c{};
-        c.indexedDraws = c.texturesRGBA8 = c.samplers = c.bindingSets = c.trackedUploads = true;
-        return c;
-    }
-    std::uint64_t DeviceEpoch() const noexcept override { return 1; }
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& out) override {
-        out = {next_++, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*, std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& out) override {
-        out = {next_++, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    Core::RuntimeResult CreateBindingLayout(const GraphicsRHI::BindingLayoutDesc& d,
-                                            GraphicsRHI::BindingLayoutHandle& out) override {
-        auto r = GraphicsRHI::ValidateBindingLayout(d);
-        if (r) {
-            out = {next_++, 1};
-        }
-        return r;
-    }
-    Core::RuntimeResult CreateBindingSet(const GraphicsRHI::BindingSetDesc&,
-                                         GraphicsRHI::BindingSetHandle& out) override {
-        out = {next_++, 1};
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateSampler(const GraphicsRHI::SamplerDesc&,
-                                      GraphicsRHI::SamplerHandle& out) override {
-        out = {next_++, 1};
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult UploadBuffer(const GraphicsRHI::BufferDesc& d, const void* p, std::size_t sz,
-                                     GraphicsRHI::BufferHandle& out,
-                                     GraphicsRHI::UploadTicket& u) override {
-        u = {1, ticket_++};
-        return CreateBuffer(d, p, sz, out);
-    }
-    Core::RuntimeResult CreateTexture2D(const GraphicsRHI::Texture2DDesc&,
-                                        const GraphicsRHI::TextureMipData*, std::size_t,
-                                        GraphicsRHI::TextureHandle& out,
-                                        GraphicsRHI::UploadTicket& u) override {
-        out = {next_++, 1};
-        u = {1, ticket_++};
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult PollUpload(GraphicsRHI::UploadTicket,
-                                   GraphicsRHI::UploadStatus& out) override {
-        out.state = GraphicsRHI::UploadState::Completed;
-        out.result = Core::RuntimeResult::Success();
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CancelUpload(GraphicsRHI::UploadTicket) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult ReleaseUpload(GraphicsRHI::UploadTicket) override {
-        return Core::RuntimeResult::Success();
-    }
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t, GraphicsRHI::FrameContext&) override {
-        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
-
-private:
-    std::uint32_t next_ = 1;
-    std::uint64_t ticket_ = 1;
-};
+using SectionedV2Graphics = JetEngine::Tests::ResidencyTestBackend;
 
 } // namespace
 

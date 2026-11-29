@@ -1,7 +1,7 @@
 #include "TestFramework.h"
 
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "SandboxGameInstance.h"
 #include "World.h"
 
@@ -19,7 +19,7 @@ JET_TEST("SandboxGameInstance's World identity survives population and closing")
     // game contract no longer sees one; the shared engine test stand-in fills
     // the seat so the project's own sources stay free of graphics contracts
     // (SC-004). Never Initialize()'d.
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engineForContext(graphics, &NoopGameFactory, 0);
     Sandbox::SandboxGameInstance sandbox;
     World::World world(World::WorldId{1}, 1);

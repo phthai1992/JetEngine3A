@@ -11,7 +11,7 @@
 #include "FrameTime.h"
 #include "HeadlessHost.h"
 #include "InputSnapshot.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "SandboxGameInstance.h"
 #include "World.h"
 
@@ -110,7 +110,7 @@ float WorldZ(const Math::Mat4& matrix) { return Value(matrix.Elem(3, 2)); }
 
 // Opens a World the way the engine does, so the viewpoint entity exists.
 struct SteeringFixture final {
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engineForContext;
     Sandbox::SandboxGameInstance sandbox;
     World::World world;
@@ -394,7 +394,7 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
     JET_CHECK(gLiveSandbox != nullptr);
     JET_CHECK(host.LoadRenderSurface(
         Application::ReloadReason::InitialLoad,
-        GraphicsRHI::RenderSurfaceDesc{1280, 720, GraphicsRHI::GraphicsFormat::Unknown, 0, 1}));
+        RenderBackend::RenderSurfaceDesc{1280, 720, RenderBackend::SurfaceFormat::Unknown, 0, 1}));
 
     // A quiet frame first, so the baseline is a settled World -- and so the
     // no-input path is exercised inside a real session, not only in isolation.

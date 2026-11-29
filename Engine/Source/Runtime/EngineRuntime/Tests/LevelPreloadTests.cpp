@@ -1,6 +1,6 @@
 #include "EngineRuntime.h"
 #include "LevelTransitionQueue.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include "CookedFixtureSource.h"
 using namespace JetEngine;using namespace EngineRuntime;
@@ -44,7 +44,7 @@ JET_TEST("Preload minimum target receipts preserve Active pending Active and sta
     JET_CHECK(q.Request(1,LevelTarget::Unloaded,first));JET_CHECK(q.Request(1,LevelTarget::Loaded,again).Code()==Core::RuntimeResultCode::InvalidTransition);
 }
 JET_TEST("Loaded retains data with zero population and activates without another preparation or lost history ownership") {
-    PreloadProbe p;preload=&p;Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19910);JET_CHECK(runtime.Initialize({}));
+    PreloadProbe p;preload=&p;Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19910);JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt receipt,again;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Loaded,receipt));JET_CHECK(runtime.Tick(0,{}));auto prepared=p.retained;
     LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(receipt.operation,status));JET_CHECK(status.actual==LevelActualState::Loaded&&status.state==ContentOperationState::Succeeded);JET_CHECK(p.polls==1&&p.opens==0&&runtime.Objects().AliveCount()==0);
     for(int i=0;i<70;++i){JET_CHECK(runtime.RequestLevel(2,LevelTarget::Loaded,again));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.RequestLevel(2,LevelTarget::Unloaded,again));JET_CHECK(runtime.Tick(0,{}));}
@@ -52,7 +52,7 @@ JET_TEST("Loaded retains data with zero population and activates without another
     JET_CHECK(runtime.RequestLevel(1,LevelTarget::Loaded,again));JET_CHECK(again.disposition==LevelRequestDisposition::AlreadyAtTarget);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Preload cancellation keeps four owners charged until acknowledgement and failed data needs explicit retry") {
-    PreloadProbe p;preload=&p;Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19911);JET_CHECK(runtime.Initialize({}));LevelRequestReceipt receipt;
+    PreloadProbe p;preload=&p;Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19911);JET_CHECK(runtime.Initialize({}));LevelRequestReceipt receipt;
     for(unsigned i=1;i<=5;++i)JET_CHECK(runtime.RequestLevel(i,LevelTarget::Loaded,receipt));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.polls==4&&p.opens==0);
     p.hold=true;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Unloaded,receipt));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.polls==4);
     LevelRequestReceipt unchanged=receipt;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Loaded,receipt).Code()==Core::RuntimeResultCode::InvalidTransition);JET_CHECK(receipt.operation==unchanged.operation);
@@ -61,7 +61,7 @@ JET_TEST("Preload cancellation keeps four owners charged until acknowledgement a
     p.fail=false;JET_CHECK(runtime.RequestLevel(5,LevelTarget::Loaded,receipt));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.polls==polls+1);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Loading preload cancels without population and minimum preparation joins an executing Active load") {
-    PreloadProbe p;p.loading=true;preload=&p;Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19912);JET_CHECK(runtime.Initialize({}));
+    PreloadProbe p;p.loading=true;preload=&p;Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19912);JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt prepared,unload,active,joined;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Loaded,prepared));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.polls==1&&p.opens==0);
     JET_CHECK(runtime.RequestLevel(1,LevelTarget::Unloaded,unload));p.hold=true;JET_CHECK(runtime.Tick(0,{}));LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(prepared.operation,status));JET_CHECK(status.state==ContentOperationState::Running&&status.actual==LevelActualState::Unloading);
     p.hold=false;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.LevelStatus(prepared.operation,status));JET_CHECK(status.state==ContentOperationState::Cancelled&&p.opens==0);
@@ -69,14 +69,14 @@ JET_TEST("Loading preload cancels without population and minimum preparation joi
     p.loading=false;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.LevelStatus(active.operation,status));JET_CHECK(status.target==LevelTarget::Active&&status.actual==LevelActualState::Active&&p.opens==1);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("A new Active target cannot reactivate a Loaded plan whose cancellation is awaiting acknowledgement") {
-    PreloadProbe p;preload=&p;Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19913);JET_CHECK(runtime.Initialize({}));
+    PreloadProbe p;preload=&p;Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,19913);JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt receipt;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Loaded,receipt));JET_CHECK(runtime.Tick(0,{}));auto old=p.retained;
     p.hold=true;JET_CHECK(runtime.RequestLevel(1,LevelTarget::Unloaded,receipt));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.opens==0&&p.polls==1);
     JET_CHECK(runtime.RequestLevel(1,LevelTarget::Active,receipt));auto waited=runtime.Tick(0,{});bool blocked=p.opens==0&&p.polls==1&&p.lastRelease==old;
     p.hold=false;if(!waited)(void)runtime.RetryContentCleanup();auto resumed=runtime.Tick(0,{});bool fresh=p.opens==1&&p.polls==2&&p.retained!=old;JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(waited&&blocked&&resumed&&fresh);
 }
 JET_TEST("Dynamic AssetId preload retains data through history eviction and activates without preparing again") {
-    PreloadProbe p;p.dynamic=true;preload=&p;PreloadCatalog catalog;Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;
+    PreloadProbe p;p.dynamic=true;preload=&p;PreloadCatalog catalog;Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;
     JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,24300,RuntimeFailureInjection{},&bytes,&catalog.descriptor);JET_CHECK(runtime.Initialize({})&&runtime.Tick(0,{}));const auto world=runtime.CurrentWorld()->Id();
     LevelRequestReceipt first,again;JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(2),LevelTarget::Loaded,first)&&runtime.Tick(0,{}));const auto owner=p.retained;LevelOperationStatus status;
     JET_CHECK(runtime.LevelStatus(first.operation,status)&&status.actual==LevelActualState::Loaded&&status.kind==ContentOperationKind::PreloadStreamLevel&&status.asset==PreloadAsset(2));JET_CHECK(p.polls==1&&p.opens==0&&runtime.Objects().AliveCount()==0&&runtime.CurrentWorld()->AliveEntityCount()==0);
@@ -87,7 +87,7 @@ JET_TEST("Dynamic AssetId preload retains data through history eviction and acti
 }
 JET_TEST("Dynamic preload cancellation keeps four owners charged rejects downgrade and retries only explicitly") {
     LevelRequestReceipt again;
-    PreloadProbe p;p.dynamic=true;preload=&p;PreloadCatalog catalog;Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,24301,RuntimeFailureInjection{},&bytes,&catalog.descriptor);JET_CHECK(runtime.Initialize({})&&runtime.Tick(0,{}));
+    PreloadProbe p;p.dynamic=true;preload=&p;PreloadCatalog catalog;Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,PreloadFactory,24301,RuntimeFailureInjection{},&bytes,&catalog.descriptor);JET_CHECK(runtime.Initialize({})&&runtime.Tick(0,{}));
     LevelRequestReceipt first,discard,waiting,active,unchanged;for(unsigned n=2;n<=5;++n)JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(n),LevelTarget::Loaded,first));JET_CHECK(runtime.Tick(0,{})&&p.polls==4);JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(6),LevelTarget::Loaded,waiting)&&runtime.Tick(0,{})&&p.polls==4);
     p.hold=true;JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(2),LevelTarget::Unloaded,discard));unchanged=discard;JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(2),LevelTarget::Loaded,discard).Code()==Core::RuntimeResultCode::InvalidTransition&&discard.operation==unchanged.operation);JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.ContentResources().memory.retainedOwners==4&&runtime.ContentResources().memory.planCurrent==512&&p.opens==0&&p.polls==4);
     JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(2),LevelTarget::Active,active)&&runtime.Tick(0,{})&&p.polls==4&&p.opens==0);JET_CHECK(runtime.RequestStreamLevel(PreloadAsset(2),LevelTarget::Loaded,discard).Code()==Core::RuntimeResultCode::InvalidTransition);

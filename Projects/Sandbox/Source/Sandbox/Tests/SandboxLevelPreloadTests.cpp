@@ -1,7 +1,7 @@
 #include "SandboxLevelStreamingApplication.h"
 #include "LevelStartupFixture.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "RenderSceneBuilder.h"
 #include <vector>
 #include <cstring>
@@ -15,7 +15,7 @@ struct PreloadWitness final:EngineRuntime::IGameDiagnosticSink {
 };
 void VerifySandboxPreload(bool direct) {
     Tests::FixtureLevelRecords content("Sandbox",direct?"Main":"Default",direct?"LevelRoot":"");Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot,source));
-    Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;PreloadWitness witness;
+    Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;PreloadWitness witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,19920,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);JET_CHECK(runtime.Initialize({}));
     std::uint64_t updates=0;auto tick=[&](Application::InputSnapshot input=Application::InputSnapshot{}){JET_CHECK(runtime.Tick(.01,input));if(runtime.CurrentWorld())updates+=runtime.Objects().AliveCount()/2-1;};
     for(unsigned i=0;i<128&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)tick();auto* world=runtime.CurrentWorld();JET_CHECK(world);auto worldId=world->Id();

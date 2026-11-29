@@ -17,7 +17,7 @@
 #include "EngineRuntime.h"
 #include "IGameInstance.h"
 #include "InputSnapshot.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "Object.h"
 #include "ObjectId.h"
 #include "ObjectTable.h"
@@ -120,7 +120,7 @@ JET_TEST("Copied closing access expires after transition failed open and shutdow
     for(int mode=0;mode<3;++mode){
         ShutdownObservation observation;
         gObservation=&observation;
-        Tests::NullGraphicsDevice graphics;
+        Tests::NullRenderBackend graphics;
         EngineRuntime::EngineRuntime engine(graphics,&CreateObjectOwningGame,201+mode);
         if(mode==1){observation.failNextOpening=true;JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));}
         else{
@@ -150,7 +150,7 @@ JET_TEST("A world switch closes the old World inside a safe point and applies bo
     // a difference rather than an assumption.
     ShutdownObservation observation;
     gObservation = &observation;
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
@@ -183,7 +183,7 @@ JET_TEST("Shutdown closes the last World inside a safe point, so DestroyImmediat
     // meant to release them ahead of is already gone.
     ShutdownObservation observation;
     gObservation = &observation;
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
@@ -207,7 +207,7 @@ JET_TEST("Shutdown applies what the game asked for on the way out, so the table'
     // inside BeginShutdown.
     ShutdownObservation observation;
     gObservation = &observation;
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
@@ -239,7 +239,7 @@ JET_TEST("A startup that fails after the game has created objects releases them 
     ShutdownObservation observation;
     observation.failNextOpening = true;
     gObservation = &observation;
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
 
     JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));

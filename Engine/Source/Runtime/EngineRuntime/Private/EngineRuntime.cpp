@@ -42,10 +42,10 @@ bool EndsRuntimeSession(Application::ReloadReason reason) noexcept {
 
 class EngineRuntime::Impl final {
 public:
-    Impl(GraphicsRHI::IGraphicsDevice& graphics, GameInstanceFactory factory,
+    Impl(RenderBackend::IRenderBackend& backend, GameInstanceFactory factory,
          RuntimeSessionGeneration generation, RuntimeFailureInjection failureInjection,
          Asset::IAssetByteSource* bytes,const Asset::ProjectContentDesc* content,Asset::ProjectContentLimits contentLimits,IGameDiagnosticSink* observer,std::uint32_t preparationWorkers)
-        : graphics_(graphics), factory_(factory), sessionGeneration_(generation),
+        : backend_(backend), factory_(factory), sessionGeneration_(generation),
           failureInjection_(failureInjection),preparationWorkers_(preparationWorkers),preparationExecutor_(preparationWorkers) {
         startupContent_=content;
         byteSource_=bytes;contentLimits_=contentLimits;
@@ -78,7 +78,7 @@ public:
         }
 
         Record("EngineServices.Initialize");
-        auto result = graphics_.Initialize();
+        auto result = backend_.Device().Initialize();
         if (!result) { return RollbackFailedInitialize(result); }
         graphicsInitialized_ = true;
         Asset::AssetServiceLimits assetLimits;assetLimits.content=contentLimits_;
@@ -89,7 +89,7 @@ public:
         worldContext_.SetOperationDomain(objectTable_.Domain());
         worldContext_.SetDiagnostics(&gameDiagnosticSink_);
         sceneRenderer_.SetAssetService(assets_.get());
-        sceneRenderer_.BindDevice(graphics_);
+        sceneRenderer_.BindBackend(backend_);
         // The session's one snapshot buffer: capacity reserved to the cap
         // here and never released, so no frame -- including the first --
         // allocates to build the snapshot (research R6).
@@ -167,7 +167,7 @@ public:
     }
 
     Core::RuntimeResult LoadRenderSurface(Application::ReloadReason reason,
-                                          GraphicsRHI::RenderSurfaceDesc surface) {
+                                          RenderBackend::RenderSurfaceDesc surface) {
         if (auto result = ValidateThread("LoadRenderSurface"); !result) { return result; }
         if (!surface.HasDrawableExtent()) {
             Record("LoadRenderSurface.Skipped", Core::DiagnosticOutcome::Skipped,
@@ -188,7 +188,7 @@ public:
         }
 
         Record("GraphicsSurface.Load");
-        auto result = graphics_.LoadRenderSurface(surface);
+        auto result = backend_.Device().LoadRenderSurface(surface);
         if (!result) { return CleanupFailure(result); }
         surface_ = surface;
         surfaceGeneration_ = surface.generation;
@@ -196,7 +196,7 @@ public:
 
         Record("SceneRenderer.SurfaceLoaded");
         result = sceneRendererLoaded_ ? sceneRenderer_.LoadSurface(surface_)
-                                      : sceneRenderer_.Initialize(graphics_, surface_);
+                                      : sceneRenderer_.Initialize(backend_, surface_);
         if (!result) { return CleanupFailure(result); }
         sceneRendererLoaded_ = true;
         (void)reason;
@@ -395,44 +395,57 @@ public:
         Record("Extract");
 
         EnterPhase(FramePhase::Render);
-        GraphicsRHI::FrameContext frame;
-        const auto acquire = graphics_.AcquireFrame(frameIndex_, frame);
-        if (acquire.WasSkipped()) {
-            EnterPhase(FramePhase::Present);
-            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped);
-            ClearPhase();
-            return Core::RuntimeResult::Success();
-        }
-        if (!acquire.IsReady()) { ClearPhase(); return acquire.result; }
-        Record("Graphics.AcquireFrame");
-
         if(resourceProbe_){const auto slot=frameIndex_%2;heldPackets_[slot].Reset();}
         framePackets_.CollectReturned();
         RenderCore::ContentPin resourcePins;
         auto pinResult=sceneRenderer_.PinFrame(renderScene_,resourcePins,frameIndex_);
-        if(!pinResult){graphics_.DiscardFrame(frame);ClearPhase();return pinResult;}
+        if(!pinResult){
+            if(pinResult.Code()==Core::RuntimeResultCode::Unsupported){
+                RenderBackend::RenderFrameView emptyView{};
+                emptyView.view=renderScene_.view.view;emptyView.projection=renderScene_.view.projection;
+                emptyView.viewportWidth=surface_.width;emptyView.viewportHeight=surface_.height;
+                emptyView.surfaceGeneration=surfaceGeneration_;emptyView.frameNumber=frameIndex_;
+                emptyView.deviceEpoch=backend_.Device().DeviceEpoch();
+                std::uint64_t ignoredSerial=0;
+                const auto probe=backend_.Submitter().SubmitScene(emptyView,nullptr,0,ignoredSerial);
+                if(probe.status==RenderBackend::SubmitStatus::Skipped){
+                    EnterPhase(FramePhase::Present);
+                    Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped);
+                    ClearPhase();
+                    return Core::RuntimeResult::Success();
+                }
+                if(probe.status==RenderBackend::SubmitStatus::Failed){
+                    ClearPhase();
+                    return probe.result;
+                }
+            }
+            ClearPhase();return pinResult;
+        }
         if (!framePackets_.Publish(renderScene_,sessionGeneration_,
                 worldContext_.CurrentWorld()?worldContext_.CurrentWorld()->Generation():0,frameIndex_,std::move(resourcePins),surfaceGeneration_)) {
-            graphics_.DiscardFrame(frame);
             if(framePackets_.LastFailure()==Private::FramePacketPool::PublishFailure::CapacityExceeded){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,"FramePublication.Capacity","Packet reservation exceeded.",Core::RuntimeResultSeverity::Recoverable);}
             Record("FramePublication.Backpressure",Core::DiagnosticOutcome::Skipped);
             ClearPhase();return Core::RuntimeResult::Success();
         }
         auto packetLease=framePackets_.Acquire();
-        if(!packetLease){graphics_.DiscardFrame(frame);ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Acquire","Published packet unavailable.");}
-        if(packetLease.Surface()!=frame.surfaceGeneration){graphics_.DiscardFrame(frame);ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.SurfaceEpoch","Surface changed before consumption.",Core::RuntimeResultSeverity::Recoverable);}
-        auto result = sceneRenderer_.Render(packetLease.Scene(), frame,packetLease.Pins());
-        if (!result) {
-            graphics_.DiscardFrame(frame);
+        if(!packetLease){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Acquire","Published packet unavailable.");}
+        if(packetLease.Surface()!=surfaceGeneration_){ClearPhase();return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.SurfaceEpoch","Surface changed before consumption.",Core::RuntimeResultSeverity::Recoverable);}
+        std::uint64_t submissionSerial = 0;
+        const auto submit = sceneRenderer_.Render(packetLease.Scene(), frameIndex_, submissionSerial, packetLease.Pins());
+        if (submit.status == RenderBackend::SubmitStatus::Skipped) {
+            EnterPhase(FramePhase::Present);
+            Record("FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped);
             ClearPhase();
-            return result;
+            return Core::RuntimeResult::Success();
+        }
+        if (submit.status != RenderBackend::SubmitStatus::Submitted) {
+            ClearPhase();
+            return submit.result;
         }
         Record("SceneRenderer.RenderFrame");
 
         EnterPhase(FramePhase::Present);
-        result = graphics_.SubmitFrame(frame);
-        if (!result) { ClearPhase(); return result; }
-        GraphicsRHI::GraphicsResourceStats submittedStats;if(packetLease.Pins()&&graphics_.QueryResourceStats(submittedStats)&&submittedStats.submittedSerial){auto pinned=sceneRenderer_.Submitted(packetLease.Pins(),submittedStats.submittedSerial);if(!pinned){ClearPhase();return pinned;}}
+        if(packetLease.Pins()&&submissionSerial){auto pinned=sceneRenderer_.Submitted(packetLease.Pins(),submissionSerial);if(!pinned){ClearPhase();return pinned;}}
         Record("Present");
         if(frameIndex_%120==0){char packetMessage[96]={};
             (void)std::snprintf(packetMessage,sizeof(packetMessage),"age_us=%llu;backpressure=%llu;bytes=%llu",
@@ -479,7 +492,7 @@ public:
         Core::RuntimeResult result = Core::RuntimeResult::Success();
         if (graphicsInitialized_ && !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
-            result = graphics_.WaitIdle();
+            result = backend_.Device().WaitIdle();
             graphicsIdleForShutdown_ = result.Succeeded();
             if (!result) { return result; }
         }
@@ -505,7 +518,7 @@ public:
         Record("UnloadRenderSurface.Begin");
         if (!shutdown || !graphicsIdleForShutdown_) {
             Record("Graphics.WaitIdle");
-            auto result = graphics_.WaitIdle();
+            auto result = backend_.Device().WaitIdle();
             if (!result) { return result; }
         }
         Record("SceneRenderer.SurfaceUnloading");
@@ -515,7 +528,7 @@ public:
         if(shutdown&&!framePackets_.Drain()){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);}
         sceneRenderer_.UnloadSurface(surface_.generation);
         Record("GraphicsSurface.Unload");
-        graphics_.UnloadRenderSurface(surface_.generation);
+        backend_.Device().UnloadRenderSurface(surface_.generation);
         surfaceState_ = SurfaceState::None;
         surface_ = {};
         Record("UnloadRenderSurface.Complete");
@@ -566,7 +579,7 @@ public:
             Record("EngineServices.Finalize");
         if(assets_){auto drained=assets_->Shutdown();if(!drained)return drained;worldContext_.SetAssetService(nullptr);assets_.reset();sessionAssets_={};}
             sceneRenderer_.SetAssetService(nullptr);
-            graphics_.Shutdown();
+            backend_.Device().Shutdown();
             graphicsInitialized_ = false;
         }
         sessionState_ = SessionState::Terminated;
@@ -669,12 +682,12 @@ public:
         publicationAllowed_=true;worldContext_.BlockLevelRequests(false);return Core::RuntimeResult::Success();
     }
     StartupStatus GetStartupStatus()const noexcept{return startup_;}
-    ContentResourceStatistics ContentResources()const noexcept{ContentResourceStatistics s;if(gameInstance_)s.memory=gameInstance_->ContentMemory();auto residency=sceneRenderer_.ResidencyStats();s.tuples=residency.tuples;s.meshes=residency.meshes;s.materials=residency.materials;s.textures=residency.textures;s.claims=residency.claims;if(assets_){auto a=assets_->Stats();s.scopes=a.scopes;s.demands=a.demands;s.requests=a.requests;s.pending=a.pending;s.cpuAllocated=a.allocatedBytes;}GraphicsRHI::GraphicsResourceStats gpu;if(graphics_.QueryResourceStats(gpu)){s.gpuAllocated=gpu.allocatedBytes;s.gpuRetiring=gpu.retiringBytes;s.submitted=gpu.submittedSerial;s.completed=gpu.completedSerial;}for(const auto& held:heldPackets_)s.heldPackets+=bool(held);return s;}
+    ContentResourceStatistics ContentResources()const noexcept{ContentResourceStatistics s;if(gameInstance_)s.memory=gameInstance_->ContentMemory();auto residency=sceneRenderer_.ResidencyStats();s.tuples=residency.tuples;s.meshes=residency.meshes;s.materials=residency.materials;s.textures=residency.textures;s.claims=residency.claims;if(assets_){auto a=assets_->Stats();s.scopes=a.scopes;s.demands=a.demands;s.requests=a.requests;s.pending=a.pending;s.cpuAllocated=a.allocatedBytes;}RenderBackend::RenderResourceStats gpu;if(backend_.Diagnostics().QueryResourceStats(gpu)){s.gpuAllocated=gpu.allocatedBytes;s.gpuRetiring=gpu.retiringBytes;s.submitted=gpu.submittedSerial;s.completed=gpu.completedSerial;}for(const auto& held:heldPackets_)s.heldPackets+=bool(held);return s;}
     Core::RuntimeResult ContentRetention(GameContentRetentionObservation& out)const{
         if(auto r=ValidateThread("Content.Retention");!r)return r;
         GameContentRetentionObservation obs{};
         obs.sessionGeneration=sessionGeneration_;
-        obs.deviceEpoch=graphicsInitialized_?graphics_.DeviceEpoch():0;
+        obs.deviceEpoch=graphicsInitialized_?backend_.Device().DeviceEpoch():0;
         if(assets_){
             Asset::AssetRetentionObservation assetObs{};
             auto ar=assets_->ObserveRetention(assetObs);if(!ar)return ar;
@@ -702,8 +715,8 @@ public:
         obs.gpuAllocatedBytes=gpuObs.gpuAllocatedBytes;obs.gpuRetiringBytes=gpuObs.gpuRetiringBytes;
         for(const auto& held:heldPackets_)obs.heldPackets+=bool(held);
         if(obs.heldPackets>0)obs.reasons|=static_cast<std::uint32_t>(GameContentRetentionReason::HeldPacket);
-        GraphicsRHI::GraphicsResourceStats gpuStats{};
-        if(graphicsInitialized_&&graphics_.QueryResourceStats(gpuStats)){
+        RenderBackend::RenderResourceStats gpuStats{};
+        if(graphicsInitialized_&&backend_.Diagnostics().QueryResourceStats(gpuStats)){
             obs.submittedWatermark=std::max(obs.submittedWatermark,gpuStats.submittedSerial);
             obs.completedWatermark=gpuStats.completedSerial;
             obs.gpuAllocatedBytes=gpuStats.allocatedBytes;obs.gpuRetiringBytes=gpuStats.retiringBytes;
@@ -739,18 +752,18 @@ public:
             sceneRenderer_.CollectContent();
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"FramePublication.Drain","A consumer lease remains outstanding.",Core::RuntimeResultSeverity::Recoverable);
         }
-        GraphicsRHI::GraphicsResourceStats gpu{};
-        if(graphicsInitialized_&&graphics_.QueryResourceStats(gpu)){
+        RenderBackend::RenderResourceStats gpu{};
+        if(graphicsInitialized_&&backend_.Diagnostics().QueryResourceStats(gpu)){
             const auto watermark=targetSubmission>0?targetSubmission:gpu.submittedSerial;
             if(watermark>0&&gpu.completedSerial<watermark){
                 if(waitIdle){
-                    auto waited=graphics_.WaitIdle();
+                    auto waited=backend_.Device().WaitIdle();
                     if(!waited){sceneRenderer_.CollectContent();return waited;}
-                    (void)graphics_.QueryResourceStats(gpu);
+                    (void)backend_.Diagnostics().QueryResourceStats(gpu);
                 }
                 if(gpu.completedSerial<watermark){
                     sceneRenderer_.CollectContent();
-                    return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
+                    return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
                 }
             }
         }
@@ -761,7 +774,7 @@ public:
             if(assets_->Stats().pending>0)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"Content.Drain","Pending CPU preparation or cancellation remains.",Core::RuntimeResultSeverity::Recoverable);
         }
         if(sceneRenderer_.HasPins())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,"Content.Drain","Held packet content pins remain.",Core::RuntimeResultSeverity::Recoverable);
-        if(targetSubmission>0&&sceneRenderer_.ResidencyStats().fencedUnclaimed>0)return GraphicsRHI::ContentFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
+        if(targetSubmission>0&&sceneRenderer_.ResidencyStats().fencedUnclaimed>0)return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,"Content.Drain");
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult TrimContentCache(){if(auto r=ValidateThread("Content.Trim");!r)return r;for(auto& held:heldPackets_)held.Reset();framePackets_.CollectReturned();sceneRenderer_.TrimContent();return assets_?assets_->TrimCache():Core::RuntimeResult::Success();}
@@ -914,7 +927,7 @@ private:
            !query.sceneScope.IsValid()||!worldContext_.OwnsContentScope(scope)||!assets_->Access(scope).IsOpen()||
            !query.mesh.IsValid()||!query.material.IsValid())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Game.VisualQuery","Query does not match the current population scope.");
         GameVisualObservation observed;observed.sessionGeneration=sessionGeneration_;observed.world=query.world;
-        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=graphics_.DeviceEpoch();
+        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=backend_.Device().DeviceEpoch();
         if(surfaceState_==SurfaceState::Loaded&&sceneRendererLoaded_){
             RenderCore::RenderContentObservation lower;
             auto result=sceneRenderer_.QueryContent({scope,{query.mesh,query.material}},lower);if(!result)return result;
@@ -934,10 +947,10 @@ private:
         if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Reserve","Owner thread required.");
         if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld())
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reserve","Session unavailable.");
-        const auto cap=graphics_.Capabilities();
-        if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.bindingSets||!cap.trackedUploads)
+        const auto cap=backend_.Resources().Capabilities();
+        if(!cap.indexedDraws||!cap.texturesRGBA8||!cap.samplers||!cap.materialTemplates||!cap.trackedUploads)
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Engine.Selection.Reserve","Graphics capabilities unsupported.");
-        if(graphics_.DeviceEpoch()==0)
+        if(backend_.Device().DeviceEpoch()==0)
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reserve","Graphics device unavailable.");
         if(!req.scope.IsValid()||!worldContext_.OwnsContentScope(req.scope))
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Reserve","Invalid or unowned content scope.");
@@ -999,7 +1012,7 @@ private:
     }
     Core::RuntimeResult ReacquireSelection(Asset::AssetScope scope,RenderCore::RenderSelectionId id,GameMeshSelectionTicket& outTicket){
         if(visualThread_!=std::this_thread::get_id())return Core::RuntimeResult::Failure(Core::RuntimeResultCode::ThreadViolation,"Engine.Selection.Reacquire","Owner thread required.");
-        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld()||graphics_.DeviceEpoch()==0)
+        if(!graphicsInitialized_||!assets_||sessionState_==SessionState::Terminated||sessionState_==SessionState::ShuttingDown||shutdownBeginReady_||worldContext_.HasRetainedWorld()||backend_.Device().DeviceEpoch()==0)
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled,"Engine.Selection.Reacquire","Session or device unavailable.");
         if(!id.IsValid()||!scope.IsValid()||!worldContext_.OwnsContentScope(scope))
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Engine.Selection.Reacquire","Invalid selection or scope.");
@@ -1029,7 +1042,7 @@ private:
         auto descRes=sceneRenderer_.DescribeSelection(query.selection,scope,info);
         if(!descRes)return descRes;
         GameVisualObservation observed;observed.sessionGeneration=sessionGeneration_;observed.world=query.world;
-        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=graphics_.DeviceEpoch();
+        observed.worldGeneration=query.worldGeneration;observed.sceneScope=scope;observed.deviceEpoch=backend_.Device().DeviceEpoch();
         if(info.observation.state==RenderCore::RenderResidencyState::Failed){
             observed.state=GameVisualState::Failed;observed.code=info.observation.code;
             observed.stage=static_cast<std::uint32_t>(info.observation.stage);
@@ -1192,7 +1205,7 @@ private:
         sceneRenderer_.SetAssetService(nullptr);
         if (graphicsInitialized_) {
             Record("EngineServices.Finalize");
-            graphics_.Shutdown();
+            backend_.Device().Shutdown();
             graphicsInitialized_ = false;
         }
         sessionState_ = SessionState::Constructed;
@@ -1289,7 +1302,7 @@ private:
         try{preparationExecutor_.Fence();}catch(...){World::World::Prepare(captured);}
         if(!world->ApplySettlement(captured))worldContext_.SettleCurrentWorldTransforms();
     }
-    GraphicsRHI::IGraphicsDevice& graphics_;
+    RenderBackend::IRenderBackend& backend_;
     GameInstanceFactory factory_ = nullptr;
     IGameInstanceSource* source_ = nullptr; // application borrow; outlives Impl
     Core::RuntimeResult shutdownFailure_ = Core::RuntimeResult::Success();
@@ -1335,7 +1348,7 @@ private:
     Private::FramePacketPool framePackets_;
     std::uint32_t preparationWorkers_=0;
     Private::BoundedWorkExecutor preparationExecutor_;
-    GraphicsRHI::RenderSurfaceDesc surface_{};
+    RenderBackend::RenderSurfaceDesc surface_{};
     // The frame's committed input, assigned by value during
     // FramePhase::Input and lent to every reader in that frame.
     // Default-constructed, so a session that has never ticked reports a
@@ -1383,22 +1396,22 @@ private:
     bool sceneRendererLoaded_ = false;
 };
 
-EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
+EngineRuntime::EngineRuntime(RenderBackend::IRenderBackend& renderBackend,
                              GameInstanceFactory gameFactory,
                              RuntimeSessionGeneration sessionGeneration,
                              RuntimeFailureInjection failureInjection,Asset::IAssetByteSource* bytes,
                              const Asset::ProjectContentDesc* content,Asset::ProjectContentLimits contentLimits,IGameDiagnosticSink* observer,std::uint32_t preparationWorkers)
-    : impl_(std::make_unique<Impl>(graphicsDevice, gameFactory, sessionGeneration,
+    : impl_(std::make_unique<Impl>(renderBackend, gameFactory, sessionGeneration,
                                   failureInjection,bytes,content,contentLimits,observer,preparationWorkers)) {
     impl_->SetOwner(this);
 }
 
-EngineRuntime::EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice,
+EngineRuntime::EngineRuntime(RenderBackend::IRenderBackend& renderBackend,
     IGameInstanceSource& source, RuntimeSessionGeneration generation,
     RuntimeFailureInjection injection, Asset::IAssetByteSource* bytes,
     const Asset::ProjectContentDesc* content, Asset::ProjectContentLimits limits,
     IGameDiagnosticSink* observer, std::uint32_t workers)
-    : EngineRuntime(graphicsDevice, GameInstanceFactory{}, generation, injection,
+    : EngineRuntime(renderBackend, GameInstanceFactory{}, generation, injection,
                     bytes, content, limits, observer, workers) {
     impl_->SetSource(source);
 }
@@ -1417,7 +1430,7 @@ Core::RuntimeResult EngineRuntime::Initialize(const Application::ApplicationLaun
 }
 
 Core::RuntimeResult EngineRuntime::LoadRenderSurface(Application::ReloadReason reason,
-                                                     GraphicsRHI::RenderSurfaceDesc surface) {
+                                                     RenderBackend::RenderSurfaceDesc surface) {
     return impl_->LoadRenderSurface(reason, std::move(surface));
 }
 

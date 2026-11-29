@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "NullRenderBackend.h"
 #include "LifecycleTransitionTable.h"
 
 #include <algorithm>
@@ -60,61 +61,53 @@ EngineRuntime::GameInstancePtr CreateFakeGame() {
     return std::make_unique<FakeGame>();
 }
 
-class FakeGraphics final : public GraphicsRHI::IGraphicsDevice {
+class FakeGraphics final : public RenderBackend::IRenderBackend,
+                           public RenderBackend::IRenderDevice {
 public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
+    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
+    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
+    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return inner_.Submitter(); }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return inner_.Submitter(); }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
+
+    Core::RuntimeResult Initialize() override { return inner_.Initialize(); }
     Core::RuntimeResult WaitIdle() override {
         if (gOrder) { gOrder->push_back("Graphics.WaitIdle"); }
-        return Core::RuntimeResult::Success();
+        return inner_.WaitIdle();
     }
     void Shutdown() noexcept override {
         ++shutdownCalls;
         if (gOrder) { gOrder->push_back("Graphics.Shutdown"); }
+        inner_.Shutdown();
     }
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
+    std::uint64_t DeviceEpoch() const noexcept override { return inner_.DeviceEpoch(); }
+    RenderBackend::DeviceHealth Health() const noexcept override { return inner_.Health(); }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner_.AttachNativeSurface(h); }
+    void DetachNativeSurface() noexcept override { inner_.DetachNativeSurface(); }
+    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         if (failOnLoadSurface) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::SurfaceUnavailable,
                                                 "Graphics.LoadRenderSurface",
                                                 "Configured to fail.");
         }
-        surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
-        surface.imageCount = 2;
-        return Core::RuntimeResult::Success();
+        return inner_.LoadRenderSurface(surface);
     }
-    void UnloadRenderSurface(std::uint64_t) noexcept override {
+    void UnloadRenderSurface(std::uint64_t gen) noexcept override {
         if (gOrder) { gOrder->push_back("Graphics.SurfaceUnload"); }
+        inner_.UnloadRenderSurface(gen);
     }
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,
-                                                  GraphicsRHI::FrameContext&) override {
-        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
 
     std::uint32_t shutdownCalls = 0;
     bool failOnLoadSurface = false;
+private:
+    Tests::NullRenderBackend inner_;
 };
 
-GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
-    return {1280, 720, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
+    return {1280, 720, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
 // Hand-authored oracle mirroring data-model.md's transition table exactly, so

@@ -1,5 +1,5 @@
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <stdexcept>
 using namespace JetEngine;
@@ -30,23 +30,23 @@ public:explicit DeferredSource(StartupProbe& p):probe(p){}Core::RuntimeResult Cr
 };
 }
 JET_TEST("Direct Level startup publishes empty main without fabricating a camera and atomically rejects a required population fault") {
-    for(unsigned mode=0;mode<2;++mode){StartupProbe p;p.levelRoot=true;p.populations=mode?4:1;if(mode)p.failSlot=2;DeferredSource source(p);Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,source,23400+mode);JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld());for(unsigned i=0;i<8;++i)JET_CHECK(runtime.Tick(0,{}));
+    for(unsigned mode=0;mode<2;++mode){StartupProbe p;p.levelRoot=true;p.populations=mode?4:1;if(mode)p.failSlot=2;DeferredSource source(p);Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,source,23400+mode);JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld());for(unsigned i=0;i<8;++i)JET_CHECK(runtime.Tick(0,{}));
         auto status=runtime.GetStartupStatus();JET_CHECK(status.level.bytes[0]==1&&!status.world.IsValid());
         if(!mode){JET_CHECK(status.state==EngineRuntime::StartupState::Ready&&runtime.CurrentWorld()&&p.ready==1);JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==0);}
         else{JET_CHECK(status.state==EngineRuntime::StartupState::Failed&&!runtime.CurrentWorld()&&p.ready==0);JET_CHECK(runtime.Objects().AliveCount()==0);}
         JET_CHECK(runtime.FinalizeShutdown());}
 }
 JET_TEST("Deferred Initialize publishes no World and zero-time transitions advance required preparation") {
-    StartupProbe p;DeferredSource source(p);Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,source,1240);
+    StartupProbe p;DeferredSource source(p);Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,source,1240);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld()&&p.opened==0&&p.ready==0);
     for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(runtime.CurrentWorld()&&p.opened==1&&p.ready==1&&p.ticks==4);JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(p.closed==1);
 }
 JET_TEST("Deferred invalid required content remains worldless with ordinary session frames and no fallback") {
-    StartupProbe p;p.fail=true;DeferredSource source(p);Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,source,1241);
+    StartupProbe p;p.fail=true;DeferredSource source(p);Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,source,1241);
     JET_CHECK(runtime.Initialize({}));for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(!runtime.CurrentWorld()&&p.opened==0&&p.ready==0&&p.prepared==1&&p.ticks==4);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Deferred failed or throwing initialization can finalize after rollback without calling a released preparation owner") {
-    for(int mode=1;mode<=2;++mode){StartupProbe p;p.failInit=mode;p.levelRoot=true;DeferredSource source(p);Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,source,23950+mode);JET_CHECK(!runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld()&&runtime.Objects().AliveCount()==0&&p.prepared==0&&p.opened==0);JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.FinalizeShutdown());}
+    for(int mode=1;mode<=2;++mode){StartupProbe p;p.failInit=mode;p.levelRoot=true;DeferredSource source(p);Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,source,23950+mode);JET_CHECK(!runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld()&&runtime.Objects().AliveCount()==0&&p.prepared==0&&p.opened==0);JET_CHECK(runtime.FinalizeShutdown());JET_CHECK(runtime.FinalizeShutdown());}
 }

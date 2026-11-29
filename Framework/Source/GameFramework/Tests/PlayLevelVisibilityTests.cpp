@@ -22,7 +22,7 @@ JET_TEST("Level visibility commits later preserves member flags updates lifecycl
     JET_CHECK(fixture.Host().Tick(.1));JET_CHECK(count()==0);auto before=s.counters[0].updates;JET_CHECK(fixture.Host().Tick(.1));JET_CHECK(s.counters[0].updates==before+1&&s.counters[1].updates==s.counters[0].updates);
     s.calls[0]=2;JET_CHECK(fixture.Host().Tick(.1));JET_CHECK(count()==0);JET_CHECK(fixture.Host().Tick(.1));JET_CHECK(count()==1);
     JET_CHECK(s.counters[0].starts==1&&s.counters[1].starts==1&&s.counters[0].stops==0&&s.counters[1].stops==0);
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(fixture.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;JET_CHECK(fixture.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
     (void)fixture.Host().RenderFrame();JET_CHECK(fixture.Host().Runtime().LastExtractedItemCount()==1);
     JET_CHECK(visibilityLevel.SetVisible(false).Code()==Core::RuntimeResultCode::InvalidTransition);
     Core::RuntimeResultCode code=Core::RuntimeResultCode::Success;std::thread other([&]{code=visibilityLevel.SetVisible(false).Code();});other.join();JET_CHECK(code==Core::RuntimeResultCode::ThreadViolation);

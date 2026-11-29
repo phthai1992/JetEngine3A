@@ -5,7 +5,7 @@
 #include "EngineRuntime.h"
 #include "MeshSections.h"
 #include "RenderSceneBuilder.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "TestFramework.h"
 #include <fstream>
 #include <iterator>
@@ -99,7 +99,7 @@ JET_TEST("Four managed mesh parts and one camera extract once and Ending parts c
         for(unsigned i=0;i<a.parts.size();++i){const auto key=std::string("part_")+std::to_string(i);ComponentSpawnDesc d;d.key=key;d.scene=ScenePlacementDesc{};d.scene->local.translation=Math::Vec3(static_cast<float>(i),0,5);auto made=b.AddComponent<StaticMeshComponent>(d,StaticMeshSettings{a.visual});if(!made)return made.result;a.parts[i]=made.component;}
         auto made=b.AddComponent<CameraComponent>({"camera"});a.camera=made.component;return made.result;};
     componentSeed=&s;GameFrameworkFixture f;JET_CHECK(f.Open(&MakeComponentGame,{},false,&bytes,&project.descriptor));auto& w=A::State(*s.receiver);
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;f.Host().Graphics().acquireStatus=GraphicsRHI::FrameAcquireStatus::Ready;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;f.Host().Graphics().submitStatus=RenderBackend::SubmitStatus::Submitted;JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
     JET_CHECK(f.Host().RenderFrame()&&f.Host().Runtime().LastExtractedItemCount()==0);
     {Invocation call(A::Arena(w),A::Key(w),Stage::GameFrame);JET_CHECK(s.world.SetCamera(assembly.camera));}
     // NullGraphics rejects actual uploads; the native extraction count is the
@@ -179,7 +179,7 @@ struct SectionedFixtureCatalog final {
     }
 };
 }
-JET_TEST("Sectioned mesh settings validate constructor fields before Prepare and reject NullGraphicsDevice as Unsupported"){
+JET_TEST("Sectioned mesh settings validate constructor fields before Prepare and reject NullRenderBackend as Unsupported"){
     SectionedFixtureCatalog cat;JET_CHECK(cat.Load());
     JetEngine::Tests::CookedFixtureSource bytes;
     // 1) Invalid constructor settings (missing used default) reject before owner Prepare
@@ -195,7 +195,7 @@ JET_TEST("Sectioned mesh settings validate constructor fields before Prepare and
         JET_CHECK(!r&&r.Code()==Core::RuntimeResultCode::InvalidArgument&&s.ownerPrepares==0);
         JET_CHECK(f.Close());
     }
-    // 2) Valid constructor settings under NullGraphicsDevice reject as Unsupported
+    // 2) Valid constructor settings under NullRenderBackend reject as Unsupported
     {
         auto valid=cat.MakeSettings();
         ComponentScenario s;s.context=&valid;
@@ -207,7 +207,7 @@ JET_TEST("Sectioned mesh settings validate constructor fields before Prepare and
         JET_CHECK(!r&&r.Code()==Core::RuntimeResultCode::Unsupported&&s.ownerPrepares==0);
         JET_CHECK(f.Close());
     }
-    // 3) Empty component then SetSectionedMesh under NullGraphicsDevice rejects as Unsupported
+    // 3) Empty component then SetSectionedMesh under NullRenderBackend rejects as Unsupported
     {
         ComponentScenario s;
         s.compose=+[](ComponentBuilder& b,ComponentScenario& s){
@@ -243,7 +243,7 @@ JET_TEST("Sectioned StaticMeshComponent reserves selection, overrides slot, togg
     componentSeed=&s;
     Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
     JET_CHECK(CreatePlayApplication(&MakeComponentGame,PlayLimits{},appSource));
-    JetEngine::Tests::ResidencyTestDevice device;device.acquireReady=true;
+    JetEngine::Tests::ResidencyTestBackend device;device.submitReady=true;
     EngineRuntime::EngineRuntime runtime(device,*appSource,81520,EngineRuntime::RuntimeFailureInjection{},&bytes,&cat.descriptor);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     auto& w=A::State(*s.receiver);auto& native=A::Native(w);
@@ -283,7 +283,7 @@ JET_TEST("Sectioned StaticMeshComponent reserves selection, overrides slot, togg
             return Core::RuntimeResult::Success();
         });
     }
-    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    RenderBackend::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
     bool ready=false;
     for(int f=0;f<40&&!ready;++f){

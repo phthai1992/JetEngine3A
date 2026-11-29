@@ -14,7 +14,7 @@
 #include "World.h"
 #include "RenderScene.h"
 #include "GpuContentStore.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedCatalogFixture.h"
 #include "TestFramework.h"
 #include <algorithm>

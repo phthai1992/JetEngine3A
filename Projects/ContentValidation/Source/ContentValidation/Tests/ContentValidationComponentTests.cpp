@@ -3,7 +3,7 @@
 #include "PlayGame.h"
 #include "HeadlessHost.h"
 #include "LevelStartupFixture.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "TestFramework.h"
 #include "ReloadReason.h"
 #include <limits>
@@ -83,7 +83,7 @@ JET_TEST("Validation components survive a surface gap while World and session re
     duration=1;observations=0;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeLifetime,{},source));
     std::array<PlayComponentRef,2> previous;
     {Tests::HeadlessHost host(*source,1422);JET_CHECK(host.Initialize({})&&host.Tick(.1));previous=lifetimeRefs;
-        GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+        RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
         JET_CHECK(host.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
         JET_CHECK(host.UnloadRenderSurface(Application::ReloadReason::SurfaceRecreated)&&host.Tick(.1));surface.generation=2;
         JET_CHECK(host.LoadRenderSurface(Application::ReloadReason::SurfaceRecreated,surface)&&host.Tick(0));
@@ -111,7 +111,7 @@ JET_TEST("T059 ContentValidation opt-in four-part assembly model prototype execu
     Tests::FixtureLevelRecords content("ContentValidation");
     Core::Owned<EngineRuntime::IGameInstanceSource> source;
     JET_CHECK(CreateContentValidationModelPrototypeApplication(content.boot,source));
-    Tests::CookedFixtureSource bytes;Tests::ResidencyTestDevice graphics;graphics.acquireReady=true;
+    Tests::CookedFixtureSource bytes;Tests::ResidencyTestBackend graphics;graphics.submitReady=true;
     struct Witness final : EngineRuntime::IGameDiagnosticSink {
         std::vector<std::string> logs;
         bool done=false;
@@ -121,8 +121,8 @@ JET_TEST("T059 ContentValidation opt-in four-part assembly model prototype execu
     } witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,15900,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);
     JET_CHECK(runtime.Initialize({}));
-    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
-    surf.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surf.imageCount=2;
+    RenderBackend::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    surf.colorFormat=RenderBackend::SurfaceFormat::R8G8B8A8Unorm;surf.imageCount=2;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
     for(int i=0;i<256&&!witness.done;++i)JET_CHECK(runtime.Tick(.016,{})&&runtime.RenderFrame());
     for(const auto& l:witness.logs)std::printf("[T059.ContentValidation] %s\n",l.c_str());

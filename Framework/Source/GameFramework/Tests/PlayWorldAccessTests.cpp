@@ -202,7 +202,7 @@ JET_TEST("US4 twenty headless surface cycles preserve World access identity sett
     s.onHook=+[](CountedPlayObject& object,HookEvent event,float,ScriptActor& actor){if(event==HookEvent::Update)return object.SetVisible((actor.scenario->counters[0].updates%2)==0);return Core::RuntimeResult::Success();};
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s));const auto view=s.world;const auto ref=s.refs[0];const auto world=fixture.Host().Runtime().GameWorldId();
     for(std::uint64_t surface=1;surface<=20;++surface){
-        GraphicsRHI::RenderSurfaceDesc desc;desc.width=640;desc.height=480;desc.generation=surface;
+        RenderBackend::RenderSurfaceDesc desc;desc.width=640;desc.height=480;desc.generation=surface;
         JET_CHECK(fixture.Host().LoadRenderSurface(Application::ReloadReason::SurfaceRecreated,desc));JET_CHECK(fixture.Host().Tick(0.1));
         JET_CHECK(fixture.Host().UnloadRenderSurface(Application::ReloadReason::SurfaceRecreated));JET_CHECK(fixture.Host().Tick(0.1));
         JET_CHECK(view.IsOpen()&&s.refs[0]==ref&&fixture.Host().Runtime().GameWorldId()==world);

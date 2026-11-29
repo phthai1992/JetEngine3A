@@ -1,5 +1,5 @@
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include "RenderSceneBuilder.h"
 #include <cstring>
@@ -26,7 +26,7 @@ class AdditiveGame final:public EngineRuntime::IGameInstance {
 EngineRuntime::GameInstancePtr AdditiveFactory(){return std::make_unique<AdditiveGame>();}
 }
 JET_TEST("Additive native preparation keeps World time identity and publication until a complete Level commits") {
-    AdditiveProbe p;additiveProbe=&p;Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,AdditiveFactory,19000);
+    AdditiveProbe p;additiveProbe=&p;Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,AdditiveFactory,19000);
     JET_CHECK(runtime.Initialize({}));auto* world=runtime.CurrentWorld();JET_CHECK(world);auto id=world->Id();auto gen=world->Generation();
     EngineRuntime::LevelRequestReceipt receipt,again;auto requested=runtime.RequestLevel(2,EngineRuntime::LevelTarget::Active,receipt);if(!requested)throw std::runtime_error(requested.Stage()+": "+requested.Message());
     JET_CHECK(runtime.RequestLevel(2,EngineRuntime::LevelTarget::Active,again));JET_CHECK(again.disposition==EngineRuntime::LevelRequestDisposition::Coalesced);

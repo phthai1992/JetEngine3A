@@ -33,6 +33,7 @@
             'AssetFormatTests'
             'ForgeRetirementTests'
             'PlatformTests'
+            'FilamentBackendTests'
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
@@ -62,6 +63,7 @@
             'AssetFormatTests'
             'ForgeRetirementTests'
             'PlatformTests'
+            'FilamentBackendTests'
         )
     }
     'ExpectedTargets' = @{
@@ -103,6 +105,8 @@
             'JetEngineContentValidation'
             'Platform'
             'PlatformTests'
+            'FilamentBackend'
+            'FilamentBackendTests'
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
@@ -150,6 +154,8 @@
             'JetEngineContentValidation'
             'Platform'
             'PlatformTests'
+            'FilamentBackend'
+            'FilamentBackendTests'
         )
     }
     'Modules' = @(
@@ -275,6 +281,47 @@
             'Root' = 'Engine/Source/Runtime/GraphicsRHI'
         }
         @{
+            'Capabilities' = @()
+            'Name' = 'RenderBackend'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/RenderBackend/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/RenderBackend/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/RenderBackend'
+        }
+        @{
+            'Capabilities' = @(
+                'FoundationBackend'
+            )
+            'Name' = 'FilamentBackend'
+            'Platforms' = @(
+                'Windows'
+                'Android'
+            )
+            'PrivateDependencies' = @()
+            'PrivateRoots' = @(
+                'Engine/Source/Runtime/FilamentBackend/Private'
+            )
+            'PublicDependencies' = @(
+                'Core'
+                'RenderBackend'
+            )
+            'PublicRoots' = @(
+                'Engine/Source/Runtime/FilamentBackend/Public'
+            )
+            'Root' = 'Engine/Source/Runtime/FilamentBackend'
+        }
+        @{
             'Capabilities' = @(
             )
             'Name' = 'RenderCore'
@@ -289,7 +336,7 @@
             'PublicDependencies' = @(
                 'Core'
                 'Asset'
-                'GraphicsRHI'
+                'RenderBackend'
             )
             'PublicRoots' = @(
                 'Engine/Source/Runtime/RenderCore/Public'
@@ -332,7 +379,7 @@
             )
             'PublicDependencies' = @(
                 'Core'
-                'GraphicsRHI'
+                'RenderBackend'
                 'RenderCore'
             )
             'PublicRoots' = @(
@@ -379,7 +426,7 @@
                 'Application'
                 'ObjectRuntime'
                 'World'
-                'GraphicsRHI'
+                'RenderBackend'
                 'RenderCore'
                 'Renderer'
                 'Asset'
@@ -442,8 +489,10 @@
                 'ObjectRuntime'
                 'World'
                 'GraphicsRHI'
+                'RenderBackend'
                 'EngineRuntime'
                 'ForgeBackend'
+                'FilamentBackend'
                 'Sandbox'
                 'Asset'
                 'ContentValidation'
@@ -468,6 +517,7 @@
                 'ObjectRuntime'
                 'World'
                 'GraphicsRHI'
+                'RenderBackend'
                 'EngineRuntime'
                 'Asset'
             )
@@ -536,12 +586,12 @@
         }
         @{
             Name='SandboxLevelEntryTests';Owner='Sandbox';Platforms=@('Windows','Android')
-            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
+            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='SandboxLevelEntryTests';StableOutputKey='SandboxLevelEntryTests';AllowedReferences=@('Sandbox','SceneFramework','JetEngineRuntime')}}
         }
         @{
             Name='ContentValidationLevelEntryTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
+            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelEntryTests';StableOutputKey='ContentValidationLevelEntryTests';AllowedReferences=@('ContentValidation','SceneFramework','JetEngineRuntime')}}
         }
         @{
@@ -580,7 +630,7 @@
             Common=@{
                 Includes=@('Engine/Tests','Projects/Sandbox/Source/Sandbox/Public','Engine/Source/Runtime/EngineRuntime/Public',
                     'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
-                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
+                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/RenderBackend/Public')
                 References=@('Sandbox','JetEngineRuntime')
                 Sources=@('Projects/Sandbox/Source/Sandbox/Private/SandboxLevelPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPrototypeHost.cpp','Engine/Tests/HeadlessHost.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='JetEngineSandboxLevelPrototypeTests'}
@@ -598,7 +648,7 @@
             Common=@{
                 Includes=@('Engine/Tests','Projects/ContentValidation/Source/ContentValidation/Public','Engine/Source/Runtime/EngineRuntime/Public',
                     'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
-                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/GraphicsRHI/Public')
+                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/RenderBackend/Public')
                 References=@('ContentValidation','JetEngineRuntime')
                 Sources=@('Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPrototypeHost.cpp','Engine/Tests/HeadlessHost.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='JetEngineSandboxContentValidationLevelPrototypeTests'}
@@ -696,11 +746,11 @@
                 SourceIncludes=@{
                     'Framework/Source/GameFramework/Tests/GameFrameworkPublicContractHost.cpp'=@(
                         'Engine/Tests','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/World/Public',
-                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public'
+                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public'
                     )
                     'Engine/Tests/HeadlessHost.cpp'=@(
                         'Engine/Tests','Engine/Source/Runtime/EngineRuntime/Public','Engine/Source/Runtime/World/Public',
-                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/GraphicsRHI/Public','Engine/Source/Runtime/Renderer/Public'
+                        'Engine/Source/Runtime/RenderCore/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public'
                     )
                 }
                 Includes=@('Framework/Source/GameFramework/Public')
@@ -729,7 +779,7 @@
                     'Engine/Source/Runtime/World/Tests'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                 )
                 'References' = @('JetEngineCore','World','RenderCore')
                 'ValidationRole' = 'Benchmark'
@@ -975,7 +1025,7 @@
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                 )
                 'Sources' = @(
                     'Engine/Source/Runtime/World/Private/World.cpp'
@@ -1006,11 +1056,11 @@
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/ObjectRuntime/Public'
                     'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/Renderer/Public'
                     'Engine/Source/Runtime/EngineRuntime/Public'
                     'Engine/Source/Runtime/EngineRuntime/Private'
@@ -1051,11 +1101,11 @@
             'Common' = @{
                 'Includes' = @(
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                 )
                 'Sources' = @(
                     'Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp'
@@ -1083,10 +1133,10 @@
             'Common' = @{
                 'Includes' = @(
                     'Engine/Source/Runtime/Core/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/Renderer/Public'
                     'Engine/Source/Runtime/Renderer/Private'
                 )
@@ -1116,7 +1166,7 @@
             'Common' = @{
                 'Includes' = @(
                     'Engine/Source/Runtime/Core/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/ForgeBackend/Public'
                     'Engine/Source/Runtime/ForgeBackend/Private'
                     'Engine/Foundation/TheForge'
@@ -1214,9 +1264,11 @@
                     'Engine/Source/Runtime/ObjectRuntime/Public'
                     'Engine/Source/Runtime/Application/Public'
                     'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/EngineRuntime/Public'
                     'Engine/Source/Runtime/ForgeBackend/Public'
+                    'Engine/Source/Runtime/FilamentBackend/Public'
                     'Projects/Sandbox/Source/Sandbox/Public'
                     'Engine/Source/Programs/Launcher/Private'
                     'Engine/Source/Programs/Launcher/Private/FoundationHost'
@@ -1230,6 +1282,7 @@
                     'World'
                     'JetEngineRuntime'
                     'ForgeBackend'
+                    'FilamentBackend'
                     'Sandbox'
                     'FoundationRenderer'
                     'FoundationOS'
@@ -1394,11 +1447,11 @@
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/ObjectRuntime/Public'
                     'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/Renderer/Public'
                     'Engine/Source/Runtime/EngineRuntime/Public'
                     'Engine/Source/Runtime/EngineRuntime/Private'
@@ -1476,7 +1529,7 @@
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                 )
                 'References' = @(
                     'JetEngineCore'
@@ -1517,10 +1570,10 @@
                 'Includes' = @(
                     'Engine/Tests'
                     'Engine/Source/Runtime/Core/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/RenderCore/Public'
                     'Engine/Source/Runtime/Asset/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
                     'Engine/Source/Runtime/Renderer/Public'
                 )
                 'References' = @(
@@ -1572,7 +1625,7 @@
                         'Engine/Source/Runtime/World/Public'
                         'Engine/Source/Runtime/RenderCore/Public'
                         'Engine/Source/Runtime/Asset/Public'
-                        'Engine/Source/Runtime/GraphicsRHI/Public'
+                        'Engine/Source/Runtime/RenderBackend/Public'
                     )
                     'References' = @(
                         'JetEngineCore'
@@ -1604,7 +1657,7 @@
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/ObjectRuntime/Public'
                     'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/EngineRuntime/Public'
                     'Engine/Source/Runtime/Asset/Public'
@@ -1842,7 +1895,7 @@
                         'Engine/Source/Runtime/World/Public'
                         'Engine/Source/Runtime/RenderCore/Public'
                         'Engine/Source/Runtime/Asset/Public'
-                        'Engine/Source/Runtime/GraphicsRHI/Public'
+                        'Engine/Source/Runtime/RenderBackend/Public'
                     )
                     'OutputName' = 'JetEngineWorldTests'
                     'References' = @(
@@ -2038,10 +2091,12 @@
                     'Engine/Source/Runtime/Core/Public'
                     'Engine/Source/Runtime/ObjectRuntime/Public'
                     'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/GraphicsRHI/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
                     'Engine/Source/Runtime/World/Public'
                     'Engine/Source/Runtime/EngineRuntime/Public'
                     'Engine/Source/Runtime/ForgeBackend/Public'
+                    'Engine/Source/Runtime/FilamentBackend/Public'
                     'Projects/ContentValidation/Source/ContentValidation/Public'
                     'Engine/Source/Programs/Launcher/Private'
                     'Engine/Source/Programs/Launcher/Private/FoundationHost'
@@ -2055,6 +2110,7 @@
                     'World'
                     'JetEngineRuntime'
                     'ForgeBackend'
+                    'FilamentBackend'
                     'ContentValidation'
                     'FoundationRenderer'
                     'FoundationOS'
@@ -2113,6 +2169,66 @@
             Platform=@{
                 Windows=@{Type='Application'}
                 Android=@{Type='NativeExecutable';StableOutputKey='ForgeRetirementTests';AllowedReferences=@('JetEngineCore')}
+            }
+        }
+        @{
+            Name='FilamentBackend'
+            Owner='FilamentBackend'
+            Platforms=@('Windows','Android')
+            Common=@{
+                Type='StaticLibrary'
+                UsesFilamentFoundation=$true
+                Includes=@(
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
+                    'Engine/Source/Runtime/FilamentBackend/Public'
+                    'Engine/Source/Runtime/FilamentBackend/Private'
+                )
+                Sources=@(
+                    'Engine/Source/Runtime/FilamentBackend/Private/FilamentDevice.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Private/FilamentResourceManager.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Private/FilamentSceneSync.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Private/FilamentDiagnostics.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Private/FilamentRenderBackend.cpp'
+                )
+            }
+            Platform=@{
+                Windows=@{}
+                Android=@{
+                    References=@('JetEngineCore')
+                }
+            }
+        }
+        @{
+            Name='FilamentBackendTests'
+            Owner='FilamentBackend'
+            Platforms=@('Windows','Android')
+            Common=@{
+                Includes=@(
+                    'Engine/Tests'
+                    'Engine/Source/Runtime/Core/Public'
+                    'Engine/Source/Runtime/RenderBackend/Public'
+                    'Engine/Source/Runtime/FilamentBackend/Public'
+                )
+                References=@('JetEngineCore','FilamentBackend')
+                Sources=@(
+                    'Engine/Tests/TestMain.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Tests/FilamentNoopDeviceTests.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Tests/FilamentResourceManagerTests.cpp'
+                    'Engine/Source/Runtime/FilamentBackend/Tests/FilamentSceneSyncTests.cpp'
+                )
+            }
+            Platform=@{
+                Windows=@{
+                    Type='Application'
+                    OutputName='JetEngineSandboxFilamentBackendTests'
+                }
+                Android=@{
+                    Type='NativeExecutable'
+                    OutputName='FilamentBackendTests'
+                    StableOutputKey='FilamentBackendTests'
+                    AllowedReferences=@('JetEngineCore','FilamentBackend')
+                }
             }
         }
     )

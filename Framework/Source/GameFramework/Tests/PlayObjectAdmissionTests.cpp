@@ -255,7 +255,7 @@ JET_TEST("US5 provisional adapters discarded before OnInit return their applicat
     for(bool throwing:{false,true}){
         PlayLimits limits;limits.maxScopeSlots=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
         JET_CHECK(CreatePlayApplication(&GameFramework::Tests::CreateEmptyPlayGame,limits,source));RejectingSource rejecting(*source,throwing);
-        for(int attempt=0;attempt<3;++attempt){JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,rejecting,1500+attempt);
+        for(int attempt=0;attempt<3;++attempt){JetEngine::Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,rejecting,1500+attempt);
             auto result=runtime.Initialize({});JET_CHECK(!result&&result.Code()==Core::RuntimeResultCode::GameFailure);JET_CHECK(runtime.FinalizeShutdown());}
     }
 }
@@ -264,7 +264,7 @@ JET_TEST("US5 null and throwing PlayGame factories release the unpublished sessi
         PlayGameFactory factory=throwing?+[]()->Core::Owned<PlayGame>{throw std::runtime_error("game factory injection");}:
             +[]()->Core::Owned<PlayGame>{return {};};
         PlayLimits limits;limits.maxScopeSlots=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(factory,limits,source));
-        for(int attempt=0;attempt<3;++attempt){JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,1600+attempt);
+        for(int attempt=0;attempt<3;++attempt){JetEngine::Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,1600+attempt);
             auto result=runtime.Initialize({});JET_CHECK(!result&&result.Code()==Core::RuntimeResultCode::GameFailure&&runtime.Objects().AliveCount()==0);JET_CHECK(runtime.FinalizeShutdown());}
     }
 }

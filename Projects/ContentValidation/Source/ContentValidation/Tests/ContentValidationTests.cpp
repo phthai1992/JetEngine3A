@@ -1,14 +1,14 @@
 #include "TestFramework.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "ContentValidationGameInstance.h"
 #include "../Private/ContentValidationGameplayPrototypes.h"
 #include <cmath>
 namespace {
 using namespace JetEngine;
 JET_TEST("ContentValidation independently consumes its selected assets and reopens a real runtime World") {
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("ContentValidation");Tests::NullGraphicsDevice graphics;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("ContentValidation");Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime runtime(graphics,&ContentValidation::CreateContentValidationGameInstance,501,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==133);
     World::WorldDesc replacement;replacement.name="IndependentContentReload";JET_CHECK(runtime.RequestOpenWorld(replacement));JET_CHECK(runtime.Tick(0.01,{}));
@@ -42,7 +42,7 @@ JET_TEST("ContentValidation mover and target use independent project input and t
 
 JET_TEST("ContentValidation prototypes need explicit release and reject a replacement World") {
     Tests::CookedFixtureSource bytes; Tests::FixtureProjectRecords content("ContentValidation");
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &ContentValidation::CreateContentValidationGameInstance, 821,
         EngineRuntime::RuntimeFailureInjection{}, &bytes, &content.descriptor);
     JET_CHECK(runtime.Initialize({})); auto& world = *runtime.CurrentWorld();

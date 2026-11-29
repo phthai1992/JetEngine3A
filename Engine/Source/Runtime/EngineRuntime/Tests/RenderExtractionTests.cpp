@@ -3,12 +3,12 @@
 #include <array>
 #include <cstdio>
 #include <algorithm>
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "NullRenderBackend.h"
 #include "EntityTransform.h"
-#include "ICommandList.h"
 #include "InputSnapshot.h"
 #include "RenderScene.h"
 #include "RenderSceneBuilder.h"
@@ -51,84 +51,32 @@ struct Recording final {
     }
 };
 
-class RecordingCommandList final : public GraphicsRHI::ICommandList {
+class RecordingGraphics final : public RenderBackend::IRenderBackend,
+                                public RenderBackend::ISceneSubmitter {
 public:
-    explicit RecordingCommandList(Recording& recording) noexcept : recording_(recording) {}
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {
-        recording_.commands.push_back("SetTarget");
-    }
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle) override {
-        recording_.commands.push_back("Clear");
-    }
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {
-        recording_.commands.push_back("Pipeline");
-    }
-    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {
-        recording_.commands.push_back("Vertex");
-    }
-    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {
-        recording_.commands.push_back("Constants");
-    }
-    void Draw(std::uint32_t vertexCount, std::uint32_t, std::uint32_t instanceCount) override {
-        recording_.commands.push_back("Draw:" + std::to_string(vertexCount) + "x" +
-                                      std::to_string(instanceCount));
-    }
+    RenderBackend::IRenderDevice& Device() noexcept override { return inner_.Device(); }
+    const RenderBackend::IRenderDevice& Device() const noexcept override { return inner_.Device(); }
+    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
 
-private:
-    Recording& recording_;
-};
-
-class RecordingGraphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    RecordingGraphics() : commandList_(recording) {}
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
-        surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
-        surface.imageCount = 2;
-        activeSurfaceGeneration_ = surface.generation;
-        return Core::RuntimeResult::Success();
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
+                                            const RenderBackend::RenderDrawItem*,
+                                            std::size_t,
+                                            std::uint64_t& outSerial) override {
+        recording.commands.push_back("Clear");
+        outSerial = ++serial_;
+        return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
     }
-    void UnloadRenderSurface(std::uint64_t) noexcept override { activeSurfaceGeneration_ = 0; }
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{nextBufferIndex_++, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void* data,
-                                     std::size_t byteSize) override {
-        recording.lastConstants.assign(static_cast<const std::uint8_t*>(data),
-                                       static_cast<const std::uint8_t*>(data) + byteSize);
-        ++recording.updateCalls;
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t frameNumber,
-                                                 GraphicsRHI::FrameContext& outFrame) override {
-        outFrame = {activeSurfaceGeneration_, frameNumber, &commandList_,
-                    GraphicsRHI::RenderTargetHandle{1, 1}};
-        return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override { frame.Invalidate(); }
 
     Recording recording;
 
 private:
-    RecordingCommandList commandList_;
-    std::uint64_t activeSurfaceGeneration_ = 0;
-    std::uint32_t nextBufferIndex_ = 1;
+    Tests::NullRenderBackend inner_;
+    std::uint64_t serial_ = 0;
 };
 
 // The scripted play session: a viewpoint entity at the origin, a configurable
@@ -208,8 +156,8 @@ EngineRuntime::GameInstancePtr CreateExtractGameInstance() {
     return std::make_unique<ExtractGameInstance>();
 }
 
-GraphicsRHI::RenderSurfaceDesc Surface(std::uint64_t generation) {
-    return {640, 480, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation) {
+    return {640, 480, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
@@ -480,7 +428,7 @@ JET_TEST("Frame publication preserves three leases and recovers after release") 
 }
 
 JET_TEST("Packet shutdown waits for leases and owner collection releases residency scope pins") {
-    Tests::NullGraphicsDevice graphics;
+    Tests::NullRenderBackend graphics;
     Asset::AssetSessionService assets(nullptr,601,nullptr);JET_CHECK(assets.Initialize());
     Asset::AssetScope scope;JET_CHECK(assets.OpenScope(scope));
     RenderCore::GpuContentStorePool stores(graphics,assets);RenderCore::GpuContentStore* store=nullptr;JET_CHECK(stores.Select(scope,store));

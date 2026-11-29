@@ -1,6 +1,6 @@
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <vector>
 #include <string>
@@ -44,14 +44,14 @@ Core::Owned<PlayGame> InitialGameFactory(){return std::make_unique<InitialGame>(
 }
 JET_TEST("Initial publication waits for every required Ready and hook-created children keep their next boundary") {
     InitialProbe p;initialProbe=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.world.bytes[0]=1;
-    JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18000);p.runtime=&runtime;
+    JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18000);p.runtime=&runtime;
     JET_CHECK(runtime.Initialize({}));JET_CHECK(!runtime.CurrentWorld());JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld());
     JET_CHECK(p.events.size()>=8);JET_CHECK(std::vector<std::string>(p.events.begin(),p.events.begin()+6)==std::vector<std::string>({"P0","P1","S0","S1","R0","R1"}));
     JET_CHECK(runtime.CurrentWorld()->AliveEntityCount()==4&&p.ready==2);JET_CHECK(runtime.FinalizeShutdown());
 }
 JET_TEST("Required Prepare Start or Ready failure rolls back all startup populations Stop before Release with no publication") {
     for(int fail:{1,2,3}){InitialProbe p;p.fail=fail;initialProbe=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.world.bytes[0]=1;
-        JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18001);p.runtime=&runtime;
+        JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18001);p.runtime=&runtime;
         JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.CurrentWorld());JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed);JET_CHECK(runtime.Objects().AliveCount()==0);
         bool release=false;for(const auto& event:p.events){if(event[0]=='E')release=true;if(release)JET_CHECK(event[0]!='T');JET_CHECK(event!="P100"&&event!="P101");}
         auto count=p.events.size();for(int i=0;i<3;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.events.size()==count&&p.frames==4);JET_CHECK(runtime.FinalizeShutdown());
@@ -60,13 +60,13 @@ JET_TEST("Required Prepare Start or Ready failure rolls back all startup populat
 
 JET_TEST("Initial scope capacity reserves every required Level before the first constructor") {
     InitialProbe p;initialProbe=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.world.bytes[0]=1;PlayLimits limits;limits.maxScopeSlots=3;
-    JET_CHECK(CreatePlayApplication(InitialGameFactory,limits,std::make_unique<InitialFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18002);p.runtime=&runtime;
+    JET_CHECK(CreatePlayApplication(InitialGameFactory,limits,std::make_unique<InitialFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18002);p.runtime=&runtime;
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.CurrentWorld());JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed);JET_CHECK(runtime.GetStartupStatus().code==Core::RuntimeResultCode::CapacityExceeded);JET_CHECK(p.constructed==0&&p.events.empty());JET_CHECK(runtime.FinalizeShutdown());
 }
 
 JET_TEST("Initial self removal cannot Release ahead of a later required Ready failure rollback") {
     InitialProbe p;p.fail=3;p.removeInStart=true;initialProbe=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.world.bytes[0]=1;
-    JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18003);p.runtime=&runtime;
+    JET_CHECK(CreatePlayApplication(InitialGameFactory,{},std::make_unique<InitialFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,18003);p.runtime=&runtime;
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.CurrentWorld()&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed);
     bool release=false;for(const auto& event:p.events){if(event[0]=='E')release=true;if(release)JET_CHECK(event[0]!='T');}
     JET_CHECK(p.reasons[0]==PlayEndReason::Removed&&p.reasons[1]==PlayEndReason::StartupFailed);JET_CHECK(runtime.FinalizeShutdown());

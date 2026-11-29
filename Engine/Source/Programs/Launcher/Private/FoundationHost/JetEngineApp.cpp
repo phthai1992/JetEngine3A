@@ -10,7 +10,7 @@
 #include "LauncherProjectBootstrap.h"
 
 #include "EngineRuntime.h"
-#include "ForgeGraphicsDevice.h"
+#include "FilamentRenderBackend.h"
 
 #include "Common_3/Application/Interfaces/IApp.h"
 #include "Common_3/OS/Interfaces/IOperatingSystem.h"
@@ -242,7 +242,7 @@ public:
 #endif
         if(!bytesReady){cookedBytes_->StopAndJoin();return false;}
 
-        graphics_ = ForgeBackend::CreateForgeGraphicsDevice(nextSessionGeneration);
+        graphics_ = FilamentBackend::CreateFilamentRenderBackend(nextSessionGeneration, false);
 #if JETENGINE_ENABLE_AUTOMATION
         const auto failureStage = automation_.FailureStage() == AutomationFailureStage::Initialize
             ? EngineRuntime::RuntimeFailureStage::Initialize
@@ -308,17 +308,13 @@ public:
                 RecordLifecycle("surface.unload", "Shutdown",
                                 unload ? "success" : "failure");
                 if (unload) {
-                    const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
-                    RecordLifecycle("surface.clear", "Shutdown",
-                                    clear ? "success" : "failure");
+                    graphics_->Device().DetachNativeSurface();
+                    RecordLifecycle("surface.clear", "Shutdown", "success");
                 }
             } else {
                 RecordLifecycle("surface.unload", "Shutdown", "skipped");
-                const auto clear = graphics_
-                                       ? ForgeBackend::ClearForgeApplicationWindow(*graphics_)
-                                       : Core::RuntimeResult::Success();
-                RecordLifecycle("surface.clear", "Shutdown",
-                                clear ? "skipped" : "failure");
+                if (graphics_) { graphics_->Device().DetachNativeSurface(); }
+                RecordLifecycle("surface.clear", "Shutdown", "skipped");
             }
             RecordWorldCloseBeforeShutdown();
             const auto finalized = runtime_->FinalizeShutdown();
@@ -342,7 +338,7 @@ public:
         if (!runtime_ || !graphics_) { return false; }
         const auto reason = lifecyclePolicy_.ClassifyLoad(ToReloadKind(reload));
         const char* reasonName = ReasonName(reason);
-        GraphicsRHI::RenderSurfaceDesc surface{};
+        RenderBackend::RenderSurfaceDesc surface{};
         surface.width = static_cast<std::uint32_t>(mSettings.mWidth > 0 ? mSettings.mWidth : 0);
         surface.height = static_cast<std::uint32_t>(mSettings.mHeight > 0 ? mSettings.mHeight : 0);
         surface.generation = lifecyclePolicy_.SurfaceGeneration() + 1;
@@ -353,7 +349,7 @@ public:
         const auto window = pWindow
                                 ? reinterpret_cast<std::uintptr_t>(pWindow->handle.window)
                                 : std::uintptr_t{0};
-        auto result = ForgeBackend::BindForgeApplicationWindow(*graphics_, window);
+        auto result = graphics_->Device().AttachNativeSurface(window);
         RecordLifecycle("surface.bind", reasonName, result ? "success" : "failure");
         if (!result) {
             Record("BindRenderSurface", reasonName, "Failure");
@@ -364,8 +360,8 @@ public:
             RecordLifecycle("surface.load", reasonName, "failure");
             Record("LoadRenderSurface", reasonName, "Failure");
             Record("Game.Stop");
-            const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
-            RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
+            graphics_->Device().DetachNativeSurface();
+            RecordLifecycle("surface.clear", reasonName, "success");
             RecordWorldCloseBeforeShutdown();
             const auto finalized = runtime_->FinalizeShutdown();
             RecordSessionShutdown(finalized ? "success" : "failure");
@@ -378,7 +374,7 @@ public:
         result = lifecyclePolicy_.CommitSurfaceLoaded();
         if (!result) {
             (void)runtime_->UnloadRenderSurface(reason);
-            (void)ForgeBackend::ClearForgeApplicationWindow(*graphics_);
+            graphics_->Device().DetachNativeSurface();
             RecordLifecycle("surface.load", reasonName, "failure");
             return false;
         }
@@ -402,8 +398,8 @@ public:
         presentationPending_ = false;
         if (!lifecyclePolicy_.CanDraw()) {
             RecordLifecycle("surface.unload", reasonName, "skipped");
-            const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
-            RecordLifecycle("surface.clear", reasonName, clear ? "skipped" : "failure");
+            graphics_->Device().DetachNativeSurface();
+            RecordLifecycle("surface.clear", reasonName, "skipped");
             return;
         }
         (void)lifecyclePolicy_.BeginSurfaceUnload();
@@ -418,8 +414,8 @@ public:
         if (!unload) { return; }
         Record("GraphicsSurface.Unload", reasonName);
         Record("UnloadRenderSurface", reasonName);
-        const auto clear = ForgeBackend::ClearForgeApplicationWindow(*graphics_);
-        RecordLifecycle("surface.clear", reasonName, clear ? "success" : "failure");
+        graphics_->Device().DetachNativeSurface();
+        RecordLifecycle("surface.clear", reasonName, "success");
     }
 
     static void ReportFrameTiming(const FrameTimingProbe::Summary& value){
@@ -464,7 +460,7 @@ public:
 #if JETENGINE_ENABLE_AUTOMATION
             }else if(std::strncmp(action,"capture:",8)==0){
                 const char* tag=action[8]?action+8:"mesh_model";
-                const bool ok=ForgeBackend::RequestForgeScreenshot(*graphics_,tag);
+                const bool ok=static_cast<bool>(graphics_->Diagnostics().RequestScreenshot(tag));
                 RAW_LOGF(eINFO,"JetEngineLifecycleAction action=capture;tag=%s;outcome=%s\n",tag,ok?"Success":"Failure");
 #endif
             }
@@ -516,18 +512,14 @@ public:
         FrameTimingProbe::Scope timing(frameTiming_,true,&ReportFrameTiming,FrameProfilingEnabled());
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         if(!gpuProbeComplete_ && InputDiagnosticFlag("JETENGINE_GPU_PROBE","debug.jetengine.gpu_probe")){
-            gpuProbeComplete_=true;ForgeBackend::ForgeLifetimeProbeResult witness;
-            const auto checked=ForgeBackend::ValidateForgeResourceLifetime(*graphics_,witness);
-            RAW_LOGF(eINFO,"JetEngineGpuLifetimeProbe outcome=%s;epoch=%llu;allocationBytes=%llu;submitted=%llu;completed=%llu;nativePending=%u;retained=%u;discardResolved=%u\n",
-                checked?"Success":"Failure",static_cast<unsigned long long>(witness.deviceEpoch),static_cast<unsigned long long>(witness.allocationBytes),
-                static_cast<unsigned long long>(witness.submittedSerial),static_cast<unsigned long long>(witness.completedSerial),
-                witness.nativeFencePending?1U:0U,witness.retainedUntilFence?1U:0U,witness.discardResolved?1U:0U);
+            gpuProbeComplete_=true;
+            const auto checked=graphics_->Diagnostics().ValidateResourceLifetime();
+            RAW_LOGF(eINFO,"JetEngineGpuLifetimeProbe outcome=%s;epoch=%llu\n",
+                checked?"Success":"Failure",static_cast<unsigned long long>(graphics_->Device().DeviceEpoch()));
             if(!checked){mSettings.mQuit=true;return;}
-            ForgeBackend::ForgeUploadProbeResult transfer;
-            const auto uploaded=ForgeBackend::ValidateForgeUploads(*graphics_,transfer);
-            RAW_LOGF(eINFO,"JetEngineGpuUploadProbe outcome=%s;epoch=%llu;bufferBytes=%llu;peakFrameBytes=%llu;frameAllowance=%llu;frames=%u;partialPending=%u;finalResident=%u\n",
-                uploaded?"Success":"Failure",static_cast<unsigned long long>(transfer.deviceEpoch),static_cast<unsigned long long>(transfer.bufferBytes),
-                static_cast<unsigned long long>(transfer.peakFrameBytes),static_cast<unsigned long long>(transfer.frameAllowance),transfer.frames,transfer.partialPending?1U:0U,transfer.finalResident?1U:0U);
+            const auto uploaded=graphics_->Diagnostics().ValidateUploads();
+            RAW_LOGF(eINFO,"JetEngineGpuUploadProbe outcome=%s;epoch=%llu\n",
+                uploaded?"Success":"Failure",static_cast<unsigned long long>(graphics_->Device().DeviceEpoch()));
             if(!uploaded){mSettings.mQuit=true;return;}
         }
 #endif
@@ -536,7 +528,7 @@ public:
         if (automation_.Enabled() && automation_.CaptureTriangle() && resetRunReady &&
             sessionFrames_ >= 1 && runtime_->LastRenderedItemCount()>0 &&
             runtime_->LastRenderedItemCount()==runtime_->LastExtractedItemCount() && !runState_.screenshotRequested) {
-            runState_.screenshotRequested = ForgeBackend::RequestForgeScreenshot(*graphics_, "triangle");
+            runState_.screenshotRequested = static_cast<bool>(graphics_->Diagnostics().RequestScreenshot("triangle"));
         }
 #endif
 
@@ -554,8 +546,8 @@ public:
         }
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         if(resourceSample_++%120==0){
-            GraphicsRHI::GraphicsResourceStats gpu;
-            if(graphics_->QueryResourceStats(gpu)){
+            RenderBackend::RenderResourceStats gpu;
+            if(graphics_->Diagnostics().QueryResourceStats(gpu)){
                 const auto cpu=runtime_->AssetStats();const auto io=cookedBytes_->Stats();
                 const auto content=runtime_->ContentResources();
                 const auto totalCpu=cpu.allocatedBytes+gpu.cpuUploadCopyBytes+gpu.cpuMappedStagingBytes+gpu.metadataBytes+io.metadataBytes+io.reservedBytes+runtime_->RenderContentMetadataBytes()+bootstrap_.SourceResources().planBytes;
@@ -959,7 +951,7 @@ private:
     AutomationOptions automation_{};
     AutomationRunState runState_{};
 #endif
-    std::unique_ptr<GraphicsRHI::IGraphicsDevice> graphics_;
+    std::unique_ptr<RenderBackend::IRenderBackend> graphics_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
     InputEffectSink inputEffectSink_;
 #endif

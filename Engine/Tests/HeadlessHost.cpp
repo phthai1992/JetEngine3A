@@ -10,15 +10,18 @@ HeadlessHost::HeadlessHost(EngineRuntime::GameInstanceFactory factory,
     : runtime_(graphics_, factory, sessionGeneration, failureInjection) {}
 
 HeadlessHost::HeadlessHost(EngineRuntime::IGameInstanceSource& source,
-    EngineRuntime::RuntimeSessionGeneration generation,Asset::IAssetByteSource* bytes,const Asset::ProjectContentDesc* content)
-    :runtime_(graphics_,source,generation,EngineRuntime::RuntimeFailureInjection{},bytes,content){}
+                           EngineRuntime::RuntimeSessionGeneration generation,
+                           Asset::IAssetByteSource* bytes,
+                           const Asset::ProjectContentDesc* content)
+    : runtime_(graphics_, source, generation, EngineRuntime::RuntimeFailureInjection{}, bytes,
+               content) {}
 
 Core::RuntimeResult HeadlessHost::Initialize(const Application::ApplicationLaunchDesc& launch) {
     return runtime_.Initialize(launch);
 }
 
 Core::RuntimeResult HeadlessHost::LoadRenderSurface(Application::ReloadReason reason,
-                                                    GraphicsRHI::RenderSurfaceDesc surface) {
+                                                    RenderBackend::RenderSurfaceDesc surface) {
     return runtime_.LoadRenderSurface(reason, std::move(surface));
 }
 

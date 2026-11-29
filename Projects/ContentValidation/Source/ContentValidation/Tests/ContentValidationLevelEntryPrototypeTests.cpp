@@ -1,7 +1,7 @@
 #include "../Private/ContentValidationLevelEntryPrototype.h"
 #include "LevelEntryFixture.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "RenderSceneBuilder.h"
 #include <cstring>
 #include <cstdio>
@@ -11,7 +11,7 @@ namespace {
 namespace Runtime=EngineRuntime;
 JET_TEST("ContentValidation independently opens streams removes and replaces v1 Levels with actual marker configuration") {
     Tests::FixtureLevelEntryRecords records("ContentValidation");ValidationEntryWitness witness;Core::Owned<Runtime::IGameInstanceSource> source;Runtime::SourceBootOptions boot;boot.rootKind=Runtime::ContentRootKind::LevelDocument;boot.level=records.first;boot.policy=Runtime::WorldStartupPolicy::Deferred;boot.catalog=&records.catalog;
-    JET_CHECK(CreateContentValidationLevelEntryPrototype(boot,witness,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;Runtime::EngineRuntime runtime(graphics,*source,21322,Runtime::RuntimeFailureInjection{},&bytes,&records.catalog);
+    JET_CHECK(CreateContentValidationLevelEntryPrototype(boot,witness,source));Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;Runtime::EngineRuntime runtime(graphics,*source,21322,Runtime::RuntimeFailureInjection{},&bytes,&records.catalog);
     JET_CHECK(runtime.Initialize({}));for(unsigned n=0;n<256&&runtime.GetStartupStatus().state==Runtime::StartupState::Preparing;++n)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.GetStartupStatus().state==Runtime::StartupState::Ready&&runtime.CurrentWorld());
     auto world=runtime.CurrentWorld()->Id();auto primary=witness.primary;auto view=witness.primaryView;JET_CHECK(primary.IsValid()&&runtime.Objects().Resolve(primary.Object())&&witness.code==17&&witness.registrations==1);JET_CHECK(std::strcmp(runtime.Objects().Resolve(primary.Object())->GetClass().name,"SavedMarker")==0);
     unsigned slot=0;for(unsigned n=1;n<witness.entries.count;++n)if(witness.entries.levels[n].asset==records.second)slot=n;JET_CHECK(slot&&!witness.entries.levels[slot].required);Runtime::LevelRequestReceipt loaded;JET_CHECK(runtime.RequestLevel(slot,Runtime::LevelTarget::Active,loaded));Runtime::LevelOperationStatus status;

@@ -1,7 +1,7 @@
 #include "ContentValidationPlayApplication.h"
 #include "TestFramework.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include <string>
 #include <vector>
@@ -15,9 +15,9 @@ struct ContentManagedWitness final : EngineRuntime::IGameDiagnosticSink {
 };
 JET_TEST("ContentValidation independently adopts managed input time manager and 132 visual population"){
     Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(ContentValidation::CreateContentValidationPlayApplication(source));JET_CHECK(source!=nullptr);
-    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("ContentValidation");Tests::NullGraphicsDevice graphics;ContentManagedWitness witness;
+    Tests::CookedFixtureSource bytes;Tests::FixtureProjectRecords content("ContentValidation");Tests::NullRenderBackend graphics;ContentManagedWitness witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,2101,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);JET_CHECK(runtime.Initialize({}));
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=800;surface.height=600;surface.generation=1;
+    RenderBackend::RenderSurfaceDesc surface;surface.width=800;surface.height=600;surface.generation=1;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));JET_CHECK(runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==132);
     JET_CHECK(runtime.RequestOpenWorld({"ImmediateManagedReplacement"}));JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(witness.Contains("result=ScopeExpired"));

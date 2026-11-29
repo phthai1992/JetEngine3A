@@ -3,7 +3,8 @@
 #include "MeshSections.h"
 #include "ContentPin.h"
 #include "AssetSessionService.h"
-#include "IGraphicsDevice.h"
+#include "IRenderDiagnostics.h"
+#include "IRenderResourceService.h"
 #include "RenderContentObservation.h"
 #include <array>
 #include <memory>
@@ -12,18 +13,13 @@ enum class GpuResidency:std::uint8_t{Loading,Resident};
 struct GpuSectionView final {
     std::uint32_t firstIndex=0,indexCount=0,slotIndex=0;
     std::uint32_t materialResource=64;
-    GraphicsRHI::TextureHandle texture{};GraphicsRHI::SamplerHandle sampler{};GraphicsRHI::BindingLayoutHandle layout{};
-    GraphicsRHI::BindingLayoutDesc shaderInterface{};
-    const char* vertexShader=nullptr;const char* fragmentShader=nullptr;
+    RenderBackend::MaterialInstanceHandle materialInstance{};
 };
 struct GpuContentView final {
     GpuResidency state=GpuResidency::Loading;
-    GraphicsRHI::BufferHandle vertices{},indices{};
-    GraphicsRHI::IndexFormat indexFormat=GraphicsRHI::IndexFormat::UInt16;
+    RenderBackend::MeshHandle mesh{};
+    RenderBackend::MaterialInstanceHandle materialInstance{};
     std::uint32_t indexCount=0,vertexStride=32;
-    GraphicsRHI::TextureHandle texture{};GraphicsRHI::SamplerHandle sampler{};GraphicsRHI::BindingLayoutHandle layout{};
-    GraphicsRHI::BindingLayoutDesc shaderInterface{};
-    const char* vertexShader=nullptr;const char* fragmentShader=nullptr;
     bool isSectioned=false;
     std::uint32_t layoutRevision=0,slotCount=0,usedSlotMask=0,sectionCount=0;
     std::array<std::uint8_t,Asset::kMaxMeshSlots> slotMaterials{};
@@ -94,11 +90,13 @@ struct GpuRetentionObservation final {
     GpuContentStats stats{};
 };
 // Scoped GPU residency over Asset CPU requests. Owner-thread typed resources
-// are shared by qualified Level claims and exact packet pins. Upload APIs copy CPU bytes before return; native
-// allocations/tickets have independent device/fence lifetimes.
+// are shared by qualified Level claims and exact packet pins. Upload APIs copy
+// CPU bytes before return; native allocations/tickets have independent
+// device/fence lifetimes.
 class GpuContentStore final {
 public:
-    explicit GpuContentStore(GraphicsRHI::IGraphicsDevice&);
+    explicit GpuContentStore(RenderBackend::IRenderResourceService&,
+                             const RenderBackend::IRenderDiagnostics* = nullptr);
     ~GpuContentStore();
     Core::RuntimeResult InitializeLifetime(Asset::AssetSessionService&);
     std::uint64_t DeviceEpoch()const noexcept;
@@ -129,7 +127,7 @@ public:
     std::size_t MetadataBytes()const noexcept;
 private:
     friend class GpuContentStorePool;
-    GpuContentStore(GraphicsRHI::IGraphicsDevice&,std::size_t& aggregateTuples);
+    GpuContentStore(RenderBackend::IRenderResourceService&,const RenderBackend::IRenderDiagnostics*,std::size_t& aggregateTuples);
     Core::RuntimeResult EnsureInternal(RenderContent,Asset::AssetAccess,GpuContentView&);
     struct Impl;std::unique_ptr<Impl> impl_;
 };
@@ -137,11 +135,12 @@ private:
 // Claims and packet obligations are explicit; pins never own this service.
 class GpuContentStorePool final {
 public:
-    GpuContentStorePool(GraphicsRHI::IGraphicsDevice&,Asset::AssetSessionService&);
+    GpuContentStorePool(RenderBackend::IRenderResourceService&,Asset::AssetSessionService&,
+                        const RenderBackend::IRenderDiagnostics* = nullptr);
     ~GpuContentStorePool();
     Core::RuntimeResult Select(Asset::AssetScope,GpuContentStore*&);
     Core::RuntimeResult PinCurrent(ContentPin&);
-    Core::RuntimeResult Retain(const ContentPin& from,ContentPin& out){return store_?store_->Retain(from,out):GraphicsRHI::ContentFailure(Core::RuntimeResultCode::Cancelled,"RenderCore.Pin");}
+    Core::RuntimeResult Retain(const ContentPin& from,ContentPin& out){return store_?store_->Retain(from,out):RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,"RenderCore.Pin");}
     GpuContentStore* Resolve(const ContentPin&)const noexcept;
     [[nodiscard]] GpuContentStore* Current()const noexcept{return store_.get();}
     void DropScope(Asset::AssetScope)noexcept;
@@ -149,7 +148,9 @@ public:
     bool HasPins()const noexcept{return store_&&store_->HasPins();}
     std::size_t MetadataBytes()const noexcept;
 private:
-    GraphicsRHI::IGraphicsDevice& device_;Asset::AssetSessionService& assets_;
+    RenderBackend::IRenderResourceService& resources_;
+    Asset::AssetSessionService& assets_;
+    const RenderBackend::IRenderDiagnostics* diagnostics_=nullptr;
     std::unique_ptr<GpuContentStore> store_;
     Asset::AssetScope scope_{};
 };

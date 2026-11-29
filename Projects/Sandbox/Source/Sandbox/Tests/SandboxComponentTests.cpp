@@ -3,7 +3,7 @@
 #include "PlayGame.h"
 #include "HeadlessHost.h"
 #include "LevelStartupFixture.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "TestFramework.h"
 #include "ReloadReason.h"
 #include <climits>
@@ -97,7 +97,7 @@ JET_TEST("Sandbox health maximum validates integer boundaries during Prepare"){
 JET_TEST("Sandbox component identity and state survive surface reload and owner close expires only that owner"){
     HealthLifecycleState state;healthLifecycle=&state;Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(CreatePlayApplication(&MakeHealthLifecycle,{},source));
     Tests::HeadlessHost host(*source,1412);JET_CHECK(host.Initialize({})&&host.Tick(0));const auto members=state.members,roots=state.roots;
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
     JET_CHECK(host.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
     JET_CHECK(host.UnloadRenderSurface(Application::ReloadReason::Resize)&&host.Tick(0));surface.generation=2;
     JET_CHECK(host.LoadRenderSurface(Application::ReloadReason::Resize,surface)&&host.Tick(.01));JET_CHECK(state.members==members&&state.roots==roots);
@@ -126,7 +126,7 @@ JET_TEST("T058 Sandbox opt-in four-part house model prototype executes end-to-en
     Tests::FixtureLevelRecords content("Sandbox");
     Core::Owned<EngineRuntime::IGameInstanceSource> source;
     JET_CHECK(CreateSandboxModelPrototypeApplication(content.boot,source));
-    Tests::CookedFixtureSource bytes;Tests::ResidencyTestDevice graphics;graphics.acquireReady=true;
+    Tests::CookedFixtureSource bytes;Tests::ResidencyTestBackend graphics;graphics.submitReady=true;
     struct Witness final : EngineRuntime::IGameDiagnosticSink {
         std::vector<std::string> logs;
         bool done=false;
@@ -136,8 +136,8 @@ JET_TEST("T058 Sandbox opt-in four-part house model prototype executes end-to-en
     } witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,15800,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);
     JET_CHECK(runtime.Initialize({}));
-    GraphicsRHI::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
-    surf.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surf.imageCount=2;
+    RenderBackend::RenderSurfaceDesc surf{};surf.width=640;surf.height=480;surf.generation=1;
+    surf.colorFormat=RenderBackend::SurfaceFormat::R8G8B8A8Unorm;surf.imageCount=2;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
     for(int i=0;i<256&&!witness.done;++i)JET_CHECK(runtime.Tick(.016,{})&&runtime.RenderFrame());
     for(const auto& l:witness.logs)std::printf("[T058.Sandbox] %s\n",l.c_str());

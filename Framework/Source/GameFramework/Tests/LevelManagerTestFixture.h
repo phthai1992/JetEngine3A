@@ -5,7 +5,7 @@
 #include "PlayObject.h"
 #include "ComponentBuilder.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "TestFramework.h"
 namespace JetEngine::GameFramework::Tests {
@@ -78,7 +78,7 @@ public:
     Core::RuntimeResult Open(ManagerProbe& probe){activeManagerProbe=&probe;if(probe.visualPair){visualContent=std::make_unique<JetEngine::Tests::FixtureProjectRecords>("Sandbox");for(unsigned i=0;i<3;++i)probe.files[i+6]=visualContent->descriptor.files[i];probe.visual={probe.files[6].payload.id,probe.files[8].payload.id};JET_CHECK(Asset::SetProjectCatalog(probe.files.data(),9,visualContent->descriptor.shaders.data(),visualContent->descriptor.shaderCount,probe.catalog));}auto r=CreatePlayApplication(MakeManagerGame,{},std::make_unique<ManagerFactory>(probe),probe.boot,source);if(!r)return r;runtime=std::make_unique<EngineRuntime::EngineRuntime>(graphics,*source,23900,EngineRuntime::RuntimeFailureInjection{},&bytes,&probe.catalog);return runtime->Initialize({});}
     Core::RuntimeResult Tick(){return runtime->Tick(.01,{});}
     void Ready(){for(unsigned i=0;i<8&&runtime->GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(Tick());JET_CHECK(runtime->GetStartupStatus().state==EngineRuntime::StartupState::Ready);}
-    JetEngine::Tests::NullGraphicsDevice graphics;JetEngine::Tests::CookedFixtureSource bytes;
+    JetEngine::Tests::NullRenderBackend graphics;JetEngine::Tests::CookedFixtureSource bytes;
     Core::Owned<JetEngine::Tests::FixtureProjectRecords> visualContent;
     Core::Owned<EngineRuntime::IGameInstanceSource> source;Core::Owned<EngineRuntime::EngineRuntime> runtime;
 };

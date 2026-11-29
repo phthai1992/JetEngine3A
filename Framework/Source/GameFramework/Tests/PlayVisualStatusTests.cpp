@@ -130,8 +130,8 @@ JET_TEST("US3 visibility restores native content and removal of the selected vie
         }return Core::RuntimeResult::Success();
     };
     GameFrameworkFixture fixture;JET_CHECK(OpenScript(fixture,s,{},false,&bytes,&project.descriptor));
-    GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
-    fixture.Host().Graphics().acquireStatus=GraphicsRHI::FrameAcquireStatus::Ready;
+    RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    fixture.Host().Graphics().submitStatus=RenderBackend::SubmitStatus::Submitted;
     JET_CHECK(fixture.Host().LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));
     // NullGraphics intentionally rejects content upload. Extraction still proves
     // full logical submission; this is not a physical rendering/Ready claim.

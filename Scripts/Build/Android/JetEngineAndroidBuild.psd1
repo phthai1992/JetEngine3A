@@ -125,6 +125,10 @@
             'Debug' = 'Binaries/Android/arm64-v8a/Debug/PlatformTests'
             'Release' = 'Binaries/Android/arm64-v8a/Release/PlatformTests'
         }
+        'FilamentBackendTests' = @{
+            'Debug' = 'Binaries/Android/arm64-v8a/Debug/FilamentBackendTests'
+            'Release' = 'Binaries/Android/arm64-v8a/Release/FilamentBackendTests'
+        }
         'PackagingRoot' = 'Intermediate/Android/Packaging'
         'RenderCoreTests' = @{
             'Debug' = 'Binaries/Android/arm64-v8a/Debug/RenderCoreTests'

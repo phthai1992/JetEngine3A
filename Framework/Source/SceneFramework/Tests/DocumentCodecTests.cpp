@@ -7,8 +7,8 @@
 #include "CameraComponent.h"
 #include "EngineRuntime.h"
 #include "AssetSessionService.h"
-#include "NullGraphicsDevice.h"
-#include "ResidencyTestDevice.h"
+#include "NullRenderBackend.h"
+#include "ResidencyTestBackend.h"
 #include "MeshSections.h"
 #include "TestFramework.h"
 #include <algorithm>
@@ -289,7 +289,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
         JET_CHECK(Host::PreflightCookedLevel(lv,catalog,reg,pool,limits,req,prov,&sec)&&v4Owners==0&&req.components==2&&pool.UsedBytes()==0);
     }
 
-    // 2) Full EngineRuntime startup waits while mesh read pending, then prepares & renders cleanly on ResidencyTestDevice without unused slot IO
+    // 2) Full EngineRuntime startup waits while mesh read pending, then prepares & renders cleanly on ResidencyTestBackend without unused slot IO
     {
         struct HoldGuard{SectionedByteSource& s;~HoldGuard(){s.holding=false;}}holdGuard{io};
         io.files.erase(sec.paths[5]); // mat_unused must not be read or required resident
@@ -301,7 +301,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
             +[](GameFramework::PlayLevel lvl,const GameFramework::PlaySpawnDesc& sp,const void*){return lvl.Create<V4TrackedOwner>(sp);}};
         Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game,GameFramework::PlayLimits{},catalog,boot,&ownerCodec,1,appSource));
-        Tests::ResidencyTestDevice device;device.acquireReady=true;
+        Tests::ResidencyTestBackend device;device.submitReady=true;
         EngineRuntime::EngineRuntime runtime(device,*appSource,82801,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);
         v4Owners=0;JET_CHECK(runtime.Initialize({}));
         for(unsigned i=0;i<6;++i)JET_CHECK(runtime.Tick(0,{}));
@@ -309,7 +309,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
         io.holding=false;
         for(unsigned i=0;i<32&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));
         JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Ready&&v4Owners==1&&runtime.ContentResources().memory.planCurrent==0);
-        GraphicsRHI::RenderSurfaceDesc surf{};surf.width=320;surf.height=240;surf.generation=1;
+        RenderBackend::RenderSurfaceDesc surf{};surf.width=320;surf.height=240;surf.generation=1;
         JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surf));
         for(unsigned i=0;i<16;++i){JET_CHECK(runtime.Tick(0.016,{}));JET_CHECK(runtime.RenderFrame());}
         JET_CHECK(runtime.LastExtractedItemCount()==1);
@@ -332,7 +332,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
             +[](GameFramework::PlayLevel lvl,const GameFramework::PlaySpawnDesc& sp,const void*){return lvl.Create<V4TrackedOwner>(sp);}};
         Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game,GameFramework::PlayLimits{},catalog,boot,&ownerCodec,1,appSource));
-        Tests::NullGraphicsDevice device;
+        Tests::NullRenderBackend device;
         EngineRuntime::EngineRuntime runtime(device,*appSource,82802,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);
         v4Owners=0;JET_CHECK(runtime.Initialize({}));
         for(unsigned i=0;i<16&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)(void)runtime.Tick(0,{});
@@ -351,7 +351,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
             +[](GameFramework::PlayLevel lvl,const GameFramework::PlaySpawnDesc& sp,const void*){return lvl.Create<V4TrackedOwner>(sp);}};
         Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game,GameFramework::PlayLimits{},catalog,boot,&ownerCodec,1,appSource));
-        Tests::NullGraphicsDevice device;
+        Tests::NullRenderBackend device;
         EngineRuntime::EngineRuntime runtime(device,*appSource,82803,EngineRuntime::RuntimeFailureInjection{},&io,&catalog);
         v4Owners=0;JET_CHECK(runtime.Initialize({}));
         for(unsigned i=0;i<16&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)(void)runtime.Tick(0,{});
@@ -379,7 +379,7 @@ JET_TEST("Level v4 jet.mesh v2 preflights JETCOOK3 async, rejects bad meshes bef
             +[](GameFramework::PlayLevel lvl,const GameFramework::PlaySpawnDesc& sp,const void*){return lvl.Create<V4TrackedOwner>(sp);}};
         Core::Owned<EngineRuntime::IGameInstanceSource> appSource;
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game,GameFramework::PlayLimits{},streamCat,boot,&ownerCodec,1,appSource));
-        Tests::NullGraphicsDevice device;
+        Tests::NullRenderBackend device;
         EngineRuntime::EngineRuntime runtime(device,*appSource,82804,EngineRuntime::RuntimeFailureInjection{},&io,&streamCat);
         JET_CHECK(runtime.Initialize({}));
         for(unsigned i=0;i<32&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)(void)runtime.Tick(0,{});

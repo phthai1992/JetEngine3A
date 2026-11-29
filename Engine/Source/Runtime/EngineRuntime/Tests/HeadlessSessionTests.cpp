@@ -4,7 +4,7 @@
 #include "EngineRuntime.h"
 #include "HeadlessHost.h"
 #include "InputSnapshot.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 
 #include <memory>
 #include <string>
@@ -49,9 +49,9 @@ EngineRuntime::GameInstancePtr CreateScriptedGameInstance() {
     return std::make_unique<ScriptedGameInstance>();
 }
 
-GraphicsRHI::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
+RenderBackend::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
                                        std::uint64_t generation) {
-    return {width, height, GraphicsRHI::GraphicsFormat::Unknown, 0, generation};
+    return {width, height, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
 } // namespace
@@ -142,7 +142,7 @@ JET_TEST("A scripted session produces the same outcome whether driven through He
     SessionObservation viaDirectRuntime;
     gObservation = &viaDirectRuntime;
     {
-        Tests::NullGraphicsDevice graphics;
+        Tests::NullRenderBackend graphics;
         EngineRuntime::EngineRuntime runtime(graphics, &CreateScriptedGameInstance, 5);
         runScript(
             [&](const auto& launch) { return runtime.Initialize(launch); },

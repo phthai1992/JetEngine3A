@@ -2,7 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
-#include "ICommandList.h"
+#include "NullRenderBackend.h"
 #include "InputSnapshot.h"
 #include "World.h"
 
@@ -50,96 +50,68 @@ std::size_t DiagnosticIndex(const Core::DiagnosticRecorder& diagnostics, const c
 }
 #endif
 
-class ObserverCommandList final : public GraphicsRHI::ICommandList {
-public:
-    void SetRenderTarget(GraphicsRHI::RenderTargetHandle) override {}
-    void ClearRenderTarget(GraphicsRHI::RenderTargetHandle, const GraphicsRHI::Color&,
-                           GraphicsRHI::RenderTargetHandle) override {}
-    void BindGraphicsPipeline(GraphicsRHI::PipelineHandle) override {}
-    void BindVertexBuffer(GraphicsRHI::BufferHandle, std::uint32_t, std::uint64_t) override {}
-    void BindConstantBuffer(GraphicsRHI::BufferHandle) override {}
-    void Draw(std::uint32_t, std::uint32_t, std::uint32_t) override {}
-};
-
-class ObserverGraphicsDevice final : public GraphicsRHI::IGraphicsDevice {
+class ObserverGraphicsDevice final : public RenderBackend::IRenderBackend,
+                                     public RenderBackend::IRenderDevice,
+                                     public RenderBackend::ISceneSubmitter {
 public:
     explicit ObserverGraphicsDevice(LifecycleObservation& observation)
         : observation_(observation) {}
 
+    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
+    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
+    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
+
     Core::RuntimeResult Initialize() override {
         observation_.events.emplace_back("Graphics.Initialize");
-        return Core::RuntimeResult::Success();
+        return inner_.Initialize();
     }
 
     Core::RuntimeResult WaitIdle() override {
         observation_.events.emplace_back("Graphics.WaitIdle");
-        return Core::RuntimeResult::Success();
+        return inner_.WaitIdle();
     }
 
     void Shutdown() noexcept override {
         observation_.events.emplace_back("Graphics.Shutdown");
+        inner_.Shutdown();
     }
 
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc& surface) override {
+    std::uint64_t DeviceEpoch() const noexcept override { return inner_.DeviceEpoch(); }
+    RenderBackend::DeviceHealth Health() const noexcept override { return inner_.Health(); }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner_.AttachNativeSurface(h); }
+    void DetachNativeSurface() noexcept override { inner_.DetachNativeSurface(); }
+
+    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         observation_.events.emplace_back("Graphics.SurfaceLoad");
-        surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
-        surface.imageCount = 2;
         surfaceGeneration_ = surface.generation;
-        return Core::RuntimeResult::Success();
+        return inner_.LoadRenderSurface(surface);
     }
 
     void UnloadRenderSurface(std::uint64_t surfaceGeneration) noexcept override {
         observation_.events.emplace_back("Graphics.SurfaceUnload");
         if (surfaceGeneration == surfaceGeneration_) { surfaceGeneration_ = 0; }
+        inner_.UnloadRenderSurface(surfaceGeneration);
     }
 
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{0, 1};
-        return Core::RuntimeResult::Success();
-    }
-
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-
-    Core::RuntimeResult CreateGraphicsPipeline(
-        const GraphicsRHI::GraphicsPipelineDesc&,
-        GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{0, 1};
-        return Core::RuntimeResult::Success();
-    }
-
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-
-    GraphicsRHI::FrameAcquireResult AcquireFrame(
-        std::uint64_t frameNumber,
-        GraphicsRHI::FrameContext& outFrame) override {
-        observation_.events.emplace_back("Graphics.AcquireFrame");
-        outFrame.surfaceGeneration = surfaceGeneration_;
-        outFrame.frameNumber = frameNumber;
-        outFrame.commandList = &commandList_;
-        outFrame.renderTarget = GraphicsRHI::RenderTargetHandle{0, 1};
-        return {GraphicsRHI::FrameAcquireStatus::Ready, Core::RuntimeResult::Success()};
-    }
-
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
-        observation_.events.emplace_back("Graphics.SubmitFrame");
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override {
-        observation_.events.emplace_back("Graphics.DiscardFrame");
-        frame.Invalidate();
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
+                                            const RenderBackend::RenderDrawItem*,
+                                            std::size_t,
+                                            std::uint64_t& outSerial) override {
+        observation_.events.emplace_back("Graphics.SubmitScene");
+        outSerial = ++serial_;
+        return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
     }
 
 private:
     LifecycleObservation& observation_;
-    ObserverCommandList commandList_;
+    Tests::NullRenderBackend inner_;
     std::uint64_t surfaceGeneration_ = 0;
+    std::uint64_t serial_ = 0;
 };
 
 class LifecycleObserverInstance final : public EngineRuntime::IGameInstance {
@@ -199,7 +171,7 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
     JET_CHECK(runtime.CurrentWorld() != nullptr);
     JET_CHECK(runtime.CurrentWorld()->Phase() == World::WorldPhase::Playing);
 
-    GraphicsRHI::RenderSurfaceDesc surface;
+    RenderBackend::RenderSurfaceDesc surface;
     surface.width = 1280;
     surface.height = 720;
     surface.generation = 1;
@@ -234,8 +206,7 @@ JET_TEST("Lifecycle observer records normal launch tick render close and full un
         "World.Opening",
         "Graphics.SurfaceLoad",
         "Game.Tick",
-        "Graphics.AcquireFrame",
-        "Graphics.SubmitFrame",
+        "Graphics.SubmitScene",
         "Graphics.WaitIdle",
         "World.Closing",
         "Graphics.SurfaceUnload",

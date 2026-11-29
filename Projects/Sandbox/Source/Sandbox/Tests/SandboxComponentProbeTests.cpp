@@ -1,6 +1,6 @@
 #include "SandboxLevelStreamingApplication.h"
 #include "LevelStartupFixture.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "EngineRuntime.h"
 #include <cstring>
 #include <cstdio>
@@ -36,10 +36,10 @@ struct ProbeObservation final:EngineRuntime::IGameDiagnosticSink {
 JET_TEST("Sandbox opt in component probe completes real codecs hundred cycles camera surface and Level cleanup headlessly"){
     Tests::FixtureLevelRecords content("Sandbox","Main","LevelRoot");auto boot=content.boot;boot.componentProbe=true;
     Core::Owned<EngineRuntime::IGameInstanceSource> source;JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(boot,source));
-    Tests::CookedFixtureSource bytes;Tests::ResidencyTestDevice graphics;graphics.acquireReady=true;graphics.completionLag=1;ProbeObservation witness;
+    Tests::CookedFixtureSource bytes;Tests::ResidencyTestBackend graphics;graphics.submitReady=true;graphics.completionLag=1;ProbeObservation witness;
     EngineRuntime::EngineRuntime runtime(graphics,*source,1415,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor,{},&witness);
-    JET_CHECK(runtime.Initialize({}));GraphicsRHI::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
-    surface.colorFormat=GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;surface.imageCount=2;
+    JET_CHECK(runtime.Initialize({}));RenderBackend::RenderSurfaceDesc surface;surface.width=640;surface.height=480;surface.generation=1;
+    surface.colorFormat=RenderBackend::SurfaceFormat::R8G8B8A8Unorm;surface.imageCount=2;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,surface));bool reloaded=false,added=false,removed=false;unsigned emptyFrames=0;
     for(unsigned n=0;n<3000&&!witness.done;++n){auto r=runtime.Tick(.02,{});if(!r)throw std::runtime_error(r.Stage()+": "+r.Message());
         JET_CHECK(runtime.RenderFrame());if(witness.cameraGap){JET_CHECK(runtime.LastExtractedItemCount()==0);++emptyFrames;}

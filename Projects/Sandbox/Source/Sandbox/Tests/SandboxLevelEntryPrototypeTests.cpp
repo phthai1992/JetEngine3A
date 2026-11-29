@@ -1,7 +1,7 @@
 #include "../Private/SandboxLevelEntryPrototype.h"
 #include "LevelEntryFixture.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "RenderSceneBuilder.h"
 #include <cstring>
 #include <cstdio>
@@ -11,7 +11,7 @@ namespace {
 namespace R=EngineRuntime;
 JET_TEST("Sandbox real v1 Level entry opens streams selectively closes and replaces without World wrappers") {
     Tests::FixtureLevelEntryRecords records("Sandbox");SandboxEntryWitness witness;Core::Owned<R::IGameInstanceSource> source;R::SourceBootOptions boot;boot.rootKind=R::ContentRootKind::LevelDocument;boot.level=records.first;boot.policy=R::WorldStartupPolicy::Deferred;boot.catalog=&records.catalog;
-    JET_CHECK(CreateSandboxLevelEntryPrototype(boot,witness,source));Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;R::EngineRuntime runtime(graphics,*source,21321,R::RuntimeFailureInjection{},&bytes,&records.catalog);
+    JET_CHECK(CreateSandboxLevelEntryPrototype(boot,witness,source));Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;R::EngineRuntime runtime(graphics,*source,21321,R::RuntimeFailureInjection{},&bytes,&records.catalog);
     JET_CHECK(runtime.Initialize({}));for(unsigned n=0;n<256&&runtime.GetStartupStatus().state==R::StartupState::Preparing;++n)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.GetStartupStatus().state==R::StartupState::Ready&&runtime.CurrentWorld());
     auto world=runtime.CurrentWorld()->Id();auto main=witness.main;auto mainView=witness.mainView;JET_CHECK(main.IsValid()&&runtime.Objects().Resolve(main.Object())&&witness.speed==.75&&witness.configured==1);JET_CHECK(std::strcmp(runtime.Objects().Resolve(main.Object())->GetClass().name,"SavedMover")==0);
     unsigned slot=0;for(unsigned n=1;n<witness.set.count;++n)if(witness.set.levels[n].asset==records.second)slot=n;JET_CHECK(slot&&!witness.set.levels[slot].required);R::LevelRequestReceipt loaded;JET_CHECK(runtime.RequestLevel(slot,R::LevelTarget::Active,loaded));R::LevelOperationStatus status;

@@ -6,7 +6,7 @@
 #include "FramePhase.h"
 #include "IGameInstance.h"
 #include "IGameInstanceSource.h"
-#include "IGraphicsDevice.h"
+#include "IRenderBackend.h"
 #include "InputSnapshot.h"
 #include "ObjectTable.h"
 #include "ProjectContent.h"
@@ -32,7 +32,7 @@ struct GameContentRetentionObservation;
 // engine session opens.
 class EngineRuntime final {
 public:
-    EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, GameInstanceFactory gameFactory,
+    EngineRuntime(RenderBackend::IRenderBackend& renderBackend, GameInstanceFactory gameFactory,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
                   Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
@@ -40,7 +40,7 @@ public:
                   std::uint32_t preparationWorkers=0);
     // Borrowed application source must outlive this Runtime and supported
     // source-owned view uses. Exactly one creation path is selected.
-    EngineRuntime(GraphicsRHI::IGraphicsDevice& graphicsDevice, IGameInstanceSource& source,
+    EngineRuntime(RenderBackend::IRenderBackend& renderBackend, IGameInstanceSource& source,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
                   Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
@@ -53,7 +53,7 @@ public:
 
     [[nodiscard]] Core::RuntimeResult Initialize(const Application::ApplicationLaunchDesc& launch);
     [[nodiscard]] Core::RuntimeResult LoadRenderSurface(Application::ReloadReason reason,
-                                                        GraphicsRHI::RenderSurfaceDesc surface);
+                                                        RenderBackend::RenderSurfaceDesc surface);
     [[nodiscard]] Core::RuntimeResult Tick(double realDeltaSeconds,
                                            const Application::InputSnapshot& input);
     [[nodiscard]] Core::RuntimeResult RenderFrame();

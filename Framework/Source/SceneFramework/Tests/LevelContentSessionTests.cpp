@@ -2,7 +2,7 @@
 #include "LevelStartupFixture.h"
 #include "Host/LevelStreamingApplication.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "CookedCatalogFixture.h"
 #include <algorithm>
 #include <cstring>
@@ -97,7 +97,7 @@ public:bool hold=false,cancelled=false;unsigned releases=0;Tests::CookedFixtureS
 };
 }
 JET_TEST("A real constructor-only Level codec activates the retained config once and discard destroys it without construction") {
-    Tests::FixtureLevelRecords content("Sandbox","Main","LevelRootEmpty");Tests::CookedFixtureSource bytes;Tests::NullGraphicsDevice graphics;Core::Owned<EngineRuntime::IGameInstanceSource> source;
+    Tests::FixtureLevelRecords content("Sandbox","Main","LevelRootEmpty");Tests::CookedFixtureSource bytes;Tests::NullRenderBackend graphics;Core::Owned<EngineRuntime::IGameInstanceSource> source;
     SceneFramework::WorldTypeCodec codec{"sandbox.saved_mover",1,&RetainedActor::StaticClass(),DecodeRetained,TestDeps,+[](GameFramework::PlayLevel level,const GameFramework::PlaySpawnDesc& spawn,const void* value){return level.Create<RetainedActor>(spawn,*static_cast<const RetainedConfig*>(value));}};
     JET_CHECK(SceneFramework::CreateLevelStreamingApplication(MakeRetainedGame,{},content.descriptor,content.boot,&codec,1,source));EngineRuntime::EngineRuntime runtime(graphics,*source,24320,EngineRuntime::RuntimeFailureInjection{},&bytes,&content.descriptor);JET_CHECK(runtime.Initialize({}));for(unsigned i=0;i<64&&runtime.GetStartupStatus().state==EngineRuntime::StartupState::Preparing;++i)JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()&&runtime.Objects().AliveCount()==0);
     Asset::AssetId target;JET_CHECK(Asset::TryParseAssetId("138791a3-fef3-4c04-8e3a-0a46b0bcf911",target));const auto decoded=configDecodes,destroyed=configDestructors,constructed=configConstructors;

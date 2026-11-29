@@ -1,6 +1,6 @@
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <algorithm>
 #include <cstring>
@@ -42,7 +42,7 @@ Core::Owned<PlayGame> MakeFaultGame(){return std::make_unique<FaultGame>();}
 void RunFault(int stage,int position,bool throwing,bool initial,int initialSlot=1){
  FaultProbe p;p.stage=stage;p.position=position;p.throwing=throwing;p.slot=initial?initialSlot:2;fault=&p;
  Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;
- JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19500);
+ JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19500);
  JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));
  const bool rollback=stage<=5;
  if(initial&&rollback){JET_CHECK(!runtime.CurrentWorld());JET_CHECK(runtime.GetStartupStatus().state==EngineRuntime::StartupState::Failed);JET_CHECK(runtime.Objects().AliveCount()==0);}
@@ -62,11 +62,11 @@ JET_TEST("Level faults at every cohort position preserve survivors reasons pairi
 JET_TEST("Required initial faults rollback every population with all Stop before any Release") {for(int slot=0;slot<2;++slot)for(int stage=1;stage<=5;++stage)for(int position=0;position<3;++position)for(bool throwing:{false,true})RunFault(stage,position,throwing,true,slot);}
 JET_TEST("Candidate commands wait until a later committed transition and rollback discards their tokens") {
  for(bool fail:{false,true}){FaultProbe p;p.buffer=true;p.stage=fail?5:0;fault=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;
- JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19501);JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));p.load=true;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.Tick(0,{}));
+ JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19501);JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));p.load=true;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.Tick(0,{}));
  EngineRuntime::LevelOperationStatus a,op;JET_CHECK(runtime.LevelStatus(1,a));JET_CHECK(a.actual==EngineRuntime::LevelActualState::Active);JET_CHECK(runtime.LevelStatus({p.buffered.domain,p.buffered.world,p.buffered.attempt,p.buffered.slot,p.buffered.generation},op));JET_CHECK(op.state==(fail?EngineRuntime::ContentOperationState::Cancelled:EngineRuntime::ContentOperationState::Queued));
  JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.LevelStatus(1,a));JET_CHECK(a.actual==(fail?EngineRuntime::LevelActualState::Active:EngineRuntime::LevelActualState::Unloaded));JET_CHECK(runtime.FinalizeShutdown());}
 }
 JET_TEST("PlayGame worldless frames expose copied status and explicit AssetId recovery") {
- FaultProbe p;p.failStartup=true;fault=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19502);
+ FaultProbe p;p.failStartup=true;fault=&p;Core::Owned<EngineRuntime::IGameInstanceSource> source;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;JET_CHECK(CreatePlayApplication(MakeFaultGame,{},std::make_unique<FaultFactory>(),boot,source));Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19502);
  JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(p.worldless==1&&p.constructors==0);p.failStartup=false;p.recover=true;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.CurrentWorld()&&p.travel.IsValid());JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()&&runtime.GetStartupStatus().world.bytes[0]==2&&p.constructors==6);JET_CHECK(runtime.FinalizeShutdown());
 }

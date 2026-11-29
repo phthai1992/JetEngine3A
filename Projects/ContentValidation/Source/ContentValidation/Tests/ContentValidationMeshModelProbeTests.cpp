@@ -1,6 +1,6 @@
 #include "ContentValidationLevelStreamingApplication.h"
 #include "LevelStartupFixture.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include "EngineRuntime.h"
 #include <cstdio>
 #include <cstring>
@@ -78,8 +78,8 @@ JET_TEST("T091 ContentValidation mesh-model probe completes 12-instance 100-cycl
 #else
     JET_CHECK(appResult && source);
     Tests::CookedFixtureSource bytes;
-    Tests::ResidencyTestDevice graphics;
-    graphics.acquireReady = true;
+    Tests::ResidencyTestBackend graphics;
+    graphics.submitReady = true;
     graphics.completionLag = 1;
     ValidationMeshModelWitness witness;
 
@@ -87,11 +87,11 @@ JET_TEST("T091 ContentValidation mesh-model probe completes 12-instance 100-cycl
                                          &content.descriptor, {}, &witness);
     JET_CHECK(runtime.Initialize({}));
 
-    GraphicsRHI::RenderSurfaceDesc surface{};
+    RenderBackend::RenderSurfaceDesc surface{};
     surface.width = 1280;
     surface.height = 720;
     surface.generation = 1;
-    surface.colorFormat = GraphicsRHI::GraphicsFormat::R8G8B8A8Unorm;
+    surface.colorFormat = RenderBackend::SurfaceFormat::R8G8B8A8Unorm;
     surface.imageCount = 2;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, surface));
 

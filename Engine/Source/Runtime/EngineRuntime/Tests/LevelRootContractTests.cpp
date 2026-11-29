@@ -1,5 +1,5 @@
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <cstddef>
 
@@ -57,7 +57,7 @@ JET_TEST("Root boot values preserve eager World defaults and distinct qualified 
 
 JET_TEST("Opted-in Level root driver prepares commits streams selectively closes and reopens a fresh World") {
     using namespace EngineRuntime;
-    RootProbe p;RootSource source(p);Tests::NullGraphicsDevice graphics;
+    RootProbe p;RootSource source(p);Tests::NullRenderBackend graphics;
     JetEngine::EngineRuntime::EngineRuntime runtime(graphics,source,21301);JET_CHECK(runtime.Initialize({}));
     JET_CHECK(!runtime.CurrentWorld()&&p.opens==0);JET_CHECK(runtime.GetStartupStatus().level==RootAsset(1)&&!runtime.GetStartupStatus().world.IsValid());
     JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()&&p.creates==1&&p.opens==1&&p.commits==1);
@@ -77,7 +77,7 @@ JET_TEST("Opted-in Level root driver prepares commits streams selectively closes
 
 JET_TEST("Level root preflight failure preserves the published World and explicit supersession drains the exact root attempt") {
     using namespace EngineRuntime;
-    RootProbe p;RootSource source(p);Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,source,21302);
+    RootProbe p;RootSource source(p);Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,source,21302);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto world=runtime.CurrentWorld()->Id();
     p.fail=true;LevelRequestReceipt failed;JET_CHECK(runtime.RequestOpenLevel(RootAsset(3),failed));JET_CHECK(runtime.Tick(.1,{}));
     JET_CHECK(runtime.CurrentWorld()->Id()==world&&p.closes==0&&p.cancels==1&&p.finished.level==RootAsset(3));
@@ -91,7 +91,7 @@ JET_TEST("Level root preflight failure preserves the published World and explici
 
 JET_TEST("Certified root plan release errors remain observable independently of release readiness") {
     using namespace EngineRuntime;
-    RootProbe p;p.finishFail=true;RootSource source(p);Tests::NullGraphicsDevice graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,source,21303);
+    RootProbe p;p.finishFail=true;RootSource source(p);Tests::NullRenderBackend graphics;JetEngine::EngineRuntime::EngineRuntime runtime(graphics,source,21303);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));JET_CHECK(runtime.CurrentWorld()&&runtime.CanTick());
     LevelOperationStatus status;JET_CHECK(runtime.LevelStatus(p.finished.operation,status));
     JET_CHECK(status.state==ContentOperationState::Failed&&status.code==Core::RuntimeResultCode::DataInvalid&&runtime.GetStartupStatus().code==Core::RuntimeResultCode::DataInvalid);

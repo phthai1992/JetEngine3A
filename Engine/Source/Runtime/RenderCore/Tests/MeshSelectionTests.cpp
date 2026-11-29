@@ -2,7 +2,7 @@
 #include "CookedFixtureSource.h"
 #include "GpuContentStore.h"
 #include "MeshSections.h"
-#include "ResidencyTestDevice.h"
+#include "ResidencyTestBackend.h"
 #include <array>
 #include <cstdlib>
 #include <fstream>
@@ -100,8 +100,8 @@ struct SelectionStoreFixture final {
     Tests::CookedFixtureSource bytes;
     SectionsCatalogFixture catalog;
     Asset::AssetSessionService assets{&bytes, 81510, &catalog.descriptor};
-    Tests::ResidencyTestDevice device;
-    RenderCore::GpuContentStore store{device};
+    Tests::ResidencyTestBackend device;
+    RenderCore::GpuContentStore store{device.Resources(), &device.Diagnostics()};
     Asset::AssetScope a{}, b{};
 
     SelectionStoreFixture() {
@@ -180,9 +180,9 @@ JET_TEST("Complete selections dedup, ignore unused slot differences, share geome
 
     const auto v1 = f.PumpUntilReady({{}, {}, id1}, f.a);
     const auto v3 = f.PumpUntilReady({{}, {}, id3}, f.a);
-    JET_CHECK(v1.isSectioned && v1.sectionCount == 3 && v1.vertices == v3.vertices && v1.indices == v3.indices);
-    JET_CHECK(v1.sections[0].layout == v1.sections[1].layout && v1.sections[0].layout == v1.sections[2].layout);
-    JET_CHECK(v3.sections[0].layout != v3.sections[2].layout);
+    JET_CHECK(v1.isSectioned && v1.sectionCount == 3 && v1.mesh == v3.mesh && v1.mesh.IsValid());
+    JET_CHECK(v1.sections[0].materialInstance == v1.sections[1].materialInstance && v1.sections[0].materialInstance == v1.sections[2].materialInstance);
+    JET_CHECK(v3.sections[0].materialInstance != v3.sections[2].materialInstance);
 }
 
 JET_TEST("All-required readiness rejects partial ready state while any used slot material upload is pending or failed") {
@@ -249,7 +249,7 @@ JET_TEST("None clear leaves no tuple, mixed/stale RenderContent rejects, legacy 
     const RenderCore::RenderContent leg{f.catalog.files[8].payload.id, f.catalog.files[2].payload.id};
     const auto legA = f.PumpUntilReady(leg, f.a);
     const auto legB = f.PumpUntilReady(leg, f.b);
-    JET_CHECK(legA.vertices == legB.vertices && f.store.Stats().tuples == 1);
+    JET_CHECK(legA.mesh == legB.mesh && f.store.Stats().tuples == 1);
     JET_CHECK(f.assets.CloseScope(f.a));
     f.store.Collect();
     f.store.Trim();

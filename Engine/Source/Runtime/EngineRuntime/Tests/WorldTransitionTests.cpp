@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "NullRenderBackend.h"
 #include "InputSnapshot.h"
 
 #include <cstdint>
@@ -58,38 +59,7 @@ EngineRuntime::GameInstancePtr CreateTransitionGameInstance() {
     return std::make_unique<TransitionGameInstance>();
 }
 
-class NoopGraphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void UnloadRenderSurface(std::uint64_t) noexcept override {}
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,
-                                                  GraphicsRHI::FrameContext&) override {
-        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext&) noexcept override {}
-};
+using NoopGraphics = Tests::NullRenderBackend;
 
 JET_TEST("Play-session identity is unchanged across three sequential world transitions") {
     TransitionObservation observation;

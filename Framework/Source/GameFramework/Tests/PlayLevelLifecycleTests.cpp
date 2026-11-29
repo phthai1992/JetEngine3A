@@ -1,7 +1,7 @@
 #include "SceneComponent.h"
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
-#include "NullGraphicsDevice.h"
+#include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <vector>
 #include <string>
@@ -68,7 +68,7 @@ Core::Owned<PlayGame> LifecycleGameFactory(){return std::make_unique<LifecycleGa
 }
 JET_TEST("Selective Level unload ends authored and pending dynamic members and preserves World Common and other Level views") {
     LifecycleProbe p;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19100);p.runtime=&runtime;
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19100);p.runtime=&runtime;
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(.01,{}));auto* world=runtime.CurrentWorld();JET_CHECK(world);auto common=p.refs[0];
     p.action=1;JET_CHECK(runtime.Tick(.01,{}));for(int i=0;i<4;++i)JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.ready==3&&runtime.CurrentWorld()==world&&p.refs[0]==common);
     auto old=p.levels[1].Reference();p.action=2;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(runtime.Tick(.01,{}));p.action=3;JET_CHECK(runtime.Tick(.01,{}));JET_CHECK(p.updates[0]>5&&p.updates[2]>0);
@@ -80,7 +80,7 @@ JET_TEST("Selective Level unload ends authored and pending dynamic members and p
 }
 JET_TEST("Additive Ready failure rolls back only candidate and does not retry constructors each frame") {
     LifecycleProbe p;p.failReady=true;lifecycle=&p;EngineRuntime::SourceBootOptions boot;boot.world.bytes[0]=1;Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullGraphicsDevice graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
+    JET_CHECK(CreatePlayApplication(LifecycleGameFactory,{},std::make_unique<LifecycleFactory>(),boot,source));JetEngine::Tests::NullRenderBackend graphics;EngineRuntime::EngineRuntime runtime(graphics,*source,19101);
     JET_CHECK(runtime.Initialize({}));JET_CHECK(runtime.Tick(0,{}));auto* world=runtime.CurrentWorld();p.action=1;JET_CHECK(runtime.Tick(0,{}));for(int i=0;i<8;++i)JET_CHECK(runtime.Tick(.01,{}));
     JET_CHECK(runtime.CurrentWorld()==world&&p.ready==3&&p.prepared==2&&runtime.Objects().AliveCount()==4);p.action=5;JET_CHECK(runtime.Tick(0,{}));
     JET_CHECK(std::count(p.events.begin(),p.events.end(),"T2:9")==1&&std::count(p.events.begin(),p.events.end(),"E2")==1);JET_CHECK(std::count(p.events.begin(),p.events.end(),"P8")==0);JET_CHECK(runtime.FinalizeShutdown());

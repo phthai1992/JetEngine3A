@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "NullRenderBackend.h"
 #include "EntityTransform.h"
 #include "InputSnapshot.h"
 
@@ -111,41 +112,7 @@ EngineRuntime::GameInstancePtr CreateSettleGameInstance() {
 }
 
 // The settle step needs no GPU: this device only has to initialize.
-class HeadlessGraphics final : public GraphicsRHI::IGraphicsDevice {
-public:
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
-    Core::RuntimeResult WaitIdle() override { return Core::RuntimeResult::Success(); }
-    void Shutdown() noexcept override {}
-    Core::RuntimeResult LoadRenderSurface(GraphicsRHI::RenderSurfaceDesc&) override {
-        return Core::RuntimeResult::Success();
-    }
-    void UnloadRenderSurface(std::uint64_t) noexcept override {}
-    Core::RuntimeResult CreateBuffer(const GraphicsRHI::BufferDesc&, const void*, std::size_t,
-                                     GraphicsRHI::BufferHandle& outBuffer) override {
-        outBuffer = GraphicsRHI::BufferHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyBuffer(GraphicsRHI::BufferHandle) noexcept override {}
-    Core::RuntimeResult UpdateBuffer(GraphicsRHI::BufferHandle, const void*,
-                                     std::size_t) override {
-        return Core::RuntimeResult::Success();
-    }
-    Core::RuntimeResult CreateGraphicsPipeline(const GraphicsRHI::GraphicsPipelineDesc&,
-                                               GraphicsRHI::PipelineHandle& outPipeline) override {
-        outPipeline = GraphicsRHI::PipelineHandle{1, 1};
-        return Core::RuntimeResult::Success();
-    }
-    void DestroyGraphicsPipeline(GraphicsRHI::PipelineHandle) noexcept override {}
-    GraphicsRHI::FrameAcquireResult AcquireFrame(std::uint64_t,
-                                                 GraphicsRHI::FrameContext&) override {
-        return {GraphicsRHI::FrameAcquireStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    Core::RuntimeResult SubmitFrame(GraphicsRHI::FrameContext& frame) override {
-        frame.Invalidate();
-        return Core::RuntimeResult::Success();
-    }
-    void DiscardFrame(GraphicsRHI::FrameContext& frame) noexcept override { frame.Invalidate(); }
-};
+using HeadlessGraphics = Tests::NullRenderBackend;
 
 Math::Mat4 WorldMatrixOf(EngineRuntime::EngineRuntime& runtime, World::EntityId entity) {
     Math::Mat4 world = Math::Mat4::Identity();

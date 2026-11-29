@@ -192,7 +192,7 @@ foreach($project in $projects){
         # has device-facing public seats; their optional RHI root is not granted
         # to game targets merely because World exports content identity values.
         # Authored forbidden includes remain visible to the boundary checker.
-        if(-not($name -eq 'GraphicsRHI' -and $moduleNames[$project.Owner].Root -match '^Projects/')){
+        if(-not($name -in @('GraphicsRHI','RenderBackend') -and $moduleNames[$project.Owner].Root -match '^Projects/')){
             $project.Includes=@(@($project.Includes)+@($moduleNames[$name].PublicRoots)|Where-Object {$_}|Select-Object -Unique)
         }
         if($staticTargets.ContainsKey($name) -and $staticTargets[$name] -ne $project.Name){
