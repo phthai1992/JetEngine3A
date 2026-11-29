@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][ValidateSet('Sandbox','ContentValidation')][string]$Project,[Parameter(Mandatory=$true)][string]$Plan,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$ProjectRoot)
+param([Parameter(Mandatory=$true)][ValidateSet('Sandbox')][string]$Project,[Parameter(Mandatory=$true)][string]$Plan,[Parameter(Mandatory=$true)][string]$OutputDirectory,[string]$ProjectRoot)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if(!$ProjectRoot){$ProjectRoot=Join-Path $repo "Projects/$Project"}

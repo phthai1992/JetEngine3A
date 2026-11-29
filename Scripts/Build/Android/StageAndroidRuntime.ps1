@@ -8,8 +8,7 @@ param(
     [string[]]$RuntimeLibraryPaths = @(),
     [switch]$AssetsOnly,
     [string]$MaterialOutputRoot,
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile = 'Legacy',
-    [ValidateSet('Sandbox','ContentValidation')][string]$Project = 'Sandbox',
+    [ValidateSet('Sandbox')][string]$Project = 'Sandbox',
     [switch]$IncludeOptInModels,
     [switch]$VerifyCodec
 )
@@ -18,8 +17,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $RepositoryRoot) {
     $RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
-$profileSuffix = if ($CompositionProfile -eq 'LevelStreaming') { '/LS/' + $(if ($Project -eq 'Sandbox') { 'S' } else { 'C' }) } elseif ($CompositionProfile -eq 'PlayObjects') { '/PlayObjects' } else { '' }
-$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot "Intermediate/Android$profileSuffix"))
+$androidIntermediate = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot 'Intermediate/Android'))
 if (-not $Destination) { $Destination = Join-Path $androidIntermediate 'Staging' }
 $Destination = [IO.Path]::GetFullPath($Destination)
 
@@ -91,7 +89,7 @@ $jniRoot = Join-Path $Destination "jniLibs\$Abi"
 $assetRoot = Join-Path $Destination 'assets'
 New-Item -ItemType Directory -Force -Path $jniRoot, $assetRoot | Out-Null
 
-& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -Project $Project -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec
+& (Join-Path $PSScriptRoot '../StageCookedFixtures.ps1') -Platform Android -Destination $assetRoot -RepositoryRoot $RepositoryRoot -Project $Project -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$VerifyCodec
 
 foreach ($library in $allLibraries) {
     Copy-Item -LiteralPath ([IO.Path]::GetFullPath($library)) -Destination $jniRoot -Force

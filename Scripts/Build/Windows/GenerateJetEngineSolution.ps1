@@ -1,15 +1,15 @@
 [CmdletBinding()]
-param([switch]$SkipPrerequisites,[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy')
+param([switch]$SkipPrerequisites)
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -Platform Windows -CompositionProfile $CompositionProfile
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -Platform Windows
 $buildRoot = Join-Path $repoRoot $manifest.Paths.WindowsBuildRoot
 $binaryRoot = Join-Path $repoRoot $manifest.Paths.WindowsBinaryRoot
 $intermediateRoot = Join-Path $repoRoot $manifest.Paths.WindowsIntermediateRoot
 foreach ($project in $manifest.Projects | Where-Object { $_.Project }) {
     $directory = Join-Path (Join-Path $repoRoot $manifest.Paths.WindowsCompositionRoot) $project.Project
-    $null = & (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot -CompositionProfile $CompositionProfile
+    $null = & (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Project $project.Project -OutputDirectory $directory -RepositoryRoot $repoRoot
     $project.Includes += @($directory.Substring($repoRoot.Length + 1))
     $project.Defines = @('JETENGINE_PROJECT_COMPOSITION=1')
 }
@@ -77,9 +77,8 @@ function Resolve-FilamentCacheDir([string]$ConfigurationName) {
     return $candidate.FullName
 }
 $filamentCacheDirs = @{
-    Debug      = Resolve-FilamentCacheDir 'Debug'
-    Release    = Resolve-FilamentCacheDir 'Release'
-    Automation = Resolve-FilamentCacheDir 'Release'
+    Debug   = Resolve-FilamentCacheDir 'Debug'
+    Release = Resolve-FilamentCacheDir 'Release'
 }
 $filamentStaticLibs = @($filamentPin.Windows.StaticLibraries)
 
@@ -108,21 +107,19 @@ function New-EngineProject {
     }
     $usesFilamentHeaders = [bool]$Project.UsesFilamentFoundation
     $linksFilamentLibs = ($configurationType -eq 'Application') -and ((@($Project.References) -contains 'FilamentBackend') -or $usesFilamentHeaders)
-    $configurationGroups = foreach ($configuration in @('Debug','Release','Automation')) {
+    $configurationGroups = foreach ($configuration in @('Debug','Release')) {
         $debug = if ($configuration -eq 'Debug') { 'true' } else { 'false' }
         $optimization = if ($configuration -eq 'Debug') { 'Disabled' } else { 'MaxSpeed' }
         $filamentInc = if ($usesFilamentHeaders) { (Join-Path $filamentCacheDirs[$configuration] 'include') + ';' } else { '' }
         $filamentLibDir = if ($linksFilamentLibs) { '<AdditionalLibraryDirectories>{0};%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>' -f (Escape-Xml (Join-Path $filamentCacheDirs[$configuration] 'lib')) } else { '' }
         $filamentLibs = if ($linksFilamentLibs) { ($filamentStaticLibs -join ';') + ';' } else { '' }
-        $compileDiagnostics = if ($configuration -eq 'Debug' -or $configuration -eq 'Automation') {
+        $compileDiagnostics = if ($configuration -eq 'Debug') {
             '<DebugInformationFormat>OldStyle</DebugInformationFormat>'
         } else {
             '<DebugInformationFormat>None</DebugInformationFormat>'
         }
         $linkProfile = if ($configuration -eq 'Debug') {
             '<GenerateDebugInformation>true</GenerateDebugInformation>'
-        } elseif ($configuration -eq 'Automation') {
-            '<GenerateDebugInformation>true</GenerateDebugInformation><OptimizeReferences>true</OptimizeReferences><EnableCOMDATFolding>true</EnableCOMDATFolding>'
         } else {
             '<GenerateDebugInformation>false</GenerateDebugInformation><OptimizeReferences>true</OptimizeReferences><EnableCOMDATFolding>true</EnableCOMDATFolding>'
         }
@@ -138,7 +135,7 @@ function New-EngineProject {
 "@
     }
     $postBuild = if ($name -eq 'JetEngineSandbox') {
-        '  <Target Name="StageFoundationRuntime" AfterTargets="Build" Condition="''$(SkipRuntimeStaging)'' != ''true''"><Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;{0}&quot; -Configuration $(Configuration) -CompositionProfile {1}" /></Target>' -f (Escape-Xml (Join-Path $PSScriptRoot 'StageFoundationRuntime.ps1')), $CompositionProfile
+        '  <Target Name="StageFoundationRuntime" AfterTargets="Build" Condition="''$(SkipRuntimeStaging)'' != ''true''"><Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;{0}&quot; -Configuration $(Configuration)" /></Target>' -f (Escape-Xml (Join-Path $PSScriptRoot 'StageFoundationRuntime.ps1'))
     } else { '' }
     $debuggerSettings = if ($configurationType -eq 'Application') {
         '<LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory><DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>'
@@ -149,7 +146,6 @@ function New-EngineProject {
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
     <ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration>
-    <ProjectConfiguration Include="Automation|x64"><Configuration>Automation</Configuration><Platform>x64</Platform></ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
 $($sourceItems -join "`r`n")
@@ -175,7 +171,7 @@ $allProjects = @($manifest.Projects | ForEach-Object { @{ Name=$_.Name; Guid=(Ge
 $cppType = '{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}'
 $projectLines = $allProjects | ForEach-Object { 'Project("{0}") = "{1}", "{1}.vcxproj", "{2}"' -f $cppType, $_.Name, $_.Guid; 'EndProject' }
 $configurationLines = foreach ($project in $allProjects) {
-    foreach ($configuration in @('Debug','Release','Automation')) {
+    foreach ($configuration in @('Debug','Release')) {
         "`t`t$($project.Guid).$configuration|x64.ActiveCfg = $configuration|x64`r`n`t`t$($project.Guid).$configuration|x64.Build.0 = $configuration|x64"
     }
 }
@@ -189,7 +185,6 @@ Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
 		Release|x64 = Release|x64
-		Automation|x64 = Automation|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 $($configurationLines -join "`r`n")

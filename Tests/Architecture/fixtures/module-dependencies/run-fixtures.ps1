@@ -64,14 +64,14 @@ try {
             [IO.File]::WriteAllText($catalogPath,$catalogText)
             $applicationHeader=if($case -eq 'missing managed header'){'Absent.h'}else{'PlayApplication.h'}
             $applicationFactory=if($case -eq 'missing managed factory'){''}else{'Project::Create'}
-            Write-FixtureFile 'Projects/Sandbox/Project.psd1' "@{ApplicationHeader='$applicationHeader';ApplicationFactory='$applicationFactory';PublicRoot='A/Public'}"
+            Write-FixtureFile 'Projects/Sandbox/Project.psd1' "@{SchemaVersion=3;LevelStreamingApplicationHeader='$applicationHeader';LevelStreamingApplicationFactory='$applicationFactory';PublicRoot='A/Public'}"
             Write-FixtureFile 'A/Public/PlayApplication.h' '#pragma once'
         }
         if($case -eq 'unbuilt source') { Write-FixtureFile 'A/Private/Unbuilt.cpp' 'int omitted;' }
         if($case -eq 'unlisted new module') { Write-FixtureFile 'Engine/Source/Runtime/Unlisted/Public/Value.h' '#pragma once' }
         $arguments=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$checker,'-RepositoryRoot',$temp)
         if($case -eq 'missing compiler extraction') { $arguments+='-RequireCompilerEvidence' }
-        if($case -in @('missing managed header','missing managed factory')){$arguments+=@('-CompositionProfile','PlayObjects')}
+
         $previous=$ErrorActionPreference; $ErrorActionPreference='Continue'
         $output=(& powershell.exe @arguments 2>&1 | Out-String); $code=$LASTEXITCODE
         $ErrorActionPreference=$previous

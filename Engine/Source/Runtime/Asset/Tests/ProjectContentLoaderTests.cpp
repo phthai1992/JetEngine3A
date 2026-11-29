@@ -5,7 +5,7 @@ namespace {
 using namespace JetEngine;
 JET_TEST("Typed project loading preserves distinct fixture geometry and frees its CPU reservations") {
     Tests::CookedFixtureSource source;Asset::ProjectContentLoader loader(source,1,{});
-    Tests::FixtureProjectRecords sandbox("Sandbox"),other("ContentValidation");
+    Tests::FixtureProjectRecords sandbox("Sandbox"),other("FixtureAlt");
     {Asset::LoadedProjectContent content;JET_CHECK(loader.LoadProject(sandbox.descriptor,content));JET_CHECK(content.payloads[0].View().chunks[0].count==3);JET_CHECK(loader.Stats().currentBytes>0);}
     JET_CHECK(loader.Stats().currentBytes==0);
     {Asset::LoadedProjectContent content;JET_CHECK(loader.LoadProject(other.descriptor,content));JET_CHECK(content.payloads[0].View().chunks[0].count==4);}
@@ -18,7 +18,7 @@ JET_TEST("Typed project loading rolls back partial failure and preserves publish
     JET_CHECK(!loader.LoadProject(project.descriptor,content));JET_CHECK(loader.Stats().currentBytes==before);JET_CHECK(content.payloads[0].View().descriptor.id==identity);
 }
 JET_TEST("Typed project loading rejects a material paired with another texture identity") {
-    Tests::CookedFixtureSource source;Asset::ProjectContentLoader loader(source,1,{});Tests::FixtureProjectRecords a("Sandbox"),b("ContentValidation");
+    Tests::CookedFixtureSource source;Asset::ProjectContentLoader loader(source,1,{});Tests::FixtureProjectRecords a("Sandbox"),b("FixtureAlt");
     a.descriptor.files[1]=b.descriptor.files[1];Asset::LoadedProjectContent content;
     JET_CHECK(loader.LoadProject(a.descriptor,content).Code()==Core::RuntimeResultCode::DataInvalid);
     JET_CHECK(loader.Stats().currentBytes==0);

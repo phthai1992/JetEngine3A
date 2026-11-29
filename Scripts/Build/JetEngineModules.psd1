@@ -14,10 +14,8 @@
     'ExpectedNativeSuites' = @{
         'Android' = @(
             'SandboxLevelEntryTests'
-            'ContentValidationLevelEntryTests'
             'SceneFrameworkTests'
             'SandboxLevelPrototypeTests'
-            'ContentValidationLevelPrototypeTests'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
@@ -36,17 +34,12 @@
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
-            'ContentValidationLevelEntryTests'
             'SandboxLevelEntryHost'
-            'ContentValidationLevelEntryHost'
             'SceneFrameworkTests'
             'WorldLevelToolTests'
             'SandboxLevelStreamingContentCheck'
-            'ContentValidationLevelStreamingContentCheck'
             'SandboxLevelPrototypeTests'
-            'ContentValidationLevelPrototypeTests'
             'SandboxWorldLevelPrototypeHost'
-            'ContentValidationWorldLevelPrototypeHost'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
             'ObjectRuntimeTests'
@@ -66,11 +59,9 @@
     'ExpectedTargets' = @{
         'Android' = @(
             'SandboxLevelEntryTests'
-            'ContentValidationLevelEntryTests'
             'SceneFrameworkTests'
             'SceneFramework'
             'SandboxLevelPrototypeTests'
-            'ContentValidationLevelPrototypeTests'
             'GameFramework'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
@@ -95,8 +86,6 @@
             'SandboxPublicContractCompile'
             'Asset'
             'AssetFormatTests'
-            'ContentValidation'
-            'JetEngineContentValidation'
             'Platform'
             'PlatformTests'
             'FilamentBackend'
@@ -104,19 +93,14 @@
         )
         'Windows' = @(
             'SandboxLevelEntryTests'
-            'ContentValidationLevelEntryTests'
             'SandboxLevelEntryHost'
-            'ContentValidationLevelEntryHost'
             'WorldLevelTool'
             'SceneFrameworkTests'
             'SceneFramework'
             'WorldLevelToolTests'
             'SandboxLevelStreamingContentCheck'
-            'ContentValidationLevelStreamingContentCheck'
             'SandboxLevelPrototypeTests'
-            'ContentValidationLevelPrototypeTests'
             'SandboxWorldLevelPrototypeHost'
-            'ContentValidationWorldLevelPrototypeHost'
             'GameFramework'
             'GameFrameworkTests'
             'GameFrameworkPublicContractCompile'
@@ -141,8 +125,6 @@
             'SandboxPublicContractCompile'
             'Asset'
             'AssetFormatTests'
-            'ContentValidation'
-            'JetEngineContentValidation'
             'Platform'
             'PlatformTests'
             'FilamentBackend'
@@ -441,7 +423,6 @@
                 'FilamentBackend'
                 'Sandbox'
                 'Asset'
-                'ContentValidation'
             )
             'PublicRoots' = @(
                 'Engine/Source/Programs/Launcher/Public'
@@ -490,32 +471,6 @@
             )
             'Root' = 'Engine/Source/Runtime/Asset'
         }
-        @{
-            'Capabilities' = @(
-            )
-            'Name' = 'ContentValidation'
-            'Platforms' = @(
-                'Windows'
-                'Android'
-            )
-            'PrivateDependencies' = @('SceneFramework','RenderCore')
-            'PrivateRoots' = @(
-                'Projects/ContentValidation/Source/ContentValidation/Private'
-            )
-            'PublicDependencies' = @(
-                'Core'
-                'Application'
-                'ObjectRuntime'
-                'World'
-                'EngineRuntime'
-                'Asset'
-                'GameFramework'
-            )
-            'PublicRoots' = @(
-                'Projects/ContentValidation/Source/ContentValidation/Public'
-            )
-            'Root' = 'Projects/ContentValidation'
-        }
     )
     'SchemaVersion' = 1
     'Targets' = @(
@@ -525,19 +480,9 @@
             Platform=@{Windows=@{}}
         }
         @{
-            Name='ContentValidationLevelEntryHost';Owner='ContentValidation';Platforms=@('Windows')
-            Common=@{Type='Application';ValidationRole='HostTool';OutputName='ContentValidationLevelEntryHost';Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework');Sources=@('Projects/ContentValidation/Tools/LevelEntryPrototype.cpp')}
-            Platform=@{Windows=@{}}
-        }
-        @{
             Name='SandboxLevelEntryTests';Owner='Sandbox';Platforms=@('Windows','Android')
             Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public');References=@('Sandbox','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/Sandbox/Source/Sandbox/Private/SandboxLevelEntryPrototype.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelEntryPrototypeTests.cpp','Projects/Sandbox/Source/Sandbox/Tests/SandboxComponentCodecTests.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='SandboxLevelEntryTests';StableOutputKey='SandboxLevelEntryTests';AllowedReferences=@('Sandbox','SceneFramework','JetEngineRuntime')}}
-        }
-        @{
-            Name='ContentValidationLevelEntryTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{Includes=@('Engine/Tests','Framework/Source/SceneFramework/Public','Engine/Source/Runtime/RenderBackend/Public','Engine/Source/Runtime/Renderer/Public');References=@('ContentValidation','SceneFramework','JetEngineRuntime');Sources=@('Engine/Tests/TestMain.cpp','Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelEntryPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelEntryPrototypeTests.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentCodecTests.cpp')}
-            Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelEntryTests'};Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelEntryTests';StableOutputKey='ContentValidationLevelEntryTests';AllowedReferences=@('ContentValidation','SceneFramework','JetEngineRuntime')}}
         }
         @{
             Name='WorldLevelTool';Owner='WorldLevelTool';Platforms=@('Windows')
@@ -582,24 +527,6 @@
                 Android=@{Type='NativeExecutable';OutputName='SandboxLevelPrototypeTests';StableOutputKey='SandboxLevelPrototypeTests';AllowedReferences=@('Sandbox','JetEngineRuntime')}}
         }
         @{
-            Name='ContentValidationWorldLevelPrototypeHost';Owner='ContentValidation';Platforms=@('Windows')
-            Common=@{Type='Application';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
-                OutputName='JetEngineSandboxContentValidationWorldLevelPrototypeHost';Includes=@();References=@()
-                Sources=@('Projects/ContentValidation/Tools/WorldLevelPrototype.cpp')}
-            Platform=@{Windows=@{}}
-        }
-        @{
-            Name='ContentValidationLevelPrototypeTests';Owner='ContentValidation';Platforms=@('Windows','Android')
-            Common=@{
-                Includes=@('Engine/Tests','Projects/ContentValidation/Source/ContentValidation/Public','Engine/Source/Runtime/EngineRuntime/Public',
-                    'Engine/Source/Runtime/World/Public','Engine/Source/Runtime/RenderCore/Public',
-                    'Engine/Source/Runtime/Renderer/Public','Engine/Source/Runtime/RenderBackend/Public')
-                References=@('ContentValidation','JetEngineRuntime')
-                Sources=@('Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelPrototype.cpp','Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPrototypeHost.cpp','Engine/Tests/HeadlessHost.cpp')}
-            Platform=@{Windows=@{Type='Application';OutputName='JetEngineSandboxContentValidationLevelPrototypeTests'}
-                Android=@{Type='NativeExecutable';OutputName='ContentValidationLevelPrototypeTests';StableOutputKey='ContentValidationLevelPrototypeTests';AllowedReferences=@('ContentValidation','JetEngineRuntime')}}
-        }
-        @{
             Name='GameFramework'; Owner='GameFramework'; Platforms=@('Windows','Android')
             Common=@{
                 Type='StaticLibrary'
@@ -629,11 +556,6 @@
             Name='SandboxLevelStreamingContentCheck';Owner='Sandbox';Platforms=@('Windows')
             Common=@{Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('Sandbox','SceneFramework','GameFramework','Asset');Sources=@('Projects/Sandbox/Tools/LevelStreamingContentCheck.cpp')}
             Platform=@{Windows=@{Type='Application';OutputName='SandboxLevelStreamingContentCheck'}}
-        }
-        @{
-            Name='ContentValidationLevelStreamingContentCheck';Owner='ContentValidation';Platforms=@('Windows')
-            Common=@{Defines=@('JETENGINE_HOST_CONTENT_CHECK=1');Includes=@('Framework/Source/SceneFramework/Public');References=@('ContentValidation','SceneFramework','GameFramework','Asset');Sources=@('Projects/ContentValidation/Tools/LevelStreamingContentCheck.cpp')}
-            Platform=@{Windows=@{Type='Application';OutputName='ContentValidationLevelStreamingContentCheck'}}
         }
         @{
             Name='GameFrameworkTests'; Owner='GameFramework'; Platforms=@('Windows','Android')
@@ -1217,7 +1139,6 @@
                     'Engine/Source/Runtime/EngineRuntime/Private'
                     'Projects/Sandbox/Source/Sandbox/Public'
                     'Projects/Sandbox/Source/Sandbox/Private'
-                    'Projects/ContentValidation/Source/ContentValidation/Public'
                 )
                 'References' = @(
                     'JetEngineCore'
@@ -1228,7 +1149,6 @@
                     'JetEngineRuntime'
                     'Sandbox'
                     'Asset'
-                    'ContentValidation'
                 )
                 'Sources' = @(
                     'Engine/Tests/TestMain.cpp'
@@ -1249,7 +1169,6 @@
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxObjectConsumerTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxInputSteeringTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxContentTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxPlayGameTests.cpp'
                     # Feature 014 independent consumers and public probe paths.
                     # Synthetic production assessors live in the fixture inventory.
@@ -1259,13 +1178,6 @@
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelStartupTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxAdditiveLevelTests.cpp'
                     'Projects/Sandbox/Source/Sandbox/Tests/SandboxLevelPreloadTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationPlayGameTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationComponentProbeTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationMeshModelProbeTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelStartupTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationAdditiveLevelTests.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Tests/ContentValidationLevelPreloadTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/GameSourceAndCheckedCleanupTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/ComponentDiagnosticBridgeTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelStartupTests.cpp'
@@ -1295,7 +1207,6 @@
                         'JetEngineRuntime'
                         'Sandbox'
                         'Asset'
-                        'ContentValidation'
                     )
                     'OutputName' = 'JetEngineTests'
                     'StableOutputKey' = 'JetEngineTests'
@@ -1819,100 +1730,6 @@
                     'OutputName' = 'JetEngineSandboxAssetFormatTests'
                     'Type' = 'Application'
                 }
-            }
-            'Platforms' = @(
-                'Windows'
-                'Android'
-            )
-        }
-        @{
-            'Common' = @{
-                'Includes' = @(
-                    'Engine/Source/Runtime/Core/Public'
-                    'Engine/Source/Runtime/ObjectRuntime/Public'
-                    'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/World/Public'
-                    'Engine/Source/Runtime/EngineRuntime/Public'
-                    'Projects/ContentValidation/Source/ContentValidation/Public'
-                    'Projects/ContentValidation/Source/ContentValidation/Private'
-                    'Engine/Source/Runtime/Asset/Public'
-                )
-                'References' = @(
-                    'Asset'
-                )
-                'Sources' = @(
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationGameInstance.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayApplication.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingApplication.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationLevelStreamingGame.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationPlayGame.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponents.cpp'
-                    # Feature 014 opt-in production probe; both native graphs.
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationComponentProbe.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationMeshModelProbe.cpp'
-                    'Projects/ContentValidation/Source/ContentValidation/Private/ContentValidationModelPrototype.cpp'
-                )
-                'Type' = 'StaticLibrary'
-            }
-            'Name' = 'ContentValidation'
-            'Owner' = 'ContentValidation'
-            'Platform' = @{
-                'Android' = @{
-                    'References' = @(
-                        'JetEngineCore'
-                        'ObjectRuntime'
-                        'World'
-                        'JetEngineRuntime'
-                    )
-                }
-                'Windows' = @{
-
-                }
-            }
-            'Platforms' = @(
-                'Windows'
-                'Android'
-            )
-        }
-        @{
-            'Common' = @{
-                'Includes' = @(
-                    'Engine/Source/Runtime/Core/Public'
-                    'Engine/Source/Runtime/ObjectRuntime/Public'
-                    'Engine/Source/Runtime/Application/Public'
-                    'Engine/Source/Runtime/Platform/Public'
-                    'Engine/Source/Runtime/RenderBackend/Public'
-                    'Engine/Source/Runtime/World/Public'
-                    'Engine/Source/Runtime/EngineRuntime/Public'
-                    'Engine/Source/Runtime/FilamentBackend/Public'
-                    'Projects/ContentValidation/Source/ContentValidation/Public'
-                    'Engine/Source/Programs/Launcher/Private'
-                    'Engine/Source/Runtime/Asset/Public'
-                )
-                'Project' = 'ContentValidation'
-                'References' = @(
-                    'JetEngineCore'
-                    'Platform'
-                    'ObjectRuntime'
-                    'World'
-                    'RenderCore'
-                    'Renderer'
-                    'JetEngineRuntime'
-                    'FilamentBackend'
-                    'ContentValidation'
-                    'Asset'
-                )
-                'Sources' = @(
-                    'Engine/Source/Programs/Launcher/Private/LauncherApp.cpp'
-                    'Engine/Source/Programs/Launcher/Private/LauncherProjectBootstrap.cpp'
-                )
-                'Type' = 'Application'
-            }
-            'Name' = 'JetEngineContentValidation'
-            'Owner' = 'Launcher'
-            'Platform' = @{
-                'Android' = @{}
-                'Windows' = @{}
             }
             'Platforms' = @(
                 'Windows'

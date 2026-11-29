@@ -58,7 +58,7 @@ JET_TEST("Asset SHA256 matches independent empty and abc vectors") {
     JET_CHECK(Asset::ToString(Asset::ComputeSha256({input,3}))=="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 JET_TEST("Both independently authored fixture projects validate mesh texture and material") {
-    for(const char* name:{"Sandbox/mesh.jec","Sandbox/texture.jec","Sandbox/material.jec","ContentValidation/mesh.jec","ContentValidation/texture.jec","ContentValidation/material.jec"}){
+    for(const char* name:{"Sandbox/mesh.jec","Sandbox/texture.jec","Sandbox/material.jec","FixtureAlt/mesh.jec","FixtureAlt/texture.jec","FixtureAlt/material.jec"}){
         const auto fixture=Load(name);Asset::CookedPayloadView output;
         JET_CHECK(Asset::ValidateCookedPayload(Bytes(fixture),fixture.expected,{},output));
         JET_CHECK(output.descriptor.id==fixture.expected.id);JET_CHECK(output.bytes.data==fixture.bytes.data());

@@ -211,7 +211,7 @@ if (-not $FixtureRoot) {
         $manifestPath = Join-Path $repoRoot $manifestRelative
         if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { continue }
         $manifest = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $repoRoot -ManifestPath $manifestPath -Platform $(if ($manifestRelative -match 'Android') { 'Android' } else { 'Windows' })
-        foreach ($shippingName in @('JetEngineSandbox', 'JetEngineContentValidation')) {
+        foreach ($shippingName in @('JetEngineSandbox')) {
             $shippingProject = $manifest.Projects | Where-Object { $_.Name -eq $shippingName }
             foreach ($project in $shippingProject) {
                 $shippingSources = @($project.Sources) + @($project.DebugOnlySources)
@@ -225,7 +225,7 @@ if (-not $FixtureRoot) {
         }
 
         $forbiddenRenderIncludePattern = '(?i)^(?:Engine[\\/]Source[\\/]Runtime[\\/]World\b|Framework[\\/]|Projects[\\/])'
-        $forbiddenRenderReferences = @('World', 'Sandbox', 'ContentValidation')
+        $forbiddenRenderReferences = @('World', 'Sandbox')
         foreach ($renderModuleName in @('RenderCore', 'Renderer', 'FilamentBackend')) {
             $renderProject = $manifest.Projects | Where-Object { $_.Name -eq $renderModuleName }
             foreach ($project in $renderProject) {
@@ -242,7 +242,7 @@ if (-not $FixtureRoot) {
             }
         }
 
-        foreach ($gameModuleName in @('Sandbox', 'ContentValidation')) {
+        foreach ($gameModuleName in @('Sandbox')) {
             $gameProject = $manifest.Projects | Where-Object { $_.Name -eq $gameModuleName }
             foreach ($project in $gameProject) {
                 foreach ($include in @($project.Includes | Where-Object { $_ })) {

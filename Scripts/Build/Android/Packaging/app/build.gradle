@@ -4,7 +4,6 @@ def jetEngineStaging = project.findProperty('JETENGINE_STAGING_ROOT')
 def jetEngineCMakeFile = project.findProperty('JETENGINE_CMAKE_FILE')
 def jetEngineRepository = project.findProperty('JETENGINE_REPOSITORY_ROOT')
 def jetEngineProject = project.findProperty('JETENGINE_SELECTED_PROJECT') ?: 'Sandbox'
-def jetEngineProfile = project.findProperty('JETENGINE_COMPOSITION_PROFILE') ?: 'Legacy'
 def jetEngineIncludeOptInModels = ((project.findProperty('JETENGINE_INCLUDE_OPTIN_MODELS') ?: 'false') as String).toBoolean()
 def jetEngineNativeBuild = project.findProperty('JETENGINE_NATIVE_BUILD_ROOT')
 if (jetEngineStaging == null || jetEngineStaging.trim().isEmpty()) {
@@ -105,7 +104,7 @@ def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     def stageArgs = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', "${jetEngineRepository}/Scripts/Build/Android/StageAndroidRuntime.ps1",
-        '-RepositoryRoot', jetEngineRepository, '-CompositionProfile', jetEngineProfile, '-Project', jetEngineProject, '-AssetsOnly']
+        '-RepositoryRoot', jetEngineRepository, '-Project', jetEngineProject, '-AssetsOnly']
     if (jetEngineIncludeOptInModels) {
         stageArgs += ['-IncludeOptInModels', '-VerifyCodec']
     }

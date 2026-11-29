@@ -69,8 +69,8 @@ Each codec result must identify exactly one fresh matching owner/key/ClassInfo
 admission. Loaded preload retains charged plans without creating gameplay objects.
 Host content checkers now share production PreparedLevel preflight, including
 component codecs, graph/camera validation and owner/root/component admission.
-Sandbox health and ContentValidation lifetime descriptors are registered by both
-real applications and pure checkers. Explicit v3 authoring/migration is implemented;
+Sandbox health descriptors are registered by both the
+real application and the pure host checker. Explicit v3 authoring is implemented;
 current behavior is described in the [component contract](../../../Docs/Architecture/Contracts/components.md)
 and [authoring guide](../../../Docs/Guides/authoring.md).
 
@@ -78,6 +78,6 @@ and [authoring guide](../../../Docs/Guides/authoring.md).
 
 **Implemented in [ModelDocument](Public/ModelDocument.h), `CookedModelDocument.cpp`, `PreparedModelStore`, and `LevelContentSession`.**
 
-Owns `Model-v1` and Level semantic schema `4` validation, package-versus-resident demand separation, and `PreparedModelStore` (`<= 64` layouts, `<= 64` models) retained inside the unique `4 MiB` `PlanPool` after transient `PreparedLevel` disposal (saturation peak `173056 B`, retained `49432 B` Win / `49440 B` And). Verified across `Sandbox` and `ContentValidation` with `gameplayConstructors=0`.
+Owns `Model-v1` and Level semantic schema `4` validation, package-versus-resident demand separation, and `PreparedModelStore` (`<= 64` layouts, `<= 64` models) retained inside the unique `4 MiB` `PlanPool` after transient `PreparedLevel` disposal (saturation peak `173056 B`, retained `49432 B` Win / `49440 B` And). Verified on `Sandbox` with `gameplayConstructors=0`.
 
 Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

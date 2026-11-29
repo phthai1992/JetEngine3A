@@ -2,8 +2,7 @@
 param(
     [switch]$SkipPrerequisites,
     [string]$RepositoryRoot,
-    [Alias('Project')][ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox',
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
+    [Alias('Project')][ValidateSet('Sandbox')][string]$SelectedProject='Sandbox',
     [switch]$IncludeOptInModels
 )
 
@@ -13,7 +12,7 @@ if (-not $RepositoryRoot) {
 } else { $RepositoryRoot = [IO.Path]::GetFullPath($RepositoryRoot) }
 
 $manifestPath = Join-Path $RepositoryRoot 'Scripts\Build\Android\JetEngineAndroidBuild.psd1'
-$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject -CompositionProfile $CompositionProfile
+$manifest = & (Join-Path $PSScriptRoot '../ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform Android -ManifestPath $manifestPath -Project $SelectedProject
 $buildRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.BuildRoot))
 $fragmentRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.CMakeFragmentRoot))
 $intermediateRoot = [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $manifest.Outputs.IntermediateRoot))
@@ -138,7 +137,6 @@ $propertiesText += "`nJETENGINE_STAGING_ROOT=$(ConvertTo-CMakePath $stagingRoot)
 $propertiesText += "`nJETENGINE_CMAKE_FILE=$(ConvertTo-CMakePath (Join-Path $buildRoot 'CMakeLists.txt'))"
 $propertiesText += "`nJETENGINE_REPOSITORY_ROOT=$(ConvertTo-CMakePath $RepositoryRoot)"
 $propertiesText += "`nJETENGINE_SELECTED_PROJECT=$SelectedProject"
-$propertiesText += "`nJETENGINE_COMPOSITION_PROFILE=$CompositionProfile"
 $propertiesText += "`nJETENGINE_INCLUDE_OPTIN_MODELS=$(if($IncludeOptInModels){'true'}else{'false'})"
 $propertiesText += "`nJETENGINE_NATIVE_BUILD_ROOT=$(ConvertTo-CMakePath (Join-Path $intermediateRoot 'NativeShipping'))"
 $propertiesText += "`nJETENGINE_GRADLE_BUILD_ROOT=$(ConvertTo-CMakePath $gradleBuildRoot)`n"
@@ -208,7 +206,7 @@ foreach ($name in @($manifest.Projects | Where-Object Type -eq 'StaticLibrary' |
 
 $application = $projectMap[$manifest.Target.Name]
 $composition = Join-Path $intermediateRoot "ProjectSelection/$SelectedProject"
-$null = & (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot -CompositionProfile $CompositionProfile -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$IncludeOptInModels
+$null = & (Join-Path $PSScriptRoot '../GenerateProjectComposition.ps1') -Platform Android -Project $SelectedProject -OutputDirectory $composition -RepositoryRoot $RepositoryRoot -IncludeOptInModels:$IncludeOptInModels -VerifyCodec:$IncludeOptInModels
 $application.Includes += @($composition.Substring($RepositoryRoot.Length + 1))
 $applicationSources = @($application.Sources | ForEach-Object { Resolve-RepoPath $_ }) + @('${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c')
 $applicationIncludes = @(Get-ProjectIncludes $application)

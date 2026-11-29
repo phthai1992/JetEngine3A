@@ -22,17 +22,18 @@ if ($trackedGenerated.Count) {
 
 $probePaths = @(
     'Build/Windows/JetEngine.sln',
-    'Binaries/Win64/Automation/JetEngineSandbox.exe',
-    'Binaries/Win64/Automation/CompiledShaders/DIRECT3D12/Triangle.vert_0.dxil',
-    'Binaries/Win64/Automation/Captures/JetEngineSandbox_triangle.png',
-    'Binaries/Win64/Automation/Lifecycle/entry-lifecycle.json',
-    'Build/Android/JetEngineAndroid.sln',
+    'Binaries/Win64/Debug/JetEngineSandbox.exe',
+    'Binaries/Win64/Debug/Cooked/manifest.json',
+    'Binaries/Win64/Debug/Captures/JetEngineSandbox_triangle.png',
+    'Binaries/Win64/Debug/Lifecycle/entry-lifecycle.json',
+    'Binaries/Win64/Release/JetEngineSandbox.exe',
+    'Build/Android/CMakeLists.txt',
     'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk',
     'Binaries/Android/arm64-v8a/Release/JetEngineSandbox.apk',
     'Binaries/Android/arm64-v8a/Debug/JetEngineCoreMathTests',
     'Binaries/Android/arm64-v8a/Release/JetEngineCoreMathTests',
-    'Intermediate/Android/CompiledShaders/VULKAN/Triangle.vert.spv',
-    'Intermediate/Android/Staging/assets/PathStatement.txt'
+    'Intermediate/Android/CompiledMaterials/UnlitColor.filamat',
+    'Intermediate/Android/Staging/assets/Cooked/manifest.json'
 )
 foreach ($relative in $probePaths) {
     $absolute = Join-Path $repoRoot $relative
@@ -415,7 +416,7 @@ $ErrorActionPreference = 'Continue'
 try {
     $invalidBuildOutput = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass `
         -File (Join-Path $repoRoot 'Scripts\Build\Android\BuildJetEngineAndroid.ps1') `
-        -RepositoryRoot $repoRoot -Configuration Automation -SkipPrerequisites 2>&1 |
+        -RepositoryRoot $repoRoot -Configuration Invalid -SkipPrerequisites 2>&1 |
         ForEach-Object { $_.ToString() })
     $invalidBuildExitCode = $LASTEXITCODE
 } finally {
@@ -425,7 +426,7 @@ if ($invalidBuildExitCode -eq 0 -or
     -not (Test-Path -LiteralPath $invalidConfigurationProbe -PathType Leaf)) {
     throw 'Unsupported Android configuration was not rejected before generated-output mutation.'
 }
-if (($invalidBuildOutput -join "`n") -notmatch '(?i)Configuration.*Automation|ValidateSet') {
+if (($invalidBuildOutput -join "`n") -notmatch '(?i)Configuration.*Invalid|ValidateSet') {
     throw 'Unsupported Android configuration did not provide an actionable configuration error.'
 }
 Remove-Item -LiteralPath $invalidConfigurationProbe -Force
@@ -437,39 +438,28 @@ if ($authoredBefore -ne $authoredAfter) {
 
 Write-Host "Generated-output tracking and deterministic Android generation validation passed ($firstFingerprint)."
 
-# Profiles share authored content/toolchains, while all generated compositions,
-# native caches, package roots and stable artifacts are independently selected.
-foreach($platform in @('Windows','Android')){
-    foreach($project in @('Sandbox','ContentValidation')){
-        $graphs=@{}
-        foreach($profile in @('Legacy','PlayObjects','LevelStreaming')){
-            $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $platform -Project $project -CompositionProfile $profile
-            $graphs[$profile]=$graph
-            $selectionRoot=if($platform -eq 'Windows'){$graph.Paths.WindowsCompositionRoot}else{"$($graph.Paths.AndroidIntermediateRoot)/ProjectSelection"}
-            $selection=Join-Path $repoRoot "$selectionRoot/$project"
-            $hashes=@(1..2|ForEach-Object {
-                [void](& (Join-Path $repoRoot 'Scripts/Build/GenerateProjectComposition.ps1') -Platform $platform -Project $project -CompositionProfile $profile -OutputDirectory $selection)
-                (Get-FileHash (Join-Path $selection 'JetEngineProjectSelection.h')).Hash
-            })
-            if($hashes[0] -cne $hashes[1]){throw "Non-deterministic $platform/$project/$profile composition."}
-            $selectedText=Get-Content -Raw (Join-Path $selection 'JetEngineProjectSelection.h')
-            $descriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$project/Project.psd1")
-            $expected=if($profile -eq 'LevelStreaming'){'return &'+$descriptor.LevelStreamingApplicationFactory+';'}elseif($profile -eq 'PlayObjects'){'return &'+$descriptor.ApplicationFactory+';'}else{'return '+$descriptor.Factory+'();'}
-            if(!$selectedText.Contains($expected) -or !$selectedText.Contains('return "'+$profile+'";')){throw 'Wrong selected source factory/profile.'}
-        }
-        foreach($key in $graphs.Legacy.Paths.Keys){if(@($graphs.Values|ForEach-Object {$_.Paths[$key]}|Select-Object -Unique).Count -ne 3){throw "Profile path collision: $key"}}
-        if($platform -eq 'Android'){
-            if(@($graphs.Values|ForEach-Object {$_.Identity.ApplicationId}|Select-Object -Unique).Count -ne 3){throw 'Profile package ID collision.'}
-            foreach($suite in $graphs.Legacy.NativeSuites){
-                $key=($graphs.Legacy.Projects|Where-Object Name -eq $suite).StableOutputKey
-                foreach($configuration in @('Debug','Release')){
-                    if(@($graphs.Values|ForEach-Object {$_.Outputs[$key][$configuration]}|Select-Object -Unique).Count -ne 3){throw "StableOutputKey profile collision: $key"}
-                }
-            }
-        }
-        Write-Host "[PASS] composition profiles: $platform/$project deterministic, isolated and explicit"
+# Verify deterministic canonical LevelStreaming composition for Sandbox on Windows and Android.
+foreach ($platform in @('Windows', 'Android')) {
+    $graph = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform $platform -Project Sandbox
+    $selectionRoot = if ($platform -eq 'Windows') { $graph.Paths.WindowsCompositionRoot } else { "$($graph.Paths.AndroidIntermediateRoot)/ProjectSelection" }
+    $selection = Join-Path $repoRoot "$selectionRoot/Sandbox"
+    $hashes = @(1..2 | ForEach-Object {
+        [void](& (Join-Path $repoRoot 'Scripts/Build/GenerateProjectComposition.ps1') -Platform $platform -Project Sandbox -OutputDirectory $selection)
+        (Get-FileHash (Join-Path $selection 'JetEngineProjectSelection.h')).Hash
+    })
+    if ($hashes[0] -cne $hashes[1]) { throw "Non-deterministic $platform/Sandbox composition." }
+    $selectedText = Get-Content -Raw (Join-Path $selection 'JetEngineProjectSelection.h')
+    $descriptor = Import-PowerShellDataFile (Join-Path $repoRoot 'Projects/Sandbox/Project.psd1')
+    $expected = 'return &' + $descriptor.LevelStreamingApplicationFactory + ';'
+    if (!$selectedText.Contains($expected)) { throw "Wrong selected LevelStreaming source factory for $platform/Sandbox." }
+    if ($platform -eq 'Windows') {
+        if ($graph.Paths.WindowsBinaryRoot -cne 'Binaries/Win64') { throw "Unexpected Windows binary root: $($graph.Paths.WindowsBinaryRoot)" }
+    } else {
+        if ($graph.Identity.ApplicationId -cne 'com.jetengine.sandbox') { throw "Unexpected Android ApplicationId: $($graph.Identity.ApplicationId)" }
+        if ($graph.Outputs.Apks.Debug -cne 'Binaries/Android/arm64-v8a/Debug/JetEngineSandbox.apk') { throw "Unexpected Android Debug APK path: $($graph.Outputs.Apks.Debug)" }
     }
+    Write-Host "[PASS] canonical composition: $platform/Sandbox deterministic and flat"
 }
-$unknownRejected=$false
-try{& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows -CompositionProfile Unknown|Out-Null}catch{$unknownRejected=$true}
-if(!$unknownRejected){throw 'Unknown composition profile was accepted.'}
+$unknownRejected = $false
+try { & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Windows -Project Unknown | Out-Null } catch { $unknownRejected = $true }
+if (!$unknownRejected) { throw 'Unknown project was accepted.' }

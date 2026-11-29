@@ -5,7 +5,7 @@ $repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 . (Join-Path $PSScriptRoot 'LegacyWorldFixture.ps1')
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$output.StartsWith($repoRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $output.Replace([IO.Path]::DirectorySeparatorChar,'/') -notmatch '/(Intermediate|DerivedData|Saved)/'){throw '[Startup.Fixture] ignored repository output required.'}
-foreach($project in @('Sandbox','ContentValidation')){
+foreach($project in @('Sandbox')){
     $destination=Join-Path $output ('LevelStreaming/'+$project)
     $legacySource=Join-Path (Split-Path -Parent $output) ('startup-legacy-source/'+$project);New-Item -ItemType Directory -Force $legacySource|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$part") -Destination $legacySource -Recurse -Force}

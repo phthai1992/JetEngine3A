@@ -40,7 +40,7 @@ JET_TEST("US3 qualified synthetic visual loading Ready failure and unavailable s
     JET_CHECK(fixture.Close());
 }
 JET_TEST("US3 hidden unobserved content and clear visual do not request residency or restart gameplay"){
-    JetEngine::Tests::CookedFixtureSource bytes;JetEngine::Tests::FixtureProjectRecords project("ContentValidation");
+    JetEngine::Tests::CookedFixtureSource bytes;JetEngine::Tests::FixtureProjectRecords project("FixtureAlt");
     ScriptScenario s;s.initial[1]=false;s.desc[0].updateEnabled=true;s.desc[0].visible=false;
     s.onHook=+[](CountedPlayObject& object,HookEvent event,float,ScriptActor& actor){
         auto& state=*actor.scenario;if(event==HookEvent::Prepare){auto result=object.GetWorld().StartupVisual(state.visual);if(!result)return result;return object.SetVisual(state.visual);}

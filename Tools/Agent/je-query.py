@@ -53,7 +53,6 @@ MODULE_LAYER_MAP = {
     "GameFramework": "L6",
     "SceneFramework": "L6",
     "Sandbox": "L7",
-    "ContentValidation": "L7",
     "AssetCooker": "Tools",
     "WorldLevelTool": "Tools",
     "TestSupport": "Tools",

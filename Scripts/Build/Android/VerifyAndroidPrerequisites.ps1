@@ -7,7 +7,7 @@ param(
     [string]$CMakeRoot,
     [string]$AdbPath,
     [string]$AaptPath,
-    [ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject = 'Sandbox'
+    [ValidateSet('Sandbox')][string]$SelectedProject = 'Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'

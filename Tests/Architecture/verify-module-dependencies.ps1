@@ -2,9 +2,9 @@
 param(
     [string]$RepositoryRoot,
     [ValidateSet('Windows','Android')][string]$Platform='Windows',
-    [ValidateSet('Debug','Release','Automation')][string]$Configuration='Debug',
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy',
-    [ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox',
+    [ValidateSet('Debug','Release')][string]$Configuration='Debug',
+
+
     [string]$CompilerDependencyFile,
     [switch]$RequireCompilerEvidence,
     [switch]$RunFixtureTests
@@ -18,7 +18,7 @@ if ($RunFixtureTests) {
     & (Join-Path $PSScriptRoot 'fixtures/module-dependencies/run-fixtures.ps1')
     if (-not $?) { throw '[Dependencies.Fixtures] failed.' }
 }
-$graph=& (Join-Path $toolRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform -CompositionProfile $CompositionProfile -Project $Project
+$graph=& (Join-Path $toolRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -RepositoryRoot $RepositoryRoot -Platform $Platform
 if ($graph.GraphProvenance.Kind -ne 'Catalog') { throw '[Dependencies.Schema] catalog required.' }
 $modules=@($graph.Modules)
 function Full([string]$Path) { [IO.Path]::GetFullPath((Join-Path $RepositoryRoot $Path)) }

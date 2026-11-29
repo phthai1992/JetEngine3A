@@ -1,5 +1,0 @@
-format = 'jetworld'
-version = 1
-name = 'Packaged resource catalog'
-persistentLevel = 'Content/Levels/Resources.jetlevel'
-levels = []

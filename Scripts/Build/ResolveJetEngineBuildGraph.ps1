@@ -3,8 +3,7 @@ param(
     [string]$RepositoryRoot,
     [Parameter(Mandatory=$true)][ValidateSet('Windows','Android')][string]$Platform,
     [string]$ManifestPath,
-    [Alias('Project')][ValidatePattern('^[A-Za-z][A-Za-z0-9_]*$')][string]$SelectedProject='Sandbox',
-    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
+    [Alias('Project')][ValidateSet('Sandbox')][string]$SelectedProject='Sandbox'
 )
 
 # Pure metadata resolution: never discover or execute an Android/Windows tool.
@@ -232,16 +231,13 @@ $manifest.Modules = $catalog.Modules
 $manifest.HostCapabilities = $hostCapabilities
 $manifest.NativeSuites = $expectedSuites
 $manifest.NativeTools=@($projects|Where-Object {$_.ValidationRole -eq 'DeviceProbe'}|ForEach-Object Name)
-$manifest.CompositionProfile=$CompositionProfile
 $manifest.SelectedProjectName=$SelectedProject
-$profileSuffix=if($CompositionProfile -ne 'Legacy'){'/'+$CompositionProfile}else{''}
-$androidSuffix=if($CompositionProfile -eq 'LevelStreaming'){$profileSuffix+'/'+$SelectedProject}else{$profileSuffix}
-# Keep native object paths below the Windows/Ninja limit; binary/profile names stay explicit.
-$androidWorkSuffix=if($CompositionProfile -eq 'LevelStreaming'){'/LS/'+$(if($SelectedProject -eq 'Sandbox'){'S'}else{'C'})}else{$profileSuffix}
 $manifest.Paths=@{
-    WindowsBuildRoot="Build/Windows$profileSuffix";WindowsBinaryRoot="Binaries/Win64$profileSuffix"
-    WindowsIntermediateRoot="Intermediate/Win64$profileSuffix";WindowsCompositionRoot="Intermediate/Windows/ProjectSelection$profileSuffix"
-    AndroidIntermediateRoot="Intermediate/Android$androidWorkSuffix"
+    WindowsBuildRoot='Build/Windows'
+    WindowsBinaryRoot='Binaries/Win64'
+    WindowsIntermediateRoot='Intermediate/Win64'
+    WindowsCompositionRoot='Intermediate/Windows/ProjectSelection'
+    AndroidIntermediateRoot='Intermediate/Android'
 }
 $manifest.InactiveSources = @($catalog.Targets | Where-Object { $Platform -notin $_.Platforms } | ForEach-Object {
     @($_.Common.Sources) + @($_.Platform.Values | ForEach-Object { @($_.Sources)+@($_.AddSources) })
@@ -251,42 +247,23 @@ $manifest.GraphProvenance = @{
     CatalogHash=(Get-FileHash -LiteralPath $catalogPath -Algorithm SHA256).Hash
     ManifestHash=(Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
     Platform=$Platform
-    CompositionProfile=$CompositionProfile
 }
-if($CompositionProfile -ne 'Legacy'){
-    foreach($name in @($projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
-        $path=Join-Path $RepositoryRoot "Projects/$name/Project.psd1";$definition=Import-PowerShellDataFile $path
-        if($CompositionProfile -eq 'LevelStreaming'){if($definition.SchemaVersion -notin @(2,3)){throw '[Graph.Composition] schema 2/3 is required.'};$definition.ApplicationHeader=$definition.LevelStreamingApplicationHeader;$definition.ApplicationFactory=$definition.LevelStreamingApplicationFactory}
-        if($definition.ApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or
-            $definition.ApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
-            -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($definition.PublicRoot)/$($definition.ApplicationHeader)"))){
-            throw "[Graph.Composition] $name requires a valid managed application header/factory; Legacy fallback is forbidden."
-        }
-    }
-    # Only generated output/cache paths are rewritten. Foundation/toolchain and
-    # content semantics are shared authored inputs, not profile-owned caches.
-    function Convert-ManagedOutput($Value){
-        if($Value -is [hashtable]){$result=@{};foreach($key in $Value.Keys){$result[$key]=Convert-ManagedOutput $Value[$key]};return $result}
-        if($Value -is [array]){return ,@($Value|ForEach-Object {Convert-ManagedOutput $_})}
-        if($Value -is [string]){return $Value.Replace('Binaries/Android/arm64-v8a/',"Binaries/Android/arm64-v8a$androidSuffix/").Replace('Intermediate/Android',"Intermediate/Android$androidWorkSuffix").Replace('Build/Android',"Build/Android$androidWorkSuffix")}
-        return $Value
-    }
-    if($Platform -eq 'Android'){$manifest.Outputs=Convert-ManagedOutput $manifest.Outputs}
-    foreach($module in $manifest.Modules|Where-Object {$_.GeneratedRoots}){
-        $module.GeneratedRoots=@($module.GeneratedRoots|ForEach-Object {
-            if($_ -match '^Intermediate/Android/ProjectSelection$'){$_ -replace 'Android/',("Android"+$androidWorkSuffix+"/")}
-            elseif($_ -match 'ProjectSelection$'){$_+$profileSuffix}else{$_}
-        })
+foreach($name in @($projects|Where-Object {$_.Project}|ForEach-Object Project|Sort-Object -Unique)){
+    $path=Join-Path $RepositoryRoot "Projects/$name/Project.psd1";$definition=Import-PowerShellDataFile $path
+    if($definition.SchemaVersion -notin @(2,3) -or
+        $definition.LevelStreamingApplicationHeader -notmatch '^[A-Za-z0-9_]+\.h$' -or
+        $definition.LevelStreamingApplicationFactory -notmatch '^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)+$' -or
+        -not (Test-Path -LiteralPath (Join-Path $RepositoryRoot "$($definition.PublicRoot)/$($definition.LevelStreamingApplicationHeader)"))){
+        throw "[Graph.Composition] $name requires schema 2/3 and a valid LevelStreaming application header/factory."
     }
 }
 if($Platform -eq 'Android'){
     $descriptorPath=Join-Path $RepositoryRoot "Projects/$SelectedProject/Project.psd1"
     $descriptor=Import-PowerShellDataFile -LiteralPath $descriptorPath
-    if($descriptor.SchemaVersion -notin @(1,2,3) -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
+    if($descriptor.SchemaVersion -notin @(2,3) -or $descriptor.Name -ne $SelectedProject -or $descriptor.Target -notin $expected){throw '[Graph.Project] invalid selected project metadata.'}
     $manifest.SelectedProject=$descriptor;$manifest.Target.Name=$descriptor.Target;$manifest.Identity.ApplicationId=$descriptor.ApplicationId
-    if($CompositionProfile -ne 'Legacy'){$manifest.Identity.ApplicationId+='.'+$CompositionProfile.ToLowerInvariant()}
     $manifest.Outputs.ApkName=$descriptor.Target+'.apk'
-    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a$androidSuffix/$configuration/$($descriptor.Target).apk"}
+    foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a/$configuration/$($descriptor.Target).apk"}
     $manifest.GraphProvenance.Project=$SelectedProject;$manifest.GraphProvenance.ProjectHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
 }
 return $manifest

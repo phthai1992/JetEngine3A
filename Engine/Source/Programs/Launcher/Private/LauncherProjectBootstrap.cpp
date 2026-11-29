@@ -37,17 +37,22 @@ Core::RuntimeResult BuildLauncherProjectBootstrap(int argc, const char* const* a
     launch.windowTitle=SelectedProjectTitle();
     launch.clientWidth = 1280;
     launch.clientHeight = 720;
-    LauncherProjectBootstrap result;result.launch=launch;result.gameFactory=&CreateSelectedProjectGame;result.content=&SelectedProjectContent();
-    if(auto factory=SelectedProjectBootApplicationFactory()){
-        auto boot=SelectedProjectBootOptions();boot.resourceProbe=resourceProbe;boot.componentProbe=componentProbe;boot.meshModelProbe=meshModelProbe;auto created=CreateLauncherApplicationSource(factory,boot,result.applicationSource);if(!created)return created;result.gameFactory=nullptr;
-    }else if (auto factory = SelectedProjectApplicationFactory()) {
-        if(componentProbe||meshModelProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component and mesh-model probes require LevelStreaming composition.");
-        auto created = CreateLauncherApplicationSource(factory, result.applicationSource);
-        if (!created) return created;
-        result.gameFactory = nullptr;
+    LauncherProjectBootstrap result;
+    result.launch = launch;
+    result.content = &SelectedProjectContent();
+    auto factory = SelectedProjectBootApplicationFactory();
+    if (!factory) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InitializationFailed,
+            "Bootstrap.Create", "LevelStreaming project boot application factory is required.");
     }
-    else if(componentProbe||meshModelProbe)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Bootstrap.Probe","Component and mesh-model probes require LevelStreaming composition.");
-    result.resourceProfileHash=SelectedResourceProfileHash();
+    auto boot = SelectedProjectBootOptions();
+    boot.resourceProbe = resourceProbe;
+    boot.componentProbe = componentProbe;
+    boot.meshModelProbe = meshModelProbe;
+    auto created = CreateLauncherApplicationSource(factory, boot, result.applicationSource);
+    if (!created) { return created; }
+    result.gameFactory = nullptr;
+    result.resourceProfileHash = SelectedResourceProfileHash();
 #if JETENGINE_ENABLE_AUTOMATION
     result.automation=AutomationOptions{automation,capture,failure,reset};
 #endif

@@ -58,8 +58,20 @@ function Build-Payload([string]$Id,[uint32]$Kind,[object[]]$Chunks,[byte[]]$Depe
     @{Id=$Id;Kind=$Kind;Key=(Hex $key);KeyBytes=$key;Digest=(Hex (Hash-Bytes $bytes));Bytes=$bytes;ByteSize=$bytes.Length}
 }
 $assets=@()
-foreach($project in @('Sandbox','ContentValidation')){
-    $source=Import-PowerShellDataFile (Join-Path $InputRoot "Projects/$project/Content/Fixtures/Scene.psd1")
+$fixtureSources=[ordered]@{
+    Sandbox=(Import-PowerShellDataFile (Join-Path $InputRoot 'Projects/Sandbox/Content/Fixtures/Scene.psd1'))
+    FixtureAlt=@{
+        MeshId='a17f0000-0000-4000-8000-000000000001'
+        TextureId='a17f0000-0000-4000-8000-000000000002'
+        MaterialId='a17f0000-0000-4000-8000-000000000003'
+        Vertices=@(@(-0.6,-0.6,0,0,0,1,0,1),@(0.6,-0.6,0,0,0,1,1,1),@(0.6,0.6,0,0,0,1,1,0),@(-0.6,0.6,0,0,0,1,0,0))
+        Indices=@(0,1,2,0,2,3)
+        Width=2;Height=2
+        Pixels=@(70,255,110,255,220,60,255,255,220,60,255,255,70,255,110,255)
+    }
+}
+foreach($project in $fixtureSources.Keys){
+    $source=$fixtureSources[$project]
     $vertices=[IO.MemoryStream]::new();$vertexWriter=[IO.BinaryWriter]::new($vertices)
     $indices=[IO.MemoryStream]::new();$indexWriter=[IO.BinaryWriter]::new($indices)
     try{
@@ -410,7 +422,7 @@ foreach($rel in $msFiles.Keys){
 
 if($IncludeWorldLevelPrototypes){
     if(-not $PrototypeDirectory){$PrototypeDirectory=Join-Path $repoRoot 'DerivedData/WorldLevelPrototypes'}
-    foreach($projectName in @('Sandbox','ContentValidation')){
+    foreach($projectName in @('Sandbox')){
         $source=Join-Path $PrototypeDirectory "$projectName/level-prototype.bin"
         if(!(Test-Path -LiteralPath $source)){throw 'Project-owned prototype cook is required before native fixture preparation.'}
         Copy-Item -LiteralPath $source -Destination (Join-Path $OutputDirectory "$projectName/level-prototype.bin") -Force

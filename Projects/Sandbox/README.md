@@ -2,18 +2,17 @@
 
 Scope: independent game consumer. Owner: Sandbox. Reviewed: 2026-11-12.
 
-Sandbox implements Legacy, eager PlayObjects and LevelStreaming with its own
-factories/types/codecs/content. Its technical scene has 194 drawables plus an
+Sandbox implements the canonical LevelStreaming application with its own
+factories/types/codecs/content (and retains helper game classes in the `Sandbox` static library for headless unit tests). Its technical scene has 194 drawables plus an
 invisible viewpoint. Managed behavior includes WASD at 0.35 units/second, Space up at 0.12; pointer/touch in XY; a horizontal time oscillator. Other visuals default to
 updates disabled. Concrete interpretation remains project-owned.
 
 ## Composition and identity
 
-Project.psd1 schema 3 retains Legacy/PlayObjects factories and selects the checked
-LevelStreaming application. DefaultEngine.ini selects DefaultEntry plus RoomA;
+Project.psd1 schema 3 selects the checked LevelStreaming application. DefaultEngine.ini selects DefaultEntry plus RoomA;
 AlternateEntry has its own AssetId and starts RoomB. Five packaged Level roots,
 27 technical assets and two shader recipes include manual targets without cooked
-World wrappers. Original Worlds/Common/leaves and IDs remain migration inputs.
+World wrappers.
 
 GetLevelManager is reacquired each callback. Session score/cycle data survives main
 opens; population references rebind only through new publication. Old manager/ref
@@ -24,9 +23,9 @@ LevelStreaming. Visibility changes extraction while preserving updates/member fl
 ## Build and verification
 
 Follow [BUILD.md](../../Docs/Build/BUILD.md)
-and [authoring.md](../../Docs/Guides/authoring.md), selecting
-`-Project Sandbox` and the intended composition. Legacy omits the profile output
-segment; PlayObjects/LevelStreaming have isolated binaries/packages/receipts.
+and [authoring.md](../../Docs/Guides/authoring.md). Windows builds emit to
+`Binaries/Win64/{Debug,Release}` and Android builds emit to
+`Binaries/Android/arm64-v8a/{Debug,Release}/JetEngineSandbox.apk`.
 Its project-owned content checker registers real codecs without gameplay construction.
 Opt-in resource/lifecycle probes verify actual packet/fence/upload and host actions.
 No physical/OS-window/thermal acceptance is inferred from compilation or diagnostics.
@@ -45,8 +44,7 @@ Failed content/session startup propagates failure. Loading resources are not rep
 
 ## Module compatibility
 
-The project consumes the same engine as ContentValidation, selects assets by authored
-IDs and adds no project literals to generic Renderer/Launcher code. Authority: [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
+The project selects assets purely by authored IDs and adds no project literals to generic Renderer/Launcher code. Dual-scope content isolation is verified in C++ tests using `Sandbox` and the synthetic `FixtureAlt` fixture. Authority: [accepted decision](../../Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md).
 
 ## Authored component codec (T083-T085)
 

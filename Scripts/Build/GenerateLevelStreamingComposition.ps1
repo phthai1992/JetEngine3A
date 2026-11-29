@@ -43,7 +43,6 @@ using SelectedApplicationFactory=Core::RuntimeResult(*)(Core::Owned<EngineRuntim
 inline SelectedApplicationFactory SelectedProjectApplicationFactory(){return nullptr;}
 using SelectedBootApplicationFactory=Core::RuntimeResult(*)(const EngineRuntime::SourceBootOptions&,Core::Owned<EngineRuntime::IGameInstanceSource>&);
 inline SelectedBootApplicationFactory SelectedProjectBootApplicationFactory(){return &$($descriptor.LevelStreamingApplicationFactory);}
-inline const char* SelectedCompositionProfile(){return "LevelStreaming";}
 inline const Asset::ProjectContentDesc& SelectedProjectContent(){
     static const Asset::CookedFileDesc files[]={ $($records -join ",`n") };
     static const Asset::CookedShaderVariant shaders[$shaderStorage]={ $($shaders -join ",`n") };
