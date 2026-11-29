@@ -14,7 +14,7 @@ Scope: implemented module contract. Owner: Platform. Reviewed: 2026-11-29.
 
 ## Module contract
 
-Under [Constitution 5.0.0](../../../../.specify/memory/constitution.md) and accepted [ADR-0029](../../../../Docs/Architecture/Decisions/0029-platform-runtime-module-and-composition-launcher.md) (accepted `2026-11-20`), `Platform` activates at L1 (per [runtime layers](../../../../Docs/Architecture/09-runtime-layers.md)) using a Bridge/DIP split between pure engine `Public/` contracts and OS-private `Private/` backends:
+Under [RULES.md](../../../../Docs/Architecture/RULES.md) (Constitution 5.0.0) and accepted [ADR-0029](../../../../Docs/Architecture/Decisions/0029-platform-runtime-module-and-composition-launcher.md) (accepted `2026-11-20`), `Platform` activates at L1 (per [ARCHITECTURE.md](../../../../Docs/Architecture/ARCHITECTURE.md)) using a Bridge/DIP split between pure engine `Public/` contracts and OS-private `Private/` backends:
 
 - **`Public/` (pure C++ / `Core` / `Application` only; zero OS or graphics headers)**:
   - [PlatformWindowDesc.h](Public/PlatformWindowDesc.h): OS-neutral window configuration (`PlatformWindowDesc`).

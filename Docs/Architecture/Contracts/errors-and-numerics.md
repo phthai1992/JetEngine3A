@@ -34,4 +34,4 @@ scale on ordinary entities is legal; only a viewpoint needing inversion rejects.
 Bounds/count/allocation arithmetic is checked before multiplication, indexing or
 allocation. Domain/generation/epoch exhaustion retires values rather than wrapping.
 Deferred, Inconclusive, failed and unsupported verification outcomes remain distinct
-from Passed. See the [validation guide](../../Validation/README.md).
+from Passed. See [BUILD.md](../../Build/BUILD.md) and [RULES.md](../RULES.md).

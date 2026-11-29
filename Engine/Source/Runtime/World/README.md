@@ -73,11 +73,9 @@ acyclic participants are required. Every rejection preserves parent/local values
 settlement can refresh derived caches. Legacy SetParent/ClearParent remain
 local-preserving and still accept alive pending-destroy participants.
 The [native tests](Tests/EntityReparentTests.cpp) cover both policies, numerical
-boundaries, deterministic degenerate axes and atomic rejection. Scoped results
-are in the original [T048–T050 record](../../../../specs/014-playobject-components/evidence/reparent-foundation.md)
-and the subsequent [scene attachment checkpoint](../../../../specs/014-playobject-components/evidence/scene-attachment.md).
+boundaries, deterministic degenerate axes and atomic rejection.
 
-## Framework component support (T051–T058)
+## Framework component support
 
 [ADR-0027](../../../../Docs/Architecture/Decisions/0027-extensible-playobject-components.md)
 keeps components above World. The technical checked reparent operation above is
@@ -89,13 +87,13 @@ and extraction ownership remain; no Framework dependency or World:Object stage 3
 
 Supported Framework composition and authority are described in the
 [component contract](../../../../Docs/Architecture/Contracts/components.md) and
-[authoring guide](../../../../Docs/Guides/component-authoring.md). The technical
+[authoring guide](../../../../Docs/Guides/authoring.md). The technical
 ownership and numerical contracts above are unchanged by that integration.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented within `World` technical drawable extraction (`RenderItem` `144 B`, `RenderContent` `48 B`).**
 
 Stores compact generation-qualified technical `RenderSelectionId` values alongside legacy visual content and keeps one extracted `RenderItem` per drawable `Entity`, introducing zero model semantics, component pointers, per-section Entities, or World:Object stage-3 conversion.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [layout accounting](../../../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

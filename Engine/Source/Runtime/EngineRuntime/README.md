@@ -61,13 +61,12 @@ registry domain and a session-monotonic nonwrapping serial, index/count and
 48-byte payload chunks (at most 12). Invalid/exhausted context emits
 Probe.ContextLoss. The original observer callback and other composition/probe
 protocols retain their bytes. No Core buffer, phase, gameplay traversal or module
-edge changes. See the [consumer checkpoint](../../../../specs/014-playobject-components/evidence/consumer-probes.md)
-for reconstruction controls and the distinction from production acceptance.
+edge changes. Historical consumer probe evidence is archived under git tag `archive/pre-streamline-filament-m6`.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented via writable selection admission downward to `Renderer`/`RenderCore`.**
 
 Adds the `EngineRuntime`-owned writable selection facade (`SelectSectionedMesh`, `ClearMeshSelection`, `QueryMeshSelectionStatus`, `QueryContentRetention`) implemented by its private downward adapter while keeping visual-status query paths read-only, separating `meshModelProbe` ordinary context from the Feature 014 critical ring, and keeping runtime phases and certified teardown unchanged.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us3](../../../../specs/015-mesh-model-composition/evidence/us3.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

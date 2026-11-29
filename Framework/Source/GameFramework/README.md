@@ -109,16 +109,15 @@ plan pool, transform capture and Level allowances remain distinct shared bounds;
 terminal reserve is checked R=2*(maxObjects+maxComponents)+8+3*maxLevels.
 See [resource profile](../../../Docs/Validation/resource-budgets.md).
 
-The [authoring guide](../../../Docs/Guides/component-authoring.md) uses real project
+The [authoring guide](../../../Docs/Guides/authoring.md) covers real project
 types and checked Pending/Ready access. Native suites and ordinary-header controls
-are declared in the module/validation catalogs. Feature-specific source/profile,
-layout, production and Windows/MuMu scope are retained in the Feature 014 records;
-headless tests alone do not establish visual or physical-device acceptance.
+are declared in the module/validation catalogs. Headless tests alone do not establish
+visual or physical-device acceptance.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in [StaticMeshComponent](Public/StaticMeshComponent.h), [PlayLevel](Public/PlayLevel.h), [PreparedModel](Public/PreparedModel.h), and `PlayLevelManager`.**
 
 Adds checked slot overrides/resets (`SetMaterialOverride`, `ResetMaterialOverride`, `ClearMaterialOverrides`) with `InstanceOverride > ModelNode > MeshDefault` resolution, `StaticMeshComponent = 3616 B <= 4096 B`, non-owning `PreparedModelRef`, finite `CreateModel` batch reservations (`ReserveBatch` -> compose -> `FinishBatch`/`CancelBatch`), and `ContentRetention` queries. Source-initial behavior joins initial cohorts; post-`Ready` runtime `AddComponent` runs in later normal cohorts without replaying owner hooks.
 
-Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guides & evidence: [mesh and model authoring](../../../Docs/Guides/mesh-and-model-authoring.md) and [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guide: [authoring.md](../../../Docs/Guides/authoring.md).

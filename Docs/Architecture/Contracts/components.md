@@ -143,7 +143,7 @@ camera targets before constructors. Authored members cannot mix object.visual
 with component meshes or target an opaque OnCompose-only camera. Loaded preload
 creates zero owners/components. Config, descriptors, graph scratch, destructors
 and created-ref maps charge the unique shared plan pool. V1/v2 and legacy owner/lens
-behavior retain their meaning. See the [authoring guide](../../Guides/component-authoring.md).
+behavior retain their meaning. See the [authoring guide](../../Guides/authoring.md).
 
 Aggregate ceilings include roots: 8192 components/World, 64/owner, 2048 owners,
 128 shared types, 4096 shared commands, 4 MiB Framework metadata, 8 MiB requested
@@ -161,12 +161,12 @@ plus session-monotonic failure serial, preserved across World travel, with bound
 parts and serial exhaustion invalidate observation; Core buffers do not grow.
 Actual ContentStatistics counts Pending/Prepared, Ending, Retiring and tagged work
 from occupied stores, preserving older resource counters. See the
-[resource profile](../../Validation/resource-budgets.md) and [validation](../../Validation/README.md).
+[resource profile](../../Validation/resource-budgets.md) and [BUILD.md](../../Build/BUILD.md).
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in GameFramework ([StaticMeshComponent](../../../Framework/Source/GameFramework/Public/StaticMeshComponent.h) and [PreparedModel](../../../Framework/Source/GameFramework/Public/PreparedModel.h)) and SceneFramework.**
 
-[StaticMeshComponent](../../../Framework/Source/GameFramework/Public/StaticMeshComponent.h) adds fixed-layout sectioned mesh selection (`SetSectionedMesh`, `GetSectionedMeshStatus`, `GetSlotCount`, `GetSlotState`, `FindSlotState`, `SetMaterialOverride`, `SetMaterialOverrides`, `ResetMaterialOverride`, `ClearMaterialOverrides`) with per-slot `InstanceOverride > ModelNode > MeshDefault` resolution, whole-component readiness (`GetVisualStatus`), and preserved legacy `PlayVisual` single-material behavior. [PlayLevel](../../../Framework/Source/GameFramework/Public/PlayLevel.h) exposes `FindPreparedModel`, `GetPreparedModelInfo`, and `CreateModel` via the lower-owned `IPlayLevelContentSession` seat without adding per-section entities, reflection, or ordinary native pointers. See [mesh and model authoring](../../Guides/mesh-and-model-authoring.md).
+[StaticMeshComponent](../../../Framework/Source/GameFramework/Public/StaticMeshComponent.h) adds fixed-layout sectioned mesh selection (`SetSectionedMesh`, `GetSectionedMeshStatus`, `GetSlotCount`, `GetSlotState`, `FindSlotState`, `SetMaterialOverride`, `SetMaterialOverrides`, `ResetMaterialOverride`, `ClearMaterialOverrides`) with per-slot `InstanceOverride > ModelNode > MeshDefault` resolution, whole-component readiness (`GetVisualStatus`), and preserved legacy `PlayVisual` single-material behavior. [PlayLevel](../../../Framework/Source/GameFramework/Public/PlayLevel.h) exposes `FindPreparedModel`, `GetPreparedModelInfo`, and `CreateModel` via the lower-owned `IPlayLevelContentSession` seat without adding per-section entities, reflection, or ordinary native pointers. See [authoring.md](../../Guides/authoring.md).
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [production](../../../specs/015-mesh-model-composition/evidence/production.md).
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md).

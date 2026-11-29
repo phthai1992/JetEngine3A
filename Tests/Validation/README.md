@@ -2,8 +2,8 @@
 
 Scope: repository-owned runners and evidence helpers. Owner: validation maintainers. Reviewed: 2026-11-07.
 
-The [validation guide](../../Docs/Validation/README.md) defines verification scope,
-commands, reuse rules and acceptance limits. The [inventory](JetEngineValidation.psd1)
+[BUILD.md](../../Docs/Build/BUILD.md) and [resource-budgets.md](../../Docs/Validation/resource-budgets.md) define verification scope,
+commands, and acceptance ceilings. The [inventory](JetEngineValidation.psd1)
 is the authority for suite ownership, platform applicability and fixture checks.
 
 | Tool | Responsibility |

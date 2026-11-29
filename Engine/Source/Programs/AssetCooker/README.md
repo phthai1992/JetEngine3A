@@ -42,4 +42,4 @@ SceneFramework.
 
 `AssetCooker` adds `JETMESH2` parsing, canonical section/slot encoding (`JETCOOK3`), and validated technical dependency-catalog emission (`--emit-technical-catalog`) while keeping `JETSCENE1` bytes and `ContentKey`s unchanged. Model semantics remain in `WorldLevelTool`; no `Framework` dependency, runtime importer, or new shader feature is added.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us5](../../../../specs/015-mesh-model-composition/evidence/us5.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Historical feature evidence is archived under git tag `archive/pre-streamline-filament-m6`.

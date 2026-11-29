@@ -37,8 +37,8 @@ valid. Residency holds only requested population/technical demands.
 Per-project counted catalogs cap at 64 files and two deduplicated shader recipes.
 Cooking is transactional under ignored roots; validate closure before replacing a
 successful package. Equal inputs retain bytes, membership and unchanged timestamps.
-Source identities and explicit migration are described in the
-[authoring guide](../../Guides/level-authoring-and-migration.md).
+Source identities and explicit authoring are described in the
+[authoring guide](../../Guides/authoring.md).
 
 ## JETCOOK1 technical encoding
 
@@ -184,18 +184,13 @@ rounding arbitrary custom values.
 
 JETCOOK2 envelope 2, DVAL 1, JETCOOK1 technical payloads, AssetKind, project schema 3
 and manifest formats stay unchanged. The existing ContentKey recipe receives
-actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. T070–T079
-implement the decoder, codec/Host composition bridge and cooker foundation; see
-[scoped checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
-Explicit LevelUpgradeV3 remains pending and uses distinct schema-2 migration plans/receipts/journals;
-schema-1 World migration stays intact. Exact grammar/guards are in the
-[Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md),
-with lifetime/accounting in [Level management](level-management.md).
+actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. See
+[authoring.md](../../Guides/authoring.md) and [Level management](level-management.md).
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in [CookedPayload](../../../Engine/Source/Runtime/Asset/Public/CookedPayload.h), [ModelDocument](../../../Framework/Source/SceneFramework/Public/ModelDocument.h), AssetCooker, and WorldLevelTool.**
 
 `AssetCooker` and `Asset` add `JETMESH2` -> `JETCOOK3` sectioned meshes; `SceneFramework` and `WorldLevelTool` add `ModelDocument` (`kind = 6`, `JETCOOK2`/`DVAL` version `1`, semantic `1`) and opt-in Level semantic schema `4`. Model source pairs use `.jetmodel` and `.jetmodel.meta` (`jetasset/1`, `kind = 'model'`). `JETSCENE1`, `JETCOOK1`, `Level-v1..v3`, and default CLI/manifest modes preserve their exact bytes and `ContentKey` recipes; package closure (`packageDeps`) remains separate from `effectivePopulationDemands`.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Guides and evidence: [mesh and model authoring](../../Guides/mesh-and-model-authoring.md), [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md), and [us5](../../../specs/015-mesh-model-composition/evidence/us5.md).
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Guide: [authoring.md](../../Guides/authoring.md).

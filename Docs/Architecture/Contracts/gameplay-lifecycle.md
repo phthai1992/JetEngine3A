@@ -68,6 +68,5 @@ retains ownership and blocks publication until certified retry without hook repl
 
 Copied ContentStatistics exposes actual root-inclusive component phase/work counts.
 Copied diagnostics and bounded critical groups preserve complete registry-domain/
-session-failure-serial identity. Loss, truncation and incomplete groups remain
-explicit. Native, production and selected device results are recorded separately
-in [Feature 014 evidence](../../../specs/014-playobject-components/evidence/traceability.md).
+session-failure-serial identity. Loss, truncation and incomplete groups remain explicit. Historical delivery evidence
+is archived under git tag `archive/pre-streamline-filament-m6`.

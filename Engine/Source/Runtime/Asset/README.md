@@ -49,4 +49,4 @@ V3 consumer evidence remains future work; existing evidence keeps its meaning.
 
 Adds generic envelope/catalog support for `JETCOOK3` sectioned meshes and `ModelDocument` (`kind = 6`) while keeping model/Level semantics inside `SceneFramework` and keeping `Asset` Core-only. Sequential/captured-worker demand coalescing, deferred corrupt payload rejection prior to upload, and shared charge accounting remain enforced.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us1](../../../../specs/015-mesh-model-composition/evidence/us1.md), [us3](../../../../specs/015-mesh-model-composition/evidence/us3.md), and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Historical feature evidence is archived under git tag `archive/pre-streamline-filament-m6`.

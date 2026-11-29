@@ -6,7 +6,7 @@ Renderer consumes extracted immutable packets, declared shader bindings and tech
 content observations. It never traverses World or chooses gameplay viewpoints. Complete
 submission is bounded with explicit backpressure, never silent truncation.
 
-Reverse-Z and device/surface compatibility agree with RenderCore/RHI. Gameplay
+Right-Handed projection and device/surface compatibility agree with RenderCore/RenderBackend. Gameplay
 vocabulary is reserved above the renderer.
 
 Detailed behavior: [maintained contract](../../../../Docs/Architecture/Contracts/rendering.md).
@@ -38,10 +38,10 @@ The first adapter is whole-mesh/single-material; sections/material slots remain
 outside scope. View selection and empty-view policy stay above Renderer.
 Native fence/pin contracts and observed production results retain separate scope.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented via section-range grouping over immutable complete pinned selections.**
 
-`Renderer` resolves `JETCOOK3` `RenderSelectionId` entries from complete pinned selections and issues indexed section draws through existing RHI indexed draw ranges only when the mesh and every required slot material are ready, suppressing draws cleanly without wrong-material fallback when any slot is `Loading` or `Failed`. No gameplay traversal or per-section `Entity` is introduced.
+`Renderer` resolves `JETCOOK3` `RenderSelectionId` entries from complete pinned selections and issues indexed section draws through `RenderBackend::ISceneSubmitter` only when the mesh and every required slot material are ready, suppressing draws cleanly without wrong-material fallback when any slot is `Loading` or `Failed`. No gameplay traversal or per-section `Entity` is introduced.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [us1](../../../../specs/015-mesh-model-composition/evidence/us1.md) and [visual observations](../../../../specs/015-mesh-model-composition/evidence/visual-observations.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

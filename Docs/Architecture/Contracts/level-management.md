@@ -56,8 +56,8 @@ gameplay/preparation; session reset drains and invalidates old access.
 Legacy/PlayObjects eager profiles and explicit World-root mode retain their meanings.
 Do not cast a Level ID into World content fields. Planned spatial streaming, nested
 activation, transformed instances, seamless travel, save games and editor remain
-outside this contract. See [lifecycle](../04-runtime-lifecycle.md),
-[authoring](../../Guides/level-authoring-and-migration.md) and [validation](../../Validation/README.md).
+outside this contract. See [ARCHITECTURE.md](../ARCHITECTURE.md),
+[authoring.md](../../Guides/authoring.md) and [BUILD.md](../../Build/BUILD.md).
 
 ## Component/Level-v3 composition
 
@@ -92,24 +92,21 @@ does not change. Component topology has one pending operation and one retained
 terminal result per scene member, never extra Level history or Asset scopes.
 The 16-population/64-history and all aggregate budgets remain shared.
 
-The decoding/composition/cooking and explicit authoring/in-place upgrade paths
-are implemented. Both project checkers use real pure component codecs and report
+The decoding/composition/cooking and explicit authoring paths
+are implemented. Project checkers use real pure component codecs and report
 gameplayConstructors=0. The [component contract](components.md) and
-[authoring guide](../../Guides/component-authoring.md) describe supported use;
-[platform](../../../specs/014-playobject-components/evidence/platform-matrix.md) and
-[production](../../../specs/014-playobject-components/evidence/production.md)
-evidence retain actual project/profile/device scope.
+[authoring guide](../../Guides/authoring.md) describe supported use.
 
 Level-v1/v2 and eager/Legacy profiles keep their bytes, identities and behavior.
 V3 keeps JETCOOK2 definitions, JETCOOK1 technical assets and existing project/manifest
 versions. Explicit in-place Level upgrade uses separate schema-2
 LevelUpgradeV3 plans/receipts/journals; old schema-1 World-to-Level migration remains
-unchanged. Details: [Level-v3 design](../../../specs/014-playobject-components/contracts/level-format.md).
+unchanged.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in SceneFramework ([ModelDocument](../../../Framework/Source/SceneFramework/Public/ModelDocument.h)) and GameFramework ([PlayLevel](../../../Framework/Source/GameFramework/Public/PlayLevel.h), [PreparedModel](../../../Framework/Source/GameFramework/Public/PreparedModel.h)).**
 
 Opt-in Level semantic schema `4` adds `preparedModels`, `runtimeMaterials`, placed model components, and per-node `[objects.components.nodeOverrides]` while retaining immutable `PreparedModelStore` entries (`<= 64` models, `<= 64` layouts) in the unique `4 MiB` `PlanPool` after transient `PreparedLevel` scratch disposal. Preload `Loaded` constructs zero gameplay objects. Source-initial behavior components and post-`Ready` runtime `AddComponent` calls keep their distinct existing cohorts without owner hook replay.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [layout accounting](../../../specs/015-mesh-model-composition/evidence/layout-accounting.md).
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md).

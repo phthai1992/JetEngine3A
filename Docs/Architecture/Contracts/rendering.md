@@ -34,7 +34,7 @@ Visibility requires published Level, committed group visibility and member drawa
 state. Hide/show affects extraction independently of updates, individual flags and
 viewpoint selection. CPU Ready is insufficient for display Ready, which also
 requires compatible scope/device/surface/pipeline residency. See
-[resource limits](../../Validation/resource-budgets.md) and [module contracts](../02-module-map.md).
+[resource limits](../../Validation/resource-budgets.md) and [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Current component adapters
 
@@ -51,13 +51,12 @@ camera targets clear to the empty scene; public candidate/cleanup view changes
 reject. Surface reload preserves gameplay identity. The private Host main
 startup helper is the sole before-publication camera path; Level-v3 resolves the
 explicit owner/key only after component Start and commits with main publication.
-See [components](components.md), [GameFramework](../../../Framework/Source/GameFramework/README.md)
-and the separate [production observations](../../../specs/014-playobject-components/evidence/production.md).
+See [components](components.md) and [GameFramework](../../../Framework/Source/GameFramework/README.md).
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in RenderCore ([RenderContent](../../../Engine/Source/Runtime/RenderCore/Public/RenderContent.h)), EngineRuntime ([EngineRuntime](../../../Engine/Source/Runtime/EngineRuntime/Public/EngineRuntime.h)), and Renderer.**
 
-Extraction keeps one `RenderItem` (`144 B`) per drawable `Entity` with a compact `RenderSelectionId` (`16 B`) inside `RenderContent` (`48 B`) and expands mesh sections below `World` from complete immutable pinned selections. `JETCOOK1` remains an explicit legacy pair (including single-material model nodes); `JETCOOK3` uses a checked technical selection ID; all-zero `None` remains non-drawable. Existing RHI indexed draw ranges submit sections only when the complete mesh and every used slot material are ready, suppressing partial/fallback draws when any slot is `Loading` or `Failed`.
+Extraction keeps one `RenderItem` (`144 B`) per drawable `Entity` with a compact `RenderSelectionId` (`16 B`) inside `RenderContent` (`48 B`) and expands mesh sections below `World` from complete immutable pinned selections. `JETCOOK1` remains an explicit legacy pair (including single-material model nodes); `JETCOOK3` uses a checked technical selection ID; all-zero `None` remains non-drawable. Filament scene renderable primitives submit sections only when the complete mesh and every used slot material are ready, suppressing partial/fallback draws when any slot is `Loading` or `Failed`.
 
-Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md) and [visual observations](../../../specs/015-mesh-model-composition/evidence/visual-observations.md).
+Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md).

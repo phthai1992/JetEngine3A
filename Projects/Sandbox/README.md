@@ -23,13 +23,12 @@ LevelStreaming. Visibility changes extraction while preserving updates/member fl
 
 ## Build and verification
 
-Follow [Windows](../../Docs/Build/Windows.md), [Android](../../Docs/Build/Android.md)
-and [authoring/migration](../../Docs/Guides/level-authoring-and-migration.md), selecting
+Follow [BUILD.md](../../Docs/Build/BUILD.md)
+and [authoring.md](../../Docs/Guides/authoring.md), selecting
 `-Project Sandbox` and the intended composition. Legacy omits the profile output
 segment; PlayObjects/LevelStreaming have isolated binaries/packages/receipts.
 Its project-owned content checker registers real codecs without gameplay construction.
-Opt-in resource/lifecycle probes verify actual packet/fence/upload and host actions;
-historical Windows/MuMu scope is in the [history register](../../specs/README.md).
+Opt-in resource/lifecycle probes verify actual packet/fence/upload and host actions.
 No physical/OS-window/thermal acceptance is inferred from compilation or diagnostics.
 
 ## Module ownership
@@ -57,11 +56,8 @@ Pure decode reserves settings in PlanDecodeContext and declares no assets;
 construct copies the checked value into the project-owned component. Saved
 updateEnabled remains explicit. Checkers validate component/graph/camera and native
 admission through production preflight with gameplayConstructors=0.
-See [authoring evidence](../../specs/014-playobject-components/evidence/authored-components.md);
-current [platform evidence](../../specs/014-playobject-components/evidence/platform-matrix.md)
-retains its actual scope.
 
-## Opt-in component scenario (T086–T092)
+## Opt-in component scenario
 
 Set JETENGINE_COMPONENT_PROBE=1 on Windows or debug.jetengine.component_probe=1
 on Android diagnostic builds, using the LevelStreaming composition. The application
@@ -75,20 +71,13 @@ parts, explicit camera selection/removal, streamed population cleanup and a real
 host surface reload. Actual hook counters and copied store/resource census are
 separate witnesses. It waits for observed readiness/reload/fence drain and cannot
 report completion merely because a frame count elapsed. Headless tests exercise
-the scenario with a graphics stand-in; separate [production evidence](../../specs/014-playobject-components/evidence/production.md)
-records actual application/GPU/surface observations. The probe waits for one fixed
+the scenario with a graphics stand-in; the probe waits for one fixed
 post-close submission watermark while newer empty frames may continue submitting;
 packet/retiring ownership must also drain. It never substitutes elapsed time or a
 logical census for fence completion.
 
-Use the [component authoring guide](../../Docs/Guides/component-authoring.md) for
-registration, checked Pending/Ready access, runtime removal and explicit Level-v3
-authoring. Root replacement and material sections/slots remain unsupported.
+Use [authoring.md](../../Docs/Guides/authoring.md) for
+registration, checked Pending/Ready access, runtime removal, explicit Level-v3/v4,
+sectioned meshes, and `.jetmodel` authoring.
 
-## Accepted mesh/model target (ADR-0028)
-
-**Accepted target on 2026-11-12; implementation and verification pending.**
-
-Sandbox must implement a real independently authored sectioned mesh/model consumer through the shared public path, then the new Windows/MuMu evidence protocol. Existing Sandbox component delivery is not that new consumer proof. Model-specific engine branches and old-log relabeling remain prohibited.
-
-Authority: [ADR-0028](../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Detailed [Feature 015 contracts](../../specs/015-mesh-model-composition/contracts/README.md) and [implementation plan](../../specs/015-mesh-model-composition/plan.md) define the new target and remaining gates.
+Authority: [ADR-0028](../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

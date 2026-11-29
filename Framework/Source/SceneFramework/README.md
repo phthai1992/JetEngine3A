@@ -38,8 +38,7 @@ without raising budgets. Required startup failure rolls back all cohorts and nev
 publishes a partial World.
 
 Unsupported schema versions report explicit failure. Additive preparation and data-only
-preload are implemented; final Windows/MuMu acceptance is recorded in
-[closure](../../../specs/013-level-centric-management/closure.md).
+preload are implemented.
 
 ## Module compatibility
 
@@ -73,17 +72,12 @@ component codecs, graph/camera validation and owner/root/component admission.
 Sandbox health and ContentValidation lifetime descriptors are registered by both
 real applications and pure checkers. Explicit v3 authoring/migration is implemented;
 current behavior is described in the [component contract](../../../Docs/Architecture/Contracts/components.md)
-and [authoring guide](../../../Docs/Guides/component-authoring.md). Actual
-[platform](../../../specs/014-playobject-components/evidence/platform-matrix.md) and
-[production](../../../specs/014-playobject-components/evidence/production.md) scope is
-separate from the earlier checkpoints. See
-[authoring evidence](../../../specs/014-playobject-components/evidence/authored-components.md)
-and the [foundation checkpoint](../../../specs/014-playobject-components/evidence/authored-components-foundation.md).
+and [authoring guide](../../../Docs/Guides/authoring.md).
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in [ModelDocument](Public/ModelDocument.h), `CookedModelDocument.cpp`, `PreparedModelStore`, and `LevelContentSession`.**
 
 Owns `Model-v1` and Level semantic schema `4` validation, package-versus-resident demand separation, and `PreparedModelStore` (`<= 64` layouts, `<= 64` models) retained inside the unique `4 MiB` `PlanPool` after transient `PreparedLevel` disposal (saturation peak `173056 B`, retained `49432 B` Win / `49440 B` And). Verified across `Sandbox` and `ContentValidation` with `gameplayConstructors=0`.
 
-Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [layout accounting](../../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [traceability](../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

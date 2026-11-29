@@ -29,5 +29,5 @@ scheduling. Tick count, rather than Draw or OS callback count, defines a frame.
 Button-to-action mapping and gesture/viewpoint meaning belong to each project.
 
 Native compilation and synthetic injection establish only their observed scope.
-Physical keyboard/device and OS-native window-loss obligations remain explicit in
-the [history register](../../../specs/README.md) and [validation guide](../../Validation/README.md).
+Physical keyboard/device and OS-native window-loss obligations remain explicit under
+[RULES.md](../RULES.md) and [BUILD.md](../../Build/BUILD.md).

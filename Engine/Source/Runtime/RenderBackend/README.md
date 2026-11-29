@@ -5,7 +5,7 @@ Scope: implemented module contract. Owner: RenderBackend. Reviewed: 2026-11-29.
 Status: implemented (active L3 scene/resource render contract).
 
 - **Current implemented behavior**: `RenderBackend` is the active L3 render contract registered in [JetEngineModules.psd1](../../../../Scripts/Build/JetEngineModules.psd1), consumed by `RenderCore`, `Renderer`, `EngineRuntime`, `FilamentBackend`, `Launcher`, and `TestSupport` (`NullRenderBackend.h`, `ResidencyTestBackend.h`). Legacy `GraphicsRHI` and `ForgeBackend` have been completely removed.
-- **Governing authority**: [Constitution 5.0.0](../../../../.specify/memory/constitution.md), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md).
+- **Governing authority**: [RULES.md](../../../../Docs/Architecture/RULES.md) (Constitution 5.0.0), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md).
 
 `RenderBackend` sits at **Layer 3** (`Allowed dependencies: Core`) and replaces `GraphicsRHI`. It defines engine-owned scene- and resource-level ISP contracts, pure C++/`Core` descriptors, generation- and epoch-checked resource handles, async upload tickets, fence-backed retirement semantics, and diagnostic/capture interfaces. It never depends on `FilamentBackend`, Filament, Vulkan, Win32, Android NDK, `Asset`, `World`, `Framework`, or `Projects`.
 
@@ -40,4 +40,4 @@ Value and handle types live in [RenderBackendTypes.h](Public/RenderBackendTypes.
 
 Zero Filament, Vulkan, Win32, Android NDK, or The Forge headers or types may appear in `Engine/Source/Runtime/RenderBackend/Public/**`. [FilamentBackend](../../../../Engine/Source/Runtime/FilamentBackend/README.md) (`Backend::VULKAN` and `Backend::NOOP`) and `TestSupport` doubles (`NullRenderBackend.h` and `ResidencyTestBackend.h`) must maintain strict LSP parity across epoch, handle generation, upload ticket, and retirement invariants. Scope is strictly **Parity-first (OCP-ready)** until M6 parity and Forge removal gates pass.
 
-Authority: [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), [runtime layers](../../../../Docs/Architecture/09-runtime-layers.md), [module map](../../../../Docs/Architecture/02-module-map.md), and [dependency rules](../../../../Docs/Architecture/03-dependency-rules.md).
+Authority: [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md) and [ARCHITECTURE.md](../../../../Docs/Architecture/ARCHITECTURE.md).

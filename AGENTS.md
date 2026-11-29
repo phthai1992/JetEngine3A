@@ -1,42 +1,38 @@
-# JetEngine — Agent instructions
+# JetEngine — Agent Instructions
 
-Scope: repository work. Reviewed: 2026-11-07.
+Scope: repository engineering work (Constitution 5.0.0 active).
 
-## Rules
+## Non-Negotiable Architecture Invariants
 
-- Unreal is a design reference, never a porting target. Borrow layering/vocabulary,
-  never UObject, reflection, codegen or GC machinery; see
-  [ADR-0008](Docs/Architecture/Decisions/0008-handle-based-entity-core.md).
-- Cross-module architecture needs an accepted ADR before implementation/merge.
-- The Forge is contained to exact approved boundaries in Constitution II.
-- Preserve authored/local work and historical approvals/evidence. Generated output
-  stays ignored. Failed, Deferred and Inconclusive results retain their meaning.
+1. **Unreal is design reference only**: borrow layering and vocabulary, never UObject, reflection, codegen, or GC ([ADR-0008](Docs/Architecture/Decisions/0008-handle-based-entity-core.md)).
+2. **Filament/Vulkan containment**: `<filament/*>`, `<backend/*>`, `<utils/*>`, `<math/*>`, and `<vulkan/*>` headers are allowed ONLY inside `Engine/Source/Runtime/FilamentBackend/Private/**` (zero leaks into any `Public/` header).
+3. **Platform OS/NDK containment**: Win32 and Android NDK headers are allowed ONLY inside `Engine/Source/Runtime/Platform/Private/**` (and Platform tests / standalone host tools).
+4. **Core purity & math convention**: `Core` (`Engine/Source/Runtime/Core/Public/Math.h`) is pure C++ STL-only (zero external dependencies). `JetEngine::Math` is Right-Handed, column-major, OpenGL NDC `z in [-1, 1]`.
+5. **Strict module DAG**: compile edges flow `Project -> Framework -> Engine` (downward L7 -> L0) and MUST obey `Scripts/Build/JetEngineModules.psd1`. No module includes another module's `Private/` headers.
+6. **Decision & design discipline**: cross-module boundary or invariant changes require an accepted 1-page ADR in `Docs/Architecture/Decisions/` before merge; normal features use a 1–2 page Design Note in `Docs/Designs/`.
+7. **Output & evidence honesty**: generated directories (`Build/`, `Binaries/`, `Intermediate/`, `DerivedData/`, `Saved/`, `Captures/`) stay gitignored and disposable. Never fabricate or rewrite `Failed`, `Deferred`, or `Inconclusive` results.
 
-## Read by topic
+## Mandatory Query-First Protocol (Token Discipline)
 
-1. Read the [constitution](.specify/memory/constitution.md) and relevant constraints.
-2. Use [Docs/README](Docs/README.md) to choose the task topic.
-3. Read [runtime layers](Docs/Architecture/09-runtime-layers.md) before placing a
-   responsibility, then the owning module README and current contract.
-4. Select relevant [accepted ADRs](Docs/Architecture/Decisions/README.md) through
-   the index. Do not load all closed plans for a routine coding task.
+Do NOT read an entire source file over 150 lines upfront. Always narrow first:
 
-Ownership/allowed edges: [module map](Docs/Architecture/02-module-map.md) and
-[dependency rules](Docs/Architecture/03-dependency-rules.md). Ordering/cleanup:
-[lifecycle](Docs/Architecture/04-runtime-lifecycle.md). Builds/tests:
-[validation](Docs/Validation/README.md). Shared extraction retains the
-[two-implemented-consumer gate](Docs/Architecture/07-implementation-sequencing.md).
+1. **Locate domain/module**: `python Tools/Agent/je-query.py cap <topic>` or `map` / `module <Name>`.
+2. **Locate exact line ranges**: `python Tools/Agent/je-query.py sym <name>` or `outline <file>` (or `refs <pattern> --scope <Module>`).
+3. **Read targeted slice**: read only `StartLine..EndLine` (±10 lines context).
+4. **Close the loop**: after implementing a feature, update `Docs/Architecture/CAPABILITY-MAP.md` (3–5 lines) and verify via `Tests/Validation/run-validation.ps1` plus:
+   - `python Tests/Documentation/verify-documentation.py`
+   - `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-foundation-governance.ps1`
+   - `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-foundation-boundary.ps1 -RunFixtureTests -RequireProductionEntry`
 
-## Historical retrieval
+## Topic Router
 
-Use [specs/README](specs/README.md) for feature scope, closure and follow-ups.
-001–013 retain original paths and are excluded from ordinary context search;
-future features stay visible. Explicit history search:
+- **Layers, DAG & lifecycle**: [ARCHITECTURE.md](Docs/Architecture/ARCHITECTURE.md)
+- **Domain index & extension points**: [CAPABILITY-MAP.md](Docs/Architecture/CAPABILITY-MAP.md)
+- **Governance & Constitution 5.0.0 rules**: [RULES.md](Docs/Architecture/RULES.md)
+- **Active subsystem contracts**: [Contracts](Docs/Architecture/Contracts/README.md) & [Resource budgets](Docs/Validation/resource-budgets.md)
+- **Architecture decisions (27 active ADRs)**: [Decisions/README.md](Docs/Architecture/Decisions/README.md)
+- **Build & verification commands**: [BUILD.md](Docs/Build/BUILD.md)
+- **Content, component, mesh & model authoring**: [authoring.md](Docs/Guides/authoring.md)
+- **Feature Design Note template**: [Designs/README.md](Docs/Designs/README.md)
 
-```powershell
-rg --no-ignore -n --glob '*.md' 'ObjectId' specs/008-object-runtime-core
-```
-
-Full governance/source audits use complete tracked/catalog inventories, not search
-exclusions. The [historical lifecycle design](Docs/Architecture/08-core-lifecycle-design.md)
-is retained for audit; maintained contracts explain current behavior.
+Historical pre-streamline specs (`specs/001..015`), Spec Kit history, and superseded Forge ADRs (`0002`, `0004`, `0005`, `0006`, `0010`) are archived under git tag `archive/pre-streamline-filament-m6`.

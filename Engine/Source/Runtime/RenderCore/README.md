@@ -37,13 +37,13 @@ leaves this technical boundary unchanged. L6 presentation adapters produce exist
 extracted values and Entity/lens selections; no component/Level pointer enters
 RenderCore. Shared tuples use existing claims/pins/budgets. Gameplay Ready never
 implies GPU/display readiness. GameFramework adapters now use these existing
-contracts; the [validation guide](../../../../Docs/Validation/README.md)
-separates native/synthetic observations from production/device acceptance.
+contracts; [BUILD.md](../../../../Docs/Build/BUILD.md) and [RULES.md](../../../../Docs/Architecture/RULES.md)
+separate native/synthetic observations from production/device acceptance.
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in [RenderContent](Public/RenderContent.h) (`RenderSelectionId` `16 B`, `RenderContent` `48 B`, `RenderItem` `144 B`) and [GpuContentStore](Public/GpuContentStore.h).**
 
 Generalizes resident render selections to `64` complete immutable entries, sharing each resident mesh vertex/index buffer and distinct used material once, separating desired logical selections from resident tuples/claims/pins, and reporting qualified hold reasons and unused-slot zero-residency invariants.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Scoped evidence: [layout accounting](../../../../specs/015-mesh-model-composition/evidence/layout-accounting.md) and [traceability](../../../../specs/015-mesh-model-composition/evidence/traceability.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md).

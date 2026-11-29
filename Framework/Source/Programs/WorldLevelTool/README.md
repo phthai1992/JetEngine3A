@@ -24,7 +24,7 @@ registry. Pinned toml++ v3.4.0 and MIT notices remain a private Windows host cap
 
 The [CLI](Private/Main.cpp) accepts checked project/output roots and returns nonzero
 failures with source/field provenance. WorldLevelTool validates the complete dependency
-closure before staged package publication. [Wire semantics](../../../../specs/012-world-level-streaming/contracts/cooked-content.md)
+closure before staged package publication. [Wire semantics](../../../../Docs/Architecture/Contracts/cooked-content.md)
 specify canonical DVAL, exact direct DEPS and length-prefixed SHA-256 components,
 including DEPS bytes. Repeated identical cook outputs preserve bytes and timestamps.
 
@@ -70,13 +70,13 @@ Level AssetId/sidecar, owner UUIDs/data and opening references, convert old visu
 records to legacy_visual/legacy_camera and materialize missing visual dependencies in
 appearance order. Full preimages, checked artifact/codec hashes, guarded publication and
 explicit recovery preserve user edits. Schema-1 World migration keeps its original guards.
-Loading/cooking never migrates source. See the [source contract](../../../../specs/014-playobject-components/contracts/level-format.md)
-and [scoped evidence](../../../../specs/014-playobject-components/evidence/authored-components.md).
+Loading/cooking never migrates source. See [authoring.md](../../../../Docs/Guides/authoring.md)
+and [cooked-content.md](../../../../Docs/Architecture/Contracts/cooked-content.md).
 
-## Mesh sections and model composition (ADR-0028, Feature 015)
+## Mesh sections and model composition (ADR-0028)
 
 **Implemented in `WorldLevelTool` (`Main.cpp`, `AuthoringOperations.cpp`, `WorldLevelCooker.cpp`).**
 
 Owns `.jetmodel` + `.jetmodel.meta` (`jetasset/1`) parsing, `new-model`, explicit `new-level --schema 4`, `canonicalize`, identity-preserving `duplicate`/`move`, two-pass `--include-optin-models` cooking against `AssetCooker`'s technical catalog, and closed package manifests while preserving no-flag schema `2`, explicit schema `3`, old keys/bytes, transactional publication, and atomic failure preservation.
 
-Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guides & evidence: [mesh and model authoring](../../../../Docs/Guides/mesh-and-model-authoring.md) and [us5](../../../../specs/015-mesh-model-composition/evidence/us5.md).
+Authority: [ADR-0028](../../../../Docs/Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Guide: [authoring.md](../../../../Docs/Guides/authoring.md).
