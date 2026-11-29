@@ -84,7 +84,7 @@ foreach($selected in $platforms){
     try { foreach($fixture in $selectedFixtures){
         $path=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Path}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Path}else{Join-Path $fixtureRoot $fixture}
         $caseIncludes=if($headerCases.ContainsKey($fixture)){$headerCases[$fixture].Includes}elseif($gameplayCases.ContainsKey($fixture)){$gameplayCases[$fixture].Includes}else{$includes}
-        if($fixture -eq 'forbidden-level-owner.cpp'){$caseIncludes+=@((Join-Path $repoRoot 'Engine/Source/Runtime'),(Join-Path $repoRoot 'Engine/Foundation/TheForge'))}
+        if($fixture -eq 'forbidden-level-owner.cpp'){$caseIncludes+=@(Join-Path $repoRoot 'Engine/Source/Runtime')}
         $previous=$ErrorActionPreference;$ErrorActionPreference='Continue'
         try {
             if($selected -eq 'Windows'){
@@ -108,7 +108,7 @@ foreach($selected in $platforms){
         # Check actual dependencies rather than falsely requiring that sibling
         # header to be undiscoverable through its owning module's public root.
         if($fixture -in $positiveGameplay -and
-            $output -match '[\\/](ObjectTable|World|EngineRuntime|IGraphicsDevice|SceneRenderer)\.h'){
+            $output -match '[\\/](ObjectTable|World|EngineRuntime|IRenderBackend|IRenderDevice|SceneRenderer)\.h'){
             throw "[ObjectContracts.GameplayIncludes] $selected ordinary authoring included a native integration header: $output"
         }
         if($fixture -in @('positive.cpp','baseline-unrestricted.cpp') -or $fixture -in $positiveGameplay -or $headerCases.ContainsKey($fixture)){

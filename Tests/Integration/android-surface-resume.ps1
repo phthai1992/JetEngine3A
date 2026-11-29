@@ -14,7 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $applicationId = 'com.jetengine.sandbox.debug'
-$activity = 'com.forge.unittest.ForgeBaseActivity'
+$activity = 'android.app.NativeActivity'
 $component = "$applicationId/$activity"
 $lifecyclePrefix = 'JetEngineLifecycle '
 $markerPrefix = 'JetEngineMarker '
@@ -329,10 +329,10 @@ function Assert-SurfaceRecreation([object[]]$LogEvents, [uint64]$ExpectedPid,
             "resume exceeded $ResumeTimeoutSeconds seconds: ${ResumeMilliseconds}ms."
     }
     $marker = @($LogEvents | Where-Object {
-        $_.Pid -eq $ExpectedPid -and $_.Tag -ceq 'the-forge-app' -and $_.Message.Trim() -ceq 'term window'
+        $_.Pid -eq $ExpectedPid -and $_.Tag -ceq 'Platform.Android' -and $_.Message.Trim() -ceq 'term window'
     } | Select-Object -First 1)
     if ($marker.Count -eq 0) {
-        return [pscustomobject]@{ Status='Inconclusive'; Reason='exact the-forge-app / term window marker was not observed' }
+        return [pscustomobject]@{ Status='Inconclusive'; Reason='exact Platform.Android / term window marker was not observed' }
     }
 
     $allLifecycle = @(Get-LifecycleEvents $LogEvents)
@@ -633,7 +633,7 @@ function Invoke-SurfaceResume([string]$Serial) {
         Status = 'Inconclusive'
         Serial = $Serial
         Pid = $beforePid
-        Reason = 'No bounded attempt observed exact the-forge-app / term window followed by canonical SurfaceRecreated records.'
+        Reason = 'No bounded attempt observed exact Platform.Android / term window followed by canonical SurfaceRecreated records.'
         EvidenceLogs = $preservedLogs
         ManualTriangleConfirmationRequired = $true
     }
@@ -676,7 +676,7 @@ function Invoke-SelfTests {
         SessionGeneration=[uint64]1; SurfaceGeneration=[uint64]7; WorldId=[uint64]99; WorldGeneration=[uint64]5
     }
     $lines = @(
-        (New-LogLine 1 $processId 'the-forge-app' 'term window'),
+        (New-LogLine 1 $processId 'Platform.Android' 'term window'),
         (New-LogLine 2 $processId 'JetEngine' (New-LifecycleJson 'surface.unload' 'SurfaceRecreated' 'success' 1 7 99)),
         (New-LogLine 3 $processId 'JetEngine' (New-LifecycleJson 'surface.clear' 'SurfaceRecreated' 'success' 1 7 99)),
         (New-LogLine 4 $processId 'JetEngine' (New-LifecycleJson 'surface.bind' 'SurfaceRecreated' 'success' 1 7 99)),
@@ -692,7 +692,7 @@ function Invoke-SelfTests {
         Assert-SurfaceRecreation $events $processId $beforeEvent `
             (($ResumeTimeoutSeconds * 1000) + 1)
     }
-    $withoutMarker = @($events | Where-Object { $_.Tag -ne 'the-forge-app' })
+    $withoutMarker = @($events | Where-Object { $_.Tag -ne 'Platform.Android' })
     if ((Assert-SurfaceRecreation $withoutMarker $processId $beforeEvent 400).Status -ne 'Inconclusive') {
         throw 'missing callback marker must be Inconclusive.'
     }

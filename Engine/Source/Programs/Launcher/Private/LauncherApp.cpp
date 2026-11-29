@@ -334,6 +334,7 @@ public:
         const auto reserved = ReserveSourceResources(bootstrap_.SourceResources(), contentLimits);
         if (!reserved) {
             Record("Content.SourceBudget", {}, "Failure");
+            CleanupFailedInitialize();
             return reserved;
         }
 
@@ -367,6 +368,7 @@ public:
             (void)runtime_->FinalizeShutdown();
             AppendGameDiagnostics();
             WriteLifecycleReport();
+            CleanupFailedInitialize();
             return result;
         }
 
@@ -382,6 +384,7 @@ public:
             (void)runtime_->FinalizeShutdown();
             AppendGameDiagnostics();
             WriteLifecycleReport();
+            CleanupFailedInitialize();
             return result;
         }
 
@@ -828,6 +831,19 @@ public:
     void OnInterrupted() noexcept override { inputAssembler_.QueueInterruption(); }
 
 private:
+    void CleanupFailedInitialize() {
+        if (runtime_) {
+            if (runtime_->Session() != EngineRuntime::SessionState::Terminated) {
+                return;
+            }
+            runtime_.reset();
+        }
+        if (cookedBytes_) {
+            cookedBytes_->StopAndJoin();
+        }
+        graphics_.reset();
+    }
+
     static void ReportFrameTiming(const FrameTimingProbe::Summary& value) {
         JET_PLATFORM_LOGF(
             Platform::PlatformLogLevel::Info,
@@ -1263,8 +1279,8 @@ private:
     AutomationOptions automation_{};
     AutomationRunState runState_{};
 #endif
-    Core::Owned<CookedByteSourceAdapter> cookedBytes_;
     std::unique_ptr<RenderBackend::IRenderBackend> graphics_;
+    Core::Owned<CookedByteSourceAdapter> cookedBytes_;
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
     InputEffectSink inputEffectSink_;
 #endif

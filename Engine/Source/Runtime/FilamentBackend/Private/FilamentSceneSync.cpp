@@ -117,6 +117,47 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
                                               "Null draw items pointer with non-zero count.")};
     }
 
+    // Validate all draw items and camera view before mutating any retained entities.
+    for (std::size_t i = 0; i < itemCount; ++i) {
+        const auto& item = items[i];
+        ResolvedMeshRecord meshRec{};
+        if (!resources_.ResolveMesh(item.mesh, meshRec)) {
+            return {RenderBackend::SubmitStatus::Failed,
+                    RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
+                                                  "FilamentSceneSync.SubmitScene",
+                                                  "Invalid or stale MeshHandle in RenderDrawItem.")};
+        }
+        if (item.materialCount != meshRec.sectionCount || (item.materialCount > 0 && !item.materials)) {
+            return {RenderBackend::SubmitStatus::Failed,
+                    RenderBackend::BackendFailure(
+                        Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
+                        "RenderDrawItem materialCount must match mesh sectionCount.")};
+        }
+        for (std::uint32_t s = 0; s < meshRec.sectionCount; ++s) {
+            if (!resources_.ResolveMaterialInstance(item.materials[s])) {
+                return {RenderBackend::SubmitStatus::Failed,
+                        RenderBackend::BackendFailure(
+                            Core::RuntimeResultCode::InvalidArgument,
+                            "FilamentSceneSync.SubmitScene",
+                            "Invalid or stale MaterialInstanceHandle in RenderDrawItem.")};
+            }
+        }
+    }
+
+    const filament::math::mat4 viewMat = ToFilamentMat4d(view.view);
+    const filament::math::mat4 cameraModelMat = inverse(viewMat);
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            if (!std::isfinite(cameraModelMat[col][row])) {
+                return {RenderBackend::SubmitStatus::Failed,
+                        RenderBackend::BackendFailure(
+                            Core::RuntimeResultCode::InvalidArgument,
+                            "FilamentSceneSync.SubmitScene",
+                            "View matrix is singular or non-finite.")};
+            }
+        }
+    }
+
     resources_.BeginFrameBudget();
     resources_.PollFences();
     ++syncTick_;
@@ -234,10 +275,21 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
 
     fview->setViewport(filament::Viewport{0, 0, view.viewportWidth, view.viewportHeight});
 
-    const filament::math::mat4 viewMat = ToFilamentMat4d(view.view);
-    const filament::math::mat4 cameraModelMat = inverse(viewMat);
     camera->setModelMatrix(cameraModelMat);
-    camera->setCustomProjection(ToFilamentMat4d(view.projection), 0.05, 10000.0);
+    double nearPlane = 0.05;
+    double farPlane = 10000.0;
+    const filament::math::mat4 projMat = ToFilamentMat4d(view.projection);
+    if (projMat[2][3] < -0.5) {
+        const double p22 = projMat[2][2];
+        const double p32 = projMat[3][2];
+        const double n = p32 / (p22 - 1.0);
+        const double f = p32 / (p22 + 1.0);
+        if (std::isfinite(n) && std::isfinite(f) && n > 0.0 && f > n) {
+            nearPlane = n;
+            farPlane = f;
+        }
+    }
+    camera->setCustomProjection(projMat, nearPlane, farPlane);
 
     if (!renderer->beginFrame(swapChain)) {
         return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};

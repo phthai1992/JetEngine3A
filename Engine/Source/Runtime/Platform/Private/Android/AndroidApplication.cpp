@@ -89,6 +89,7 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
         break;
     }
     case APP_CMD_TERM_WINDOW: {
+        JET_PLATFORM_LOGF(PlatformLogLevel::Info, "Platform.Android", "term window");
         if (hooks_ != nullptr && initialized_) {
             hooks_->OnInterrupted();
         }

@@ -9,8 +9,8 @@ envelope validation, requests, scoped claims and captured preparation. It does n
 interpret gameplay documents or include Framework. Host injects the Asset-owned
 byte-source contract; Runtime never depends on Programs.
 
-The private FoundationHost byte adapter uses only public
-Common_3/Utilities/Interfaces/IFileSystem.h for read-only packaged cooked bytes.
+The private `Launcher` `CookedByteSourceAdapter` wraps `Platform::PlatformByteReadWorker`
+(`Win32` `CreateFileW`/`ReadFile` and Android `AAssetManager`) for read-only packaged cooked bytes.
 One bounded host worker owns request-local streams. Workers prepare owned captured
 values, never World pointers. Owner-thread completions occur after transition and
 before Tick. Services initialize before game OnInit; scope close precedes World

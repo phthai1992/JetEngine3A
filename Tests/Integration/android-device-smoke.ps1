@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $applicationId = 'com.jetengine.sandbox.debug'
-$activity = 'com.forge.unittest.ForgeBaseActivity'
+$activity = 'android.app.NativeActivity'
 $component = "$applicationId/$activity"
 $script:AdbFixtureResponses = $null
 
@@ -430,7 +430,7 @@ function Invoke-SelfTests {
             (New-FixtureResponse), (New-FixtureResponse), (New-FixtureResponse))
         Add-FixtureResponses $table '-s SERIAL1 shell am force-stop com.jetengine.sandbox.debug' @(
             (New-FixtureResponse), (New-FixtureResponse), (New-FixtureResponse))
-        Add-FixtureResponses $table '-s SERIAL1 shell am start -W -n com.jetengine.sandbox.debug/com.forge.unittest.ForgeBaseActivity' @(
+        Add-FixtureResponses $table '-s SERIAL1 shell am start -W -n com.jetengine.sandbox.debug/android.app.NativeActivity' @(
             (New-FixtureResponse 'Status: ok' 0 100),
             (New-FixtureResponse 'Status: ok' 0 110),
             (New-FixtureResponse 'Status: ok' 0 120))

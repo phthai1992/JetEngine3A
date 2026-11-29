@@ -1,21 +1,22 @@
 # Rendering contract
 
-Scope: extracted values through actual GPU retirement. Owner: World/EngineRuntime/RenderCore/Renderer/GraphicsRHI.
-Reviewed: 2026-11-12. Authority: ADR-0009, 0010, 0015, 0018 and 0022 in the [index](../Decisions/README.md).
+Scope: extracted values through actual GPU retirement. Owner: World/EngineRuntime/RenderCore/Renderer/RenderBackend/FilamentBackend.
+Reviewed: 2026-11-29. Authority: ADR-0009, 0010, 0015, 0018, 0022, 0030 and 0031 in the [index](../Decisions/README.md).
 
 World owns drawable records and read-only extraction into a RenderCore builder.
 EngineRuntime owns phase order, snapshot storage and leased publication. RenderCore
 owns technical render data and typed mesh/material residency; Renderer consumes
-complete values and declared pipelines/bindings. Neither service traverses World
-or gameplay. GraphicsRHI owns engine descriptors; ForgeBackend privately translates
+complete values and submits scenes via `RenderBackend::ISceneSubmitter`. Neither service traverses World
+or gameplay. RenderBackend owns engine descriptors and ISP interfaces; FilamentBackend privately translates
 them. Viewpoint selection belongs above World.
 
 [ViewProjection](../../../Engine/Source/Runtime/RenderCore/Public)
 construction is checked: finite, valid projection and invertible placement are
 required. Invalid views skip submission with explicit failure; identity fallback
-does not mask errors. The exact Core math gateway supplies the pinned conventions.
-Reverse-Z uses the device-owned depth buffer; clear/comparison/projection conventions
-must agree across both native graphs. No API-specific clip quirk leaks into gameplay.
+does not mask errors. Pure C++ `JetEngine::Math` supplies the Right-Handed conventions.
+OpenGL NDC `z in [-1, 1]` projections are passed to `FilamentBackend`, which delegates
+Vulkan depth-range and Reverse-Z precision to Filament's surface-owned depth buffer;
+no API-specific clip quirk leaks into gameplay.
 
 Extraction observes settled transforms from the same Tick. Publication captures
 immutable scene values and explicit resource pins, without World/Level pointers or

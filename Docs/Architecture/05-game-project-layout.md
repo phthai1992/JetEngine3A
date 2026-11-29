@@ -15,7 +15,7 @@ LevelStreaming. Both production LevelStreaming descriptors use schema 3 and dire
 Level roots. Concrete type/codec registration and behavior remain project-owned.
 Shared code moves only after two implemented consumers prove independence.
 
-Game source consumes public Framework/Engine contracts, never ForgeBackend or
+Game source consumes public Framework/Engine contracts, never FilamentBackend or
 native headers. Logical content paths are project-relative, never machine paths.
 Source World/Common/leaf identities remain preserved when new entry Levels are
 created. Project removal must not delete another project's inputs.

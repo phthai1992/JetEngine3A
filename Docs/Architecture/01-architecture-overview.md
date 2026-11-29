@@ -29,13 +29,10 @@ Launcher owns the application source across resets and injects graphics/byte IO.
 
 ## Boundaries
 
-**Current implemented transitional behavior (pre-M2/M6)** vs **Accepted target architecture (Constitution 5.0.0 & ADR-0029–0032, accepted 2026-11-20)**:
-Currently in source, The Forge remains the active transitional foundation while `ForgeBackend` translates graphics privately, `Launcher` `Private/FoundationHost` adapts host lifecycle/native input and the read-only cooked-byte interface, and `Engine/Source/Runtime/Core/Public/Math.h` temporarily includes only `Common_3/Utilities/Math/MathTypes.h` exposing the `JetEngine::Math` aliases `Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `MatrixTransform` and `Transform` (graphics, renderer, resource, command, swapchain, window, Android-native and application-host types remain forbidden from general public contracts).
-
-Under accepted Constitution 5.0.0 and ADRs 0029–0032 (to be implemented sequentially across M2–M6; runtime code not yet switched):
-- **L0/L3 Rendering (`ADR-0031`, `ADR-0032`)**: Google Filament (Vulkan-only on Windows & Android, plus `Backend::NOOP` for headless tests) replaces The Forge, compiled into disposable `DerivedData/Foundation/Filament/<CacheKey>/` caches with offline `matc`-compiled `.filamat` material packages (`CookedMaterialPackageDesc`). All `<filament/...>`, `<backend/...>`, `<utils/...>`, `<math/...>`, and `<vulkan/...>` includes lock strictly inside `Engine/Source/Runtime/FilamentBackend/Private/**`; scene/resource-level ISP `RenderBackend` (`IRenderDevice`, `IRenderResourceService`, `ISceneSubmitter`, `IRenderDiagnostics`, and facade `IRenderBackend`) replaces low-level `GraphicsRHI`.
-- **L1 Math & Coordinate Convention (`ADR-0030`)**: `Engine/Source/Runtime/Core/Public/Math.h` becomes 100% pure C++17/20 STL-only (zero external dependencies, column-major 64-byte `alignas(16)` `Mat4`), retiring `FoundationMath` and migrating projections and scenes to Right-Handed (`+X` right, `+Y` up, `-Z` forward) with OpenGL NDC `[-1, 1]`.
-- **L1 Platform & L4 Launcher (`ADR-0029`)**: `Platform` activates at L1 (`Core`, `Application` dependencies only) with a Bridge/DIP split (`Platform/Public/` vs `Platform/Private/Windows/` Win32 + RawInput and `Platform/Private/Android/` NDK `android_native_app_glue` + `android.app.NativeActivity` + `libJetEngine.so`), locking Win32/NDK headers inside `Engine/Source/Runtime/Platform/Private/**` and narrowing `Launcher` to an L4 Composition Root (`LauncherApp.cpp`) adapting `PlatformPackagedBytes` to `Asset::IAssetByteSource`.
+**Implemented architecture (Constitution 5.0.0 & ADR-0029–0032, M1–M6 complete):**
+- **L0/L3 Rendering (`ADR-0031`, `ADR-0032`)**: Google Filament (Vulkan-only on Windows & Android, plus `Backend::NOOP` for headless tests) is compiled into disposable `DerivedData/Foundation/Filament/<CacheKey>/` caches with offline `matc`-compiled `.filamat` material packages (`CookedMaterialPackageDesc`). All `<filament/...>`, `<backend/...>`, `<utils/...>`, `<math/...>`, and `<vulkan/...>` includes are locked strictly inside `Engine/Source/Runtime/FilamentBackend/Private/**`; scene/resource-level ISP `RenderBackend` (`IRenderDevice`, `IRenderResourceService`, `ISceneSubmitter`, `IRenderDiagnostics`, and facade `IRenderBackend`) replaces the retired low-level RHI.
+- **L1 Math & Coordinate Convention (`ADR-0030`)**: `Engine/Source/Runtime/Core/Public/Math.h` owns pure C++17/20 STL-only `JetEngine::Math` (zero external dependencies, column-major 64-byte `alignas(16)` `Mat4`), with projections and scenes standardized on Right-Handed (`+X` right, `+Y` up, `-Z` forward) and OpenGL NDC `[-1, 1]`.
+- **L1 Platform & L4 Launcher (`ADR-0029`)**: `Platform` sits at L1 (`Core`, `Application` dependencies only) with a Bridge/DIP split (`Platform/Public/` vs `Platform/Private/Windows/` Win32 + RawInput and `Platform/Private/Android/` NDK `android_native_app_glue` + `android.app.NativeActivity` + `libJetEngine.so`), locking Win32/NDK headers inside `Engine/Source/Runtime/Platform/Private/**` and narrowing `Launcher` to an L4 Composition Root (`LauncherApp.cpp`) adapting `PlatformPackagedBytes` to `Asset::IAssetByteSource`.
 
 Ownership and failure protocols live in [current contracts](Contracts/README.md)
 and [runtime lifecycle](04-runtime-lifecycle.md). Limits are aggregate; safe
@@ -44,7 +41,7 @@ close does not imply GPU retirement. Generated output is disposable and ignored.
 
 ## Planned boundaries and evidence
 
-`Platform`, `RenderBackend`, and `FilamentBackend` are **accepted target module contracts** (`ADR-0029`, `ADR-0031`) scheduled for M3 and M5 implementation (not yet implemented in source). PhysicsCore, AudioCore, CharacterFramework, ScriptingFramework,
+`Platform`, `RenderBackend`, and `FilamentBackend` are active implemented modules (`ADR-0029`, `ADR-0031`). PhysicsCore, AudioCore, CharacterFramework, ScriptingFramework,
 ProjectTool and ShaderCompiler remain unscheduled planned boundaries. World:Object stage 3,
 a component runtime, editor, GC/reflection/codegen, seamless/network travel
 and automatic spatial streaming are not implemented by the current contracts.

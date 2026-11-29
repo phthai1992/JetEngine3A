@@ -38,7 +38,7 @@ Invoke-Step 'Generate solution' {
 $msbuild = Get-MSBuildPath
 foreach ($configuration in @('Debug', 'Release', 'Automation')) {
     Invoke-Step "$configuration build" {
-        & $msbuild $solution '/t:JetEngineSandbox;JetEngineTests;JetEngineRuntimeTests;ForgeBackendTests;FoundationHostTests;SandboxPublicContractCompile' `
+        & $msbuild $solution '/t:JetEngineSandbox;JetEngineTests;JetEngineRuntimeTests;FilamentBackendTests;PlatformTests;SandboxPublicContractCompile' `
             "/p:Configuration=$configuration;Platform=x64" '/m' '/nologo' '/v:minimal'
     }
 }
@@ -49,11 +49,11 @@ Invoke-Step 'Unit tests' { & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngin
 Invoke-Step 'Runtime surface lifecycle tests' {
     & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxRuntimeTests.exe')
 }
-Invoke-Step 'ForgeBackend surface binding tests' {
-    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxForgeBackendTests.exe')
+Invoke-Step 'FilamentBackend surface binding tests' {
+    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxFilamentBackendTests.exe')
 }
-Invoke-Step 'Foundation host policy tests' {
-    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxFoundationHostTests.exe')
+Invoke-Step 'Platform host policy tests' {
+    & (Join-Path $repoRoot 'Binaries\Win64\Debug\JetEngineSandboxPlatformTests.exe')
 }
 Invoke-Step 'Three clean triangle/timing launches' {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass `

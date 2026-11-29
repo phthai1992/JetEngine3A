@@ -38,7 +38,9 @@ filament::TextureSampler ToFilamentSampler(const RenderBackend::SamplerDesc& des
 } // namespace
 
 FilamentResourceManager::FilamentResourceManager(FilamentDevice& device) noexcept
-    : device_(device) {}
+    : device_(device) {
+    retiredResources_.reserve(256);
+}
 
 FilamentResourceManager::~FilamentResourceManager() { DrainAllRetired(); }
 
@@ -118,8 +120,14 @@ Core::RuntimeResult FilamentResourceManager::CreateMeshAsync(
                                              "Invalid MeshUploadDesc.");
     }
 
-    const std::uint64_t totalBytes =
-        static_cast<std::uint64_t>(desc.vertexBytes) + static_cast<std::uint64_t>(desc.indexBytes);
+    const auto vBytes = static_cast<std::uint64_t>(desc.vertexBytes);
+    const auto iBytes = static_cast<std::uint64_t>(desc.indexBytes);
+    if (vBytes > UINT64_MAX - iBytes) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
+                                             "FilamentResourceManager.CreateMeshAsync",
+                                             "Mesh upload byte size overflows uint64.");
+    }
+    const std::uint64_t totalBytes = vBytes + iBytes;
     if (auto budget = ReserveGpuBudget(totalBytes); !budget) {
         return budget;
     }
@@ -172,6 +180,7 @@ Core::RuntimeResult FilamentResourceManager::CreateMeshAsync(
     StagingBufferEnvelope* vEnv = nullptr;
     StagingBufferEnvelope* iEnv = nullptr;
     try {
+        uploadTickets_.reserve(uploadTickets_.size() + 1);
         cbState = std::make_shared<UploadCallbackState>();
         cbState->remainingBuffers.store(2, std::memory_order_relaxed);
         cbState->cpuBytes = totalBytes;
@@ -277,12 +286,23 @@ void FilamentResourceManager::DestroyMesh(RenderBackend::MeshHandle mesh) noexce
     retiringBytes_ += bytes;
     if (activeResourceCount_ > 0) --activeResourceCount_;
 
+    std::shared_ptr<UploadCallbackState> pendingUpload;
+    for (const auto& t : uploadTickets_) {
+        if (t.active && t.isMesh && t.resourceIndex == mesh.Index() &&
+            t.resourceGeneration == mesh.Generation() && t.callbackState &&
+            t.callbackState->remainingBuffers.load(std::memory_order_acquire) > 0) {
+            pendingUpload = t.callbackState;
+            break;
+        }
+    }
+
     if (slot.vb) {
         retiredResources_.push_back(
-            {RetiredKind::VertexBuffer, slot.vb, submittedSerial_, bytes});
+            {RetiredKind::VertexBuffer, slot.vb, submittedSerial_, bytes, pendingUpload});
     }
     if (slot.ib) {
-        retiredResources_.push_back({RetiredKind::IndexBuffer, slot.ib, submittedSerial_, 0});
+        retiredResources_.push_back(
+            {RetiredKind::IndexBuffer, slot.ib, submittedSerial_, 0, std::move(pendingUpload)});
     }
 
     slot = {};
@@ -314,7 +334,13 @@ Core::RuntimeResult FilamentResourceManager::CreateTexture2DAsync(
 
     std::uint64_t totalBytes = 0;
     for (std::uint32_t m = 0; m < desc.mipCount; ++m) {
-        totalBytes += desc.mips[m].byteSize;
+        const auto mipBytes = static_cast<std::uint64_t>(desc.mips[m].byteSize);
+        if (mipBytes > UINT64_MAX - totalBytes) {
+            return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
+                                                 "FilamentResourceManager.CreateTexture2DAsync",
+                                                 "Texture upload byte size overflows uint64.");
+        }
+        totalBytes += mipBytes;
     }
     if (auto budget = ReserveGpuBudget(totalBytes); !budget) {
         return budget;
@@ -351,14 +377,17 @@ Core::RuntimeResult FilamentResourceManager::CreateTexture2DAsync(
     std::shared_ptr<UploadCallbackState> cbState;
     std::vector<StagingBufferEnvelope*> envelopes;
     try {
+        uploadTickets_.reserve(uploadTickets_.size() + 1);
         cbState = std::make_shared<UploadCallbackState>();
         cbState->remainingBuffers.store(desc.mipCount, std::memory_order_relaxed);
         cbState->cpuBytes = totalBytes;
         envelopes.reserve(desc.mipCount);
         for (std::uint32_t m = 0; m < desc.mipCount; ++m) {
-            auto* copy = new std::uint8_t[desc.mips[m].byteSize];
-            std::memcpy(copy, desc.mips[m].data, desc.mips[m].byteSize);
-            envelopes.push_back(new StagingBufferEnvelope{copy, cbState});
+            auto copy = std::make_unique<std::uint8_t[]>(desc.mips[m].byteSize);
+            std::memcpy(copy.get(), desc.mips[m].data, desc.mips[m].byteSize);
+            auto* env = new StagingBufferEnvelope{copy.get(), cbState};
+            envelopes.push_back(env);
+            copy.release();
         }
     } catch (...) {
         for (auto* env : envelopes) {
@@ -445,8 +474,19 @@ void FilamentResourceManager::DestroyTexture2D(RenderBackend::TextureHandle text
     retiringBytes_ += bytes;
     if (activeResourceCount_ > 0) --activeResourceCount_;
 
+    std::shared_ptr<UploadCallbackState> pendingUpload;
+    for (const auto& t : uploadTickets_) {
+        if (t.active && !t.isMesh && t.resourceIndex == texture.Index() &&
+            t.resourceGeneration == texture.Generation() && t.callbackState &&
+            t.callbackState->remainingBuffers.load(std::memory_order_acquire) > 0) {
+            pendingUpload = t.callbackState;
+            break;
+        }
+    }
+
     if (slot.texture) {
-        retiredResources_.push_back({RetiredKind::Texture, slot.texture, submittedSerial_, bytes});
+        retiredResources_.push_back(
+            {RetiredKind::Texture, slot.texture, submittedSerial_, bytes, std::move(pendingUpload)});
     }
 
     slot = {};
@@ -473,6 +513,13 @@ Core::RuntimeResult FilamentResourceManager::CreateMaterialTemplate(
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::DataInvalid,
                                              "FilamentResourceManager.CreateMaterialTemplate",
                                              "Material package bytes are invalid or missing .filamat header.");
+    }
+
+    PollFences();
+    if (byteSize > maxGpuBytes_ || allocatedBytes_ > maxGpuBytes_ - byteSize) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
+                                             "FilamentResourceManager.CreateMaterialTemplate",
+                                             "GPU asset allocation pool capacity exceeded.");
     }
 
     std::uint32_t slotIdx = kMaxTemplates;
@@ -654,6 +701,7 @@ Core::RuntimeResult FilamentResourceManager::CreateMaterialInstance(
     slot.active = true;
     slot.generation = gen;
     slot.instance = instance;
+    slot.parentMaterial = tmplSlot.material;
     ++activeResourceCount_;
 
     outInstance = RenderBackend::MaterialInstanceHandle{slotIdx, gen, device_.DeviceEpoch()};
@@ -675,8 +723,8 @@ void FilamentResourceManager::DestroyMaterialInstance(
     }
     if (activeResourceCount_ > 0) --activeResourceCount_;
     if (slot.instance) {
-        retiredResources_.push_back(
-            {RetiredKind::MaterialInstance, slot.instance, submittedSerial_, 0});
+        retiredResources_.push_back({RetiredKind::MaterialInstance, slot.instance, submittedSerial_,
+                                     0, {}, slot.parentMaterial});
     }
     slot = {};
     PollFences();
@@ -712,6 +760,13 @@ Core::RuntimeResult FilamentResourceManager::PollUpload(RenderBackend::UploadTic
             slot.callbackState->remainingBuffers.load(std::memory_order_acquire) == 0;
         if (slot.cancelled) {
             if (finishedNow) {
+                if (!slot.accountedCpu && slot.callbackState) {
+                    slot.accountedCpu = true;
+                    if (cpuUploadCopyBytes_ >= slot.callbackState->cpuBytes)
+                        cpuUploadCopyBytes_ -= slot.callbackState->cpuBytes;
+                    else
+                        cpuUploadCopyBytes_ = 0;
+                }
                 outStatus.state = RenderBackend::UploadState::Cancelled;
                 outStatus.result = RenderBackend::BackendFailure(
                     Core::RuntimeResultCode::Cancelled, "FilamentResourceManager.PollUpload",
@@ -744,7 +799,8 @@ Core::RuntimeResult FilamentResourceManager::PollUpload(RenderBackend::UploadTic
                 else uploadingBytes_ = 0;
                 residentBytes_ += slot.gpuBytes;
             }
-            if (slot.callbackState) {
+            if (!slot.accountedCpu && slot.callbackState) {
+                slot.accountedCpu = true;
                 if (cpuUploadCopyBytes_ >= slot.callbackState->cpuBytes)
                     cpuUploadCopyBytes_ -= slot.callbackState->cpuBytes;
                 else
@@ -788,12 +844,16 @@ Core::RuntimeResult FilamentResourceManager::ReleaseUpload(RenderBackend::Upload
     }
     for (auto it = uploadTickets_.begin(); it != uploadTickets_.end(); ++it) {
         if (!it->active || it->serial != ticket.serial) continue;
-        if (it->callbackState && !it->accountedResident &&
-            it->callbackState->remainingBuffers.load(std::memory_order_acquire) == 0) {
-            if (cpuUploadCopyBytes_ >= it->callbackState->cpuBytes)
-                cpuUploadCopyBytes_ -= it->callbackState->cpuBytes;
-            else
-                cpuUploadCopyBytes_ = 0;
+        if (it->callbackState && !it->accountedCpu) {
+            if (it->callbackState->remainingBuffers.load(std::memory_order_acquire) == 0) {
+                it->accountedCpu = true;
+                if (cpuUploadCopyBytes_ >= it->callbackState->cpuBytes)
+                    cpuUploadCopyBytes_ -= it->callbackState->cpuBytes;
+                else
+                    cpuUploadCopyBytes_ = 0;
+            } else {
+                orphanedUploads_.push_back(std::move(it->callbackState));
+            }
         }
         uploadTickets_.erase(it);
         return Core::RuntimeResult::Success();
@@ -869,23 +929,81 @@ void FilamentResourceManager::DestroyRetiredEntry(const RetiredResource& entry) 
     }
 }
 
+bool FilamentResourceManager::HasLiveInstancesForMaterial(const void* materialPtr) const noexcept {
+    if (!materialPtr) return false;
+    for (const auto& slot : instances_) {
+        if (slot.active && slot.parentMaterial == materialPtr) {
+            return true;
+        }
+    }
+    for (const auto& entry : retiredResources_) {
+        if (entry.kind == RetiredKind::MaterialInstance && entry.parentMaterial == materialPtr) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void FilamentResourceManager::PollFences() noexcept {
     filament::Engine* engine = device_.Engine();
-    if (engine) {
+    if (engine && device_.Health() != RenderBackend::DeviceHealth::Lost) {
         for (auto it = pendingFences_.begin(); it != pendingFences_.end();) {
             const auto status = it->fence->wait(filament::Fence::Mode::DONT_FLUSH, 0);
             if (status == filament::Fence::FenceStatus::CONDITION_SATISFIED) {
                 completedSerial_ = std::max(completedSerial_, it->serial);
                 engine->destroy(it->fence);
                 it = pendingFences_.erase(it);
+            } else if (status == filament::Fence::FenceStatus::ERROR) {
+                device_.MarkDeviceLost();
+                engine->destroy(it->fence);
+                it = pendingFences_.erase(it);
+                break;
             } else {
                 ++it;
             }
         }
     }
 
+    for (auto it = orphanedUploads_.begin(); it != orphanedUploads_.end();) {
+        if (!*it || (*it)->remainingBuffers.load(std::memory_order_acquire) == 0) {
+            if (*it) {
+                if (cpuUploadCopyBytes_ >= (*it)->cpuBytes) cpuUploadCopyBytes_ -= (*it)->cpuBytes;
+                else cpuUploadCopyBytes_ = 0;
+            }
+            it = orphanedUploads_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    auto canRetire = [this](const RetiredResource& entry) noexcept {
+        if (entry.retireSerial > completedSerial_) {
+            return false;
+        }
+        if (entry.pendingUpload &&
+            entry.pendingUpload->remainingBuffers.load(std::memory_order_acquire) != 0) {
+            return false;
+        }
+        return true;
+    };
+
+    // Pass 1: destroy MaterialInstances before MaterialTemplates / Buffers / Textures.
     for (auto it = retiredResources_.begin(); it != retiredResources_.end();) {
-        if (it->retireSerial <= completedSerial_) {
+        if (it->kind == RetiredKind::MaterialInstance && canRetire(*it)) {
+            DestroyRetiredEntry(*it);
+            if (retiringBytes_ >= it->gpuBytes) retiringBytes_ -= it->gpuBytes;
+            else retiringBytes_ = 0;
+            it = retiredResources_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // Pass 2: destroy remaining retired GPU resources.
+    for (auto it = retiredResources_.begin(); it != retiredResources_.end();) {
+        if (it->kind != RetiredKind::MaterialInstance && canRetire(*it) &&
+            (it->kind != RetiredKind::MaterialTemplate ||
+             !HasLiveInstancesForMaterial(it->nativePtr))) {
             DestroyRetiredEntry(*it);
             if (retiringBytes_ >= it->gpuBytes) retiringBytes_ -= it->gpuBytes;
             else retiringBytes_ = 0;
@@ -899,10 +1017,14 @@ void FilamentResourceManager::PollFences() noexcept {
 
 void FilamentResourceManager::DrainAllRetired() noexcept {
     filament::Engine* engine = device_.Engine();
+    const bool deviceLost = (device_.Health() == RenderBackend::DeviceHealth::Lost);
     if (engine) {
+        if (!deviceLost && !pendingFences_.empty()) {
+            engine->flushAndWait();
+        }
         for (auto& pf : pendingFences_) {
             if (pf.fence) {
-                if (device_.Health() != RenderBackend::DeviceHealth::Lost) {
+                if (!deviceLost) {
                     (void)pf.fence->wait(filament::Fence::Mode::FLUSH, 0);
                 }
                 engine->destroy(pf.fence);
@@ -910,14 +1032,91 @@ void FilamentResourceManager::DrainAllRetired() noexcept {
         }
     }
     pendingFences_.clear();
-    completedSerial_ = std::max(completedSerial_, submittedSerial_);
-
-    for (const auto& entry : retiredResources_) {
-        DestroyRetiredEntry(entry);
+    if (!deviceLost) {
+        completedSerial_ = std::max(completedSerial_, submittedSerial_);
     }
-    retiredResources_.clear();
-    retiringBytes_ = 0;
+
+    for (auto it = orphanedUploads_.begin(); it != orphanedUploads_.end();) {
+        if (deviceLost || !*it || (*it)->remainingBuffers.load(std::memory_order_acquire) == 0) {
+            if (*it) {
+                if (cpuUploadCopyBytes_ >= (*it)->cpuBytes) cpuUploadCopyBytes_ -= (*it)->cpuBytes;
+                else cpuUploadCopyBytes_ = 0;
+            }
+            it = orphanedUploads_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    for (auto it = retiredResources_.begin(); it != retiredResources_.end();) {
+        if (it->kind == RetiredKind::MaterialInstance) {
+            DestroyRetiredEntry(*it);
+            if (retiringBytes_ >= it->gpuBytes) retiringBytes_ -= it->gpuBytes;
+            else retiringBytes_ = 0;
+            it = retiredResources_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = retiredResources_.begin(); it != retiredResources_.end();) {
+        if (it->kind == RetiredKind::MaterialTemplate &&
+            HasLiveInstancesForMaterial(it->nativePtr)) {
+            ++it;
+            continue;
+        }
+        DestroyRetiredEntry(*it);
+        if (retiringBytes_ >= it->gpuBytes) retiringBytes_ -= it->gpuBytes;
+        else retiringBytes_ = 0;
+        it = retiredResources_.erase(it);
+    }
     RecomputeAllocated();
+}
+
+void FilamentResourceManager::DestroyAllForShutdown() noexcept {
+    filament::Engine* engine = device_.Engine();
+    if (engine) {
+        // Destroy active MaterialInstances first, then meshes/textures/templates.
+        for (auto& slot : instances_) {
+            if (slot.active && slot.instance) {
+                engine->destroy(slot.instance);
+            }
+            slot = {};
+        }
+        for (auto& slot : meshes_) {
+            if (slot.active) {
+                if (slot.vb) engine->destroy(slot.vb);
+                if (slot.ib) engine->destroy(slot.ib);
+            }
+            slot = {};
+        }
+        for (auto& slot : textures_) {
+            if (slot.active && slot.texture) {
+                engine->destroy(slot.texture);
+            }
+            slot = {};
+        }
+        for (auto& slot : templates_) {
+            if (slot.active && slot.material) {
+                engine->destroy(slot.material);
+            }
+            slot = {};
+        }
+    } else {
+        for (auto& slot : instances_) slot = {};
+        for (auto& slot : meshes_) slot = {};
+        for (auto& slot : textures_) slot = {};
+        for (auto& slot : templates_) slot = {};
+    }
+
+    uploadTickets_.clear();
+    orphanedUploads_.clear();
+    DrainAllRetired();
+    uploadingBytes_ = 0;
+    residentBytes_ = 0;
+    retiringBytes_ = 0;
+    allocatedBytes_ = 0;
+    cpuUploadCopyBytes_ = 0;
+    activeResourceCount_ = 0;
 }
 
 void FilamentResourceManager::FillResourceStats(

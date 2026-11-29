@@ -1,14 +1,14 @@
 # Input contract
 
-Scope: native acquisition through committed frame values. Owner: Launcher/Application/EngineRuntime.
-Reviewed: 2026-11-07. Authority: ADR-0014, 0019 and 0020 in the [index](../Decisions/README.md).
+Scope: native acquisition through committed frame values. Owner: Platform/Launcher/Application/EngineRuntime.
+Reviewed: 2026-11-29. Authority: ADR-0014, 0019, 0020 and 0029 in the [index](../Decisions/README.md).
 
-Launcher Private/FoundationHost owns the native owner-thread adapter. Windows
-subclasses the borrowed host window and acquires physical raw keyboard input
-exclusively without replacing another collection owner. Android composes public
-native-app-glue callbacks and delegates entry through public RUN_APPLICATION_MAIN.
-The Forge still owns the window, outer loop and queue consumption. Detach native
-callbacks before session teardown; no native handles/key IDs enter public contracts.
+`Platform/Private/{Windows,Android}` owns the native owner-thread input adapter.
+Windows subclasses the Platform-owned window and acquires physical raw keyboard input
+exclusively without replacing another collection owner. Android collects `AInputEvent`
+and `APP_CMD_*` directly inside `Platform/Private/Android` (`android_main` + NDK
+`android_native_app_glue`). Detach native callbacks before session teardown; no
+native handles/key IDs enter public contracts.
 
 [InputEvents](../../../Engine/Source/Runtime/Application/Public/InputEvents.h)
 contains bounded ordered engine-owned events and contact lifetimes. Preserve

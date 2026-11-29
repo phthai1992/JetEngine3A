@@ -17,7 +17,11 @@ public:
           diagnostics_(device_, resources_) {
         device_.SetDrainCallbacks(
             [this]() { resources_.DrainAllRetired(); },
-            [this]() { sceneSync_.ClearAllEntities(); });
+            [this]() {
+                diagnostics_.ClearPendingCapture();
+                sceneSync_.ClearAllEntities();
+                resources_.DestroyAllForShutdown();
+            });
         resources_.SetInvalidationCallbacks(
             [this](RenderBackend::MeshHandle h) { sceneSync_.InvalidateMesh(h); },
             [this](RenderBackend::MaterialInstanceHandle h) {

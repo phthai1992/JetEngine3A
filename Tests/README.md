@@ -6,12 +6,11 @@ Use the maintained validation guide for architecture, fixtures, native and selec
 
 Read the [documentation index](../Docs/README.md) for contracts, build and validation commands.
 
-The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
-`Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases
-`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `MatrixTransform` and
-`Transform`. Graphics, renderer, resource, command, swapchain, window,
+`Engine/Source/Runtime/Core/Public/Math.h` owns pure C++17/20 STL-only `JetEngine::Math`
+(`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `Transform`) with zero external
+dependencies. Graphics, renderer, resource, command, swapchain, window,
 Android-native and application-host types remain forbidden from general public
-contracts. This is an alias-only exception, not a directory-wide Forge allowance.
+contracts.
 
 ## Module ownership
 

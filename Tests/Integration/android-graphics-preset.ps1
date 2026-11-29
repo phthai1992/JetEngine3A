@@ -1,12 +1,21 @@
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $graph=& (Join-Path $root 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android
-if('ENABLE_GRAPHICS_RUNTIME_CHECK' -notin $graph.Configurations.Release.Defines){
-    throw '[Graphics.Preset] Release omits the upstream runtime-check gate containing default GPU preset fallback.'
+if($graph.Target.Renderer -ne 'Vulkan'){
+    throw '[Graphics.Preset] Android target renderer must be Vulkan-only.'
+}
+if($graph.Identity.ActivityClass -ne 'android.app.NativeActivity' -or $graph.Identity.NativeLibraryName -ne 'JetEngine'){
+    throw '[Graphics.Preset] Android target identity must use android.app.NativeActivity and libJetEngine.so.'
+}
+$filamentTarget = $graph.Projects | Where-Object Name -eq 'FilamentBackend'
+if(-not $filamentTarget){
+    throw '[Graphics.Preset] Android build graph must include FilamentBackend.'
 }
 $generator=[IO.File]::ReadAllText((Join-Path $root 'Scripts/Build/Android/GenerateJetEngineAndroidProject.ps1'))
-foreach($target in @('FoundationOS','FoundationRenderer')){
-    $pattern='target_compile_definitions\('+[regex]::Escape($target)+' PRIVATE `\$\{JETENGINE_FOUNDATION_DEFINITIONS\} `\$\{JETENGINE_CONFIGURATION_DEFINITIONS\}\)'
-    if($generator -notmatch $pattern){throw "[Graphics.Preset] $target does not compile with the matching private configuration ABI."}
+if($generator -notmatch 'FILAMENT_PREBUILT_LIBS|Filament'){
+    throw '[Graphics.Preset] Android CMake generator must wire Filament prebuilt libraries.'
 }
-Write-Host '[PASS] Android Release retains real runtime checks and default preset fallback across the native ABI'
+if($generator -match 'FoundationOS|FoundationRenderer|ForgeBaseActivity'){
+    throw '[Graphics.Preset] Android CMake generator still references retired The Forge targets.'
+}
+Write-Host '[PASS] Android Vulkan-only FilamentBackend and NativeActivity configuration verified across the native ABI'

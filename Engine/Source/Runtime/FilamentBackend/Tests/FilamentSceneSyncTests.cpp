@@ -125,12 +125,41 @@ JET_TEST("FilamentSceneSync rejects invalid draw handles and syncs retained enti
                   RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(s3 == 3);
 
-        // Frame 4: empty scene removes retained entity cleanly
-        frameView.frameNumber = 4;
+        // Invalid MaterialInstanceHandle on an existing retained entity must fail atomically
+        // without corrupting the entity, and a subsequent valid submit (with override + RH projection)
+        // must succeed.
+        RenderBackend::MaterialInstanceHandle badInst{99, 99, 11};
+        RenderBackend::RenderDrawItem badMatItem = item;
+        badMatItem.materials = &badInst;
+        std::uint64_t badMatSerial = 88;
+        const auto badMatRes = backend->Submitter().SubmitScene(frameView, &badMatItem, 1, badMatSerial);
+        JET_CHECK(badMatRes.status == RenderBackend::SubmitStatus::Failed && badMatSerial == 0);
+
+        RenderBackend::MaterialInstanceHandle overrideInst{};
+        JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, overrideInst));
+        item.materials = &overrideInst;
+        // Explicit RH OpenGL NDC [-1, 1] perspective (near=0.25, far=250.0).
+        const float n = 0.25F;
+        const float f = 250.0F;
+        Math::Mat4 rhProj = Math::Mat4::Identity();
+        rhProj.cols[0] = Math::Vec4(1.0F, 0.0F, 0.0F, 0.0F);
+        rhProj.cols[1] = Math::Vec4(0.0F, 1.333333F, 0.0F, 0.0F);
+        rhProj.cols[2] = Math::Vec4(0.0F, 0.0F, -(f + n) / (f - n), -1.0F);
+        rhProj.cols[3] = Math::Vec4(0.0F, 0.0F, -(2.0F * f * n) / (f - n), 0.0F);
+        frameView.projection = rhProj;
+
+        std::uint64_t sOverride = 0;
+        JET_CHECK(backend->Submitter().SubmitScene(frameView, &item, 1, sOverride).status ==
+                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(sOverride == 4);
+
+        // Frame 5: empty scene removes retained entity cleanly
+        frameView.frameNumber = 5;
         JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, s4).status ==
                   RenderBackend::SubmitStatus::Submitted);
-        JET_CHECK(s4 == 4);
+        JET_CHECK(s4 == 5);
 
+        backend->Resources().DestroyMaterialInstance(overrideInst);
         backend->Resources().DestroyMaterialInstance(inst);
         backend->Resources().DestroyMaterialTemplate(tmpl);
         backend->Resources().DestroyMesh(mesh);

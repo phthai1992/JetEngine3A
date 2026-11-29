@@ -65,6 +65,17 @@ JET_TEST("FilamentBackend NOOP initializes, loads/reloads surface, submits frame
     JET_CHECK(backend->Diagnostics().ValidateUploads());
 
     // Surface unload + reload preserves device epoch and drains cleanly.
+    // Failed LoadRenderSurface must preserve the currently loaded surface generation.
+    RenderBackend::RenderSurfaceDesc badSurface{};
+    badSurface.width = 0;
+    badSurface.height = 480;
+    badSurface.generation = 2;
+    JET_CHECK(!backend->Device().LoadRenderSurface(badSurface));
+    frameView.viewportWidth = 640;
+    std::uint64_t serialAfterBadLoad = 0;
+    JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, serialAfterBadLoad).status ==
+              RenderBackend::SubmitStatus::Submitted);
+
     backend->Device().UnloadRenderSurface(1);
     surface.generation = 2;
     JET_CHECK(backend->Device().LoadRenderSurface(surface));
@@ -74,11 +85,14 @@ JET_TEST("FilamentBackend NOOP initializes, loads/reloads surface, submits frame
     frameView.frameNumber = 2;
     std::uint64_t serial2 = 0;
     const auto sub2 = backend->Submitter().SubmitScene(frameView, nullptr, 0, serial2);
-    JET_CHECK(sub2.status == RenderBackend::SubmitStatus::Submitted && serial2 > serial1);
+    JET_CHECK(sub2.status == RenderBackend::SubmitStatus::Submitted && serial2 > serialAfterBadLoad);
 
     JET_CHECK(backend->Device().WaitIdle());
     JET_CHECK(backend->Resources().CompletedSubmissionSerial() >= serial2);
 
     backend->Device().UnloadRenderSurface(2);
     backend->Device().Shutdown();
+
+    // RequestScreenshot after Shutdown must fail cleanly.
+    JET_CHECK(!backend->Diagnostics().RequestScreenshot("after_shutdown.png"));
 }

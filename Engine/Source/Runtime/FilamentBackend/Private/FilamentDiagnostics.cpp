@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -156,6 +157,16 @@ Core::RuntimeResult FilamentDiagnostics::RequestScreenshot(const char* captureNa
                                          "FilamentDiagnostics.RequestScreenshot",
                                          "Automation screenshot capture is disabled.");
 #else
+    if (device_.Health() == RenderBackend::DeviceHealth::Lost) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
+                                             "FilamentDiagnostics.RequestScreenshot",
+                                             "Device is lost.");
+    }
+    if (!device_.Engine()) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidTransition,
+                                             "FilamentDiagnostics.RequestScreenshot",
+                                             "Filament engine is not initialized.");
+    }
     if (device_.IsHeadlessNoop()) {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "FilamentDiagnostics.RequestScreenshot",
@@ -181,13 +192,21 @@ bool FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32
         return false;
     }
 
+    std::string outputPath = ResolveCaptureOutputPath(pendingCaptureName_);
+    if (!outputPath.empty()) {
+        const std::filesystem::path parent = std::filesystem::path(outputPath).parent_path();
+        if (!parent.empty()) {
+            std::error_code dirErr;
+            std::filesystem::create_directories(parent, dirErr);
+        }
+    }
+
     const std::size_t byteCount = static_cast<std::size_t>(width) * height * 4u;
     std::uint8_t* pixels = nullptr;
     ReadPixelsEnvelope* env = nullptr;
     try {
         pixels = new std::uint8_t[byteCount];
-        env = new ReadPixelsEnvelope{pixels, width, height,
-                                     ResolveCaptureOutputPath(pendingCaptureName_)};
+        env = new ReadPixelsEnvelope{pixels, width, height, std::move(outputPath)};
     } catch (...) {
         delete env;
         delete[] pixels;

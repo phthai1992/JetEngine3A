@@ -157,6 +157,12 @@ Core::RuntimeResult FilamentDevice::LoadRenderSurface(RenderBackend::RenderSurfa
                                              "Surface extent or generation is invalid.");
     }
 
+    if (!headlessNoop_ && nativeWindowHandle_ == 0) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::SurfaceUnavailable,
+                                             "FilamentDevice.LoadRenderSurface",
+                                             "No native window surface attached.");
+    }
+
     if (swapChain_) {
         engine_->flushAndWait();
         if (onFlushComplete_) {
@@ -164,16 +170,12 @@ Core::RuntimeResult FilamentDevice::LoadRenderSurface(RenderBackend::RenderSurfa
         }
         engine_->destroy(swapChain_);
         swapChain_ = nullptr;
+        loadedSurfaceGeneration_ = 0;
     }
 
     if (headlessNoop_) {
         swapChain_ = engine_->createSwapChain(surface.width, surface.height);
     } else {
-        if (nativeWindowHandle_ == 0) {
-            return RenderBackend::BackendFailure(Core::RuntimeResultCode::SurfaceUnavailable,
-                                                 "FilamentDevice.LoadRenderSurface",
-                                                 "No native window surface attached.");
-        }
         swapChain_ = engine_->createSwapChain(reinterpret_cast<void*>(nativeWindowHandle_));
     }
 

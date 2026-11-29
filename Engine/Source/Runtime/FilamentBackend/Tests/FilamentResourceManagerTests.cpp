@@ -144,3 +144,77 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     backend->Device().UnloadRenderSurface(1);
     backend->Device().Shutdown();
 }
+
+JET_TEST("FilamentResourceManager handles pending-upload destroy, early ReleaseUpload, template-before-instance retirement, and active-resource Shutdown") {
+    auto backend = FilamentBackend::CreateFilamentRenderBackend(19, true);
+    JET_CHECK(backend->Device().Initialize());
+
+    RenderBackend::RenderSurfaceDesc surf{};
+    surf.width = 320;
+    surf.height = 240;
+    surf.generation = 1;
+    JET_CHECK(backend->Device().LoadRenderSurface(surf));
+
+    const std::array<TestVertex, 3> verts{{
+        {{-1.0F, -1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F}},
+        {{1.0F, -1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {1.0F, 0.0F}},
+        {{0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}, {0.5F, 1.0F}},
+    }};
+    const std::array<std::uint16_t, 3> indices{0, 1, 2};
+    const RenderBackend::MeshSectionRange section{0, 3, 0};
+    const auto meshDesc = MakeTriangleDesc(verts, indices, section);
+
+    // 1. Destroy mesh while upload is pending and release ticket immediately.
+    RenderBackend::MeshHandle pendingMesh{};
+    RenderBackend::UploadTicket pendingTicket{};
+    JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, pendingMesh, pendingTicket));
+    backend->Resources().DestroyMesh(pendingMesh);
+    JET_CHECK(backend->Resources().ReleaseUpload(pendingTicket));
+    JET_CHECK(backend->Device().WaitIdle());
+
+    RenderBackend::RenderResourceStats stats{};
+    JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
+    JET_CHECK(stats.retiringBytes <= stats.allocatedBytes);
+    JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
+    JET_CHECK(stats.cpuUploadCopyBytes == 0);
+
+    // 2. If UnlitColor.filamat is available, destroy MaterialTemplate before MaterialInstance
+    //    in the same retirement epoch and also leave resources active at Shutdown.
+    std::vector<std::uint8_t> filamatBytes;
+    for (const auto& candidate : {
+             std::string("Intermediate/Windows/CompiledMaterials/UnlitColor.filamat"),
+             std::string("../../../Intermediate/Windows/CompiledMaterials/UnlitColor.filamat"),
+             std::string("../../../../Intermediate/Windows/CompiledMaterials/UnlitColor.filamat"),
+         }) {
+        std::ifstream in(candidate, std::ios::binary);
+        if (in) {
+            filamatBytes.assign(std::istreambuf_iterator<char>(in), {});
+            break;
+        }
+    }
+    if (!filamatBytes.empty()) {
+        RenderBackend::MaterialTemplateHandle tmpl{};
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(
+            filamatBytes.data(), filamatBytes.size(), tmpl));
+        RenderBackend::MaterialInstanceHandle inst{};
+        JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
+
+        // Destroy template before instance in the same epoch.
+        backend->Resources().DestroyMaterialTemplate(tmpl);
+        backend->Resources().DestroyMaterialInstance(inst);
+        JET_CHECK(backend->Device().WaitIdle());
+        JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
+        JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
+
+        // Leave active mesh + template + instance at Shutdown.
+        RenderBackend::MeshHandle activeMesh{};
+        RenderBackend::UploadTicket activeTicket{};
+        JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, activeMesh, activeTicket));
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(
+            filamatBytes.data(), filamatBytes.size(), tmpl));
+        JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
+    }
+
+    backend->Device().UnloadRenderSurface(1);
+    backend->Device().Shutdown();
+}

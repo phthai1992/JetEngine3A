@@ -1,7 +1,7 @@
 #include "SandboxGameInstance.h"
 
 // Including the World contract here is itself part of the check: this target's
-// include path has no GraphicsRHI, so if World's public headers ever pulled in
+// include path has no RenderBackend, so if World's public headers ever pulled in
 // a graphics device, frame, command-recording, or presentation-surface type,
 // this file would stop compiling.
 #include "EntityId.h"
@@ -9,7 +9,7 @@
 #include "World.h"
 
 // Every ObjectRuntime public header, for the same reason: this target's
-// include path has no GraphicsRHI, so a foundation or graphics type leaking
+// include path has no RenderBackend, so a foundation or graphics type leaking
 // into any of them would stop this file compiling. Each header is proven
 // includable on its own by a translation unit in ObjectRuntime/Tests that puts
 // it first and alone; here they are proven includable *together*, in
@@ -34,7 +34,7 @@ static_assert(std::is_base_of_v<JetEngine::EngineRuntime::IGameInstance,
                                 JetEngine::Sandbox::SandboxGameInstance>);
 
 // This target's build manifest entry deliberately omits
-// Engine/Source/Runtime/GraphicsRHI/Public from its include path (T059): the
+// Engine/Source/Runtime/RenderBackend/Public from its include path: the
 // game entry contract must be reachable -- and this file must compile --
 // without any graphics device, frame, command-recording, or
 // presentation-surface type in scope.

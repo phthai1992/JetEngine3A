@@ -49,7 +49,15 @@ public:
         if (!result) {
             return result;
         }
-        activeTickets_[platformTicket.Value()] = platformTicket;
+        try {
+            activeTickets_[platformTicket.Value()] = platformTicket;
+        } catch (...) {
+            (void)worker_->Cancel(platformTicket);
+            (void)worker_->Release(platformTicket);
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,
+                                                "Launcher.ByteSource",
+                                                "Failed to track packaged byte read ticket.");
+        }
         output = MakeTicket(platformTicket.Value(), platformTicket.Generation());
         return Core::RuntimeResult::Success();
     }

@@ -30,13 +30,8 @@ Critical loss, critical truncation and export failure make an interval Inconclus
 
 ## Module compatibility
 
-The eight math aliases and EO1 numeric values stay unchanged. Diagnostic text is now
-owned and bounded; Events borrows are invalidated by recording or rotation. Authority:
-[accepted decision](../../../../Docs/Architecture/Decisions/0023-bound-diagnostic-retention-and-export.md).
-
-The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
-`Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases
-`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `MatrixTransform` and
-`Transform`. Graphics, renderer, resource, command, swapchain, window,
-Android-native and application-host types remain forbidden from general public
-contracts. This is an alias-only exception, not a directory-wide Forge allowance.
+Pure C++17/20 STL-only `JetEngine::Math` (`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`,
+`Mat4`, `Transform`) is owned directly by [Math.h](Public/Math.h) with zero external
+dependencies (`Mat4` is 64-byte `alignas(16)` column-major, Right-Handed convention).
+Diagnostic text is owned and bounded; Events borrows are invalidated by recording or
+rotation. Authority: [ADR-0023](../../../../Docs/Architecture/Decisions/0023-bound-diagnostic-retention-and-export.md) and [ADR-0030](../../../../Docs/Architecture/Decisions/0030-engine-owned-core-math-and-right-handed-convention.md).

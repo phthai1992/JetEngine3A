@@ -3,7 +3,7 @@
 Scope: implemented module contract. Owner: RenderCore. Reviewed: 2026-11-12.
 
 RenderCore supplies technical scene/builder/view values and typed mesh/material GPU
-residency over Asset/GraphicsRHI. It receives no World pointer or gameplay graph.
+residency over Asset/RenderBackend. It receives no World pointer or gameplay graph.
 Qualified content observations distinguish CPU readiness, uploading, resident and
 compatible display eligibility.
 

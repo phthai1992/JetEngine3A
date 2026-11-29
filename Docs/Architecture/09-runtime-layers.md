@@ -5,20 +5,19 @@ Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-
 Status: maintained under [Constitution 5.0.0](../../.specify/memory/constitution.md) and the [accepted decisions](Decisions/README.md).
 
 This is the accepted placement authority, originally approved 2026-08-15 and updated
-for Constitution 5.0.0 / ADR-0029–0032 on 2026-11-20 (distinguishing **current implemented
-state** from **accepted M2–M6 target contracts**). Product folder and responsibility
+for Constitution 5.0.0 / ADR-0029–0032. Product folder and responsibility
 layer answer different questions.
 
-| Layer | Current implemented owner | Accepted target owner (Constitution 5.0.0 / M2–M6) | Responsibility/status |
-| --- | --- | --- | --- |
-| L7 Game | Sandbox, ContentValidation | Sandbox, ContentValidation | independent rules/content/config; implemented (RH scene fixtures M2.2) |
-| L6 Gameplay | GameFramework, SceneFramework | GameFramework, SceneFramework | hooks, components and checked Level management; implemented |
-| L5 World | World | World | slot entities, hierarchy, technical Level groups, extraction; implemented |
-| L4 Application runtime | EngineRuntime, Launcher (`FoundationHost`) | EngineRuntime, Launcher (Composition Root) | session/one World, phases, admission/history; Composition Root target M6.1 |
-| L3 Services | Asset, GraphicsRHI, ForgeBackend, RenderCore, Renderer | Asset, RenderBackend (ISP), FilamentBackend, RenderCore, Renderer | bytes/residency/scene-resource backend/packets; `RenderBackend`/`FilamentBackend` target M5 |
-| L2 Object runtime | ObjectRuntime | ObjectRuntime | typed explicit ownership and class identity; stages 1/2 implemented |
-| L1 Core/contracts | Core, Application | Core, Application, Platform | pure C++ STL-only math/result (`Core` M2.1), input/time (`Application`), Bridge OS/NDK/IO (`Platform` target M3) |
-| L0 Foundation | The Forge, OS/GPU | Google Filament (Vulkan-only / NOOP, `DerivedData`), Win32 / Android NDK | external foundation; Filament pin/cache target M4, Forge removed M6.2 |
+| Layer | Implemented owner (Constitution 5.0.0) | Responsibility/status |
+| --- | --- | --- |
+| L7 Game | Sandbox, ContentValidation | independent rules/content/config; implemented (RH scene fixtures) |
+| L6 Gameplay | GameFramework, SceneFramework | hooks, components and checked Level management; implemented |
+| L5 World | World | slot entities, hierarchy, technical Level groups, extraction; implemented |
+| L4 Application runtime | EngineRuntime, Launcher (Composition Root) | session/one World, phases, admission/history; Composition Root (`LauncherApp.cpp`) |
+| L3 Services | Asset, RenderBackend (ISP), FilamentBackend, RenderCore, Renderer | bytes/residency/scene-resource backend/packets; implemented |
+| L2 Object runtime | ObjectRuntime | typed explicit ownership and class identity; stages 1/2 implemented |
+| L1 Core/contracts | Core, Application, Platform | pure C++ STL-only math/result (`Core`), input/time (`Application`), Bridge OS/NDK/IO (`Platform`) |
+| L0 Foundation | Google Filament (Vulkan-only / NOOP, `DerivedData`), Win32 / Android NDK | external foundation; cached in `DerivedData` |
 
 Engine contains L0–L5; Framework contains L6; Projects contain L7.
 PhysicsCore/AudioCore, CharacterFramework/ScriptingFramework remain unscheduled planned boundaries.
@@ -27,14 +26,12 @@ PhysicsCore/AudioCore, CharacterFramework/ScriptingFramework remain unscheduled 
 
 Compile dependencies point downward, with the sanctioned L4 `EngineRuntime` -> L5
 `World` owner edge. `World` never depends on `Runtime`. L5 pushes render values into L3;
-L3 cannot know `World` or gameplay. L2 remains `Core`-only. Under accepted Constitution
-5.0.0 (`ADR-0030`), L1 `Core` depends solely on the C++ standard library (retiring the
-transitional `FoundationMath` gateway at M2.1), and L1 `Platform` (`ADR-0029`) depends
-only on `Core` and `Application` (never L3 `Asset`, graphics, or gameplay; L4 `Launcher`
-bridges `PlatformPackagedBytes` to `Asset::IAssetByteSource`).
+L3 cannot know `World` or gameplay. L2 remains `Core`-only. Under Constitution
+5.0.0 (`ADR-0030`), L1 `Core` depends solely on the C++ standard library, and L1
+`Platform` (`ADR-0029`) depends only on `Core` and `Application` (never L3 `Asset`,
+graphics, or gameplay; L4 `Launcher` bridges `PlatformPackagedBytes` to `Asset::IAssetByteSource`).
 
-Currently The Forge calls the transitional `FoundationHost` (target M3/M6.1: `Platform`
-calls `Launcher`'s `IPlatformAppHooks`); `Runtime` calls a higher-layer game implementation
+`Platform` calls `Launcher`'s `IPlatformAppHooks`; `Runtime` calls a higher-layer game implementation
 through its lower-owned interface. Such upward callbacks do not reverse compile
 direction. L4 decides when, L5 owns technical simulation data, L6 interprets game
 meaning and L7 defines concrete behavior. See [dependency rules](03-dependency-rules.md).
@@ -54,7 +51,7 @@ meaning and L7 defines concrete behavior. See [dependency rules](03-dependency-r
 | Entity drawable record and extraction loop | World L5 |
 | Viewpoint selection/FOV rule | L6/L7 |
 | Phase order, one World slot, membership/history | EngineRuntime L4 |
-| Native window/input/cooked-byte adapter | Currently `Launcher Private/FoundationHost` (L4); accepted target `Platform` L1 + `Launcher` `IAssetByteSource` adapter (`ADR-0029`, M3/M6.1) |
+| Native window/input/cooked-byte adapter | `Platform` L1 + `Launcher` `IAssetByteSource` adapter (`ADR-0029`) |
 | PlayLevelManager permissions and managed hooks | GameFramework L6 |
 | Level semantic formats/codecs/retained config | SceneFramework L6 |
 | Native groups/generation/presentation gate | World L5 |
@@ -101,7 +98,7 @@ receives no component/Level pointer. No new module edge or Forge capability is
 introduced. Lifetime/resource details are in [gameplay](Contracts/gameplay-lifecycle.md),
 [Level management](Contracts/level-management.md) and the
 [resource profile](../Validation/resource-budgets.md).
-Platform is accepted as an L1 target module (`Core`, `Application` dependencies only) under [ADR-0029](Decisions/0029-platform-runtime-module-and-composition-launcher.md), superseding the former deferral note on replacing The Forge host across Win32 + Android NDK and both projects (`Sandbox`, `ContentValidation`); `RenderBackend` (ISP) and `FilamentBackend` are accepted L3 target modules under [ADR-0031](Decisions/0031-scene-resource-render-backend-and-filament.md). All three await M3/M5 implementation while the general two-implemented-consumer gate remains binding for other shared extractions.
+Platform is active as an L1 module (`Core`, `Application` dependencies only) under [ADR-0029](Decisions/0029-platform-runtime-module-and-composition-launcher.md), and `RenderBackend` (ISP) and `FilamentBackend` are active L3 modules under [ADR-0031](Decisions/0031-scene-resource-render-backend-and-filament.md). The general two-implemented-consumer gate remains binding for other shared extractions.
 
 Unreal supplies layering/vocabulary as a [reference](06-architecture-references.md),
 never UObject/GC machinery. Scope and platform evidence are in [validation](../Validation/README.md).

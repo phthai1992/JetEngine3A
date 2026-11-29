@@ -83,6 +83,7 @@ public:
     void TrackSubmissionFence(std::uint64_t submissionSerial, filament::Fence* fence);
     void PollFences() noexcept;
     void DrainAllRetired() noexcept;
+    void DestroyAllForShutdown() noexcept;
 
     void FillResourceStats(RenderBackend::RenderResourceStats& outStats) const noexcept;
     void SetBudgetLimits(std::uint64_t maxGpuBytes, std::uint64_t maxRetiringBytes,
@@ -140,6 +141,7 @@ private:
         bool active = false;
         std::uint32_t generation = 0;
         filament::MaterialInstance* instance = nullptr;
+        filament::Material* parentMaterial = nullptr;
     };
 
     struct UploadTicketSlot final {
@@ -150,6 +152,7 @@ private:
         std::uint32_t resourceIndex = 0;
         std::uint32_t resourceGeneration = 0;
         bool accountedResident = false;
+        bool accountedCpu = false;
         bool cancelled = false;
         std::shared_ptr<UploadCallbackState> callbackState;
     };
@@ -167,6 +170,8 @@ private:
         void* nativePtr = nullptr;
         std::uint64_t retireSerial = 0;
         std::uint64_t gpuBytes = 0;
+        std::shared_ptr<UploadCallbackState> pendingUpload;
+        filament::Material* parentMaterial = nullptr;
     };
 
     struct PendingFence final {
@@ -176,6 +181,7 @@ private:
 
     Core::RuntimeResult ReserveGpuBudget(std::uint64_t bytes) noexcept;
     void DestroyRetiredEntry(const RetiredResource& entry) noexcept;
+    [[nodiscard]] bool HasLiveInstancesForMaterial(const void* materialPtr) const noexcept;
     void RecomputeAllocated() noexcept;
 
     FilamentDevice& device_;
@@ -185,6 +191,7 @@ private:
     std::array<MaterialTemplateSlot, kMaxTemplates> templates_{};
     std::array<MaterialInstanceSlot, kMaxInstances> instances_{};
     std::vector<UploadTicketSlot> uploadTickets_;
+    std::vector<std::shared_ptr<UploadCallbackState>> orphanedUploads_;
     std::vector<RetiredResource> retiredResources_;
     std::vector<PendingFence> pendingFences_;
 

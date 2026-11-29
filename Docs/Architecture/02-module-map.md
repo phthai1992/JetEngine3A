@@ -5,7 +5,7 @@ Scope: repository architecture. Owner: repository maintainer. Reviewed: 2026-11-
 Status: maintained under [Constitution 5.0.0](../../.specify/memory/constitution.md) and the [accepted decisions](Decisions/README.md).
 
 The [authored catalog](../../Scripts/Build/JetEngineModules.psd1) owns **currently compiled** graph
-metadata (pre-M2..M6 transitional state). Both generators and validators resolve it; generated views are disposable.
+metadata. Both generators and validators resolve it; generated views are disposable.
 The [layer table](09-runtime-layers.md) maps responsibility separately from folder.
 
 ### Implemented catalog modules (current source state)
@@ -51,22 +51,10 @@ its actual Windows/MuMu scope in the
 
 ## Exact foundation surface
 
-**Current implemented transitional boundary (pre-M2/M6) vs Accepted Constitution 5.0.0 target:**
-Until M2.1 completes, the exact `Engine/Source/Runtime/Core/Public/Math.h` gateway
-temporarily includes only `Common_3/Utilities/Math/MathTypes.h` and exposes
-`JetEngine::Math` aliases `Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`,
-`MatrixTransform` and `Transform`. Graphics, renderer, resource, command,
-swapchain, window, Android-native and application-host types remain forbidden from
-general public contracts. This is a temporary transitional alias-only gateway,
-not a directory-wide Forge allowance.
-
-Transitionally until M6.1/M6.2, `Launcher` private `FoundationHost` still owns
-host lifecycle/input adaptation and read-only cooked bytes through public
-`IFileSystem.h`, and `ForgeBackend` owns Forge graphics translation. Under
-accepted Constitution `5.0.0` and `ADR-0029`–`ADR-0032`:
-- M2.1 retires `FoundationMath` and replaces `Engine/Source/Runtime/Core/Public/Math.h` with pure C++17/20 STL-only `JetEngine::Math`;
-- M3/M6.1 lock Win32/Android NDK includes strictly inside `Engine/Source/Runtime/Platform/Private/**` (`Platform` depends only on `Core` and `Application`, while `Launcher` adapts `PlatformPackagedBytes` to `Asset::IAssetByteSource`);
-- M5/M6.2 lock Filament and Vulkan includes strictly inside `Engine/Source/Runtime/FilamentBackend/Private/**` behind ISP `RenderBackend` (`IRenderDevice`, `IRenderResourceService`, `ISceneSubmitter`, `IRenderDiagnostics`, `IRenderBackend`) and delete `GraphicsRHI`, `ForgeBackend`, `FoundationHost`, and `Engine/Foundation/TheForge`.
+Under Constitution `5.0.0` and `ADR-0029`–`ADR-0032` (M1–M6 complete):
+- `Engine/Source/Runtime/Core/Public/Math.h` owns pure C++17/20 STL-only `JetEngine::Math` (`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `Transform`) with zero external dependencies;
+- `Engine/Source/Runtime/Platform/Private/**` contains all Win32 and Android NDK includes (`Platform` depends only on `Core` and `Application`, while `Launcher` adapts `PlatformPackagedBytes` to `Asset::IAssetByteSource`);
+- `Engine/Source/Runtime/FilamentBackend/Private/**` contains all `<filament/...>`, `<backend/...>`, `<utils/...>`, `<math/...>`, and `<vulkan/...>` includes behind ISP `RenderBackend` (`IRenderDevice`, `IRenderResourceService`, `ISceneSubmitter`, `IRenderDiagnostics`, `IRenderBackend`).
 
 ## Mesh sections and model composition (ADR-0028, Feature 015)
 

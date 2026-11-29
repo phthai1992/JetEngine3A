@@ -6,7 +6,7 @@ $graph=& (Join-Path $RepositoryRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps
 $selected=@{};function Visit([string]$Name){
     if($selected.ContainsKey($Name)){return};$target=@($graph.Projects|Where-Object Name -eq $Name)
     if($target.Count -ne 1){throw "[WorldBenchmark.Build] missing catalog target $Name"}
-    if($target[0].Owner -in @('ForgeBackend','Launcher') -or $Name -match '^Foundation'){throw '[WorldBenchmark.Build] native foundation dependency forbidden.'}
+    if($target[0].Owner -in @('FilamentBackend','Launcher') -or $Name -match '^Foundation'){throw '[WorldBenchmark.Build] native foundation dependency forbidden.'}
     $selected[$Name]=$target[0];foreach($reference in @($target[0].References|Where-Object {$_})){Visit $reference}
 }
 Visit 'World'
@@ -21,7 +21,7 @@ $sourceItems=(@($sources|ForEach-Object {'<ClCompile Include="'+(Xml (Join-Path 
 $sdkIncludes=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include'
 $ucrt=Get-ChildItem -LiteralPath $sdkIncludes -Directory|Sort-Object Name -Descending|ForEach-Object {Join-Path $_.FullName 'ucrt'}|Where-Object {Test-Path (Join-Path $_ 'math.h')}|Select-Object -First 1
 if(!$ucrt){throw '[WorldBenchmark.Build] UCRT headers are required before the Core Math.h gateway.'}
-$includes+= @('Engine/Source/Runtime','Engine/Foundation/TheForge'); $includes+= 'Engine/Source/Runtime/World/Tests'; $includePaths=(Xml $ucrt)+';'+(@($includes|ForEach-Object {Xml (Join-Path $RepositoryRoot $_)}) -join ';')
+$includes+= 'Engine/Source/Runtime'; $includes+= 'Engine/Source/Runtime/World/Tests'; $includePaths=(Xml $ucrt)+';'+(@($includes|ForEach-Object {Xml (Join-Path $RepositoryRoot $_)}) -join ';')
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $vsInstall=& $vswhere -products '*' -latest -property installationPath|Select-Object -First 1
 $msbuild=& $vswhere -products '*' -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
