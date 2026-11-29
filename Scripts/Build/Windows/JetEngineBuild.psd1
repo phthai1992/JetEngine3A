@@ -10,17 +10,16 @@
                 'JETENGINE_ENABLE_THREAD_VALIDATION=1'
                 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'
                 'JETENGINE_ENABLE_AUTOMATION=1'
-                'D3D12_AGILITY_SDK_VERSION=715'
             )
             'Optimize' = $true
         }
         'Debug' = @{
             'Defines' = @(
                 'JETENGINE_DEBUG'
+                '_ITERATOR_DEBUG_LEVEL=0'
                 'JETENGINE_ENABLE_THREAD_VALIDATION=1'
                 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=1'
                 'JETENGINE_ENABLE_AUTOMATION=0'
-                'D3D12_AGILITY_SDK_VERSION=715'
             )
             'Optimize' = $false
         }
@@ -31,17 +30,13 @@
                 'JETENGINE_ENABLE_THREAD_VALIDATION=0'
                 'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0'
                 'JETENGINE_ENABLE_AUTOMATION=0'
-                'D3D12_AGILITY_SDK_VERSION=715'
             )
             'Optimize' = $true
         }
     }
     'Foundation' = @{
-        'Commit' = '7443530ef7e888771f307de74b7872becfd64450'
-        'FslTargets' = 'Engine/Foundation/TheForge/Common_3/Tools/ForgeShadingLanguage/VS/fsl.targets'
-        'OsProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/OS/OS.vcxproj'
-        'RendererProject' = 'Engine/Foundation/TheForge/Examples_3/Unit_Tests/PC_VS2019/Libraries/Renderer/Renderer.vcxproj'
-        'Toolset' = 'v142'
+        'PinManifest' = 'Engine/Foundation/Revisions/filament.psd1'
+        'Renderer' = 'Vulkan'
     }
     'Platform' = 'x64'
     'SolutionName' = 'JetEngine'

@@ -591,7 +591,7 @@ struct alignas(16) Mat4 {
 };
 
 static_assert(sizeof(Mat4) == 64 && alignof(Mat4) == 16,
-              "Mat4 must be 64 bytes and 16-byte aligned (matching filament::math::mat4f).");
+              "Mat4 must be 64 bytes and 16-byte aligned.");
 
 constexpr Vec4 operator*(const Mat4& m, const Vec4& v) noexcept {
     return m.cols[0] * v.x + m.cols[1] * v.y + m.cols[2] * v.z + m.cols[3] * v.w;

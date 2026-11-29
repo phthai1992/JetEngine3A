@@ -23,7 +23,7 @@ public:
 
     // Optional hook invoked between renderer->render(view) and renderer->endFrame()
     // for FilamentDiagnostics::RequestScreenshot readPixels captures.
-    void SetPostRenderHook(std::function<void(std::uint32_t width, std::uint32_t height)> hook) {
+    void SetPostRenderHook(std::function<bool(std::uint32_t width, std::uint32_t height)> hook) {
         postRenderHook_ = std::move(hook);
     }
 
@@ -34,6 +34,8 @@ public:
                                             std::uint64_t& outSubmissionSerial) override;
 
     void ClearAllEntities() noexcept;
+    void InvalidateMesh(RenderBackend::MeshHandle handle) noexcept;
+    void InvalidateMaterialInstance(RenderBackend::MaterialInstanceHandle handle) noexcept;
 
     // Telemetry accessors for FilamentSceneSyncTests.
     [[nodiscard]] std::size_t RetainedEntityCount() const noexcept { return entities_.size(); }
@@ -59,7 +61,7 @@ private:
     std::uint64_t submissionSerial_ = 0;
     std::uint64_t transformUpdates_ = 0;
     std::uint64_t renderableBuilds_ = 0;
-    std::function<void(std::uint32_t, std::uint32_t)> postRenderHook_;
+    std::function<bool(std::uint32_t, std::uint32_t)> postRenderHook_;
 };
 
 } // namespace JetEngine::FilamentBackend::Private

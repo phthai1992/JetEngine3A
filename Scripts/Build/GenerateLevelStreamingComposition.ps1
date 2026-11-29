@@ -23,6 +23,10 @@ $shaders=@(foreach($shader in $manifest.Shaders){
     '{{{'+(Bytes $shader.Key)+'}},'+[string]$shader.LayoutKey+'ULL,'+[string]$shader.LayoutVersion+','+[string]$shader.Variant+',"'+$shader.Vertex+'","'+$shader.Fragment+'"}'
 })
 $shaderStorage=[Math]::Max(1,$shaders.Count)
+$materialPackages=@(foreach($pkg in @($manifest.materialPackages|Where-Object {$_})){
+    '{{{'+(Bytes $pkg.key)+'}},"'+$pkg.path+'",'+[string]$pkg.byteSize+'ULL,{{'+(Bytes $pkg.digest)+'}},'+[string]$pkg.materialVariant+','+[string]$pkg.layoutVersion+'}'
+})
+$materialStorage=[Math]::Max(1,$materialPackages.Count)
 $profileHash=(Get-FileHash (Join-Path $RepositoryRoot 'Docs/Validation/resource-budgets.md')).Hash
 $boot=Bytes $startup.Replace('-','')
 $rootKind=if($levelRoot){'LevelDocument'}else{'WorldDocument'}
@@ -43,7 +47,8 @@ inline const char* SelectedCompositionProfile(){return "LevelStreaming";}
 inline const Asset::ProjectContentDesc& SelectedProjectContent(){
     static const Asset::CookedFileDesc files[]={ $($records -join ",`n") };
     static const Asset::CookedShaderVariant shaders[$shaderStorage]={ $($shaders -join ",`n") };
-    static const Asset::ProjectContentDesc value=[] {Asset::ProjectContentDesc data;data.counted=true;data.countedFiles={files,$($records.Count)};data.countedShaders={shaders,$($shaders.Count)};return data;}();return value;
+    static const Asset::CookedMaterialPackageDesc materials[$materialStorage]={ $($materialPackages -join ",`n") };
+    static const Asset::ProjectContentDesc value=[] {Asset::ProjectContentDesc data;data.counted=true;data.countedFiles={files,$($records.Count)};data.countedShaders={shaders,$($shaders.Count)};data.countedMaterialPackages=true;data.countedMaterials={materials,$($materialPackages.Count)};return data;}();return value;
 }
 inline EngineRuntime::SourceBootOptions SelectedProjectBootOptions(){EngineRuntime::SourceBootOptions boot;boot.policy=EngineRuntime::WorldStartupPolicy::Deferred;boot.catalog=&SelectedProjectContent();boot.rootKind=EngineRuntime::ContentRootKind::$rootKind;boot.$rootField={{{$boot}}};return boot;}
 inline const char* SelectedProjectTitle(){return "$($descriptor.Title)";}

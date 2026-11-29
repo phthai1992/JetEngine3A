@@ -11,10 +11,10 @@ namespace JetEngine::RenderCore {
 [[nodiscard]] Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& viewpointWorld,
                                                       Math::Mat4& output);
 
-// Right-handed OpenGL clip-space perspective (+X right, +Y up, -Z camera
+// Right-handed OpenGL clip-space perspective (+X right, +Y up, -Z view
 // forward, NDC z in [-1, 1]): the near plane (z = -nearPlane) maps to NDC -1
-// and the far plane (z = -farPlane) maps to NDC +1, matching
-// filament::Camera::setCustomProjection (ADR-0030 D2). Pinned by
+// and the far plane (z = -farPlane) maps to NDC +1, matching the backend
+// custom projection contract (ADR-0030 D2). Pinned by
 // ViewMatrixConventionTests on both instruction sets.
 //
 // Callers state the conventional form: vertical field of view in radians and

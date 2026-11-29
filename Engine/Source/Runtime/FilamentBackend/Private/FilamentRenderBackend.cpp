@@ -18,8 +18,14 @@ public:
         device_.SetDrainCallbacks(
             [this]() { resources_.DrainAllRetired(); },
             [this]() { sceneSync_.ClearAllEntities(); });
-        sceneSync_.SetPostRenderHook(
-            [this](std::uint32_t w, std::uint32_t h) { diagnostics_.ExecutePendingCapture(w, h); });
+        resources_.SetInvalidationCallbacks(
+            [this](RenderBackend::MeshHandle h) { sceneSync_.InvalidateMesh(h); },
+            [this](RenderBackend::MaterialInstanceHandle h) {
+                sceneSync_.InvalidateMaterialInstance(h);
+            });
+        sceneSync_.SetPostRenderHook([this](std::uint32_t w, std::uint32_t h) {
+            return diagnostics_.ExecutePendingCapture(w, h);
+        });
     }
 
     ~FilamentRenderBackendImpl() override { device_.Shutdown(); }

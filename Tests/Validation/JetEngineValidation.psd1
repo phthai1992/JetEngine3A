@@ -32,7 +32,7 @@
         @{ Id='ModuleDocumentation'; Script='Tests/Validation/export-module-views.ps1'; Arguments=@('-RunFixtureTests') }
         @{ Id='Foundation'; Script='Tests/Architecture/verify-foundation-boundary.ps1'; Arguments=@('-RequireProductionEntry','-RunFixtureTests') }
         @{ Id='Vocabulary'; Script='Tests/Architecture/verify-world-vocabulary.ps1'; Arguments=@('-RunFixtureTests') }
-        @{ Id='Governance'; Script='Tests/Architecture/verify-forge-math-governance.ps1'; Arguments=@() }
+        @{ Id='Governance'; Script='Tests/Architecture/verify-foundation-governance.ps1'; Arguments=@() }
         @{ Id='GeneratedOutput'; Script='Tests/Architecture/verify-generated-output.ps1'; Arguments=@() }
         @{ Id='ModuleDependencies'; Script='Tests/Architecture/verify-module-dependencies.ps1'; Arguments=@('-RunFixtureTests') }
         @{ Id='EvidenceProtocol'; Script='Tests/Validation/test-evidence.ps1'; Arguments=@() }
@@ -64,12 +64,10 @@
         @{ Id='RuntimeTests'; Owner='EngineRuntime'; Windows='JetEngineRuntimeTests'; Android='JetEngineRuntimeTests'; Kind='Tests' }
         @{ Id='CombinedTests'; Owner='EngineRuntime'; Windows='JetEngineTests'; Android='JetEngineTests'; Kind='Tests' }
         @{ Id='HeadlessHostTests'; Owner='EngineRuntime'; Windows='HeadlessHostTests'; Android='HeadlessHostTests'; Kind='Tests' }
-        @{ Id='FoundationHostTests'; Owner='Launcher'; Windows='FoundationHostTests'; Android='FoundationHostTests'; Kind='Tests' }
-        @{ Id='ForgeBackendTests'; Owner='ForgeBackend'; Windows='ForgeBackendTests'; Kind='Tests'; AndroidNotApplicable='Native backend test target uses Windows foundation linkage; actual Android backend is covered by APK lifecycle checks.' }
+        @{ Id='LauncherTests'; Owner='Launcher'; Windows='LauncherTests'; Android='LauncherTests'; Kind='Tests' }
         @{ Id='CoreMathTests'; Owner='Core'; Android='JetEngineCoreMathTests'; Kind='Tests'; WindowsNotApplicable='The same math sources execute inside CombinedTests on Windows.' }
         @{ Id='PublicContract'; Owner='Sandbox'; Windows='SandboxPublicContractCompile'; Android='SandboxPublicContractCompile'; Kind='Compile' }
         @{ Id='AssetFormatTests'; Owner='Asset'; Windows='AssetFormatTests'; Android='AssetFormatTests'; Kind='Tests' }
-        @{ Id='ForgeRetirementTests'; Owner='ForgeBackend'; Windows='ForgeRetirementTests'; Android='ForgeRetirementTests'; Kind='Tests' }
         @{ Id='PlatformTests'; Owner='Platform'; Windows='PlatformTests'; Android='PlatformTests'; Kind='Tests' }
         @{ Id='FilamentBackendTests'; Owner='FilamentBackend'; Windows='FilamentBackendTests'; Android='FilamentBackendTests'; Kind='Tests' }
     )

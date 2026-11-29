@@ -1,1 +1,114 @@
-[]
+[
+  {
+    "document": ".specify/memory/proposals/0002-filament-platform-core-math.md",
+    "target": "../../../Tests/Architecture/verify-forge-math-governance.ps1",
+    "reason": "Retired at M6.3 and replaced by Tests/Architecture/verify-foundation-governance.ps1 per Constitution 5.0.0.",
+    "scope": "Accepted Constitution 5.0.0 amendment history",
+    "retrieval": "git log -- Tests/Architecture/verify-forge-math-governance.ps1",
+    "owner": "Architecture"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0014-normalize-input-events-for-pc-and-android.md",
+    "target": "../../../Engine/Foundation/TheForge/Common_3/OS/Interfaces/IInput.h",
+    "reason": "The Forge submodule removed at M6.2 per Constitution 5.0.0 and ADR-0029.",
+    "scope": "Historical ADR-0014 context",
+    "retrieval": "Upstream The Forge commit 7443530ef7e888771f307de74b7872becfd64450",
+    "owner": "Platform"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0014-normalize-input-events-for-pc-and-android.md",
+    "target": "../../../Engine/Foundation/TheForge/Common_3/OS/Android/AndroidInput.cpp",
+    "reason": "The Forge submodule removed at M6.2 per Constitution 5.0.0 and ADR-0029.",
+    "scope": "Historical ADR-0014 context",
+    "retrieval": "Upstream The Forge commit 7443530ef7e888771f307de74b7872becfd64450",
+    "owner": "Platform"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0014-normalize-input-events-for-pc-and-android.md",
+    "target": "../../../Engine/Foundation/TheForge/Common_3/OS/Input/TouchInput.h",
+    "reason": "The Forge submodule removed at M6.2 per Constitution 5.0.0 and ADR-0029.",
+    "scope": "Historical ADR-0014 context",
+    "retrieval": "Upstream The Forge commit 7443530ef7e888771f307de74b7872becfd64450",
+    "owner": "Platform"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0015-gpu-resource-retirement-and-binding-contracts.md",
+    "target": "../../../Engine/Source/Runtime/GraphicsRHI/Public/IGraphicsDevice.h",
+    "reason": "GraphicsRHI removed at M6.2 and replaced by RenderBackend per ADR-0031.",
+    "scope": "Historical ADR-0015 context",
+    "retrieval": "git log -- Engine/Source/Runtime/GraphicsRHI/Public/IGraphicsDevice.h",
+    "owner": "RenderBackend"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0015-gpu-resource-retirement-and-binding-contracts.md",
+    "target": "../../../Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp",
+    "reason": "ForgeBackend removed at M6.2 and replaced by FilamentBackend per ADR-0031.",
+    "scope": "Historical ADR-0015 context",
+    "retrieval": "git log -- Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp",
+    "owner": "FilamentBackend"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md",
+    "target": "../../../Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp",
+    "reason": "FoundationHost removed at M6.1 and replaced by LauncherApp.cpp per ADR-0029.",
+    "scope": "Historical ADR-0016 context",
+    "retrieval": "git log -- Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp",
+    "owner": "Launcher"
+  },
+  {
+    "document": "Docs/Architecture/Decisions/0030-engine-owned-core-math-and-right-handed-convention.md",
+    "target": "../../../Tests/Architecture/verify-forge-math-governance.ps1",
+    "reason": "Retired at M6.3 and replaced by Tests/Architecture/verify-foundation-governance.ps1 per ADR-0030.",
+    "scope": "Historical ADR-0030 validation link",
+    "retrieval": "git log -- Tests/Architecture/verify-forge-math-governance.ps1",
+    "owner": "Architecture"
+  },
+  {
+    "document": "Docs/Architecture/Reviews/2026-10-31-aaa-architecture-review.md",
+    "target": "../../../Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp",
+    "reason": "ForgeBackend removed at M6.2 and replaced by FilamentBackend per ADR-0031.",
+    "scope": "Historical architecture review",
+    "retrieval": "git log -- Engine/Source/Runtime/ForgeBackend/Private/ForgeGraphicsDevice.cpp",
+    "owner": "Architecture"
+  },
+  {
+    "document": "Docs/Architecture/Reviews/2026-10-31-aaa-architecture-review.md",
+    "target": "../../../Engine/Source/Runtime/GraphicsRHI/Public/ICommandList.h",
+    "reason": "GraphicsRHI removed at M6.2 and replaced by RenderBackend per ADR-0031.",
+    "scope": "Historical architecture review",
+    "retrieval": "git log -- Engine/Source/Runtime/GraphicsRHI/Public/ICommandList.h",
+    "owner": "Architecture"
+  },
+  {
+    "document": "specs/012-world-level-streaming/research.md",
+    "target": "../../Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp",
+    "reason": "FoundationHost removed at M6.1 and replaced by LauncherApp.cpp per ADR-0029.",
+    "scope": "Historical Feature 012 research",
+    "retrieval": "git log -- Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp",
+    "owner": "Launcher"
+  },
+  {
+    "document": "specs/015-mesh-model-composition/evidence/foundation.md",
+    "target": "Tests/Architecture/verify-forge-math-governance.ps1",
+    "reason": "Historical Feature 015 evidence recorded before M6.3 replaced verify-forge-math-governance.ps1 with verify-foundation-governance.ps1.",
+    "scope": "Closed Feature 015 evidence",
+    "retrieval": "git log -- Tests/Architecture/verify-forge-math-governance.ps1",
+    "owner": "Architecture"
+  },
+  {
+    "document": "specs/015-mesh-model-composition/evidence/governance.md",
+    "target": "Tests/Architecture/verify-forge-math-governance.ps1",
+    "reason": "Historical Feature 015 evidence recorded before M6.3 replaced verify-forge-math-governance.ps1 with verify-foundation-governance.ps1.",
+    "scope": "Closed Feature 015 evidence",
+    "retrieval": "git log -- Tests/Architecture/verify-forge-math-governance.ps1",
+    "owner": "Architecture"
+  },
+  {
+    "document": "specs/015-mesh-model-composition/research.md",
+    "target": "../../Engine/Source/Runtime/GraphicsRHI/Public/ICommandList.h",
+    "reason": "Historical Feature 015 research recorded before M6.2 removed GraphicsRHI per ADR-0031.",
+    "scope": "Closed Feature 015 research",
+    "retrieval": "git log -- Engine/Source/Runtime/GraphicsRHI/Public/ICommandList.h",
+    "owner": "RenderBackend"
+  }
+]

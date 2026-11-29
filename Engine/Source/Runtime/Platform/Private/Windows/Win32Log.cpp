@@ -47,8 +47,9 @@ void PlatformLogWrite(PlatformLogLevel level, const char* category, const char* 
         line[sizeof(line) - 1] = '\0';
     }
     OutputDebugStringA(line);
-    std::fputs(line, stderr);
-    std::fflush(stderr);
+    FILE* stream = (level == PlatformLogLevel::Error) ? stderr : stdout;
+    std::fputs(line, stream);
+    std::fflush(stream);
 }
 
 void PlatformLogFormat(PlatformLogLevel level,
@@ -65,6 +66,28 @@ void PlatformLogFormat(PlatformLogLevel level,
     (void)std::vsnprintf(body, sizeof(body), format, args);
     va_end(args);
     PlatformLogWrite(level, category, body);
+}
+
+bool ReadPlatformDiagnosticSetting(const char* desktopEnvName,
+                                   const char* androidPropertyName,
+                                   char* outBuffer,
+                                   std::size_t outBufferBytes) noexcept {
+    (void)androidPropertyName;
+    if (outBuffer == nullptr || outBufferBytes == 0) {
+        return false;
+    }
+    outBuffer[0] = '\0';
+    if (desktopEnvName == nullptr || *desktopEnvName == '\0') {
+        return false;
+    }
+    const DWORD written = GetEnvironmentVariableA(desktopEnvName,
+                                                  outBuffer,
+                                                  static_cast<DWORD>(outBufferBytes));
+    if (written == 0 || written >= static_cast<DWORD>(outBufferBytes)) {
+        outBuffer[0] = '\0';
+        return false;
+    }
+    return true;
 }
 
 } // namespace JetEngine::Platform

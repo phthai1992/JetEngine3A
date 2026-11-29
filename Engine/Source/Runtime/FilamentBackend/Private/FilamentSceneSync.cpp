@@ -45,6 +45,36 @@ void FilamentSceneSync::ClearAllEntities() noexcept {
     entities_.clear();
 }
 
+void FilamentSceneSync::InvalidateMesh(RenderBackend::MeshHandle handle) noexcept {
+    for (auto it = entities_.begin(); it != entities_.end();) {
+        if (it->second.mesh == handle) {
+            DestroyEntity(it->second);
+            it = entities_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void FilamentSceneSync::InvalidateMaterialInstance(
+    RenderBackend::MaterialInstanceHandle handle) noexcept {
+    for (auto it = entities_.begin(); it != entities_.end();) {
+        bool usesHandle = false;
+        for (const auto& mat : it->second.materials) {
+            if (mat == handle) {
+                usesHandle = true;
+                break;
+            }
+        }
+        if (usesHandle) {
+            DestroyEntity(it->second);
+            it = entities_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
     const RenderBackend::RenderFrameView& view, const RenderBackend::RenderDrawItem* items,
     std::size_t itemCount, std::uint64_t& outSubmissionSerial) {
@@ -214,10 +244,14 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
     }
 
     renderer->render(fview);
+    bool captured = false;
     if (postRenderHook_) {
-        postRenderHook_(view.viewportWidth, view.viewportHeight);
+        captured = postRenderHook_(view.viewportWidth, view.viewportHeight);
     }
     renderer->endFrame();
+    if (captured) {
+        engine->flushAndWait();
+    }
 
     filament::Fence* fence = engine->createFence();
     ++submissionSerial_;

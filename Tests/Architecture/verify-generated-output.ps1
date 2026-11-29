@@ -54,8 +54,8 @@ $authoredBuildInputs = @(
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Scripts\Build\Windows') -File
     Get-ChildItem -LiteralPath (Join-Path $repoRoot 'Scripts\Build\Android') -File -Recurse
 )
-foreach ($input in $authoredBuildInputs) {
-    $relative = $input.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
+foreach ($item in $authoredBuildInputs) {
+    $relative = $item.FullName.Substring($repoRoot.Length + 1).Replace('\', '/')
     git -C $repoRoot check-ignore -q -- $relative
     if ($LASTEXITCODE -eq 0) { throw "Authored build input is incorrectly ignored: $relative" }
 }
@@ -78,16 +78,16 @@ function Test-UnsupportedAndroidAbiPath([string]$Relative) {
 }
 
 function Test-GeneratedArtifactLeak([string]$Relative) {
-    return $Relative -match '(?i)\.(?:sln|vcxproj|vcxproj\.filters|apk|aab|so|a|o|obj|dll|exe|pdb|class|dex|spv|dxil)$'
+    return $Relative -match '(?i)\.(?:sln|vcxproj|vcxproj\.filters|apk|aab|so|a|o|obj|dll|exe|pdb|class|dex|spv|dxil|filamat)$'
 }
 
+$sourceRoots = @('Docs', 'Engine', 'Framework', 'Projects', 'Scripts', 'Tests', 'specs') | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) }
 $sourceCandidates = @(
     @(git -C $repoRoot ls-files --cached --others --exclude-standard)
-    @(git -c core.longpaths=true -C $repoRoot ls-files --others --ignored --exclude-standard -- ':!Binaries/' ':!Intermediate/' ':!DerivedData/' ':!Saved/' ':!Captures/' ':!Build/' ':!Engine/Foundation/TheForge/')
+    @(git -c core.longpaths=true -C $repoRoot ls-files --others --ignored --exclude-standard -- $sourceRoots)
 ) | Where-Object {
     $_ -and
-    $_ -notmatch '^(?:Binaries|Intermediate|DerivedData|Saved|Captures|Build)/' -and
-    $_ -notmatch '^Engine/Foundation/TheForge(?:/|$)'
+    $_ -notmatch '^(?:Binaries|Intermediate|DerivedData|Saved|Captures|Build)/'
 } | Sort-Object -Unique
 
 $hardeningViolations = [Collections.Generic.List[string]]::new()
@@ -178,14 +178,13 @@ function Assert-GeneratedAndroidBuildGraph {
     }
     $cmakeText = ($cmakeFiles | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join "`n"
     foreach ($target in @(
-        'FoundationOzzBase','FoundationOzzAnimation','FoundationOS','FoundationRenderer',
-        'JetEngineCore','World','JetEngineRuntime','ForgeBackend','Sandbox')) {
+        'JetEngineCore','Platform','ObjectRuntime','World','RenderCore','Renderer','FilamentBackend','JetEngineRuntime','Sandbox')) {
         if ($cmakeText -notmatch ("add_library\(" + [regex]::Escape($target) + "\s+STATIC")) {
             throw "Generated CMake graph is missing static target $target."
         }
     }
-    if ($cmakeText -notmatch 'add_library\(ForgeGame\s+SHARED') {
-        throw 'Generated CMake graph must expose one shared ForgeGame target.'
+    if ($cmakeText -notmatch 'add_library\(JetEngine\s+SHARED') {
+        throw 'Generated CMake graph must expose one shared JetEngine target.'
     }
     $mathTargetMatch = [regex]::Match(
         $cmakeText,
@@ -207,22 +206,21 @@ function Assert-GeneratedAndroidBuildGraph {
             throw "Generated JetEngineCoreMathTests target is missing required contract text: $required"
         }
     }
-    if ($mathTargetBody -match 'FoundationRenderer|FoundationOS|ForgeBackend|ForgeGame|JetEngineApp\.cpp') {
+    if ($mathTargetBody -match 'FilamentBackend|Platform|JetEngine\s+SHARED|LauncherApp\.cpp') {
         throw 'JetEngineCoreMathTests must remain Core-only and independent of graphics/application-host targets.'
     }
-    $forgeGameMatch = [regex]::Match(
+    $appLibMatch = [regex]::Match(
         $cmakeText,
-        '(?s)add_library\(ForgeGame\s+SHARED(?<body>.*?)set_target_properties\(ForgeGame\s+PROPERTIES'
+        '(?s)add_library\(JetEngine\s+SHARED(?<body>.*?)set_target_properties\(JetEngine\s+PROPERTIES'
     )
-    if (-not $forgeGameMatch.Success -or
-        $forgeGameMatch.Groups['body'].Value -match 'JetEngineCoreMathTests|MathPublicContractCompile\.cpp|CoreMathConventionTests\.cpp|TestMain\.cpp') {
-        throw 'Android math-test sources or target entered the ForgeGame/APK lifecycle graph.'
+    if (-not $appLibMatch.Success -or
+        $appLibMatch.Groups['body'].Value -match 'JetEngineCoreMathTests|MathPublicContractCompile\.cpp|CoreMathConventionTests\.cpp|TestMain\.cpp') {
+        throw 'Android math-test sources or target entered the JetEngine/APK lifecycle graph.'
     }
     foreach ($required in @(
-        'JetEngineApp\.cpp', 'AndroidVulkanPresentDiagnostics\.cpp',
-        'android_native_app_glue\.c', '--wrap=SwappyVk_queuePresent',
-        '--wrap=SwappyVk_setQueueFamilyIndex',
-        'ANativeActivity_onCreate', 'ANDROID_VULKAN', 'c\+\+_shared',
+        'LauncherApp\.cpp',
+        'android_native_app_glue\.c',
+        'ANativeActivity_onCreate', 'c\+\+_shared',
         'JETENGINE_DEBUG', 'JETENGINE_RELEASE', 'NDEBUG',
         'JETENGINE_ENABLE_THREAD_VALIDATION=1', 'JETENGINE_ENABLE_THREAD_VALIDATION=0',
         'JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0', 'JETENGINE_ENABLE_AUTOMATION=0',
@@ -236,37 +234,14 @@ function Assert-GeneratedAndroidBuildGraph {
     if ($cmakeText -notmatch '(?s)if\(CMAKE_BUILD_TYPE STREQUAL "Debug"\).*?elseif\(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo"\).*?else\(\).*?FATAL_ERROR.*?endif\(\)') {
         throw 'Generated CMake must map Gradle Debug/Release (including AGP RelWithDebInfo) to configuration-specific definitions.'
     }
-    $diagnosticBlockMatch = [regex]::Match($cmakeText,
-        '(?s)# Debug-only Android Vulkan present diagnostics begin(?<body>.*?)# Debug-only Android Vulkan present diagnostics end')
-    if (-not $diagnosticBlockMatch.Success -or
-        $diagnosticBlockMatch.Groups['body'].Value -notmatch 'if\(CMAKE_BUILD_TYPE STREQUAL "Debug"\)' -or
-        $diagnosticBlockMatch.Groups['body'].Value -notmatch 'AndroidVulkanPresentDiagnostics\.cpp' -or
-        $diagnosticBlockMatch.Groups['body'].Value -notmatch '--wrap=SwappyVk_queuePresent' -or
-        $diagnosticBlockMatch.Groups['body'].Value -notmatch '--wrap=SwappyVk_setQueueFamilyIndex') {
-        throw 'Generated CMake must isolate present diagnostics source and Swappy wrappers in an explicit Debug-only block.'
-    }
-    $outsideDiagnosticBlock = $cmakeText.Remove(
-        $diagnosticBlockMatch.Index, $diagnosticBlockMatch.Length)
-    if ($outsideDiagnosticBlock -match 'AndroidVulkanPresentDiagnostics\.cpp|--wrap=SwappyVk_(?:queuePresent|setQueueFamilyIndex)') {
-        throw 'Present diagnostics source/wrappers escaped the generated Debug-only block.'
-    }
-    if (([regex]::Matches($cmakeText, 'JetEngineApp\.cpp')).Count -ne 1 -or
+    if (([regex]::Matches($cmakeText, 'LauncherApp\.cpp')).Count -ne 1 -or
         ([regex]::Matches($cmakeText, 'android_native_app_glue\.c')).Count -ne 1 -or
-        $cmakeText -match '(?i)FoundationGuidCompatibility\.cpp|ReloadServer|Examples_3[\\/]Unit_Tests[\\/]src|[\\/]Art[\\/]|QUEST_VR|UseQuest|vrapi|openxr') {
-        throw 'Generated CMake graph has duplicate entry sources or includes forbidden platform/example content.'
+        $cmakeText -match '(?i)FoundationGuidCompatibility\.cpp|TheForge|ForgeGame|ForgeBackend|ReloadServer|Examples_3[\\/]Unit_Tests[\\/]src|[\\/]Art[\\/]|QUEST_VR|UseQuest|vrapi|openxr') {
+        throw 'Generated CMake graph has duplicate entry sources or includes forbidden legacy/platform/example content.'
     }
 
-    $overrideHeader = Join-Path $repoRoot `
-        'Intermediate\Android\Generated\AndroidFoundationConfig.h'
-    if (-not (Test-Path -LiteralPath $overrideHeader -PathType Leaf)) {
-        throw 'Generated Android Foundation config override is missing.'
-    }
-    $overrideText = Get-Content -Raw -LiteralPath $overrideHeader
-    if ($overrideText -notmatch '#include\s+"Common_3/Application/Config\.h"' -or
-        $overrideText -notmatch '#undef\s+ENABLE_FORGE_RELOAD_SHADER') {
-        throw 'Generated Android Foundation config must include Config.h and disable shader reload.'
-    }
-
+    $filamentPin = Import-PowerShellDataFile (Join-Path $repoRoot 'Engine/Foundation/Revisions/filament.psd1')
+    $expectedNdkRegex = [regex]::Escape([string]$filamentPin.ExpectedNdkRevision)
     $generatedGradle = Join-Path $repoRoot 'Intermediate\Android\Packaging\app\build.gradle'
     if (-not (Test-Path -LiteralPath $generatedGradle -PathType Leaf)) {
         throw 'Generated Android Gradle module is missing.'
@@ -275,7 +250,7 @@ function Assert-GeneratedAndroidBuildGraph {
     foreach ($required in @(
         'externalNativeBuild\s*\{', 'cmake\s*\{', 'version\s+[''"]3\.22\.1[''"]',
         'buildStagingDirectory\s+file\(jetEngineNativeBuild\)',
-        'ndkVersion\s+[''"]21\.4\.7075529[''"]', 'targets\s+[''"]ForgeGame[''"]',
+        "ndkVersion\s+['""]$expectedNdkRegex['""]", 'targets\s+[''"]JetEngine[''"]',
         'abiFilters\s+[''"]arm64-v8a[''"]', 'applicationId\s+[''"]com\.jetengine\.sandbox[''"]',
         'debug\s*\{', 'applicationIdSuffix\s+[''"]\.debug[''"]', 'release\s*\{',
         'debuggable\s+false', 'jniDebuggable\s+false')) {
@@ -291,6 +266,7 @@ function Assert-GeneratedAndroidBuildGraph {
 
 function Assert-GeneratedWindowsMathBuildGraph {
     $generator = Join-Path $repoRoot 'Scripts\Build\Windows\GenerateJetEngineSolution.ps1'
+    $global:LASTEXITCODE = 0
     & $generator -SkipPrerequisites
     if ($LASTEXITCODE -ne 0) { throw 'Windows generation failed while validating the math build graph.' }
 
@@ -380,50 +356,25 @@ function Get-AndroidMaterialFingerprint {
 
 function Add-AndroidFingerprintFixture {
     $inputRoot = Join-Path $repoRoot 'Build\Android\FingerprintInputs'
-    $shaderRoot = Join-Path $inputRoot 'CompiledShaders'
-    New-Item -ItemType Directory -Force -Path $inputRoot,(
-        Join-Path $shaderRoot 'VULKAN'),(Join-Path $shaderRoot 'Sources') | Out-Null
-    $nativeLibrary = Join-Path $inputRoot 'libForgeGame.so'
+    $materialRoot = Join-Path $inputRoot 'CompiledMaterials'
+    New-Item -ItemType Directory -Force -Path $inputRoot, $materialRoot | Out-Null
+    $nativeLibrary = Join-Path $inputRoot 'libJetEngine.so'
     [IO.File]::WriteAllBytes($nativeLibrary, [byte[]](0x7f,0x45,0x4c,0x46))
-    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\UnlitColor.vert.spv'),
-                             [byte[]](0x03,0x02,0x23,0x07))
-    [IO.File]::WriteAllBytes((Join-Path $shaderRoot 'VULKAN\UnlitColor.frag.spv'),
-                             [byte[]](0x03,0x02,0x23,0x07,0x01))
-    [IO.File]::WriteAllText((Join-Path $shaderRoot 'Sources\UnlitColor.vert'),
-                            'generated shader source excluded from staging',
-                            [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllBytes((Join-Path $materialRoot 'UnlitColor.filamat'), [byte[]](0x46,0x49,0x4c,0x41))
+    [IO.File]::WriteAllBytes((Join-Path $materialRoot 'UnlitTextured.filamat'), [byte[]](0x46,0x49,0x4c,0x41,0x01))
     & (Join-Path $repoRoot 'Scripts\Build\Android\StageAndroidRuntime.ps1') `
         -RepositoryRoot $repoRoot -NativeLibraryPath $nativeLibrary `
-        -ShaderOutputRoot $shaderRoot
+        -MaterialOutputRoot $materialRoot
 
     $stagingRoot = Join-Path $repoRoot 'Intermediate\Android\Staging'
-    $pathStatement = Get-Content -Raw -LiteralPath `
-        (Join-Path $stagingRoot 'assets\PathStatement.txt')
-    if ($pathStatement -notmatch '(?m)^bundled RD_SHADER_BINARIES = CompiledShaders/$' -or
-        $pathStatement -notmatch '(?m)^RD_PIPELINE_CACHE = PipelineCaches/$' -or
-        $pathStatement -notmatch '(?m)^bundled RD_OTHER_FILES = $') {
-        throw 'Android PathStatement does not separate bundled reads from the writable cache.'
-    }
     foreach ($required in @(
-        'assets\gpu.data',
-        'assets\CompiledShaders\VULKAN\UnlitColor.vert.spv',
-        'assets\CompiledShaders\VULKAN\UnlitColor.frag.spv',
-        'jniLibs\arm64-v8a\libForgeGame.so'
+        'assets\Cooked\manifest.json',
+        'jniLibs\arm64-v8a\libJetEngine.so'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $stagingRoot $required) -PathType Leaf)) {
             throw "Android staging fixture is missing allow-listed material: $required"
         }
     }
-    if (Test-Path -LiteralPath `
-        (Join-Path $stagingRoot 'assets\CompiledShaders\Sources') -PathType Container) {
-        throw 'Generated shader sources escaped into Android staging.'
-    }
-}
-
-$foundationRoot = Join-Path $repoRoot 'Engine\Foundation\TheForge'
-$foundationStatus = @(git -C $foundationRoot status --short)
-if ($foundationStatus.Count) {
-    throw "Foundation submodule is dirty before Android generation: $($foundationStatus -join ', ')"
 }
 
 Assert-GeneratedWindowsMathBuildGraph
@@ -482,10 +433,6 @@ Remove-Item -LiteralPath $invalidConfigurationProbe -Force
 $authoredAfter = Get-AuthoredSnapshot
 if ($authoredBefore -ne $authoredAfter) {
     throw "Android generation mutated authored files: before=$authoredBefore after=$authoredAfter"
-}
-$foundationStatus = @(git -C $foundationRoot status --short)
-if ($foundationStatus.Count) {
-    throw "Android generation mutated the foundation submodule: $($foundationStatus -join ', ')"
 }
 
 Write-Host "Generated-output tracking and deterministic Android generation validation passed ($firstFingerprint)."

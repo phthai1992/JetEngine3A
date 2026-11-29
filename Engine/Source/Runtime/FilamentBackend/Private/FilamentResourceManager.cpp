@@ -262,6 +262,10 @@ void FilamentResourceManager::DestroyMesh(RenderBackend::MeshHandle mesh) noexce
         return;
     }
 
+    if (onDestroyMesh_) {
+        onDestroyMesh_(mesh);
+    }
+
     const std::uint64_t bytes = slot.gpuBytes;
     if (slot.resident) {
         if (residentBytes_ >= bytes) residentBytes_ -= bytes;
@@ -665,6 +669,9 @@ void FilamentResourceManager::DestroyMaterialInstance(
     auto& slot = instances_[instance.Index()];
     if (!slot.active || slot.generation != instance.Generation()) {
         return;
+    }
+    if (onDestroyMaterialInstance_) {
+        onDestroyMaterialInstance_(instance);
     }
     if (activeResourceCount_ > 0) --activeResourceCount_;
     if (slot.instance) {

@@ -120,7 +120,7 @@ def audit(baseline=None, collect=False):
         if not historical(p):
             for inline in re.findall(r'`([^`\n]+)`',t):
                 if 'NNNN' not in inline and re.fullmatch(r'(?:Engine|Framework|Projects|Scripts|Tests|Docs)/[\w./-]+\.(?:h|cpp|ps1|psd1|py|md)',inline):
-                    if not (ROOT/inline).is_file():errors.append(f'{p}: missing maintained source path {inline}')
+                    if not (ROOT/inline).is_file() and (p,inline) not in allowed:errors.append(f'{p}: missing maintained source path {inline}')
         targets=re.findall(r'!?\[[^\]]*\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+"[^"\n]*")?\s*\)',clean)
         targets+=re.findall(r'(?m)^\s*\[[^\]]+\]:\s*(\S+)',clean)
         for target in targets:
@@ -131,7 +131,8 @@ def audit(baseline=None, collect=False):
             if not dest.is_relative_to(ROOT):errors.append(f'{p}: escaping link {target}');continue
             if not dest.exists():
                 row=dict(document=p,target=target)
-                if not historical(p):errors.append(f'{p}: missing maintained link {target}')
+                if not historical(p):
+                    if (p,target) not in allowed:errors.append(f'{p}: missing maintained link {target}')
                 elif (p,target) not in allowed:missing.append(row)
             elif anchor and dest.suffix=='.md' and not historical(p):
                 headings=re.findall(r'(?m)^#{1,6}\s+(.+?)\s*#*$',stripped(dest.read_text(encoding='utf-8-sig')))

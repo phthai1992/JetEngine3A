@@ -8,7 +8,7 @@ $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$OutputDirectory.StartsWith((Join-Path $repoRoot 'Saved')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '[Startup.Output] Saved descendant required.'}
 New-Item -ItemType Directory -Force $OutputDirectory|Out-Null
 $worldTool=& (Join-Path $repoRoot 'Scripts/Build/BuildWorldLevelTool.ps1')
-$python=Join-Path $repoRoot 'Engine/Foundation/TheForge/Tools/python-3.6.0-embed-amd64/python.exe'
+$python=(Get-Command python -ErrorAction Stop).Source
 function Invoke-World([string[]]$Arguments,[bool]$Fail=$false){
     $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
     try{$text=(& $worldTool @Arguments 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
@@ -98,12 +98,14 @@ if(@($merged.Shaders).Count -ne 2 -or @($merged.Assets|Where-Object Id -ceq 'b1a
 & $python (Join-Path $PSScriptRoot 'WorldLevelWireOracle.py') $multiCooked
 if($LASTEXITCODE){throw '[Startup.Wire] multiple-source oracle failed.'}
 $assetTool=& (Join-Path $repoRoot 'Scripts/Build/BuildAssetCooker.ps1')
+$materialRoot=Join-Path $repoRoot 'Intermediate/Windows/CompiledMaterials'
+if(!(Test-Path -LiteralPath (Join-Path $materialRoot 'UnlitColor.filamat') -PathType Leaf)){& (Join-Path $repoRoot 'Scripts/Build/CompileFilamentMaterials.ps1') -Platform Windows -RepositoryRoot $repoRoot|Out-Null}
 $legacy=Join-Path $OutputDirectory 'legacy-namespace-comparison'
-& $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --platform Windows --shader-root (Join-Path $repoRoot 'Engine/Content/Shaders/Unlit') --out $legacy|Out-Null
+& $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --platform Windows --material-root $materialRoot --out $legacy|Out-Null
 if($LASTEXITCODE){throw '[Startup.Legacy] legacy comparison cook failed.'}
 $legacyManifest=Get-Content -Raw (Join-Path $legacy 'Sandbox.manifest.json')|ConvertFrom-Json
 $technicalRoot=Join-Path $OutputDirectory 'namespace-comparison'
-& $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --asset-set scene --platform Windows --shader-root (Join-Path $repoRoot 'Engine/Content/Shaders/Unlit') --out $technicalRoot|Out-Null
+& $assetTool --source (Join-Path $multiRoot 'Content/Source/Scene.jetsrc') --project Sandbox --asset-set scene --platform Windows --material-root $materialRoot --out $technicalRoot|Out-Null
 if($LASTEXITCODE){throw '[Startup.Namespace] independent namespaced cook failed.'}
 $namespaced=Get-Content -Raw (Join-Path $technicalRoot 'Sandbox.scene.manifest.json')|ConvertFrom-Json
 foreach($asset in $legacyManifest.Assets){$other=@($namespaced.Assets|Where-Object Id -ceq $asset.Id)[0];if($asset.Key -cne $other.Key -or $asset.Digest -cne $other.Digest -or (Get-FileHash (Join-Path $legacy $asset.Path)).Hash -cne (Get-FileHash (Join-Path $technicalRoot $other.Path)).Hash){throw '[Startup.Legacy] asset namespace changed technical bytes or keys.'}}

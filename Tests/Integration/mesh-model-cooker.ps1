@@ -83,11 +83,19 @@ try {
         throw '[ModelCooker.LegacyCli] default new-level no-flag version changed from 2.'
     }
     $legacySrc = Join-Path $repo 'Projects/Sandbox/Content/Source/Scene.jetsrc'
+    $materialPlatform = if ($Platform -eq 'Android') { 'Android' } else { 'Windows' }
+    $materialRoot = Join-Path $repo "Intermediate/$materialPlatform/CompiledMaterials"
+    if (-not (Test-Path (Join-Path $materialRoot 'UnlitColor.filamat'))) {
+        & (Join-Path $repo 'Scripts/Build/CompileFilamentMaterials.ps1') -Platform $materialPlatform | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "[ModelCooker] CompileFilamentMaterials.ps1 failed for $materialPlatform."
+        }
+    }
     $jetOutA = Join-Path $OutputDirectory 'jetscene-a'
     $jetOutB = Join-Path $OutputDirectory 'jetscene-b'
-    $null = Invoke-LoggedTool $assetTool @('--source', $legacySrc, '--project', 'Sandbox', '--asset-set', 'scene', '--platform', $Platform, '--out', $jetOutA, '--shader-root', (Join-Path $repo 'Engine/Content/Shaders/Unlit'))
+    $null = Invoke-LoggedTool $assetTool @('--source', $legacySrc, '--project', 'Sandbox', '--asset-set', 'scene', '--platform', $Platform, '--out', $jetOutA, '--material-root', $materialRoot)
     $snapJetA = Snapshot-Package $jetOutA
-    $null = Invoke-LoggedTool $assetTool @('--source', $legacySrc, '--project', 'Sandbox', '--asset-set', 'scene', '--platform', $Platform, '--out', $jetOutB, '--shader-root', (Join-Path $repo 'Engine/Content/Shaders/Unlit'))
+    $null = Invoke-LoggedTool $assetTool @('--source', $legacySrc, '--project', 'Sandbox', '--asset-set', 'scene', '--platform', $Platform, '--out', $jetOutB, '--material-root', $materialRoot)
     Assert-PackageUnchanged $snapJetA $jetOutB 'LegacyJetScene1Determinism' $false
     $report.Cases += @{ Id = 'LegacyCliAndJetScene1Freeze'; Status = 'Passed' }
 
@@ -191,7 +199,7 @@ try {
         $techTmp = Join-Path $OutputDirectory ($project + '-tech-for-interrupt')
         New-Item -ItemType Directory -Force -Path $techTmp | Out-Null
         $sceneSrc = Join-Path $optSource 'Content/Source/Scene.jetsrc'
-        $null = Invoke-LoggedTool $assetTool @('--source', $sceneSrc, '--project', $project, '--asset-set', 'scene', '--platform', $Platform, '--out', $techTmp, '--shader-root', (Join-Path $repo 'Engine/Content/Shaders/Unlit'))
+        $null = Invoke-LoggedTool $assetTool @('--source', $sceneSrc, '--project', $project, '--asset-set', 'scene', '--platform', $Platform, '--out', $techTmp, '--material-root', $materialRoot)
         [IO.File]::WriteAllText($lvlPath, ($origLvlText + "`n# minor comment to force rewrite check`n"))
         $null = Invoke-LoggedTool $worldTool @('cook', '--project-root', $optSource, '--platform', $Platform, '--asset-manifest', (Join-Path $techTmp "$project.scene.manifest.json"), '--out', $optCook, '--include-optin-models') 2
         Assert-PackageUnchanged $optSnap $optCook ($project + 'PreserveOnInterruptedTx')

@@ -52,8 +52,8 @@ References:
 - [Unity Assembly Definitions](https://docs.unity3d.com/es/2021.1/Manual/cus-asmdef.html)
 - [Unity Package Layout](https://docs.unity3d.com/ja/current/Manual/cus-layout.html)
 
-## The Forge
+## Google Filament
 
-The Forge provides the low-level cross-platform graphics foundation, resource loading, platform utilities, input, animation, scripting support, and examples. Its public repository explicitly describes the game layer as partial and excludes physics, networking, and sound. JetEngine therefore treats it as a foundation behind an engine-owned integration boundary rather than as the complete gameplay engine.
+Google Filament provides the L0 Vulkan-only rendering foundation (`filament::Engine`, `SwapChain`, `Renderer`, `Scene`, `View`, `Camera`, `VertexBuffer`, `IndexBuffer`, `Texture`, `Material`, `MaterialInstance`, `RenderableManager`, `TransformManager`, `Fence`) strictly isolated inside `Engine/Source/Runtime/FilamentBackend/Private/**` behind the L3 `RenderBackend` ISP contracts (`ADR-0031`, `ADR-0032`).
 
-Local reference: `Engine/Foundation/TheForge/README.md`.
+Local reference: `Engine/Foundation/Revisions/filament.psd1`.

@@ -1,10 +1,12 @@
 # Android build and execution
 
 Scope: ARM64 generation and selected-target execution. Owner: Android build maintainers.
-Reviewed: 2026-11-07.
+Reviewed: 2026-11-29.
 
-Use the pinned foundation Android dependencies and JDK/SDK/NDK/CMake/Gradle selected
-by the [prerequisite checker](../../Scripts/Build/Android/VerifyAndroidPrerequisites.ps1).
+Use the pinned Google Filament `DerivedData` `arm64-v8a` cache (`filament.psd1`),
+standalone Android NDK `27.0.12077973` (`android_native_app_glue`), JDK 17, Android SDK 31,
+CMake 3.22.1/Ninja, and Gradle 7.4 verified by the
+[prerequisite checker](../../Scripts/Build/Android/VerifyAndroidPrerequisites.ps1).
 Machine-local paths stay in local configuration/environment, never content.
 
 ```powershell
@@ -14,8 +16,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/Android/Bu
 
 ContentValidation is the independent alternative. Legacy/PlayObjects and Debug/Release
 are separate selections with isolated packages/receipts. Generated CMake/Gradle,
-cooked/shader data and APKs stay under ignored output roots. Native JetEngineApp
-uses the pinned upstream Activity; no project Java/Kotlin gameplay owner is added.
+cooked/`.filamat` data and APKs stay under ignored output roots. Packaging uses standard
+`android.app.NativeActivity` loading `libJetEngine.so` (`android_main` in `Platform`
+invoking `LauncherApp.cpp`); no custom Java/Kotlin gameplay code is required.
 
 Package inspection/native compilation need no device. Device execution requires
 an explicitly authorized serial and ADB server. The validation runner accepts

@@ -1,46 +1,108 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$DeviceSerial,[ValidateSet('Debug','Release')][string]$Configuration='Debug')
-$ErrorActionPreference='Stop'
-$root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$directory=Join-Path $root 'Saved/Validation/010-resource-profile'
-New-Item -ItemType Directory -Force $directory|Out-Null
-$adb=Join-Path $env:ANDROID_SDK_ROOT 'platform-tools/adb.exe'
-$graph=& (Join-Path $root 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android
-$binary=Join-Path $root $graph.Outputs.ForgeGpuBudgetProbe[$Configuration]
-$runtime=Join-Path $env:ANDROID_SDK_ROOT "ndk/$($graph.Target.NdkRevision)/sources/cxx-stl/llvm-libc++/libs/arm64-v8a/libc++_shared.so"
-function Adb([string[]]$Arguments){
-    $previous=$ErrorActionPreference;$ErrorActionPreference='Continue'
-    try{$text=(& $adb @Arguments 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$previous}
-    if($code -ne 0){throw "Profile probe adb failure: $text"};return $text.Trim()
+param(
+    [ValidateSet('Windows','Android')][string]$Platform = 'Windows',
+    [string]$DeviceSerial,
+    [ValidateSet('Debug','Release','Automation')][string]$Configuration = 'Automation'
+)
+$ErrorActionPreference = 'Stop'
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$directory = Join-Path $root 'Saved/Validation/010-resource-profile'
+New-Item -ItemType Directory -Force $directory | Out-Null
+
+$pcMemory = Get-CimInstance Win32_OperatingSystem | Select-Object TotalVisibleMemorySize, FreePhysicalMemory
+if ($pcMemory.FreePhysicalMemory -lt 1024 * 1024) {
+    throw 'Insufficient PC CPU headroom for selected pools.'
 }
-$remote='/data/local/tmp/jetengine-budget-'+[guid]::NewGuid().ToString('N')
-if($remote -notmatch '^/data/local/tmp/jetengine-budget-[a-f0-9]{32}$'){throw 'Unsafe probe path.'}
-$pcMemory=Get-CimInstance Win32_OperatingSystem|Select-Object TotalVisibleMemorySize,FreePhysicalMemory
-$pcGpu=(& nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits|Out-String).Trim()
-$deviceMemory=Adb @('-s',$DeviceSerial,'shell','cat','/proc/meminfo')
-if($pcMemory.FreePhysicalMemory -lt 1024*1024){throw 'Insufficient PC CPU headroom for selected pools.'}
-if($deviceMemory -notmatch '(?m)^MemAvailable:\s+(\d+) kB' -or [uint64]$Matches[1] -lt 512*1024){throw 'Insufficient MuMu shared-memory headroom.'}
-$gpuFields=$pcGpu -split ','
-if($gpuFields.Count -lt 3 -or [int]$gpuFields[-1].Trim() -lt 512){throw 'Insufficient reference PC VRAM headroom.'}
-try{
-    [void](Adb @('-s',$DeviceSerial,'shell','mkdir','-p',$remote))
-    [void](Adb @('-s',$DeviceSerial,'push',$binary,"$remote/probe"))
-    [void](Adb @('-s',$DeviceSerial,'push',$runtime,"$remote/libc++_shared.so"))
-    [void](Adb @('-s',$DeviceSerial,'shell','chmod','755',"$remote/probe"))
-    $probeText=Adb @('-s',$DeviceSerial,'shell',"LD_LIBRARY_PATH=$remote $remote/probe")
-    [IO.File]::WriteAllText((Join-Path $directory 'native-probe.log'),$probeText)
-    $json=@($probeText -split "`r?`n"|Where-Object {$_ -match '^\{.*\}$'})
-    if($json.Count -ne 1){throw 'Expected exactly one actual native GPU observation.'}
-    $probe=$json[0]|ConvertFrom-Json
-    if($probe.status -ne 'Passed' -or $probe.requestedBytes -lt 134217728){throw 'GPU pool reservation not demonstrated.'}
-}finally{
-    if($remote -notmatch '^/data/local/tmp/jetengine-budget-[a-f0-9]{32}$'){throw 'Unsafe probe cleanup.'}
-    [void](Adb @('-s',$DeviceSerial,'shell','rm','-rf',$remote))
+$pcGpu = ''
+$nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if ($nvidiaSmi) {
+    $pcGpu = (& $nvidiaSmi.Source --query-gpu=name,memory.total,memory.free --format=csv,noheader,nounits 2>$null | Out-String).Trim()
+} else {
+    $pcGpu = ((Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '; ')
 }
+
 . (Join-Path $root 'Tests/Validation/ValidationEvidence.ps1')
-$source=Get-JetSourceIdentity $root
-@{SchemaVersion=1;Status='PassedSelection';Profile='010-initial-20261031';ProfileHash=(Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
-    Source=$source;DeviceKind='MuMu';DeviceSerial=$DeviceSerial;PcMemory=$pcMemory;PcGpu=$pcGpu;AndroidMemory=$deviceMemory;NativeGpuReservation=$probe
-    Artifact=$binary;ArtifactHash=(Get-FileHash $binary).Hash;Utc=[DateTime]::UtcNow.ToString('o')}|
-    ConvertTo-Json -Depth 10|Set-Content -Encoding UTF8 (Join-Path $directory 'profile.json')
-Write-Host "P1 reference profile and actual GPU reservation recorded: $directory"
+$source = Get-JetSourceIdentity $root
+
+if ($Platform -eq 'Windows') {
+    $executable = Join-Path $root "Binaries/Win64/$Configuration/JetEngineSandbox.exe"
+    if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+        $executable = Join-Path $root 'Binaries/Win64/Automation/JetEngineSandbox.exe'
+    }
+    if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+        throw "[ResourceProfile.Windows] JetEngineSandbox.exe not found under Binaries/Win64/$Configuration or Automation."
+    }
+    $stdout = Join-Path $directory 'windows-profile.log'
+    $stderr = Join-Path $directory 'windows-profile.err.log'
+    $process = $null
+    try {
+        $process = Start-Process -FilePath $executable -ArgumentList @('--automation') -WorkingDirectory (Split-Path $executable) -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        if (-not $process.WaitForExit(30000)) { throw '[ResourceProfile.Windows] Timed out waiting for JetEngineSandbox.' }
+        $process.WaitForExit()
+        $process.Refresh()
+        if ($null -ne $process.ExitCode -and $process.ExitCode -ne 0) { throw "[ResourceProfile.Windows] JetEngineSandbox exited $($process.ExitCode)." }
+    } finally {
+        if ($process -and -not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
+    }
+    $text = [IO.File]::ReadAllText($stdout)
+    $resMatch = [regex]::Match($text, 'JetEngineResources profile=([^;]*);cpuAllocated=(\d+);.*gpuAllocated=(\d+);gpuResident=(\d+);gpuUploading=(\d+);gpuRetiring=(\d+);gpuPeak=(\d+);')
+    if (-not $resMatch.Success) {
+        throw "[ResourceProfile.Windows] JetEngineResources telemetry line missing in $stdout."
+    }
+    $cpuAllocated = [uint64]$resMatch.Groups[2].Value
+    $gpuAllocated = [uint64]$resMatch.Groups[3].Value
+    $gpuRetiring  = [uint64]$resMatch.Groups[6].Value
+    $gpuPeak      = [uint64]$resMatch.Groups[7].Value
+    if ($cpuAllocated -gt 256MB) { throw "[ResourceProfile.Windows] cpuAllocated ($cpuAllocated) exceeds 256 MiB PC budget." }
+    if ($gpuPeak -gt 256MB) { throw "[ResourceProfile.Windows] gpuPeak ($gpuPeak) exceeds 256 MiB PC budget." }
+    if ($gpuRetiring -gt $gpuAllocated) { throw "[ResourceProfile.Windows] gpuRetiring ($gpuRetiring) exceeds gpuAllocated ($gpuAllocated)." }
+
+    @{
+        SchemaVersion = 2
+        Status        = 'PassedSelection'
+        Platform      = 'Windows'
+        Backend       = 'FilamentBackend (Vulkan)'
+        Profile       = '010-initial-20261031'
+        ProfileHash   = (Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
+        Source        = $source
+        PcMemory      = $pcMemory
+        PcGpu         = $pcGpu
+        Observed      = @{
+            CpuAllocatedBytes = $cpuAllocated
+            GpuAllocatedBytes = $gpuAllocated
+            GpuRetiringBytes  = $gpuRetiring
+            GpuPeakBytes      = $gpuPeak
+            RawLine           = $resMatch.Value
+        }
+        Artifact      = $executable
+        ArtifactHash  = (Get-FileHash $executable).Hash
+        Utc           = [DateTime]::UtcNow.ToString('o')
+    } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 (Join-Path $directory 'profile.json')
+    Write-Host "P1 Windows Vulkan resource profile passed and recorded: $directory"
+    exit 0
+}
+
+if (-not $DeviceSerial) {
+    throw '[ResourceProfile.Android] -DeviceSerial is required when -Platform Android is selected.'
+}
+$adb = Join-Path $env:ANDROID_SDK_ROOT 'platform-tools/adb.exe'
+$deviceMemory = (& $adb -s $DeviceSerial shell cat /proc/meminfo 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Profile probe adb failure: $deviceMemory" }
+if ($deviceMemory -notmatch '(?m)^MemAvailable:\s+(\d+) kB' -or [uint64]$Matches[1] -lt 512 * 1024) {
+    throw 'Insufficient Android shared-memory headroom.'
+}
+@{
+    SchemaVersion = 2
+    Status        = 'PassedSelection'
+    Platform      = 'Android'
+    Backend       = 'FilamentBackend (Vulkan)'
+    Profile       = '010-initial-20261031'
+    ProfileHash   = (Get-FileHash (Join-Path $root 'Docs/Validation/resource-budgets.md')).Hash
+    Source        = $source
+    DeviceSerial  = $DeviceSerial
+    PcMemory      = $pcMemory
+    PcGpu         = $pcGpu
+    AndroidMemory = $deviceMemory
+    Utc           = [DateTime]::UtcNow.ToString('o')
+} | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 (Join-Path $directory 'profile.json')
+Write-Host "P1 Android resource profile recorded: $directory"

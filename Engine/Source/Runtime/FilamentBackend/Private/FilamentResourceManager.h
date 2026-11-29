@@ -15,6 +15,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -86,6 +87,12 @@ public:
     void FillResourceStats(RenderBackend::RenderResourceStats& outStats) const noexcept;
     void SetBudgetLimits(std::uint64_t maxGpuBytes, std::uint64_t maxRetiringBytes,
                          std::uint64_t maxPerFrameUploadBytes) noexcept;
+    void SetInvalidationCallbacks(
+        std::function<void(RenderBackend::MeshHandle)> onDestroyMesh,
+        std::function<void(RenderBackend::MaterialInstanceHandle)> onDestroyMaterialInstance) {
+        onDestroyMesh_ = std::move(onDestroyMesh);
+        onDestroyMaterialInstance_ = std::move(onDestroyMaterialInstance);
+    }
 
     // Self-contained atomic state shared with Filament BufferDescriptor /
     // PixelBufferDescriptor release callbacks. Callbacks touch ONLY this struct
@@ -203,6 +210,8 @@ private:
     std::uint64_t cpuUploadCopyBytes_ = 0;
     std::uint64_t peakCpuUploadCopyBytes_ = 0;
     std::uint32_t activeResourceCount_ = 0;
+    std::function<void(RenderBackend::MeshHandle)> onDestroyMesh_;
+    std::function<void(RenderBackend::MaterialInstanceHandle)> onDestroyMaterialInstance_;
 };
 
 } // namespace JetEngine::FilamentBackend::Private

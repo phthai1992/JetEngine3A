@@ -350,9 +350,31 @@ std::uint64_t AndroidApplication::InputLossCount() const noexcept { return input
 
 namespace JetEngine::Platform {
 
+__attribute__((weak)) Core::Owned<IPlatformAppHooks> CreateLauncherPlatformHooks() {
+    return nullptr;
+}
+
 Core::Owned<IPlatformApplication> CreateAndroidApplication(void* nativeAndroidApp) {
     return std::make_unique<Private::AndroidApplication>(
         static_cast<android_app*>(nativeAndroidApp));
 }
 
 } // namespace JetEngine::Platform
+
+extern "C" void android_main(struct android_app* app) {
+    auto hooks = JetEngine::Platform::CreateLauncherPlatformHooks();
+    if (!hooks) {
+        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error,
+                          "Platform.Android",
+                          "CreateLauncherPlatformHooks returned null; aborting android_main.");
+        return;
+    }
+    auto platformApp = JetEngine::Platform::CreateAndroidApplication(app);
+    if (!platformApp) {
+        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error,
+                          "Platform.Android",
+                          "CreateAndroidApplication returned null; aborting android_main.");
+        return;
+    }
+    (void)platformApp->Run(*hooks);
+}

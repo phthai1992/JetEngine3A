@@ -27,7 +27,7 @@ function Publish-Cooked {
 try{
     $locked=$mutex.WaitOne([TimeSpan]::FromSeconds(30));if(-not $locked){throw 'Cooked fixture staging is busy.'}
 if($CompositionProfile -eq 'LevelStreaming'){
-    $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$roots=@();$rootSchema=0;$firstStartup=$null
+    $selections=if($Project){@($Project)}else{@('Sandbox','ContentValidation')};$allAssets=@();$allShaders=@();$allMaterialPackages=@{};$roots=@();$rootSchema=0;$firstStartup=$null
     foreach($name in $selections){
         $projectOutput=Join-Path $source $name
         $receiptOut=if($VerifyCodec){Join-Path $source ($name+'.codec-receipt.json')}else{''}
@@ -38,12 +38,21 @@ if($CompositionProfile -eq 'LevelStreaming'){
         $rootSchema=$manifest.SchemaVersion
         if($rootSchema -eq 2){$roots+=@($manifest.LevelRoots);if(!$firstStartup){$firstStartup=$manifest.StartupLevel}}else{$roots+=@($manifest.WorldRoots)}
         foreach($asset in $manifest.Assets){$from=Join-Path $projectOutput $asset.Path;$to=Join-Path $Destination ('Cooked/'+$asset.Path);New-Item -ItemType Directory -Force (Split-Path -Parent $to)|Out-Null;Copy-Item -LiteralPath $from -Destination $to -Force}
+        foreach($pkg in @($manifest.materialPackages|Where-Object {$_})){
+            $from=Join-Path $projectOutput $pkg.path
+            if(Test-Path -LiteralPath $from -PathType Leaf){
+                $to=Join-Path $Destination ('Cooked/'+$pkg.path)
+                New-Item -ItemType Directory -Force (Split-Path -Parent $to)|Out-Null
+                Copy-Item -LiteralPath $from -Destination $to -Force
+            }
+            if(!$allMaterialPackages.ContainsKey($pkg.key)){$allMaterialPackages[$pkg.key]=$pkg}
+        }
         $catalogPath=Join-Path $Destination ('Cooked/Catalogs/'+$name+'.json')
         New-Item -ItemType Directory -Force (Split-Path -Parent $catalogPath)|Out-Null
         Copy-Item -LiteralPath (Join-Path $projectOutput 'manifest.json') -Destination $catalogPath -Force
         $allAssets+=@($manifest.Assets);$allShaders+=@($manifest.Shaders)
     }
-    if($selections.Count -eq 1){$published=$manifest}else{$published=@{SchemaVersion=$rootSchema;Profile="LevelStreaming-$Platform";Assets=$allAssets;Shaders=$allShaders};if($rootSchema -eq 2){$published.LevelRoots=$roots;$published.StartupLevel=$firstStartup}else{$published.WorldRoots=$roots}}
+    if($selections.Count -eq 1){$published=$manifest}else{$published=@{SchemaVersion=$rootSchema;Profile="LevelStreaming-$Platform";Assets=$allAssets;Shaders=$allShaders;materialPackages=@($allMaterialPackages.Values|Sort-Object key)};if($rootSchema -eq 2){$published.LevelRoots=$roots;$published.StartupLevel=$firstStartup}else{$published.WorldRoots=$roots}}
     [IO.File]::WriteAllText((Join-Path $Destination 'Cooked/manifest.json'),($published|ConvertTo-Json -Depth 10))
     Publish-Cooked
     return
@@ -53,6 +62,12 @@ foreach($project in @('Sandbox','ContentValidation')){
     $target=Join-Path $Destination "Cooked/$project"
     New-Item -ItemType Directory -Force $target|Out-Null
     Get-ChildItem -LiteralPath (Join-Path $source $project) -Filter '*.jec' -File|ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $target $_.Name) -Force}
+}
+$materialsSrc=Join-Path $source 'Materials'
+if(Test-Path -LiteralPath $materialsSrc -PathType Container){
+    $materialsDst=Join-Path $Destination 'Cooked/Materials'
+    New-Item -ItemType Directory -Force $materialsDst|Out-Null
+    Get-ChildItem -LiteralPath $materialsSrc -Filter '*.filamat' -File|ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $materialsDst $_.Name) -Force}
 }
 Copy-Item -LiteralPath (Join-Path $source 'manifest.json') -Destination (Join-Path $Destination 'Cooked/manifest.json') -Force
 Publish-Cooked

@@ -1,11 +1,11 @@
 # RenderBackend
 
-Scope: accepted target module contract. Owner: RenderBackend. Reviewed: 2026-11-20.
+Scope: implemented module contract. Owner: RenderBackend. Reviewed: 2026-11-29.
 
-Status: accepted target contract (pending M5 implementation; pre-M6 transition).
+Status: implemented (active L3 scene/resource render contract).
 
-- **Current implemented behavior**: `GraphicsRHI` and `ForgeBackend` remain the compiled graphics modules until Milestones M5–M6.2 complete; `RenderBackend` is not yet registered in [JetEngineModules.psd1](../../../../Scripts/Build/JetEngineModules.psd1).
-- **Accepted target contract**: [Constitution 5.0.0](../../../../.specify/memory/constitution.md), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md) (accepted `2026-11-20`).
+- **Current implemented behavior**: `RenderBackend` is the active L3 render contract registered in [JetEngineModules.psd1](../../../../Scripts/Build/JetEngineModules.psd1), consumed by `RenderCore`, `Renderer`, `EngineRuntime`, `FilamentBackend`, `Launcher`, and `TestSupport` (`NullRenderBackend.h`, `ResidencyTestBackend.h`). Legacy `GraphicsRHI` and `ForgeBackend` have been completely removed.
+- **Governing authority**: [Constitution 5.0.0](../../../../.specify/memory/constitution.md), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md).
 
 `RenderBackend` sits at **Layer 3** (`Allowed dependencies: Core`) and replaces `GraphicsRHI`. It defines engine-owned scene- and resource-level ISP contracts, pure C++/`Core` descriptors, generation- and epoch-checked resource handles, async upload tickets, fence-backed retirement semantics, and diagnostic/capture interfaces. It never depends on `FilamentBackend`, Filament, Vulkan, Win32, Android NDK, `Asset`, `World`, `Framework`, or `Projects`.
 
@@ -23,7 +23,7 @@ Detailed behavior: [rendering contract](../../../../Docs/Architecture/Contracts/
 
 ## Module contract
 
-Value and handle types live in `Public/RenderBackendTypes.h` (pure C++ / `Core`-only types, scheduled for M5.1):
+Value and handle types live in [RenderBackendTypes.h](Public/RenderBackendTypes.h) and the composite facade in [IRenderBackend.h](Public/IRenderBackend.h) (pure C++ / `Core`-only types):
 
 - Handles (`RenderHandle<Tag>`): `MeshHandle`, `TextureHandle`, `MaterialTemplateHandle`, `MaterialInstanceHandle`.
 - Surface and geometry types: `RenderSurfaceDesc`, `MeshSectionRange`, `MeshUploadDesc` (carrying explicit AABB `boundsMin`/`boundsMax`).

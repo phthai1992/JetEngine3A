@@ -1,22 +1,20 @@
 [CmdletBinding()]
 param(
     [string]$RepositoryRoot,
-    [string]$FoundationRoot,
     [string]$JavaHome,
     [string]$AndroidSdkRoot,
     [string]$NdkRoot,
     [string]$CMakeRoot,
     [string]$AdbPath,
     [string]$AaptPath,
-    [string]$FoundationObservedCommit,
-    [ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject='Sandbox'
+    [ValidateSet('Sandbox','ContentValidation')][string]$SelectedProject = 'Sandbox'
 )
 
 $ErrorActionPreference = 'Stop'
-$toolRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-$expectedCommit=(Import-PowerShellDataFile (Join-Path $toolRoot 'Scripts/Build/Android/JetEngineAndroidBuild.psd1')).Foundation.Commit
-$expectedNdk = '21.4.7075529'
-$expectedCMake = '3.22.1'
+$toolRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+$filamentPin = Import-PowerShellDataFile (Join-Path $toolRoot 'Engine/Foundation/Revisions/filament.psd1')
+$expectedNdk = [string]$filamentPin.ExpectedNdkRevision
+$expectedCMake = [string]$filamentPin.MinCMakeVersion
 
 function Stop-Prerequisite {
     param([string]$Stage, [string]$Name, [string]$Expected,
@@ -88,6 +86,8 @@ if ([int]$manifest.SchemaVersion -ne 3 -or
     [int]$manifest.Foundation.JavaMajorVersion -ne 17 -or
     $manifest.Foundation.GradleWrapperVersion -ne '7.4' -or
     $manifest.Foundation.AndroidGradlePluginVersion -ne '7.3.0' -or
+    $manifest.Identity.ActivityClass -ne 'android.app.NativeActivity' -or
+    $manifest.Identity.NativeLibraryName -ne 'JetEngine' -or
     $manifest.Identity.ApplicationId -ne $manifest.SelectedProject.ApplicationId -or
     $manifest.Identity.DebugApplicationIdSuffix -ne '.debug' -or
     'JETENGINE_DEBUG' -notin $debugDefinitions -or
@@ -100,30 +100,8 @@ if ([int]$manifest.SchemaVersion -ne 3 -or
     'JETENGINE_ENABLE_AUTOMATION=0' -notin $releaseDefinitions -or
     'JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS=0' -notin $releaseDefinitions) {
     Stop-Prerequisite 'Prerequisite.Repository' 'AndroidTargetManifest' `
-        'schema 3, GradleExternalNativeBuildCMake, Debug+Release/arm64-v8a, configuration-specific diagnostics, API 31, NDK 21.4.7075529, CMake 3.22.1/Ninja, Vulkan, JDK 17, Gradle 7.4, AGP 7.3.0' `
+        "schema 3, GradleExternalNativeBuildCMake, Debug+Release/arm64-v8a, NativeActivity/JetEngine, API 31, NDK $expectedNdk, CMake $expectedCMake/Ninja, Vulkan, JDK 17, Gradle 7.4, AGP 7.3.0" `
         $targetObservation 'Restore the canonical authored Android target manifest.'
-}
-
-if (-not $FoundationRoot) {
-    $FoundationRoot = Join-Path $RepositoryRoot 'Engine\Foundation\TheForge'
-} else { $FoundationRoot = [IO.Path]::GetFullPath($FoundationRoot) }
-Require-Directory $FoundationRoot 'Prerequisite.Foundation' 'TheForgeSubmodule' `
-    'initialized pinned The Forge submodule' `
-    'Run git submodule update --init --recursive Engine/Foundation/TheForge.'
-
-if (-not $FoundationObservedCommit) {
-    $git = Get-Command git.exe -ErrorAction SilentlyContinue
-    if (-not $git) {
-        Stop-Prerequisite 'Prerequisite.FoundationCommit' 'Git' 'git.exe on PATH' 'missing' `
-            'Install Git and initialize the pinned foundation submodule.'
-    }
-    $FoundationObservedCommit = (& $git.Source -C $FoundationRoot rev-parse HEAD 2>$null | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0) { $FoundationObservedCommit = '<unreadable>' }
-}
-if ($FoundationObservedCommit -ne $expectedCommit -or $manifest.Foundation.Commit -ne $expectedCommit) {
-    Stop-Prerequisite 'Prerequisite.FoundationCommit' 'TheForgeCommit' $expectedCommit `
-        "manifest=$($manifest.Foundation.Commit), checkout=$FoundationObservedCommit" `
-        'Restore/update the submodule to the pinned upstream commit; do not patch it in place.'
 }
 
 if (-not $JavaHome) { $JavaHome = $env:JAVA_HOME }
@@ -167,21 +145,24 @@ Require-File $AdbPath 'Prerequisite.AndroidSdk' 'adb' 'platform-tools/adb.exe' `
 if (-not $NdkRoot) { $NdkRoot = Join-Path $AndroidSdkRoot "ndk\$expectedNdk" }
 $NdkRoot = [IO.Path]::GetFullPath($NdkRoot)
 Require-Directory $NdkRoot 'Prerequisite.Ndk' 'AndroidNdkRoot' "NDK $expectedNdk" `
-    "Install NDK r21e revision $expectedNdk beneath the selected SDK."
+    "Install NDK revision $expectedNdk beneath the selected SDK."
 $ndkProperties = Join-Path $NdkRoot 'source.properties'
 Require-File $ndkProperties 'Prerequisite.Ndk' 'NDK source.properties' `
     "Pkg.Revision = $expectedNdk" "Reinstall NDK revision $expectedNdk."
 $ndkText = Get-Content -Raw -LiteralPath $ndkProperties
 if ($ndkText -notmatch ('Pkg\.Revision\s*=\s*' + [regex]::Escape($expectedNdk))) {
     Stop-Prerequisite 'Prerequisite.Ndk' 'NDKVersion' $expectedNdk $ndkText.Trim() `
-        "Select/install NDK r21e revision $expectedNdk."
+        "Select/install NDK revision $expectedNdk."
 }
 $ndkCompiler = Join-Path $NdkRoot 'toolchains\llvm\prebuilt\windows-x86_64\bin\clang++.exe'
-$ndkRuntime = Join-Path $NdkRoot 'sources\cxx-stl\llvm-libc++\libs\arm64-v8a\libc++_shared.so'
+$ndkRuntime = Join-Path $NdkRoot 'toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib\aarch64-linux-android\libc++_shared.so'
+$ndkGlue = Join-Path $NdkRoot 'sources\android\native_app_glue\android_native_app_glue.c'
 Require-File $ndkCompiler 'Prerequisite.Ndk' 'NDKCompiler' `
-    'r21e Windows ARM64 clang++ toolchain' 'Reinstall the complete NDK r21e package.'
+    "NDK $expectedNdk Windows ARM64 clang++ toolchain" "Reinstall NDK $expectedNdk."
 Require-File $ndkRuntime 'Prerequisite.Ndk' 'NDKCxxRuntime' `
-    'arm64-v8a libc++_shared.so' 'Reinstall the complete NDK r21e package.'
+    'aarch64-linux-android libc++_shared.so' "Reinstall NDK $expectedNdk."
+Require-File $ndkGlue 'Prerequisite.Ndk' 'NDKNativeAppGlue' `
+    'sources/android/native_app_glue/android_native_app_glue.c' "Reinstall NDK $expectedNdk."
 
 if (-not $CMakeRoot) { $CMakeRoot = Join-Path $AndroidSdkRoot "cmake\$expectedCMake" }
 $CMakeRoot = [IO.Path]::GetFullPath($CMakeRoot)
@@ -202,51 +183,38 @@ Require-File $cmakeExe 'Prerequisite.CMake' 'cmake.exe' `
 Require-File $ninjaExe 'Prerequisite.Ninja' 'ninja.exe' `
     "Ninja bundled with SDK CMake $expectedCMake" "Reinstall SDK package cmake;$expectedCMake."
 
-foreach ($field in @(
-    'OsProject','RendererProject','OzzBaseProject','OzzAnimationProject','AndroidProperties',
-    'PackagingScaffold','ActivitySource','NativeAppGlueSource','GpuDataSource')) {
-    $relative = $manifest.Foundation[$field]
-    $path = Resolve-FullPath $relative $RepositoryRoot
-    if (-not $relative -or -not (Test-Path -LiteralPath $path)) {
-        Stop-Prerequisite 'Prerequisite.Foundation' $field $relative "missing: $path" `
-            'Restore the pinned foundation submodule; do not generate or patch these inputs.'
-    }
-}
 $packagingRoot = Resolve-FullPath $manifest.Foundation.PackagingScaffold $RepositoryRoot
 foreach ($relative in @(
     'build.gradle','settings.gradle','gradlew.bat','gradle\wrapper\gradle-wrapper.jar',
-    'gradle\wrapper\gradle-wrapper.properties')) {
+    'gradle\wrapper\gradle-wrapper.properties','app\build.gradle','app\src\main\AndroidManifest.xml')) {
     Require-File (Join-Path $packagingRoot $relative) 'Prerequisite.Foundation' `
         'AndroidPackagingScaffold' $relative `
-        'Restore the pinned foundation Android packaging scaffold.'
-}
-$wrapperText = Get-Content -Raw -LiteralPath `
-    (Join-Path $packagingRoot 'gradle\wrapper\gradle-wrapper.properties')
-if ($wrapperText -notmatch 'gradle-7\.4-(?:all|bin)\.zip') {
-    Stop-Prerequisite 'Prerequisite.Foundation' 'GradleWrapper' 'Gradle 7.4' `
-        $wrapperText.Trim() 'Restore the pinned foundation Gradle wrapper.'
-}
-$foundationGradleText = Get-Content -Raw -LiteralPath (Join-Path $packagingRoot 'build.gradle')
-if ($foundationGradleText -notmatch `
-    "com\.android\.tools\.build:gradle:$([regex]::Escape($manifest.Foundation.AndroidGradlePluginVersion))") {
-    Stop-Prerequisite 'Prerequisite.Foundation' 'AndroidGradlePlugin' `
-        "AGP $($manifest.Foundation.AndroidGradlePluginVersion)" $foundationGradleText.Trim() `
-        'Restore the pinned foundation Android packaging scaffold.'
+        'Restore the authored JetEngine Android packaging scaffold.'
 }
 
-foreach ($field in @('FslScript','FslHelper','EmbeddedPython')) {
-    Require-File (Resolve-FullPath $manifest.Foundation[$field] $RepositoryRoot) `
-        'Prerequisite.FSL' $field $manifest.Foundation[$field] `
-        'Restore the pinned FSL tools; do not patch the submodule.'
+$cacheRoot = Join-Path $RepositoryRoot 'DerivedData\Foundation\Filament'
+$debugCache = Get-ChildItem -LiteralPath $cacheRoot -Directory -Filter 'android-arm64-v8a-debug-*' -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'cache-receipt.json') -PathType Leaf } |
+    Select-Object -First 1
+$releaseCache = Get-ChildItem -LiteralPath $cacheRoot -Directory -Filter 'android-arm64-v8a-release-*' -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'cache-receipt.json') -PathType Leaf } |
+    Select-Object -First 1
+if (-not $debugCache -or -not $releaseCache) {
+    Stop-Prerequisite 'Prerequisite.Foundation' 'FilamentAndroidCache' `
+        'DerivedData/Foundation/Filament/android-arm64-v8a-{debug,release}-* caches' `
+        "debug=$([bool]$debugCache), release=$([bool]$releaseCache)" `
+        'Run Scripts/Build/BuildFilamentFoundation.ps1 -Platform Android -Configuration Debug and Release.'
 }
-foreach ($relative in @($manifest.Shaders.Sources)) {
-    Require-File (Resolve-FullPath $relative $RepositoryRoot) 'Prerequisite.FSL' `
-        'TriangleShader' $relative 'Restore the authored Sandbox triangle shader inputs.'
+
+foreach ($mat in @('Engine\Content\Materials\UnlitColor.mat','Engine\Content\Materials\UnlitTextured.mat')) {
+    Require-File (Join-Path $RepositoryRoot $mat) 'Prerequisite.Materials' `
+        'FilamentMaterialSource' $mat 'Restore authored Filament .mat sources.'
 }
 
 [pscustomobject]@{
     RepositoryRoot = $RepositoryRoot
-    FoundationCommit = $FoundationObservedCommit
+    FilamentTag = $filamentPin.Tag
+    FilamentCommit = $filamentPin.Commit
     Gradle = $manifest.Foundation.GradleWrapperVersion
     AndroidGradlePlugin = $manifest.Foundation.AndroidGradlePluginVersion
     JavaHome = $JavaHome

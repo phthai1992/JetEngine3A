@@ -26,9 +26,9 @@ if ($Configuration -notin @($manifest.Target.Configurations) -or
 }
 
 if (-not $SkipPrerequisites) {
-    $verifyArguments = @{ RepositoryRoot = $RepositoryRoot;SelectedProject=$Project }
+    $verifyArguments = @{ RepositoryRoot = $RepositoryRoot; SelectedProject = $Project }
     foreach ($entry in @{
-        FoundationRoot=$FoundationRoot; JavaHome=$JavaHome; AndroidSdkRoot=$AndroidSdkRoot;
+        JavaHome=$JavaHome; AndroidSdkRoot=$AndroidSdkRoot;
         NdkRoot=$NdkRoot; CMakeRoot=$CMakeRoot; AdbPath=$AdbPath
     }.GetEnumerator()) {
         if ($entry.Value) { $verifyArguments[$entry.Key] = $entry.Value }
@@ -163,7 +163,7 @@ foreach ($executable in $nativeExecutables) {
 $summary = [ordered]@{
     Configuration = $Configuration
     Abi = 'arm64-v8a'
-    NativeTarget = 'ForgeGame'
+    NativeTarget = 'JetEngine'
     BuildSystem = 'GradleExternalNativeBuildCMake'
     Apk = $stableApk
     ApkBytes = (Get-Item -LiteralPath $stableApk).Length

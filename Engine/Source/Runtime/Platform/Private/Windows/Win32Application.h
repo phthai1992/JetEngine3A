@@ -15,6 +15,7 @@ public:
     Win32Application& operator=(const Win32Application&) = delete;
 
     [[nodiscard]] int Run(IPlatformAppHooks& hooks) override;
+    [[nodiscard]] PlatformKind Kind() const noexcept override { return PlatformKind::Windows; }
     void RequestSurfaceReload(PlatformReloadKind kind) noexcept override;
     void RequestReset() noexcept override;
     void RequestQuit() noexcept override;

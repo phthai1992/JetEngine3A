@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace JetEngine::FilamentBackend::Private {
 namespace {
@@ -19,26 +20,121 @@ struct ReadPixelsEnvelope final {
     std::string outputPath;
 };
 
-void WriteTgaRgba(const std::string& path, const std::uint8_t* rgba, std::uint32_t width,
+std::uint32_t UpdateCrc32(std::uint32_t crc, const std::uint8_t* data, std::size_t length) noexcept {
+    crc ^= 0xFFFFFFFFu;
+    for (std::size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ (0xEDB88320u & static_cast<std::uint32_t>(-(static_cast<std::int32_t>(crc & 1u))));
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+void WriteBe32(std::vector<std::uint8_t>& dst, std::uint32_t value) {
+    dst.push_back(static_cast<std::uint8_t>((value >> 24) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>((value >> 16) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>(value & 0xFFu));
+}
+
+void WritePngChunk(std::vector<std::uint8_t>& png, const char type[4],
+                   const std::uint8_t* data, std::size_t length) {
+    WriteBe32(png, static_cast<std::uint32_t>(length));
+    const std::size_t typeOffset = png.size();
+    png.insert(png.end(), type, type + 4);
+    if (length > 0 && data != nullptr) {
+        png.insert(png.end(), data, data + length);
+    }
+    const std::uint32_t crc = UpdateCrc32(0u, png.data() + typeOffset, 4u + length);
+    WriteBe32(png, crc);
+}
+
+void WritePngRgba(const std::string& path, const std::uint8_t* rgba, std::uint32_t width,
                   std::uint32_t height) {
     if (!rgba || width == 0 || height == 0 || path.empty()) return;
+
+    const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u;
+    const std::size_t rawBytes = (1u + rowBytes) * static_cast<std::size_t>(height);
+
+    // Build zlib stream with uncompressed (stored) DEFLATE blocks (max 65535 bytes per block).
+    std::vector<std::uint8_t> zlib;
+    zlib.reserve(rawBytes + (rawBytes / 65535u + 2u) * 5u + 6u);
+    zlib.push_back(0x78u); // CMF: deflate, 32K window
+    zlib.push_back(0x01u); // FLG: no dict, check bits
+
+    std::vector<std::uint8_t> raw;
+    raw.reserve(rawBytes);
+    std::uint32_t s1 = 1u;
+    std::uint32_t s2 = 0u;
+    for (std::uint32_t y = 0; y < height; ++y) {
+        // Filament readPixels origin (0,0) is bottom-left; flip to PNG top-down.
+        const std::uint8_t* srcRow = rgba + static_cast<std::size_t>(height - 1u - y) * rowBytes;
+        raw.push_back(0u); // filter type None
+        s1 = (s1 + 0u) % 65521u;
+        s2 = (s2 + s1) % 65521u;
+        for (std::size_t x = 0; x < rowBytes; ++x) {
+            const std::uint8_t b = srcRow[x];
+            raw.push_back(b);
+            s1 = (s1 + b) % 65521u;
+            s2 = (s2 + s1) % 65521u;
+        }
+    }
+
+    std::size_t offset = 0;
+    while (offset < raw.size()) {
+        const std::size_t chunk = (raw.size() - offset) > 65535u ? 65535u : (raw.size() - offset);
+        const bool isLast = (offset + chunk) >= raw.size();
+        zlib.push_back(isLast ? 0x01u : 0x00u);
+        const auto len = static_cast<std::uint16_t>(chunk);
+        const auto nlen = static_cast<std::uint16_t>(~len);
+        zlib.push_back(static_cast<std::uint8_t>(len & 0xFFu));
+        zlib.push_back(static_cast<std::uint8_t>((len >> 8) & 0xFFu));
+        zlib.push_back(static_cast<std::uint8_t>(nlen & 0xFFu));
+        zlib.push_back(static_cast<std::uint8_t>((nlen >> 8) & 0xFFu));
+        zlib.insert(zlib.end(), raw.begin() + static_cast<std::ptrdiff_t>(offset),
+                    raw.begin() + static_cast<std::ptrdiff_t>(offset + chunk));
+        offset += chunk;
+    }
+    WriteBe32(zlib, (s2 << 16) | s1);
+
+    std::vector<std::uint8_t> png;
+    png.reserve(zlib.size() + 64u);
+    static constexpr std::uint8_t kSignature[8] = {137u, 80u, 78u, 71u, 13u, 10u, 26u, 10u};
+    png.insert(png.end(), kSignature, kSignature + 8);
+
+    std::vector<std::uint8_t> ihdr;
+    ihdr.reserve(13u);
+    WriteBe32(ihdr, width);
+    WriteBe32(ihdr, height);
+    ihdr.push_back(8u); // bit depth
+    ihdr.push_back(6u); // color type RGBA
+    ihdr.push_back(0u); // compression
+    ihdr.push_back(0u); // filter
+    ihdr.push_back(0u); // interlace
+    WritePngChunk(png, "IHDR", ihdr.data(), ihdr.size());
+    WritePngChunk(png, "IDAT", zlib.data(), zlib.size());
+    WritePngChunk(png, "IEND", nullptr, 0u);
+
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) return;
-    std::array<std::uint8_t, 18> header{};
-    header[2] = 2; // uncompressed true-color
-    header[12] = static_cast<std::uint8_t>(width & 0xFFu);
-    header[13] = static_cast<std::uint8_t>((width >> 8) & 0xFFu);
-    header[14] = static_cast<std::uint8_t>(height & 0xFFu);
-    header[15] = static_cast<std::uint8_t>((height >> 8) & 0xFFu);
-    header[16] = 32; // 32 bpp BGRA
-    header[17] = 8;  // 8-bit alpha
-    out.write(reinterpret_cast<const char*>(header.data()), header.size());
-    const std::size_t pixelCount = static_cast<std::size_t>(width) * height;
-    for (std::size_t i = 0; i < pixelCount; ++i) {
-        const std::uint8_t bgra[4] = {rgba[i * 4 + 2], rgba[i * 4 + 1], rgba[i * 4 + 0],
-                                      rgba[i * 4 + 3]};
-        out.write(reinterpret_cast<const char*>(bgra), 4);
+    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    out.flush();
+}
+
+std::string ResolveCaptureOutputPath(const std::string& captureName) {
+    const bool hasSlash = captureName.find('/') != std::string::npos ||
+                          captureName.find('\\') != std::string::npos;
+    const bool hasPngExt = captureName.size() >= 4u &&
+                           captureName.compare(captureName.size() - 4u, 4u, ".png") == 0;
+    if (hasSlash && hasPngExt) {
+        return captureName;
     }
+    std::string path = hasSlash ? captureName : ("Captures/" + captureName);
+    if (!hasPngExt) {
+        path += ".png";
+    }
+    return path;
 }
 
 } // namespace
@@ -75,14 +171,14 @@ Core::RuntimeResult FilamentDiagnostics::RequestScreenshot(const char* captureNa
 #endif
 }
 
-void FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32_t height) {
+bool FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32_t height) {
     if (pendingCaptureName_.empty() || width == 0 || height == 0) {
-        return;
+        return false;
     }
     filament::Renderer* renderer = device_.Renderer();
     if (!renderer) {
         pendingCaptureName_.clear();
-        return;
+        return false;
     }
 
     const std::size_t byteCount = static_cast<std::size_t>(width) * height * 4u;
@@ -90,19 +186,20 @@ void FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32
     ReadPixelsEnvelope* env = nullptr;
     try {
         pixels = new std::uint8_t[byteCount];
-        env = new ReadPixelsEnvelope{pixels, width, height, pendingCaptureName_};
+        env = new ReadPixelsEnvelope{pixels, width, height,
+                                     ResolveCaptureOutputPath(pendingCaptureName_)};
     } catch (...) {
         delete env;
         delete[] pixels;
         pendingCaptureName_.clear();
-        return;
+        return false;
     }
     pendingCaptureName_.clear();
 
     auto callback = +[](void*, size_t, void* user) {
         auto* envelope = static_cast<ReadPixelsEnvelope*>(user);
         if (envelope) {
-            WriteTgaRgba(envelope->outputPath, envelope->pixels, envelope->width,
+            WritePngRgba(envelope->outputPath, envelope->pixels, envelope->width,
                          envelope->height);
             delete[] envelope->pixels;
             delete envelope;
@@ -113,6 +210,7 @@ void FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32
         pixels, byteCount, filament::backend::PixelDataFormat::RGBA,
         filament::backend::PixelDataType::UBYTE, callback, env);
     renderer->readPixels(0, 0, width, height, std::move(pbd));
+    return true;
 }
 
 Core::RuntimeResult FilamentDiagnostics::ValidateResourceLifetime() {

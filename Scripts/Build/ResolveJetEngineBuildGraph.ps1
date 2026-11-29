@@ -71,7 +71,7 @@ foreach ($module in $catalog.Modules) {
     if (-not $module.Name -or -not $module.Root -or $moduleNames.ContainsKey($module.Name) -or
         -not $module.ContainsKey('Capabilities')) { throw '[Graph.Module] missing/duplicate module or capability provenance.' }
     foreach ($capability in $module.Capabilities) {
-        if ($capability -notin @('FoundationBackend','FoundationHost')) {
+        if ($capability -notin @('FoundationBackend')) {
             throw "[Graph.Capability] unknown capability '$capability'."
         }
     }
@@ -192,7 +192,7 @@ foreach($project in $projects){
         # has device-facing public seats; their optional RHI root is not granted
         # to game targets merely because World exports content identity values.
         # Authored forbidden includes remain visible to the boundary checker.
-        if(-not($name -in @('GraphicsRHI','RenderBackend') -and $moduleNames[$project.Owner].Root -match '^Projects/')){
+        if(-not($name -eq 'RenderBackend' -and $moduleNames[$project.Owner].Root -match '^Projects/')){
             $project.Includes=@(@($project.Includes)+@($moduleNames[$name].PublicRoots)|Where-Object {$_}|Select-Object -Unique)
         }
         if($staticTargets.ContainsKey($name) -and $staticTargets[$name] -ne $project.Name){
@@ -218,7 +218,7 @@ foreach ($project in $projects) {
     foreach ($reference in $project.References) {
         $referencedHost=@($projects|Where-Object {$_.Name -eq $reference -and @($_.HostCapabilities|Where-Object {$_}).Count})
         if($referencedHost.Count){throw '[Graph.HostCapability] host parser applications cannot be linked by another target.'}
-        if ($reference -notin $expected -and $reference -notin @('FoundationRenderer','FoundationOS')) {
+        if ($reference -notin $expected) {
             throw "[Graph.Reference] unknown reference '$reference' from '$($project.Name)'."
         }
     }
@@ -288,9 +288,5 @@ if($Platform -eq 'Android'){
     $manifest.Outputs.ApkName=$descriptor.Target+'.apk'
     foreach($configuration in @('Debug','Release')){$manifest.Outputs.Apks[$configuration]="Binaries/Android/arm64-v8a$androidSuffix/$configuration/$($descriptor.Target).apk"}
     $manifest.GraphProvenance.Project=$SelectedProject;$manifest.GraphProvenance.ProjectHash=(Get-FileHash -LiteralPath $descriptorPath).Hash
-    if($SelectedProject -ne 'Sandbox' -and $manifest.Shaders.SourceRoot -match '^Projects/Sandbox/'){
-        $manifest.Shaders.SourceRoot="Projects/$SelectedProject/Content/Shaders/Triangle"
-        $manifest.Shaders.Sources=@($manifest.Shaders.Sources|ForEach-Object {$_ -replace '^Projects/Sandbox/',"Projects/$SelectedProject/"})
-    }
 }
 return $manifest

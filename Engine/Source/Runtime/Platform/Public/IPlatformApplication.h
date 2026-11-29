@@ -35,6 +35,8 @@ public:
     virtual ~IPlatformApplication() = default;
 
     [[nodiscard]] virtual int Run(IPlatformAppHooks& hooks) = 0;
+    [[nodiscard]] virtual PlatformKind Kind() const noexcept = 0;
+    [[nodiscard]] virtual void* NativeAssetContext() const noexcept { return nullptr; }
     virtual void RequestSurfaceReload(PlatformReloadKind kind) noexcept = 0;
     virtual void RequestReset() noexcept = 0;
     virtual void RequestQuit() noexcept = 0;
@@ -46,6 +48,10 @@ public:
     [[nodiscard]] virtual std::uint64_t LastNativeInputSequence() const noexcept = 0;
     [[nodiscard]] virtual std::uint64_t InputLossCount() const noexcept = 0;
 };
+
+/// Implemented by the single production composition root (Launcher) on Android
+/// so Platform's android_main can launch it without Platform depending on Launcher.
+[[nodiscard]] Core::Owned<IPlatformAppHooks> CreateLauncherPlatformHooks();
 
 /// Creates the Win32 native application host. Available on Windows builds.
 [[nodiscard]] Core::Owned<IPlatformApplication> CreateWin32Application(

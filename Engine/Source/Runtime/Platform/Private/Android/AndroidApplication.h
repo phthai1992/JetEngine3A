@@ -19,6 +19,11 @@ public:
     AndroidApplication& operator=(const AndroidApplication&) = delete;
 
     [[nodiscard]] int Run(IPlatformAppHooks& hooks) override;
+    [[nodiscard]] PlatformKind Kind() const noexcept override { return PlatformKind::Android; }
+    [[nodiscard]] void* NativeAssetContext() const noexcept override {
+        return (app_ != nullptr && app_->activity != nullptr) ? app_->activity->assetManager
+                                                              : nullptr;
+    }
     void RequestSurfaceReload(PlatformReloadKind kind) noexcept override;
     void RequestReset() noexcept override;
     void RequestQuit() noexcept override;

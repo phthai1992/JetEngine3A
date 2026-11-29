@@ -1,8 +1,10 @@
 #include "PlatformLog.h"
 
 #include <android/log.h>
+#include <sys/system_properties.h>
 
 #include <cstdio>
+#include <cstring>
 
 namespace JetEngine::Platform {
 namespace {
@@ -47,6 +49,31 @@ void PlatformLogFormat(PlatformLogLevel level,
     (void)std::vsnprintf(body, sizeof(body), format, args);
     va_end(args);
     PlatformLogWrite(level, category, body);
+}
+
+bool ReadPlatformDiagnosticSetting(const char* desktopEnvName,
+                                   const char* androidPropertyName,
+                                   char* outBuffer,
+                                   std::size_t outBufferBytes) noexcept {
+    (void)desktopEnvName;
+    if (outBuffer == nullptr || outBufferBytes == 0) {
+        return false;
+    }
+    outBuffer[0] = '\0';
+    if (androidPropertyName == nullptr || *androidPropertyName == '\0') {
+        return false;
+    }
+    char propValue[PROP_VALUE_MAX]{};
+    const int length = __system_property_get(androidPropertyName, propValue);
+    if (length <= 0) {
+        return false;
+    }
+    const std::size_t copyLen = static_cast<std::size_t>(length) < (outBufferBytes - 1)
+                                    ? static_cast<std::size_t>(length)
+                                    : (outBufferBytes - 1);
+    std::memcpy(outBuffer, propValue, copyLen);
+    outBuffer[copyLen] = '\0';
+    return copyLen > 0;
 }
 
 } // namespace JetEngine::Platform

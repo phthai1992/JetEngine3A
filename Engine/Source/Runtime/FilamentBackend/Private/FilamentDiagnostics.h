@@ -26,7 +26,7 @@ public:
 
     // Executed from FilamentSceneSync between renderer->render(view) and
     // renderer->endFrame() when a screenshot capture is pending.
-    void ExecutePendingCapture(std::uint32_t width, std::uint32_t height);
+    bool ExecutePendingCapture(std::uint32_t width, std::uint32_t height);
 
 private:
     FilamentDevice& device_;

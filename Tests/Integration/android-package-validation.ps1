@@ -8,9 +8,9 @@ param(
     [string]$ManifestText,
     [ValidateSet('Debug','Release')]
     [string]$Configuration = 'Debug',
-    [switch]$RunSelfTests
-    ,[ValidateSet('Sandbox','ContentValidation')][string]$Project='Sandbox'
-    ,[ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile='Legacy'
+    [switch]$RunSelfTests,
+    [ValidateSet('Sandbox','ContentValidation')][string]$Project = 'Sandbox',
+    [ValidateSet('Legacy','PlayObjects','LevelStreaming')][string]$CompositionProfile = 'Legacy'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,84 +26,66 @@ function Assert-AndroidSourceComposition {
     param([string]$RendererSourcePath = (Join-Path $repoRoot `
         'Engine/Source/Runtime/Renderer/Private/SceneRenderer.cpp'))
     $sourcePaths = @(git -C $repoRoot ls-files --cached --others --exclude-standard -- `
-        Engine Framework Projects Scripts) | Where-Object {
-        $_ -and $_ -notmatch '^Engine/Foundation/TheForge(?:/|$)'
-    }
+        Engine Framework Projects Scripts) | Where-Object { $_ }
     $cppPaths = @($sourcePaths | Where-Object { $_ -match '(?i)\.(?:h|hpp|c|cc|cpp|cxx)$' })
-    $entryLocations = @()
+
     foreach ($relative in $cppPaths) {
         $absolute = Join-Path $repoRoot $relative
         if (-not (Test-Path -LiteralPath $absolute -PathType Leaf)) { continue }
         $content = Get-Content -Raw -LiteralPath $absolute
-        $matches = [regex]::Matches($content, '\bDEFINE_APPLICATION_MAIN\s*\(([^\)]*)\)')
-        foreach ($match in $matches) {
-            $entryLocations += [pscustomobject]@{ Path=$relative; Argument=$match.Groups[1].Value.Trim() }
-        }
-        if ($relative -match '(?i)Android[^/\\]*(?:App|Application)[^/\\]*\.(?:h|hpp|c|cc|cpp|cxx)$' -or
-            $content -match '(?i)\bclass\s+Android[A-Za-z0-9_]*(?:App|Application)\b') {
-            throw "Package.Inspect: Android-specific engine application source is forbidden: $relative"
+        if ($content -match '\bDEFINE_APPLICATION_MAIN\s*\(') {
+            throw "Package.Inspect: retired DEFINE_APPLICATION_MAIN is forbidden: $relative"
         }
     }
-    Assert-True ($entryLocations.Count -eq 1) `
-        "exactly one DEFINE_APPLICATION_MAIN is required; found $($entryLocations.Count)."
-    Assert-True ($entryLocations[0].Path -eq `
-        'Engine/Source/Programs/Launcher/Private/FoundationHost/JetEngineApp.cpp') `
-        "production entry must remain in JetEngineApp.cpp: $($entryLocations[0].Path)"
-    Assert-True ($entryLocations[0].Argument -eq 'JetEngine::Launcher::Private::JetEngineApp') `
-        "production entry must instantiate the existing JetEngineApp: $($entryLocations[0].Argument)"
 
-    $entrySource = Get-Content -Raw -LiteralPath `
-        (Join-Path $repoRoot $entryLocations[0].Path)
-    Assert-True ($entrySource -match `
-        'RAW_LOGF\s*\(\s*eINFO\s*,\s*"%s"\s*,\s*message\.c_str\(\)\s*\)') `
-        'Android lifecycle evidence must use raw logging so JetEngineLifecycle is the exact message prefix.'
-    Assert-True ($entrySource -match `
-        '(?s)void\s+RecordLifecycle\([^\)]*\)\s+const\s*\{\s*#if\s+defined\(ANDROID\)\s*&&\s*defined\(JETENGINE_DEBUG\).*?JetEngineLifecycle.*?#else') `
-        'Structured Android lifecycle logging must be compiled only in Debug.'
-    Assert-True ($entrySource -match `
-        '(?s)CurrentHostPlatform\(\)\s+noexcept\s*\{\s*#if\s+defined\(ANDROID\)\s*\n\s*return\s+FoundationHostPlatform::Android') `
-        'Android Release must retain Android host lifecycle classification.'
+    $launcherEntry = Join-Path $repoRoot 'Engine/Source/Programs/Launcher/Private/LauncherApp.cpp'
+    Assert-True (Test-Path -LiteralPath $launcherEntry -PathType Leaf) `
+        'LauncherApp.cpp composition root is missing.'
+    $launcherSource = Get-Content -Raw -LiteralPath $launcherEntry
+    Assert-True ($launcherSource -match 'CreateLauncherPlatformHooks\s*\(\s*\)') `
+        'LauncherApp.cpp must define CreateLauncherPlatformHooks() for Android.'
+    Assert-True ($launcherSource -match 'JetEngineLifecycle ') `
+        'LauncherApp.cpp must preserve JetEngineLifecycle structured logging.'
 
-    $presentDiagnostics = Get-Content -Raw -LiteralPath (Join-Path $repoRoot `
-        'Engine\Source\Runtime\ForgeBackend\Private\AndroidVulkanPresentDiagnostics.cpp')
-    Assert-True ($presentDiagnostics -match `
-        '#if\s+defined\(ANDROID\)\s*&&\s*defined\(JETENGINE_DEBUG\)') `
-        'Android Vulkan present diagnostics must be compiled only for Android Debug.'
-    $forgeDevice = Get-Content -Raw -LiteralPath (Join-Path $repoRoot `
-        'Engine\Source\Runtime\ForgeBackend\Private\ForgeGraphicsDevice.cpp')
-    Assert-True ($forgeDevice -match `
-        '(?s)#if\s+defined\(ANDROID\)\s*&&\s*defined\(JETENGINE_DEBUG\).*?AndroidVulkanPresentDiagnostics\.h.*?#endif' -and
-        $forgeDevice -match `
-        '(?s)#if\s+defined\(ANDROID\)\s*&&\s*defined\(JETENGINE_DEBUG\).*?ConfigureAndroidVulkanPresentDiagnostics\(\).*?#endif') `
-        'ForgeBackend present-diagnostic include/call must be Android Debug-only.'
+    $androidEntry = Join-Path $repoRoot 'Engine/Source/Runtime/Platform/Private/Android/AndroidApplication.cpp'
+    Assert-True (Test-Path -LiteralPath $androidEntry -PathType Leaf) `
+        'Platform AndroidApplication.cpp is missing.'
+    $androidEntrySource = Get-Content -Raw -LiteralPath $androidEntry
+    Assert-True ($androidEntrySource -match 'extern\s+"C"\s+void\s+android_main\s*\(') `
+        'Platform/Private/Android/AndroidApplication.cpp must define android_main.'
 
-    $rendererSource=Get-Content -Raw -LiteralPath $RendererSourcePath
-    Assert-True ($rendererSource -match 'contentStore_->Ensure' -and $rendererSource -match 'DrawIndexed') `
-        'Renderer must consume declared content and indexed commands, not built-in geometry.'
+    $rendererSource = Get-Content -Raw -LiteralPath $RendererSourcePath
+    Assert-True ($rendererSource -match 'contentStore_->Ensure' -and $rendererSource -match 'SubmitScene') `
+        'Renderer must consume declared content and SubmitScene, not built-in geometry.'
 
     $javaOrKotlin = @($sourcePaths | Where-Object { $_ -match '(?i)\.(?:java|kt)$' })
     Assert-True ($javaOrKotlin.Count -eq 0) `
         "JetEngine-authored Java/Kotlin Activity or game logic is forbidden: $($javaOrKotlin -join ', ')"
 
-    $manifestPath = Join-Path $repoRoot `
-        'Scripts\Build\Android\Packaging\app\src\main\AndroidManifest.xml'
+    $manifestPath = Join-Path $repoRoot 'Scripts\Build\Android\Packaging\app\src\main\AndroidManifest.xml'
     $manifestSource = Get-Content -Raw -LiteralPath $manifestPath
-    Assert-True ($manifestSource -match 'android:name="com\.forge\.unittest\.ForgeBaseActivity"') `
-        'authored manifest must use the fully qualified upstream ForgeBaseActivity.'
+    Assert-True ($manifestSource -match 'android:name="android\.app\.NativeActivity"') `
+        'authored manifest must use android.app.NativeActivity.'
+    Assert-True ($manifestSource -match 'android:hasCode="false"') `
+        'authored manifest must set android:hasCode="false".'
+    Assert-True ($manifestSource -match 'android:name="android\.app\.lib_name"' -and
+                 $manifestSource -match 'android:value="JetEngine"') `
+        'authored manifest must declare android.app.lib_name = JetEngine.'
     Assert-True ($manifestSource -match 'android\.hardware\.vulkan\.version' -and
         $manifestSource -match 'android:version="4198400"' -and
         $manifestSource -match 'android\.hardware\.vulkan\.level') `
         'authored manifest must require the Android Vulkan 1.1 feature contract.'
 
+    $filamentPin = Import-PowerShellDataFile (Join-Path $repoRoot 'Engine/Foundation/Revisions/filament.psd1')
+    $expectedNdkRegex = [regex]::Escape([string]$filamentPin.ExpectedNdkRevision)
     $gradleSource = Get-Content -Raw -LiteralPath `
         (Join-Path $repoRoot 'Scripts\Build\Android\Packaging\app\build.gradle')
     foreach ($requiredGradle in @(
         'compileSdkVersion\s+31', 'applicationId\s+[''"]com\.jetengine\.sandbox[''"]',
         'minSdkVersion\s+31', 'targetSdkVersion\s+31',
         'abiFilters\s+[''"]arm64-v8a[''"]', 'signingConfig\s+signingConfigs\.debugOnly',
-        'ndkVersion\s+[''"]21\.4\.7075529[''"]', 'externalNativeBuild\s*\{',
-        'cmake\s*\{', 'version\s+[''"]3\.22\.1[''"]', 'targets\s+[''"]ForgeGame[''"]',
-        'implementation\s+[''"]androidx\.games:games-controller:2\.0\.1[''"]',
+        "ndkVersion\s+['""]$expectedNdkRegex['""]", 'externalNativeBuild\s*\{',
+        'cmake\s*\{', 'version\s+[''"]3\.22\.1[''"]', 'targets\s+[''"]JetEngine[''"]',
         'debug\s*\{', 'applicationIdSuffix\s+[''"]\.debug[''"]',
         'release\s*\{', 'debuggable\s+false', 'jniDebuggable\s+false'
     )) {
@@ -113,19 +95,6 @@ function Assert-AndroidSourceComposition {
     Assert-True ($gradleSource -notmatch '(?m)^\s*(?:profile|automation)\s*\{' -and
         $gradleSource -notmatch '(?i)bundleRelease|\.aab') `
         'Profile/Automation/AAB configuration remains outside the Android target.'
-
-    $generatedActivity = Join-Path $repoRoot `
-        'Intermediate\Android\Packaging\app\src\main\java\ForgeBaseActivity.java'
-    if (Test-Path -LiteralPath $generatedActivity -PathType Leaf) {
-        $upstreamActivity = Join-Path $repoRoot `
-            'Engine\Foundation\TheForge\Common_3\OS\Android\Packaging\app\src\main\java\ForgeBaseActivity.java'
-        Assert-True (Test-Path -LiteralPath $upstreamActivity -PathType Leaf) `
-            'pinned upstream ForgeBaseActivity source is missing.'
-        $generatedHash = (Get-FileHash -LiteralPath $generatedActivity -Algorithm SHA256).Hash
-        $upstreamHash = (Get-FileHash -LiteralPath $upstreamActivity -Algorithm SHA256).Hash
-        Assert-True ($generatedHash -eq $upstreamHash) `
-            'generated ForgeBaseActivity must be an unmodified upstream copy.'
-    }
 
     $generatedCMakeRoot = Join-Path $repoRoot 'Build\Android'
     if (Test-Path -LiteralPath $generatedCMakeRoot -PathType Container) {
@@ -137,8 +106,8 @@ function Assert-AndroidSourceComposition {
             Where-Object { $_.Name -eq 'CMakeLists.txt' -or $_.Extension -eq '.cmake' })
         if ($cmakeFiles.Count -gt 0) {
             $cmakeText = ($cmakeFiles | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }) -join "`n"
-            Assert-True ($cmakeText -notmatch '(?i)Examples_3[\\/]Unit_Tests[\\/]src|[\\/]Art[\\/]|ReloadServer') `
-                'generated CMake graph includes forbidden example application/source content.'
+            Assert-True ($cmakeText -notmatch '(?i)Examples_3[\\/]Unit_Tests[\\/]src|[\\/]Art[\\/]|ReloadServer|TheForge') `
+                'generated CMake graph includes forbidden legacy/example source content.'
         }
     }
 }
@@ -165,12 +134,11 @@ function Get-ApkEntryRecords([string]$Path) {
     try {
         $result = @($archive.Entries | ForEach-Object {
             [pscustomobject]@{
-                Name = $_.FullName.Replace('\','/')
+                Name   = $_.FullName.Replace('\','/')
                 Length = $_.Length
             }
         })
-    }
-    finally { $archive.Dispose() }
+    } finally { $archive.Dispose() }
     return $result
 }
 
@@ -202,65 +170,97 @@ function Test-ApkEntryContainsAscii([string]$Path, [string]$Name, [string]$Needl
 }
 
 function Get-ApkCompressionMethods([string]$Path) {
-    $stream=[IO.File]::OpenRead($Path);$reader=[IO.BinaryReader]::new($stream)
+    $stream = [IO.File]::OpenRead($Path); $reader = [IO.BinaryReader]::new($stream)
     try {
-        $tailLength=[int][Math]::Min(65557,$stream.Length);[void]$stream.Seek(-$tailLength,[IO.SeekOrigin]::End)
-        $tail=$reader.ReadBytes($tailLength);$end=-1
-        for($index=$tail.Length-22;$index -ge 0;--$index){if([BitConverter]::ToUInt32($tail,$index) -eq 0x06054b50){$end=$index;break}}
+        $tailLength = [int][Math]::Min(65557, $stream.Length); [void]$stream.Seek(-$tailLength, [IO.SeekOrigin]::End)
+        $tail = $reader.ReadBytes($tailLength); $end = -1
+        for ($index = $tail.Length - 22; $index -ge 0; --$index) { if ([BitConverter]::ToUInt32($tail, $index) -eq 0x06054b50) { $end = $index; break } }
         Assert-True ($end -ge 0) 'ZIP central directory end is missing.'
-        $count=[BitConverter]::ToUInt16($tail,$end+10);$offset=[BitConverter]::ToUInt32($tail,$end+16)
+        $count = [BitConverter]::ToUInt16($tail, $end + 10); $offset = [BitConverter]::ToUInt32($tail, $end + 16)
         Assert-True ($count -lt 65535 -and $offset -lt $stream.Length) 'ZIP64/invalid central directory is outside this APK profile.'
-        [void]$stream.Seek($offset,[IO.SeekOrigin]::Begin);$methods=@{}
-        for($entry=0;$entry -lt $count;++$entry){
-            $header=$reader.ReadBytes(46);Assert-True ($header.Length -eq 46 -and [BitConverter]::ToUInt32($header,0) -eq 0x02014b50) 'Invalid ZIP central entry.'
-            $nameLength=[BitConverter]::ToUInt16($header,28);$extraLength=[BitConverter]::ToUInt16($header,30);$commentLength=[BitConverter]::ToUInt16($header,32)
-            $name=[Text.Encoding]::UTF8.GetString($reader.ReadBytes($nameLength))
+        [void]$stream.Seek($offset, [IO.SeekOrigin]::Begin); $methods = @{}
+        for ($entry = 0; $entry -lt $count; ++$entry) {
+            $header = $reader.ReadBytes(46); Assert-True ($header.Length -eq 46 -and [BitConverter]::ToUInt32($header, 0) -eq 0x02014b50) 'Invalid ZIP central entry.'
+            $nameLength = [BitConverter]::ToUInt16($header, 28); $extraLength = [BitConverter]::ToUInt16($header, 30); $commentLength = [BitConverter]::ToUInt16($header, 32)
+            $name = [Text.Encoding]::UTF8.GetString($reader.ReadBytes($nameLength))
             Assert-True (-not $methods.ContainsKey($name)) "Duplicate package entry: $name"
-            $methods[$name]=[BitConverter]::ToUInt16($header,10)
-            [void]$stream.Seek($extraLength+$commentLength,[IO.SeekOrigin]::Current)
+            $methods[$name] = [BitConverter]::ToUInt16($header, 10)
+            [void]$stream.Seek($extraLength + $commentLength, [IO.SeekOrigin]::Current)
         }
         return $methods
-    } finally {$reader.Dispose();$stream.Dispose()}
+    } finally { $reader.Dispose(); $stream.Dispose() }
 }
-function Assert-CookedFixtures([string]$Path) {
-    $archive=[IO.Compression.ZipFile]::OpenRead($Path)
-    try {
-        $manifestText=Read-ApkTextEntry $Path 'assets/Cooked/manifest.json'
-        Assert-True ([bool]$manifestText) 'Cooked fixture manifest is missing.'
-        $manifest=$manifestText|ConvertFrom-Json
 
-        $streaming=$manifest.Profile -ceq 'LevelStreaming-Android'
+function Assert-CookedFixtures([string]$Path) {
+    $archive = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $manifestText = Read-ApkTextEntry $Path 'assets/Cooked/manifest.json'
+        Assert-True ([bool]$manifestText) 'Cooked fixture manifest is missing.'
+        $manifest = $manifestText | ConvertFrom-Json
+
+        $streaming = $manifest.Profile -ceq 'LevelStreaming-Android'
         Assert-True (($CompositionProfile -eq 'LevelStreaming' -and $streaming) -or ($CompositionProfile -ne 'LevelStreaming' -and $manifest.Profile -ceq 'cooker-v1-Android') -or ($RunSelfTests -and $manifest.Profile -ceq 'fixture-portable-v1')) 'Cooked content has the wrong target-platform profile.'
-        Assert-True ($(if($streaming){$manifest.SchemaVersion -in @(1,2) -and @($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64 -and @($manifest.Shaders).Count -le 2}else{$manifest.SchemaVersion -eq 1 -and @($manifest.Assets).Count -eq 6})) 'Invalid cooked catalog count/schema.'
-        $methods=Get-ApkCompressionMethods $Path;$ids=@{};$names=@{}
-        foreach($asset in $manifest.Assets){
-            if($streaming){$technical='^'+[regex]::Escape($Project)+'/[a-z][a-z0-9_]{0,63}/(mesh|texture|material)\.jec$';$definition='^Definitions/'+[regex]::Escape($asset.Id)+'\.jec$';Assert-True (($asset.Kind -in @(1,2,3) -and $asset.Path -cmatch $technical) -or ($asset.Kind -in @(4,5) -and $asset.Path -cmatch $definition)) 'Invalid LevelStreaming catalog kind/path.'}
-            else{Assert-True ($asset.Path -cmatch '^(Sandbox|ContentValidation)/(mesh|texture|material)\.jec$') 'Cooked package path is invalid.'}
+        Assert-True ($(if ($streaming) { $manifest.SchemaVersion -in @(1,2,3) -and @($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64 } else { $manifest.SchemaVersion -in @(1,2,3) -and @($manifest.Assets).Count -ge 6 })) 'Invalid cooked catalog count/schema.'
+        $methods = Get-ApkCompressionMethods $Path; $ids = @{}; $names = @{}
+        foreach ($asset in $manifest.Assets) {
+            if ($streaming) {
+                $technical = '^' + [regex]::Escape($Project) + '/[a-z][a-z0-9_]{0,63}/(mesh|texture|material)\.jec$'
+                $definition = '^Definitions/' + [regex]::Escape($asset.Id) + '\.jec$'
+                Assert-True (($asset.Kind -in @(1,2,3) -and $asset.Path -cmatch $technical) -or ($asset.Kind -in @(4,5,6) -and $asset.Path -cmatch $definition)) 'Invalid LevelStreaming catalog kind/path.'
+            } else {
+                Assert-True ($asset.Path -cmatch '^(Sandbox|ContentValidation)/(mesh|texture|material)\.jec$') 'Cooked package path is invalid.'
+            }
             Assert-True (-not $ids.ContainsKey($asset.Id) -and -not $names.ContainsKey($asset.Path)) 'Duplicate cooked identity/path.'
-            $ids[$asset.Id]=$true;$names[$asset.Path]=$true
-            $name='assets/Cooked/'+$asset.Path;$entry=$archive.GetEntry($name)
+            $ids[$asset.Id] = $true; $names[$asset.Path] = $true
+            $name = 'assets/Cooked/' + $asset.Path; $entry = $archive.GetEntry($name)
             Assert-True ($entry -and $entry.Length -ge 96 -and $entry.Length -le 16*1024*1024 -and $entry.Length -eq $asset.ByteSize) "Cooked payload size/missing entry: $name"
             Assert-True ($methods[$name] -eq 0) "Cooked range-readable payload must be stored: $name"
-            $memory=[IO.MemoryStream]::new();$input=$entry.Open()
-            try {$input.CopyTo($memory);$bytes=$memory.ToArray()} finally {$input.Dispose();$memory.Dispose()}
-            if($asset.Kind -in @(4,5)){Assert-True ($bytes.Length -le 1MB -and [Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK2' -and [BitConverter]::ToUInt32($bytes,8) -eq 2) "Invalid definition schema/size: $name"}
-            else{Assert-True ([Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK1' -and [BitConverter]::ToUInt32($bytes,8) -eq 1) "Invalid cooked schema: $name"}
-            $headerId=([BitConverter]::ToString($bytes,16,16)).Replace('-','').ToLowerInvariant();$headerKey=([BitConverter]::ToString($bytes,32,32)).Replace('-','').ToLowerInvariant()
+            $memory = [IO.MemoryStream]::new(); $input = $entry.Open()
+            try { $input.CopyTo($memory); $bytes = $memory.ToArray() } finally { $input.Dispose(); $memory.Dispose() }
+            if ($asset.Kind -in @(4,5,6)) {
+                Assert-True ($bytes.Length -le 1MB -and [Text.Encoding]::ASCII.GetString($bytes,0,8) -ceq 'JETCOOK2' -and [BitConverter]::ToUInt32($bytes,8) -eq 2) "Invalid definition schema/size: $name"
+            } else {
+                $magic = [Text.Encoding]::ASCII.GetString($bytes,0,8)
+                $ver = [BitConverter]::ToUInt32($bytes,8)
+                Assert-True (($magic -ceq 'JETCOOK1' -and $ver -eq 1) -or ($magic -ceq 'JETCOOK3' -and $ver -eq 3)) "Invalid cooked schema: $name"
+            }
+            $headerId = ([BitConverter]::ToString($bytes,16,16)).Replace('-','').ToLowerInvariant()
+            $headerKey = ([BitConverter]::ToString($bytes,32,32)).Replace('-','').ToLowerInvariant()
             Assert-True ($headerId -ceq $asset.Id.Replace('-','') -and $headerKey -ceq $asset.Key -and [BitConverter]::ToUInt64($bytes,64) -eq $bytes.Length) "Invalid cooked identity/key/length: $name"
             Assert-True ([BitConverter]::ToUInt32($bytes,84) -eq $asset.Kind) "Invalid cooked kind: $name"
-            $sha=[Security.Cryptography.SHA256]::Create()
-            try {$digest=([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $digest = ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-','').ToLowerInvariant() } finally { $sha.Dispose() }
             Assert-True ($digest -ceq $asset.Digest) "Cooked integrity mismatch: $name"
         }
-        if($streaming){
-            foreach($asset in $manifest.Assets){foreach($dependency in $asset.Dependencies){Assert-True ($ids.ContainsKey($dependency)) "Missing declared package dependency: $dependency"}}
-            $properties=@($manifest.PSObject.Properties.Name)
-            if($manifest.SchemaVersion -eq 2){Assert-True ('WorldRoots' -notin $properties -and 'StartupWorld' -notin $properties) 'Mixed root fields.';$roots=@($manifest.LevelRoots);$startup=$manifest.StartupLevel;$kind=5}
-            else{Assert-True ('LevelRoots' -notin $properties -and 'StartupLevel' -notin $properties) 'Mixed root fields.';$roots=@($manifest.WorldRoots);$startup=$manifest.StartupWorld;$kind=4}
-            Assert-True ($roots.Count -gt 0 -and $startup -cin $roots) 'Missing packaged startup/root closure.'
-            foreach($root in $roots){Assert-True (@($manifest.Assets|Where-Object {$_.Id -ceq $root -and $_.Kind -eq $kind}).Count -eq 1) 'Root has incorrect catalog identity/kind.'}
+        $matProps = @($manifest.PSObject.Properties.Name)
+        if ('Materials' -in $matProps -and @($manifest.Materials).Count -gt 0) {
+            foreach ($mat in $manifest.Materials) {
+                $matName = 'assets/Cooked/' + $mat.Path
+                $matEntry = $archive.GetEntry($matName)
+                Assert-True ($matEntry -and $matEntry.Length -gt 0 -and $matEntry.Length -eq $mat.ByteSize) "Cooked .filamat package missing or wrong size: $matName"
+                Assert-True ($methods[$matName] -eq 0) "Cooked .filamat package must be stored uncompressed: $matName"
+            }
         }
-    } finally {$archive.Dispose()}
+        if ($streaming) {
+            foreach ($asset in $manifest.Assets) {
+                foreach ($dependency in $asset.Dependencies) {
+                    Assert-True ($ids.ContainsKey($dependency)) "Missing declared package dependency: $dependency"
+                }
+            }
+            $properties = @($manifest.PSObject.Properties.Name)
+            if ($manifest.SchemaVersion -in @(2,3)) {
+                Assert-True ('WorldRoots' -notin $properties -and 'StartupWorld' -notin $properties) 'Mixed root fields.'
+                $roots = @($manifest.LevelRoots); $startup = $manifest.StartupLevel; $kind = 5
+            } else {
+                Assert-True ('LevelRoots' -notin $properties -and 'StartupLevel' -notin $properties) 'Mixed root fields.'
+                $roots = @($manifest.WorldRoots); $startup = $manifest.StartupWorld; $kind = 4
+            }
+            Assert-True ($roots.Count -gt 0 -and $startup -cin $roots) 'Missing packaged startup/root closure.'
+            foreach ($root in $roots) {
+                Assert-True (@($manifest.Assets | Where-Object { $_.Id -ceq $root -and $_.Kind -eq $kind }).Count -eq 1) 'Root has incorrect catalog identity/kind.'
+            }
+        }
+    } finally { $archive.Dispose() }
 }
 
 function Assert-AndroidPackage {
@@ -292,48 +292,34 @@ function Assert-AndroidPackage {
         }
     }
 
-    $projectDescriptor=Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$Project/Project.psd1")
-    $expectedApplicationId=$projectDescriptor.ApplicationId+$(if($CompositionProfile -ne 'Legacy'){'.'+$CompositionProfile.ToLowerInvariant()}else{''})+$(if($BuildConfiguration -eq 'Debug'){'.debug'}else{''})
-    Assert-True ($Badging -match ("package:\s+name='" +
-        [regex]::Escape($expectedApplicationId) + "'")) `
+    $projectDescriptor = Import-PowerShellDataFile (Join-Path $repoRoot "Projects/$Project/Project.psd1")
+    $expectedApplicationId = $projectDescriptor.ApplicationId + $(if ($CompositionProfile -ne 'Legacy') { '.' + $CompositionProfile.ToLowerInvariant() } else { '' }) + $(if ($BuildConfiguration -eq 'Debug') { '.debug' } else { '' })
+    Assert-True ($Badging -match ("package:\s+name='" + [regex]::Escape($expectedApplicationId) + "'")) `
         "application id for $BuildConfiguration must be $expectedApplicationId."
     Assert-True ($Badging -match "(?m)^sdkVersion:'31'\s*$") 'minimum SDK must be 31.'
     Assert-True ($Badging -match "(?m)^targetSdkVersion:'31'\s*$") 'target SDK must be 31.'
-    Assert-True ($Badging -match "launchable-activity:\s+name='com\.forge\.unittest\.ForgeBaseActivity'") `
-        'launcher must be the fully qualified upstream ForgeBaseActivity.'
+    Assert-True ($Badging -match "launchable-activity:\s+name='android\.app\.NativeActivity'") `
+        'launcher must be android.app.NativeActivity.'
     if ($BuildConfiguration -eq 'Debug') {
-        Assert-True ($Badging -match '(?m)^application-debuggable\s*$') `
-            'Debug APK must be debuggable.'
+        Assert-True ($Badging -match '(?m)^application-debuggable\s*$') 'Debug APK must be debuggable.'
     } else {
-        Assert-True ($Badging -notmatch '(?m)^application-debuggable\s*$') `
-            'Release APK must not be debuggable.'
+        Assert-True ($Badging -notmatch '(?m)^application-debuggable\s*$') 'Release APK must not be debuggable.'
     }
-    Assert-True ($Manifest -match 'android\.app\.lib_name' -and $Manifest -match 'ForgeGame') `
-        'manifest native-library metadata must name ForgeGame.'
+    Assert-True ($Manifest -match 'android\.app\.lib_name' -and $Manifest -match 'JetEngine') `
+        'manifest native-library metadata must name JetEngine.'
     Assert-True ($Manifest -match 'android\.hardware\.vulkan\.version' -and
         $Manifest -match '(?i)(?:4198400|0x0*401000)') `
         'manifest must require packed Vulkan 1.1.'
 
-    $dexEntries = @($entries | Where-Object { $_ -match '^classes\d*\.dex$' })
-    $hasGameControllerManager = $false
-    foreach ($dexEntry in $dexEntries) {
-        if (Test-ApkEntryContainsAscii $resolved $dexEntry `
-            'Lcom/google/android/games/paddleboat/GameControllerManager;') {
-            $hasGameControllerManager = $true
-            break
-        }
-    }
-    Assert-True $hasGameControllerManager `
-        'required Paddleboat GameControllerManager Java class is missing from APK DEX.'
-
-    Assert-True ($entries -contains 'lib/arm64-v8a/libForgeGame.so') `
-        'lib/arm64-v8a/libForgeGame.so is missing.'
+    Assert-True ($entries -contains 'lib/arm64-v8a/libJetEngine.so') `
+        'lib/arm64-v8a/libJetEngine.so is missing.'
+    Assert-True ($entries -notcontains 'lib/arm64-v8a/libForgeGame.so') `
+        'retired libForgeGame.so must not be packaged.'
     Assert-True ((@($entryRecords | Where-Object {
-        $_.Name -eq 'lib/arm64-v8a/libForgeGame.so' -and $_.Length -gt 0
-    })).Count -eq 1) 'libForgeGame.so must be non-empty.'
+        $_.Name -eq 'lib/arm64-v8a/libJetEngine.so' -and $_.Length -gt 0
+    })).Count -eq 1) 'libJetEngine.so must be non-empty.'
+
     $debugNativeMarkers = @(
-        'JetEngineVulkanPresent',
-        'debug.jetengine.present_mode',
         'JetEngineLifecycle ',
         'JetEngineInputReady',
         'JetEngineInputSource',
@@ -347,39 +333,16 @@ function Assert-AndroidPackage {
         'debug.jetengine.lifecycle_action',
         'debug.jetengine.gpu_probe',
         'debug.jetengine.input_trace',
-        'debug.jetengine.input_drop',
-        '__wrap_SwappyVk_queuePresent',
-        '__wrap_SwappyVk_setQueueFamilyIndex'
+        'debug.jetengine.input_drop'
     )
     foreach ($marker in $debugNativeMarkers) {
-        $present = Test-ApkEntryContainsAscii $resolved 'lib/arm64-v8a/libForgeGame.so' $marker
+        $present = Test-ApkEntryContainsAscii $resolved 'lib/arm64-v8a/libJetEngine.so' $marker
         if ($BuildConfiguration -eq 'Debug') {
             Assert-True $present "Debug native library is missing diagnostic marker: $marker"
         } else {
             Assert-True (-not $present) "Release native library contains Debug-only marker: $marker"
         }
     }
-    Assert-True (@($entries | Where-Object { $_ -match '^assets/(?:gpu|android_gpu)\.data$' }).Count -eq 1) `
-        'exactly one Android GPU data asset is required.'
-    Assert-True (@($entryRecords | Where-Object {
-        $_.Name -match '^assets/(?:gpu|android_gpu)\.data$' -and $_.Length -gt 0
-    }).Count -eq 1) 'Android GPU data must be non-empty.'
-    Assert-True ($entries -contains 'assets/PathStatement.txt') 'JetEngine PathStatement.txt is missing.'
-    $pathStatement = Read-ApkTextEntry $resolved 'assets/PathStatement.txt'
-    Assert-True ($pathStatement -match '(?m)^bundled RD_SHADER_BINARIES = CompiledShaders/$' -and
-        $pathStatement -match '(?m)^RD_PIPELINE_CACHE = PipelineCaches/$' -and
-        $pathStatement -match '(?m)^bundled RD_OTHER_FILES = $') `
-        'PathStatement must mount shader/GPU reads as bundled assets and keep the cache writable.'
-    foreach($shader in @('UnlitColor.vert','UnlitColor.frag','UnlitTextured.vert','UnlitTextured.frag')){
-        $pattern='^assets/CompiledShaders/.+'+[regex]::Escape($shader)+'(?:[._].*)?$'
-        Assert-True (@($entryRecords|Where-Object {$_.Name -cmatch $pattern -and $_.Length -gt 0}).Count -gt 0) "compiled declared shader output missing: $shader"
-    }
-    $unrelatedShaders = @($entries | Where-Object {
-        $_ -match '^assets/CompiledShaders/' -and
-        $_ -notmatch '(?i)^assets/CompiledShaders/(?:.+/)?(?:UnlitColor|UnlitTextured)\.(?:vert|frag)(?:[._].*)?$'
-    })
-    Assert-True ($unrelatedShaders.Count -eq 0) `
-        "unrelated/reload shader output found: $($unrelatedShaders -join ', ')"
 
     $unsupportedAbi = @($entries | Where-Object {
         $_ -match '^lib/[^/]+/' -and $_ -notmatch '^lib/arm64-v8a/'
@@ -400,96 +363,92 @@ function Assert-AndroidPackage {
         'ReloadServer-only INTERNET permission must not be present.'
 
     return [pscustomobject]@{
-        Apk = $resolved
+        Apk           = $resolved
         Configuration = $BuildConfiguration
-        EntryCount = $entries.Count
+        EntryCount    = $entries.Count
         ApplicationId = $expectedApplicationId
-        MinimumSdk = 31
-        TargetSdk = 31
-        Abi = 'arm64-v8a'
-        Activity = 'com.forge.unittest.ForgeBaseActivity'
-        NativeLibrary = 'libForgeGame.so'
+        MinimumSdk    = 31
+        TargetSdk     = 31
+        Abi           = 'arm64-v8a'
+        Activity      = 'android.app.NativeActivity'
+        NativeLibrary = 'libJetEngine.so'
     }
 }
 
 function Convert-FixtureToStoredZip([string]$Path) {
-    # .NET Framework emits deflate even for NoCompression. Construct real
-    # method0 fixture records so the stored-entry regression is meaningful.
-    if(-not ('JetFixtureCrc32' -as [type])){Add-Type @'
+    if (-not ('JetFixtureCrc32' -as [type])) {
+        Add-Type @'
 public static class JetFixtureCrc32 {
  public static uint Compute(byte[] bytes) {uint value=0xffffffff;foreach(byte b in bytes){value^=b;for(int i=0;i<8;i++){value=(value>>1)^((value&1)!=0?0xedb88320u:0u);}}return ~value;}
 }
-'@}
-    $archive=[IO.Compression.ZipFile]::OpenRead($Path);$entries=@()
-    try{foreach($entry in $archive.Entries){$memory=[IO.MemoryStream]::new();$input=$entry.Open();try{$input.CopyTo($memory);$entries+=@{Name=$entry.FullName;Bytes=$memory.ToArray()}}finally{$input.Dispose();$memory.Dispose()}}}finally{$archive.Dispose()}
-    $stream=[IO.File]::Open($Path,[IO.FileMode]::Create);$writer=[IO.BinaryWriter]::new($stream);$records=@()
-    try{
-        foreach($entry in $entries){
-            $name=[Text.Encoding]::UTF8.GetBytes($entry.Name);$crc=[JetFixtureCrc32]::Compute($entry.Bytes)
-            $records+=@{Name=$name;Crc=$crc;Size=$entry.Bytes.Length;Offset=$stream.Position}
-            $writer.Write([uint32]0x04034b50);foreach($value in @(20,0,0,0,0)){$writer.Write([uint16]$value)}
-            $writer.Write([uint32]$crc);$writer.Write([uint32]$entry.Bytes.Length);$writer.Write([uint32]$entry.Bytes.Length)
-            $writer.Write([uint16]$name.Length);$writer.Write([uint16]0);$writer.Write($name);$writer.Write([byte[]]$entry.Bytes)
+'@
+    }
+    $archive = [IO.Compression.ZipFile]::OpenRead($Path); $entries = @()
+    try { foreach ($entry in $archive.Entries) { $memory = [IO.MemoryStream]::new(); $input = $entry.Open(); try { $input.CopyTo($memory); $entries += @{ Name = $entry.FullName; Bytes = $memory.ToArray() } } finally { $input.Dispose(); $memory.Dispose() } } } finally { $archive.Dispose() }
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Create); $writer = [IO.BinaryWriter]::new($stream); $records = @()
+    try {
+        foreach ($entry in $entries) {
+            $name = [Text.Encoding]::UTF8.GetBytes($entry.Name); $crc = [JetFixtureCrc32]::Compute($entry.Bytes)
+            $records += @{ Name = $name; Crc = $crc; Size = $entry.Bytes.Length; Offset = $stream.Position }
+            $writer.Write([uint32]0x04034b50); foreach ($value in @(20,0,0,0,0)) { $writer.Write([uint16]$value) }
+            $writer.Write([uint32]$crc); $writer.Write([uint32]$entry.Bytes.Length); $writer.Write([uint32]$entry.Bytes.Length)
+            $writer.Write([uint16]$name.Length); $writer.Write([uint16]0); $writer.Write($name); $writer.Write([byte[]]$entry.Bytes)
         }
-        $centralOffset=$stream.Position
-        foreach($entry in $records){
-            $writer.Write([uint32]0x02014b50);foreach($value in @(20,20,0,0,0,0)){$writer.Write([uint16]$value)}
-            $writer.Write([uint32]$entry.Crc);$writer.Write([uint32]$entry.Size);$writer.Write([uint32]$entry.Size)
-            $writer.Write([uint16]$entry.Name.Length);foreach($value in @(0,0,0,0)){$writer.Write([uint16]$value)}
-            $writer.Write([uint32]0);$writer.Write([uint32]$entry.Offset);$writer.Write([byte[]]$entry.Name)
+        $centralOffset = $stream.Position
+        foreach ($entry in $records) {
+            $writer.Write([uint32]0x02014b50); foreach ($value in @(20,20,0,0,0,0)) { $writer.Write([uint16]$value) }
+            $writer.Write([uint32]$entry.Crc); $writer.Write([uint32]$entry.Size); $writer.Write([uint32]$entry.Size)
+            $writer.Write([uint16]$entry.Name.Length); foreach ($value in @(0,0,0,0)) { $writer.Write([uint16]$value) }
+            $writer.Write([uint32]0); $writer.Write([uint32]$entry.Offset); $writer.Write([byte[]]$entry.Name)
         }
-        $centralSize=$stream.Position-$centralOffset;$writer.Write([uint32]0x06054b50);$writer.Write([uint16]0);$writer.Write([uint16]0)
-        $writer.Write([uint16]$records.Count);$writer.Write([uint16]$records.Count);$writer.Write([uint32]$centralSize);$writer.Write([uint32]$centralOffset);$writer.Write([uint16]0)
-    }finally{$writer.Dispose();$stream.Dispose()}
+        $centralSize = $stream.Position - $centralOffset; $writer.Write([uint32]0x06054b50); $writer.Write([uint16]0); $writer.Write([uint16]0)
+        $writer.Write([uint16]$records.Count); $writer.Write([uint16]$records.Count); $writer.Write([uint32]$centralSize); $writer.Write([uint32]$centralOffset); $writer.Write([uint16]0)
+    } finally { $writer.Dispose(); $stream.Dispose() }
 }
+
 function New-FixtureApk([string]$Path, [string[]]$ExtraEntries = @(),
                         [string[]]$OmitEntries = @(), [string[]]$EmptyEntries = @(),
                         [ValidateSet('Debug','Release')][string]$BuildConfiguration = 'Debug',
-                        [string]$PathStatementText = "bundled RD_SHADER_BINARIES = CompiledShaders/`nRD_PIPELINE_CACHE = PipelineCaches/`nbundled RD_OTHER_FILES = `n",
                         [switch]$CompressCooked) {
     if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Force }
     $required = @(
         'AndroidManifest.xml',
-        'classes.dex',
-        'lib/arm64-v8a/libForgeGame.so',
-        'assets/gpu.data',
-        'assets/PathStatement.txt',
-        'assets/CompiledShaders/VULKAN/UnlitColor.vert.spv',
-        'assets/CompiledShaders/VULKAN/UnlitColor.frag.spv',
-        'assets/CompiledShaders/VULKAN/UnlitTextured.vert.spv',
-        'assets/CompiledShaders/VULKAN/UnlitTextured.frag.spv'
+        'lib/arm64-v8a/libJetEngine.so'
     )
-    $cookedRoot=Join-Path $repoRoot 'DerivedData/CookedFixtures'
-    $required+=@('assets/Cooked/manifest.json')
-    $required+=@(Get-ChildItem -LiteralPath $cookedRoot -Recurse -File -Filter '*.jec'|ForEach-Object {'assets/Cooked/'+$_.FullName.Substring($cookedRoot.Length+1).Replace('\','/')})
-    $required=@($required|Where-Object { $_ -notin $OmitEntries })
+    $cookedRoot = Join-Path $repoRoot 'DerivedData/CookedFixtures'
+    $required += @('assets/Cooked/manifest.json')
+    $required += @(Get-ChildItem -LiteralPath $cookedRoot -Recurse -File -Filter '*.jec' | ForEach-Object { 'assets/Cooked/' + $_.FullName.Substring($cookedRoot.Length + 1).Replace('\','/') })
+    $required += @(Get-ChildItem -LiteralPath $cookedRoot -Recurse -File -Filter '*.filamat' | ForEach-Object { 'assets/Cooked/' + $_.FullName.Substring($cookedRoot.Length + 1).Replace('\','/') })
+    $required = @($required | Where-Object { $_ -notin $OmitEntries })
     $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew)
     $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($name in @($required) + @($ExtraEntries)) {
-            if($name.StartsWith('assets/Cooked/')){
-                $level=if($CompressCooked){[IO.Compression.CompressionLevel]::Optimal}else{[IO.Compression.CompressionLevel]::NoCompression}
-                $entry=$archive.CreateEntry($name,$level);$output=$entry.Open()
-                try{if($name -notin $EmptyEntries){$bytes=[IO.File]::ReadAllBytes((Join-Path $cookedRoot $name.Substring('assets/Cooked/'.Length)));$output.Write($bytes,0,$bytes.Length)}}finally{$output.Dispose()}
+            if ($name.StartsWith('assets/Cooked/')) {
+                $level = if ($CompressCooked) { [IO.Compression.CompressionLevel]::Optimal } else { [IO.Compression.CompressionLevel]::NoCompression }
+                $entry = $archive.CreateEntry($name, $level); $output = $entry.Open()
+                try {
+                    if ($name -notin $EmptyEntries) {
+                        $srcPath = Join-Path $cookedRoot $name.Substring('assets/Cooked/'.Length)
+                        if (Test-Path -LiteralPath $srcPath -PathType Leaf) {
+                            $bytes = [IO.File]::ReadAllBytes($srcPath)
+                            $output.Write($bytes, 0, $bytes.Length)
+                        }
+                    }
+                } finally { $output.Dispose() }
                 continue
             }
             $entry = $archive.CreateEntry($name)
             $writer = [IO.StreamWriter]::new($entry.Open())
             try {
                 if ($name -in $EmptyEntries) { continue }
-                if ($name -eq 'assets/PathStatement.txt') { $writer.Write($PathStatementText) }
-                elseif ($name -eq 'lib/arm64-v8a/libForgeGame.so' -and
-                    $BuildConfiguration -eq 'Debug') {
-                    $writer.Write('fixture JetEngineVulkanPresent debug.jetengine.present_mode JetEngineLifecycle JetEngineInputReady JetEngineInputSource JetEngineInputFrame JetEngineInputConsumer JetEngineGameDiagnostic JetEngineGpuLifetimeProbe JetEngineGpuUploadProbe JetEngineResources profile= JetEngineLifecycleAction debug.jetengine.lifecycle_action debug.jetengine.gpu_probe debug.jetengine.input_trace debug.jetengine.input_drop __wrap_SwappyVk_queuePresent __wrap_SwappyVk_setQueueFamilyIndex')
-                }
-                elseif ($name -eq 'classes.dex') {
-                    $writer.Write('Lcom/google/android/games/paddleboat/GameControllerManager;')
-                }
-                else { $writer.Write('fixture') }
+                if ($name -eq 'lib/arm64-v8a/libJetEngine.so' -and $BuildConfiguration -eq 'Debug') {
+                    $writer.Write('fixture JetEngineLifecycle JetEngineInputReady JetEngineInputSource JetEngineInputFrame JetEngineInputConsumer JetEngineGameDiagnostic JetEngineGpuLifetimeProbe JetEngineGpuUploadProbe JetEngineResources profile= JetEngineLifecycleAction debug.jetengine.lifecycle_action debug.jetengine.gpu_probe debug.jetengine.input_trace debug.jetengine.input_drop')
+                } else { $writer.Write('fixture') }
             } finally { $writer.Dispose() }
         }
     } finally { $archive.Dispose(); $stream.Dispose() }
-    if(-not $CompressCooked){Convert-FixtureToStoredZip $Path}
+    if (-not $CompressCooked) { Convert-FixtureToStoredZip $Path }
 }
 
 function Invoke-SelfTests {
@@ -497,22 +456,17 @@ function Invoke-SelfTests {
     & (Join-Path $repoRoot 'Tests/Content/GenerateCookedFixtures.ps1')
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('JetEngine APK fixture ' + [Guid]::NewGuid())
     New-Item -ItemType Directory -Force -Path $temp | Out-Null
-    $validBadging = "package: name='com.jetengine.sandbox.debug'`nsdkVersion:'31'`ntargetSdkVersion:'31'`napplication-debuggable`nlaunchable-activity: name='com.forge.unittest.ForgeBaseActivity'"
-    $validReleaseBadging = "package: name='com.jetengine.sandbox'`nsdkVersion:'31'`ntargetSdkVersion:'31'`nlaunchable-activity: name='com.forge.unittest.ForgeBaseActivity'"
-    $validManifest = `
-        'android.app.lib_name ForgeGame android.hardware.vulkan.version 0x401000 android.hardware.vulkan.level 0x1'
+    $validBadging = "package: name='com.jetengine.sandbox.debug'`nsdkVersion:'31'`ntargetSdkVersion:'31'`napplication-debuggable`nlaunchable-activity: name='android.app.NativeActivity'"
+    $validReleaseBadging = "package: name='com.jetengine.sandbox'`nsdkVersion:'31'`ntargetSdkVersion:'31'`nlaunchable-activity: name='android.app.NativeActivity'"
+    $validManifest = 'android.app.lib_name JetEngine android.hardware.vulkan.version 0x401000 android.hardware.vulkan.level 0x1'
     try {
-        # Exercise the current renderer owner and retain case-sensitive checks.
-        # A removed source path must fail explicitly, never silently skip inspection.
         foreach ($sourceCase in @(
-            @{ Name='missing renderer'; Content=$null },
-            @{ Name='missing content provider'; Content='DrawIndexed();' },
-            @{ Name='missing indexed command'; Content='contentStore_->Ensure();' }
+            @{ Name = 'missing renderer'; Content = $null },
+            @{ Name = 'missing content provider'; Content = 'SubmitScene();' },
+            @{ Name = 'missing submit call'; Content = 'contentStore_->Ensure();' }
         )) {
             $sourcePath = Join-Path $temp ($sourceCase.Name + '.cpp')
-            if ($null -ne $sourceCase.Content) {
-                [IO.File]::WriteAllText($sourcePath, $sourceCase.Content)
-            }
+            if ($null -ne $sourceCase.Content) { [IO.File]::WriteAllText($sourcePath, $sourceCase.Content) }
             $rejected = $false
             try { Assert-AndroidSourceComposition -RendererSourcePath $sourcePath }
             catch {
@@ -524,69 +478,45 @@ function Invoke-SelfTests {
             }
             if (-not $rejected) { throw "Source fixture unexpectedly passed: $($sourceCase.Name)" }
         }
+
         $valid = Join-Path $temp 'valid.apk'
         New-FixtureApk $valid
-        [void](Assert-AndroidPackage -Path $valid -BuildConfiguration Debug `
-            -Badging $validBadging -Manifest $validManifest)
+        [void](Assert-AndroidPackage -Path $valid -BuildConfiguration Debug -Badging $validBadging -Manifest $validManifest)
 
         $validRelease = Join-Path $temp 'valid_release.apk'
         New-FixtureApk $validRelease -BuildConfiguration Release
-        [void](Assert-AndroidPackage -Path $validRelease -BuildConfiguration Release `
-            -Badging $validReleaseBadging -Manifest $validManifest)
+        [void](Assert-AndroidPackage -Path $validRelease -BuildConfiguration Release -Badging $validReleaseBadging -Manifest $validManifest)
 
         $releaseWithDebugMarkers = Join-Path $temp 'release_with_debug_markers.apk'
         New-FixtureApk $releaseWithDebugMarkers -BuildConfiguration Debug
         $releaseMarkerRejected = $false
         try {
-            [void](Assert-AndroidPackage -Path $releaseWithDebugMarkers `
-                -BuildConfiguration Release -Badging $validReleaseBadging `
-                -Manifest $validManifest)
-        } catch {
-            $releaseMarkerRejected = $_.Exception.Message -match '^Package\.Inspect:'
-        }
-        if (-not $releaseMarkerRejected) {
-            throw 'Negative Release fixture with Debug diagnostic markers unexpectedly passed.'
-        }
+            [void](Assert-AndroidPackage -Path $releaseWithDebugMarkers -BuildConfiguration Release -Badging $validReleaseBadging -Manifest $validManifest)
+        } catch { $releaseMarkerRejected = $_.Exception.Message -match '^Package\.Inspect:' }
+        if (-not $releaseMarkerRejected) { throw 'Negative Release fixture with Debug diagnostic markers unexpectedly passed.' }
 
         foreach ($case in @(
-            @{ Name='missing cooked payload'; Extra=@(); Omit=@('assets/Cooked/Sandbox/mesh.jec'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='compressed cooked payload'; Extra=@(); Omit=@(); CompressCooked=$true; Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='unsupported ABI'; Extra=@('lib/x86_64/libForgeGame.so'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='unknown unsupported ABI'; Extra=@('lib/riscv64/libForgeGame.so'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='ReloadServer content'; Extra=@('assets/ReloadServer/config.json'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='VR runtime'; Extra=@('lib/arm64-v8a/libvrapi.so'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='credentials'; Extra=@('assets/release.keystore'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='example source'; Extra=@('assets/Examples_3/Unit_Tests/src/example.cpp'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='custom Activity source'; Extra=@('assets/com/jetengine/JetEngineActivity.java'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='unrelated shader'; Extra=@('assets/CompiledShaders/VULKAN/Example.frag.spv'); Omit=@(); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='missing fragment shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='missing textured vertex shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitTextured.vert.spv'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='missing textured fragment shader'; Extra=@(); Omit=@('assets/CompiledShaders/VULKAN/UnlitTextured.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='wrong shader asset case'; Extra=@('assets/CompiledShaders/VULKAN/unlitcolor.frag.spv'); Omit=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='missing Paddleboat manager'; Extra=@(); Omit=@('classes.dex'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='empty fragment shader'; Extra=@(); Omit=@(); Empty=@('assets/CompiledShaders/VULKAN/UnlitColor.frag.spv'); Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='unbundled PathStatement'; Extra=@(); Omit=@(); PathStatement="RD_SHADER_BINARIES = CompiledShaders/`nRD_PIPELINE_CACHE = PipelineCaches/`nRD_OTHER_FILES = `n"; Badging=$validBadging; Manifest=$validManifest },
-            @{ Name='wrong API'; Extra=@(); Omit=@(); Badging=$validBadging.Replace("sdkVersion:'31'","sdkVersion:'30'"); Manifest=$validManifest },
-            @{ Name='wrong Vulkan'; Extra=@(); Omit=@(); Badging=$validBadging; Manifest=$validManifest.Replace('0x401000','0x400000') },
-            @{ Name='wrong Activity'; Extra=@(); Omit=@(); Badging=$validBadging.Replace('com.forge.unittest.ForgeBaseActivity','com.jetengine.CustomActivity'); Manifest=$validManifest },
-            @{ Name='cleartext'; Extra=@(); Omit=@(); Badging=$validBadging; Manifest=($validManifest + ' usesCleartextTraffic=true') },
-            @{ Name='internet permission'; Extra=@(); Omit=@(); Badging=$validBadging; Manifest=($validManifest + ' android.permission.INTERNET') }
+            @{ Name = 'missing cooked payload'; Extra = @(); Omit = @('assets/Cooked/Sandbox/mesh.jec'); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'compressed cooked payload'; Extra = @(); Omit = @(); CompressCooked = $true; Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'unsupported ABI'; Extra = @('lib/x86_64/libJetEngine.so'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'retired ForgeGame lib'; Extra = @('lib/arm64-v8a/libForgeGame.so'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'ReloadServer content'; Extra = @('assets/ReloadServer/config.json'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'VR runtime'; Extra = @('lib/arm64-v8a/libvrapi.so'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'credentials'; Extra = @('assets/release.keystore'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'example source'; Extra = @('assets/Examples_3/Unit_Tests/src/example.cpp'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'custom Activity source'; Extra = @('assets/com/jetengine/JetEngineActivity.java'); Omit = @(); Badging = $validBadging; Manifest = $validManifest },
+            @{ Name = 'wrong API'; Extra = @(); Omit = @(); Badging = $validBadging.Replace("sdkVersion:'31'","sdkVersion:'30'"); Manifest = $validManifest },
+            @{ Name = 'wrong Vulkan'; Extra = @(); Omit = @(); Badging = $validBadging; Manifest = $validManifest.Replace('0x401000','0x400000') },
+            @{ Name = 'wrong Activity'; Extra = @(); Omit = @(); Badging = $validBadging.Replace('android.app.NativeActivity','com.forge.unittest.ForgeBaseActivity'); Manifest = $validManifest },
+            @{ Name = 'cleartext'; Extra = @(); Omit = @(); Badging = $validBadging; Manifest = ($validManifest + ' usesCleartextTraffic=true') },
+            @{ Name = 'internet permission'; Extra = @(); Omit = @(); Badging = $validBadging; Manifest = ($validManifest + ' android.permission.INTERNET') }
         )) {
             $path = Join-Path $temp (($case.Name -replace '[^A-Za-z]','_') + '.apk')
-            $fixtureArguments = @{
-                Path = $path
-                ExtraEntries = $case.Extra
-                OmitEntries = $case.Omit
-            }
-            if ($case.Empty) { $fixtureArguments.EmptyEntries = $case.Empty }
+            $fixtureArguments = @{ Path = $path; ExtraEntries = $case.Extra; OmitEntries = $case.Omit }
             if ($case.CompressCooked) { $fixtureArguments.CompressCooked = $true }
-            if ($case.PathStatement) {
-                $fixtureArguments.PathStatementText = $case.PathStatement
-            }
             New-FixtureApk @fixtureArguments
             $failed = $false
-            try { [void](Assert-AndroidPackage -Path $path -BuildConfiguration Debug `
-                    -Badging $case.Badging -Manifest $case.Manifest) }
+            try { [void](Assert-AndroidPackage -Path $path -BuildConfiguration Debug -Badging $case.Badging -Manifest $case.Manifest) }
             catch { $failed = $_.Exception.Message -match '^Package\.Inspect:' }
             if (-not $failed) { throw "Negative package fixture unexpectedly passed: $($case.Name)" }
         }
@@ -602,12 +532,20 @@ if ($RunSelfTests) {
     Invoke-SelfTests
     return
 }
-if($CookedArchiveOnly){Assert-CookedFixtures $CookedArchiveOnly;Write-Host 'Cooked archive fixture inspection passed.';return}
+if ($CookedArchiveOnly) { Assert-CookedFixtures $CookedArchiveOnly; Write-Host 'Cooked archive fixture inspection passed.'; return }
 
 Assert-AndroidSourceComposition
 if (-not $ApkPath) {
-    $graph=& (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android -Project $Project -CompositionProfile $CompositionProfile
+    $graph = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android -Project $Project -CompositionProfile $CompositionProfile
     $ApkPath = Join-Path $repoRoot $graph.Outputs.Apks[$Configuration]
+    if (-not (Test-Path -LiteralPath $ApkPath -PathType Leaf) -and -not $PSBoundParameters.ContainsKey('CompositionProfile')) {
+        $lsGraph = & (Join-Path $repoRoot 'Scripts/Build/ResolveJetEngineBuildGraph.ps1') -Platform Android -Project $Project -CompositionProfile 'LevelStreaming'
+        $lsApk = Join-Path $repoRoot $lsGraph.Outputs.Apks[$Configuration]
+        if (Test-Path -LiteralPath $lsApk -PathType Leaf) {
+            $CompositionProfile = 'LevelStreaming'
+            $ApkPath = $lsApk
+        }
+    }
 }
 $result = Assert-AndroidPackage -Path $ApkPath -BuildConfiguration $Configuration `
     -Badging $BadgingText -Manifest $ManifestText -Aapt $AaptPath

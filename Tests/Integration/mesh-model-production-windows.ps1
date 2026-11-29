@@ -53,7 +53,7 @@ public static class MeshModelProbeWindow {
         EnumWindows((w, p) => {
             uint owner; GetWindowThreadProcessId(w, out owner);
             var sb = new StringBuilder(128); GetClassName(w, sb, 128);
-            if (owner == pid && sb.ToString() == "The Forge") { found = w; return false; }
+            if (owner == pid && sb.ToString().IndexOf("JetEngine", StringComparison.OrdinalIgnoreCase) >= 0) { found = w; return false; }
             return true;
         }, IntPtr.Zero);
         return found;
@@ -130,8 +130,8 @@ try {
                 $binDebug = Join-Path $root 'Binaries/Win64/LevelStreaming/Debug'
                 $runtimeDebug = Join-Path $caseDir 'runtime-debug'
                 New-Item -ItemType Directory -Force -Path $runtimeDebug | Out-Null
-                Get-ChildItem -LiteralPath $binDebug -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -in @("JetEngine$selected.exe", 'gpu.data', 'PathStatement.txt') } | Copy-Item -Destination $runtimeDebug -Force
-                foreach ($sub in @('CompiledShaders', 'Content')) {
+                Get-ChildItem -LiteralPath $binDebug -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq "JetEngine$selected.exe" } | Copy-Item -Destination $runtimeDebug -Force
+                foreach ($sub in @('Content')) {
                     $sp = Join-Path $binDebug $sub
                     if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination (Join-Path $runtimeDebug $sub) -Recurse -Force }
                 }
@@ -199,14 +199,11 @@ try {
                 $binAuto = Join-Path $root 'Binaries/Win64/LevelStreaming/Automation'
                 $runtimeAuto = Join-Path $caseDir 'runtime-capture'
                 New-Item -ItemType Directory -Force -Path $runtimeAuto | Out-Null
-                Get-ChildItem -LiteralPath $binAuto -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -in @("JetEngine$selected.exe", 'gpu.data', 'PathStatement.txt') } | Copy-Item -Destination $runtimeAuto -Force
-                foreach ($sub in @('CompiledShaders', 'Content')) {
+                Get-ChildItem -LiteralPath $binAuto -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -eq "JetEngine$selected.exe" } | Copy-Item -Destination $runtimeAuto -Force
+                foreach ($sub in @('Content')) {
                     $sp = Join-Path $binAuto $sub
                     if (Test-Path -LiteralPath $sp) { Copy-Item -LiteralPath $sp -Destination (Join-Path $runtimeAuto $sub) -Recurse -Force }
                 }
-                $autoScriptsDst = Join-Path $runtimeAuto 'Content/Scripts'
-                New-Item -ItemType Directory -Force -Path $autoScriptsDst | Out-Null
-                Copy-Item -Path (Join-Path $root 'Engine/Foundation/TheForge/Common_3/Scripts/*.lua') -Destination $autoScriptsDst -Force
                 Copy-Item -LiteralPath $cookedDir -Destination (Join-Path $runtimeAuto 'Cooked') -Recurse -Force
                 $exeAuto = Join-Path $runtimeAuto "JetEngine$selected.exe"
                 $ctrlAuto = Join-Path $caseDir 'capture-control.txt'
@@ -239,7 +236,7 @@ try {
                         }
                         Start-Sleep -Milliseconds 100
                     } while ($t2.Elapsed.TotalSeconds -lt 60)
-                    if (-not $capDone) { throw "[MeshModel.Capture] Timed out waiting for Forge swapchain PNG in $runtimeAuto/Captures." }
+                    if (-not $capDone) { throw "[MeshModel.Capture] Timed out waiting for Filament Vulkan swapchain PNG in $runtimeAuto/Captures." }
                     [Environment]::SetEnvironmentVariable('JETENGINE_MESH_MODEL_HOLD_FOR_CAPTURE', '0', 'Process')
                     [IO.File]::WriteAllText($ctrlAuto, ('quit:' + ([guid]::NewGuid().ToString('N'))))
                     if (-not $capProc.WaitForExit(15000)) { $capProc.Kill() }

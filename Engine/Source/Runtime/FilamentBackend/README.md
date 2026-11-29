@@ -1,11 +1,11 @@
 # FilamentBackend
 
-Scope: accepted target module contract. Owner: FilamentBackend. Reviewed: 2026-11-20.
+Scope: implemented module contract. Owner: FilamentBackend. Reviewed: 2026-11-29.
 
-Status: accepted target contract (pending M5 implementation; pre-M6 transition).
+Status: implemented (active L3 Vulkan-only and NOOP render backend).
 
-- **Current implemented behavior**: `ForgeBackend` remains the compiled backend over `GraphicsRHI` and The Forge until Milestones M5–M6.2 complete; `FilamentBackend` is not yet registered in [JetEngineModules.psd1](../../../../Scripts/Build/JetEngineModules.psd1).
-- **Accepted target contract**: [Constitution 5.0.0](../../../../.specify/memory/constitution.md), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md) (accepted `2026-11-20`).
+- **Current implemented behavior**: `FilamentBackend` is the active compiled L3 graphics backend registered in [JetEngineModules.psd1](../../../../Scripts/Build/JetEngineModules.psd1) alongside `FilamentBackendTests` (`Backend::NOOP`), wired into `LauncherApp.cpp` (`Backend::VULKAN`). Legacy `ForgeBackend` and The Forge have been completely removed.
+- **Governing authority**: [Constitution 5.0.0](../../../../.specify/memory/constitution.md), [ADR-0031](../../../../Docs/Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), and [ADR-0032](../../../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md).
 
 `FilamentBackend` sits at **Layer 3** (`Allowed dependencies: Core, RenderBackend`) and replaces `ForgeBackend`. It provides the private **Vulkan-only** (`Backend::VULKAN`) runtime translation of [RenderBackend](../../../../Engine/Source/Runtime/RenderBackend/README.md) on Windows and Android plus `Backend::NOOP` for headless `FilamentBackendTests`. `Launcher` (`LauncherApp.cpp` in M6.1) instantiates the backend and injects it into `EngineRuntime`.
 
@@ -23,7 +23,7 @@ Detailed behavior: [rendering contract](../../../../Docs/Architecture/Contracts/
 
 ## Module contract
 
-The sole public entry point (scheduled for M5.3) is `Public/FilamentRenderBackend.h`:
+The sole public entry point is [FilamentRenderBackend.h](Public/FilamentRenderBackend.h):
 
 - `CreateFilamentRenderBackend(std::uint64_t deviceEpoch, bool headlessNoop = false)` returning `std::unique_ptr<RenderBackend::IRenderBackend>`.
 

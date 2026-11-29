@@ -139,7 +139,7 @@ affects validation speed; it does not establish engine frame-time performance.
 | --- | --- |
 | Documentation, links and protected history | `python Tests/Documentation/verify-documentation.py` |
 | Spec Kit recovery | `Tests/Maintenance/test-speckit-update.ps1` |
-| Constitution and approvals | `Tests/Architecture/verify-forge-math-governance.ps1` |
+| Constitution and approvals | `Tests/Architecture/verify-foundation-governance.ps1` |
 | Source/native containment and checker fixtures | `Tests/Architecture/verify-foundation-boundary.ps1 -RequireProductionEntry -RunFixtureTests` |
 | Module ownership and compiler dependencies | `Tests/Architecture/verify-module-dependencies.ps1` |
 | Validation reuse and resume negative controls | `Tests/Validation/test-validation-reuse.ps1` |

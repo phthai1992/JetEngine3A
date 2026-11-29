@@ -18,28 +18,21 @@ The [layer table](09-runtime-layers.md) maps responsibility separately from fold
 | [AssetCooker](../../Engine/Source/Programs/AssetCooker/README.md) | implemented | none | Asset, Core |
 | [Core](../../Engine/Source/Runtime/Core/README.md) | implemented | none | none |
 | [Application](../../Engine/Source/Runtime/Application/README.md) | header-only | Core | none |
+| [Platform](../../Engine/Source/Runtime/Platform/README.md) | implemented | Core, Application | none (Win32/NDK OS libs in `Private/**`) |
 | [ObjectRuntime](../../Engine/Source/Runtime/ObjectRuntime/README.md) | implemented | Core | none |
-| [GraphicsRHI](../../Engine/Source/Runtime/GraphicsRHI/README.md) | implemented (retires M6.2) | Core | none |
-| [RenderCore](../../Engine/Source/Runtime/RenderCore/README.md) | implemented | Core, Asset, GraphicsRHI | none |
+| [RenderBackend](../../Engine/Source/Runtime/RenderBackend/README.md) | implemented | Core | none |
+| [RenderCore](../../Engine/Source/Runtime/RenderCore/README.md) | implemented | Core, Asset, RenderBackend | none |
 | [World](../../Engine/Source/Runtime/World/README.md) | implemented | Core, Application, RenderCore | none |
-| [Renderer](../../Engine/Source/Runtime/Renderer/README.md) | implemented | Core, GraphicsRHI, RenderCore | none |
-| [ForgeBackend](../../Engine/Source/Runtime/ForgeBackend/README.md) | implemented (retires M6.2) | Core, GraphicsRHI | none |
-| [EngineRuntime](../../Engine/Source/Runtime/EngineRuntime/README.md) | implemented | Core, Application, ObjectRuntime, World, GraphicsRHI, RenderCore, Renderer, Asset | none |
+| [Renderer](../../Engine/Source/Runtime/Renderer/README.md) | implemented | Core, RenderBackend, RenderCore | none |
+| [FilamentBackend](../../Engine/Source/Runtime/FilamentBackend/README.md) | implemented | Core, RenderBackend | none (Filament/Vulkan in `Private/**`) |
+| [EngineRuntime](../../Engine/Source/Runtime/EngineRuntime/README.md) | implemented | Core, Application, ObjectRuntime, World, RenderBackend, RenderCore, Renderer, Asset | none |
 | [Sandbox](../../Projects/Sandbox/README.md) | implemented | Core, Application, ObjectRuntime, World, EngineRuntime, Asset, GameFramework | SceneFramework, RenderCore |
-| [Launcher](../../Engine/Source/Programs/Launcher/README.md) | implemented | Core, Application, ObjectRuntime, World, GraphicsRHI, EngineRuntime, ForgeBackend, Sandbox, Asset, ContentValidation | none |
-| [TestSupport](../../Engine/Tests/README.md) | test-only | Core, Application, ObjectRuntime, World, GraphicsRHI, EngineRuntime, Asset | none |
+| [Launcher](../../Engine/Source/Programs/Launcher/README.md) | implemented | Core, Application, Platform, ObjectRuntime, World, RenderBackend, EngineRuntime, FilamentBackend, Sandbox, Asset, ContentValidation | none |
+| [TestSupport](../../Engine/Tests/README.md) | test-only | Core, Application, ObjectRuntime, World, RenderBackend, EngineRuntime, Asset | none |
 | [Asset](../../Engine/Source/Runtime/Asset/README.md) | implemented | Core | none |
 | [ContentValidation](../../Projects/ContentValidation/README.md) | implemented | Core, Application, ObjectRuntime, World, EngineRuntime, Asset, GameFramework | SceneFramework, RenderCore |
 
-### Accepted target modules and post-M6 edges (`ADR-0029`–`ADR-0032`, pending implementation)
-
-| Owner/contract | State | Public target dependencies | Private target dependencies |
-| --- | --- | --- | --- |
-| [Platform](../../Engine/Source/Runtime/Platform/README.md) | accepted target (M3; pending implementation) | Core, Application | none (Win32/NDK OS libs in `Private/**`) |
-| [RenderBackend](../../Engine/Source/Runtime/RenderBackend/README.md) | accepted target (M5.1; replaces `GraphicsRHI`) | Core | none |
-| [FilamentBackend](../../Engine/Source/Runtime/FilamentBackend/README.md) | accepted target (M5.3; replaces `ForgeBackend`) | Core, RenderBackend | none (Filament/Vulkan in `Private/**`) |
-
-Across M5–M6, `RenderCore`, `Renderer`, `EngineRuntime`, and `TestSupport` replace their `GraphicsRHI` edge with `RenderBackend` (`NullRenderBackend` and `ResidencyTestBackend` in `Engine/Tests/`), while `Launcher` becomes a Composition Root depending on `Core`, `Application`, `Platform`, `ObjectRuntime`, `World`, `RenderBackend`, `EngineRuntime`, `FilamentBackend`, `Asset`, `Sandbox`, and `ContentValidation` (removing `FoundationHost/**`, `GraphicsRHI`, and `ForgeBackend`).
+Completed Constitution 5.0.0 migration (`ADR-0029`–`ADR-0032`): `Platform`, `RenderBackend`, and `FilamentBackend` are active; `RenderCore`, `Renderer`, `EngineRuntime`, and `TestSupport` consume `RenderBackend` (`NullRenderBackend` and `ResidencyTestBackend` in `Engine/Tests/`); `Launcher` is the L4 Composition Root (`LauncherApp.cpp`); and legacy `GraphicsRHI`, `ForgeBackend`, `FoundationHost/**`, and `Engine/Foundation/TheForge` have been removed.
 
 Launcher catalog project references are composition choices, not Runtime-to-Project
 dependencies. WorldLevelTool/AssetCooker are Windows host programs. TestSupport

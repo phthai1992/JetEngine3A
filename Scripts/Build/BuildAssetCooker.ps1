@@ -6,7 +6,7 @@ $graph=& (Join-Path $PSScriptRoot 'ResolveJetEngineBuildGraph.ps1') -RepositoryR
 $selected=@{};function Visit([string]$Name){
     if($selected.ContainsKey($Name)){return};$target=@($graph.Projects|Where-Object Name -eq $Name)
     if($target.Count -ne 1){throw "[Cooker.Build] missing catalog target $Name"}
-    if($target[0].Owner -in @('ForgeBackend','Launcher') -or $Name -match '^Foundation'){throw '[Cooker.Build] native foundation dependency forbidden.'}
+    if($target[0].Owner -in @('FilamentBackend','Launcher') -or $Name -match '^Foundation'){throw '[Cooker.Build] native foundation dependency forbidden.'}
     $selected[$Name]=$target[0];foreach($reference in @($target[0].References|Where-Object {$_})){Visit $reference}
 }
 Visit $Target
@@ -29,7 +29,7 @@ $vsInstall=& $vswhere -products '*' -latest -property installationPath|Select-Ob
 $msbuild=& $vswhere -products '*' -latest -find 'MSBuild/**/Bin/MSBuild.exe'|Select-Object -First 1
 if(!$msbuild -or !$vsInstall){throw '[Cooker.Build] Native MSBuild toolchain required.'}
 $toolsets=@(Get-ChildItem -Path (Join-Path $vsInstall 'MSBuild/Microsoft/VC/*/Platforms/x64/PlatformToolsets/*') -Directory -ErrorAction SilentlyContinue|Select-Object -ExpandProperty Name|Sort-Object -Unique -Descending)
-$platformToolset=if('v142' -in $toolsets){'v142'}elseif($toolsets.Count){$toolsets[0]}else{'v142'}
+$platformToolset=if($toolsets.Count){$toolsets[0]}else{'v143'}
 $project=@"
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 <ItemGroup Label="ProjectConfigurations"><ProjectConfiguration Include="Release|x64"><Configuration>Release</Configuration><Platform>x64</Platform></ProjectConfiguration></ItemGroup>
@@ -41,7 +41,28 @@ $project=@"
 <ItemDefinitionGroup><ClCompile><LanguageStandard>stdcpp17</LanguageStandard><ExceptionHandling>Sync</ExceptionHandling><RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary><PreprocessorDefinitions>NDEBUG;JETENGINE_RELEASE;JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS=0;$defines;%(PreprocessorDefinitions)</PreprocessorDefinitions><AdditionalIncludeDirectories>$includePaths;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile><Link><SubSystem>Console</SubSystem><AdditionalOptions>/Brepro %(AdditionalOptions)</AdditionalOptions></Link></ItemDefinitionGroup>
 <ItemGroup>$sourceItems</ItemGroup><Import Project="`$(VCTargetsPath)\Microsoft.Cpp.targets" /></Project>
 "@
-if(!(Test-Path $projectFile) -or [IO.File]::ReadAllText($projectFile) -cne $project){[IO.File]::WriteAllText($projectFile,$project)}
+$projectChanged=!(Test-Path $projectFile) -or [IO.File]::ReadAllText($projectFile) -cne $project
+if($projectChanged){[IO.File]::WriteAllText($projectFile,$project)}
+if(!$projectChanged -and (Test-Path -LiteralPath $executable -PathType Leaf)){
+    $exeTime=(Get-Item -LiteralPath $executable).LastWriteTimeUtc
+    $stale=$false
+    foreach($s in $sources){
+        $sp=Join-Path $RepositoryRoot $s
+        if((Test-Path -LiteralPath $sp -PathType Leaf) -and (Get-Item -LiteralPath $sp).LastWriteTimeUtc -gt $exeTime){$stale=$true;break}
+    }
+    if(!$stale){
+        foreach($inc in $includes){
+            $ip=Join-Path $RepositoryRoot $inc
+            if(Test-Path -LiteralPath $ip -PathType Container){
+                foreach($hdr in Get-ChildItem -LiteralPath $ip -File -Recurse -Include '*.h','*.hpp' -ErrorAction SilentlyContinue){
+                    if($hdr.LastWriteTimeUtc -gt $exeTime){$stale=$true;break}
+                }
+            }
+            if($stale){break}
+        }
+    }
+    if(!$stale){return $executable}
+}
 $log=Join-Path $directory 'build.log'
 $stdoutPath="$log.stdout";$stderrPath="$log.stderr"
 $oldNodeReuse=[Environment]::GetEnvironmentVariable('MSBUILDDISABLENODEREUSE','Process')

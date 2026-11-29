@@ -22,7 +22,7 @@ if (jetEngineNativeBuild == null || jetEngineNativeBuild.trim().isEmpty()) {
 
 android {
     compileSdkVersion 31
-    ndkVersion '21.4.7075529'
+    ndkVersion '27.0.12077973'
 
     defaultConfig {
         applicationId 'com.jetengine.sandbox'
@@ -32,11 +32,11 @@ android {
         versionName '1.0'
 
         resValue 'string', 'app_name', 'JetEngine Sandbox'
-        resValue 'string', 'lib_name', 'ForgeGame'
+        resValue 'string', 'lib_name', 'JetEngine'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
-                targets 'ForgeGame'
+                targets 'JetEngine'
                 arguments '-DANDROID_STL=c++_shared', '-DJETENGINE_ANDROID_MVP=ON'
             }
         }
@@ -69,8 +69,6 @@ android {
             jniDebuggable false
             minifyEnabled false
             shrinkResources false
-            // This keeps the optimized validation APK locally installable. It is
-            // deliberately not production signing or a store-delivery contract.
             signingConfig signingConfigs.debugOnly
             ndk { abiFilters 'arm64-v8a' }
         }
@@ -84,35 +82,25 @@ android {
         }
     }
 
-    // Native AGDK libraries are selected and linked by the generated CMake graph.
-    // Keep Prefab disabled so the Java Paddleboat bridge does not import a second
-    // native/static-STL graph from the AndroidX AAR.
     buildFeatures { prefab false }
 
-    aaptOptions { noCompress '.bin', '.gltf', '.svt', '.ktx', '.zip', '.buny', '.spv', '.jec' }
+    aaptOptions { noCompress '.bin', '.gltf', '.svt', '.ktx', '.zip', '.jec', '.filamat' }
     applicationVariants.all { variant ->
         variant.outputs.all { outputFileName = 'JetEngineSandbox.apk' }
     }
 }
 
-dependencies {
-    implementation 'androidx.annotation:annotation:1.1.0'
-    implementation 'androidx.games:games-controller:2.0.1'
-}
-
 buildDir = project.findProperty('JETENGINE_GRADLE_BUILD_ROOT') ?: buildDir
 
-def jetEngineCompileShaders = tasks.register('jetEngineCompileShaders', Exec) {
+def jetEngineCompileMaterials = tasks.register('jetEngineCompileMaterials', Exec) {
     workingDir jetEngineRepository
-    // powershell.exe is Windows PowerShell 5.1. A caller running PowerShell 7
-    // can otherwise inject incompatible built-in module paths through Gradle.
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     commandLine 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', "${jetEngineRepository}/Scripts/Build/Android/CompileAndroidShaders.ps1",
-        '-RepositoryRoot', jetEngineRepository, '-Project', jetEngineProject, '-CompositionProfile', jetEngineProfile
+        '-File', "${jetEngineRepository}/Scripts/Build/CompileFilamentMaterials.ps1",
+        '-Platform', 'Android'
 }
 def jetEngineStageRuntime = tasks.register('jetEngineStageRuntime', Exec) {
-    dependsOn jetEngineCompileShaders
+    dependsOn jetEngineCompileMaterials
     workingDir jetEngineRepository
     environment 'PSModulePath', "${System.getenv('SystemRoot')}/System32/WindowsPowerShell/v1.0/Modules"
     def stageArgs = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',

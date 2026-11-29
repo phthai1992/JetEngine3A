@@ -1,9 +1,10 @@
 # Windows build and execution
 
-Scope: native Windows workflows. Owner: build maintainers. Reviewed: 2026-11-07.
+Scope: native Windows workflows. Owner: build maintainers. Reviewed: 2026-11-29.
 
-Use Windows PowerShell 5.1, Visual Studio C++/Windows SDK and pinned foundation
-dependencies. The [checker](../../Scripts/Build/Windows/VerifyFoundationPrerequisites.ps1)
+Use Windows PowerShell 5.1, Visual Studio MSVC C++ x64 / Windows SDK, CMake/Ninja,
+Vulkan 1.1+ runtime, and the prebuilt Google Filament `DerivedData` cache
+(`Scripts/Build/BuildFilamentFoundation.ps1`). The [checker](../../Scripts/Build/Windows/VerifyFoundationPrerequisites.ps1)
 reports missing inputs. Windows generation requires no Android tools.
 
 ```powershell

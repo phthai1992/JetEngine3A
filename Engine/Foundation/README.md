@@ -1,14 +1,11 @@
 # Foundation
 
-Scope: area navigation. Owner: repository maintainer. Reviewed: 2026-11-07.
+Scope: area navigation. Owner: repository maintainer. Reviewed: 2026-11-29.
 
-The Forge is pinned upstream third-party source. Read-only here; integration belongs to private ForgeBackend graphics and Launcher FoundationHost lifecycle/input/cooked-byte boundaries. No general native IO/public type authorization follows.
+Google Filament is the pinned L0 graphics foundation, specified in [Revisions/filament.psd1](Revisions/filament.psd1) and built once per `<CacheKey>` into disposable, git-ignored `DerivedData/Foundation/Filament/<CacheKey>/` via `Scripts/Build/BuildFilamentFoundation.ps1`.
 
-Read the [documentation index](../../Docs/README.md) for contracts, build and validation commands.
+Direct Filament and Vulkan headers (`<filament/...>`, `<backend/...>`, `<utils/...>`, `<math/...>`, `<vulkan/...>`) are strictly confined to `Engine/Source/Runtime/FilamentBackend/Private/**`. Native Win32 and Android NDK headers are strictly confined to `Engine/Source/Runtime/Platform/Private/**`. `Engine/Source/Runtime/Core/Public/Math.h` owns pure C++ `JetEngine::Math` with zero external dependencies.
 
-The exact `Engine/Source/Runtime/Core/Public/Math.h` gateway includes only
-`Common_3/Utilities/Math/MathTypes.h` and exposes `JetEngine::Math` aliases
-`Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Mat3`, `Mat4`, `MatrixTransform` and
-`Transform`. Graphics, renderer, resource, command, swapchain, window,
-Android-native and application-host types remain forbidden from general public
-contracts. This is an alias-only exception, not a directory-wide Forge allowance.
+Legacy The Forge (`Engine/Foundation/TheForge`), `GraphicsRHI`, `ForgeBackend`, and `FoundationHost` have been completely removed per [Constitution 5.0.0](../../.specify/memory/constitution.md) and [ADR-0029](../../Docs/Architecture/Decisions/0029-platform-runtime-module-and-composition-launcher.md)–[ADR-0032](../../Docs/Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md).
+
+Read the [documentation index](../../Docs/README.md) for contracts, build, and validation commands.

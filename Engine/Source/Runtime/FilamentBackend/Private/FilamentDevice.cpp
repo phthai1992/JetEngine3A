@@ -208,3 +208,25 @@ void FilamentDevice::UnloadRenderSurface(std::uint64_t surfaceGeneration) noexce
 }
 
 } // namespace JetEngine::FilamentBackend::Private
+
+#if defined(_WIN32) && defined(_DEBUG)
+#include <backend/DriverEnums.h>
+#include <utils/CString.h>
+namespace filament::matdbg {
+using MaterialKey = uint32_t;
+enum class DbgShaderModel { MOBILE = 1, DESKTOP = 2, MATINFO = 10 };
+class DebugServer {
+public:
+    DebugServer(backend::Backend, backend::ShaderLanguage, DbgShaderModel, int);
+    ~DebugServer();
+    MaterialKey addMaterial(const utils::CString&, const void*, size_t, void*);
+    void removeMaterial(MaterialKey);
+};
+DebugServer::DebugServer(backend::Backend, backend::ShaderLanguage, DbgShaderModel, int) {}
+DebugServer::~DebugServer() {}
+MaterialKey DebugServer::addMaterial(const utils::CString&, const void*, size_t, void*) {
+    return 0;
+}
+void DebugServer::removeMaterial(MaterialKey) {}
+} // namespace filament::matdbg
+#endif

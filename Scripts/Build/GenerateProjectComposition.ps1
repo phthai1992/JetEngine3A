@@ -31,6 +31,14 @@ foreach($kind in @('mesh','texture','material')){
 $shaders=@($manifest.Shaders|Where-Object Project -ceq $Project)
 if($shaders.Count -ne 1){throw 'Selected project shader variant missing.'}
 $shader=$shaders[0];$shaderKey=Bytes $shader.Key
+$materialPackages=@($manifest.materialPackages|Where-Object {$_})
+$materialLines=@()
+for($mi=0;$mi -lt $materialPackages.Count;++$mi){
+    $pkg=$materialPackages[$mi]
+    $pkgKey=Bytes $pkg.key;$pkgDigest=Bytes $pkg.digest
+    $materialLines+="        data.materials[$mi]=Asset::CookedMaterialPackageDesc{{{$pkgKey}},`"$($pkg.path)`",$($pkg.byteSize)ULL,{{$pkgDigest}},$($pkg.materialVariant),$($pkg.layoutVersion)};"
+}
+$materialBlock=$materialLines -join "`n"
 $header=@"
 // Generated from the selected authored project descriptor and native cooked content.
 #pragma once
@@ -53,6 +61,8 @@ inline const Asset::ProjectContentDesc& SelectedProjectContent(){
         data.files[2]=Asset::CookedFileDesc$($records[2]);
         data.shaderCount=1;
         data.shaders[0]=Asset::CookedShaderVariant{{{$shaderKey}},$($shader.LayoutKey)ULL,$($shader.LayoutVersion),$($shader.Variant),"$($shader.Vertex)","$($shader.Fragment)"};
+        data.materialCount=$($materialPackages.Count);
+$materialBlock
         return data;
     }();
     return value;
