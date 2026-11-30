@@ -174,7 +174,7 @@ Khi M7–M10 đã xong, mọi tính năng engine tiếp theo đều có sẵn s�
 | Milestone | Subsystem (từ `CAPABILITY-MAP.md`) | Giá trị mang lại |
 | --- | --- | --- |
 | **M11** | **`PhysicsCore` (L3)** + **`AudioCore` (L3)** | Va chạm, Rigid Body, Trigger, Raycast vật lý (nâng cấp luôn picking cho Editor), âm thanh 2D/3D trong level. |
-| **M12** | **`Animation` (L3/L6)** + **`CharacterFramework` (L6)** + **`ScriptingFramework` (L6)** + **Texture Compression (KTX2/BC7/ASTC)** | Skeletal mesh & animation import từ glTF, điều khiển nhân vật đi lại trong level, logic gameplay scriptable, tối ưu VRAM/kích thước gói Android. |
+| **M12** | **`Animation` (L3/L6)** + **`CharacterFramework` (L6)** + **`ScriptingFramework` (L6)** + **Texture Compression (KTX2/BC7/ASTC) & GPU Streaming** | Skeletal mesh & animation import từ glTF, điều khiển nhân vật đi lại trong level, logic gameplay scriptable, tối ưu VRAM/kích thước gói Android, **Chunked Multi-Frame Split Upload** cho asset đơn lẻ > 8 MiB PC / > 4 MiB Android (đúng `Docs/Validation/resource-budgets.md`) và **Distance-based Texture Mip Streaming**. |
 
 ---
 
@@ -201,3 +201,4 @@ Khi M7–M10 đã xong, mọi tính năng engine tiếp theo đều có sẵn s�
 ### Để lại bàn chi tiết sau khi xong M7–M8
 1. **M9 (Level Viewer)**: Trải nghiệm camera bay/orbit, CLI `--level`, hot-reload `F5`.
 2. **M10 (Level Editor)**: Chọn công nghệ UI (Dear ImGui native vs. phương án khác) và chốt phạm vi MVP (picking, gizmo, asset browser, play-in-editor).
+3. **GPU Chunked Split Upload & Mip Streaming (M8/M12)**: Hiện `GpuContentStore` đã hỗ trợ hoãn (defer) các asset dư sang frame kế tiếp khi chạm trần `8 MiB/frame` (PC) / `4 MiB/frame` (Android). Cần triển khai triệt để **Chunked Multi-Frame Split Upload** trong `FilamentResourceManager` (`setBufferAt` / `setImage` từng lát `<= 8 MiB` theo đúng `Docs/Validation/resource-budgets.md`) cho tài nguyên đơn lẻ > 8 MiB (texture 2K/4K RGBA8, mesh nặng), kết hợp **KTX2 (BC7/ASTC)** và **Distance-based Texture Mip Streaming** ở M12.

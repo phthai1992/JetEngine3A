@@ -87,3 +87,56 @@ JET_TEST("US3 Cross-Level selections share geometry/materials, enforce 64 claim/
     JET_CHECK(f.assets.CloseScope(cScope));f.store.Trim();
     JET_CHECK(f.store.Stats().tuples==0&&!f.backend.meshes[vA.mesh.Index()].alive);
 }
+JET_TEST("Per-frame GPU upload budget defers subsequent assets to next frame but still rejects oversized single asset") {
+    ResidencyFixture f;
+    const auto meshes=f.Ids(Asset::AssetKind::Mesh),materials=f.Ids(Asset::AssetKind::Material);
+    const RenderCore::RenderContent c0{meshes[0],materials[0]},c1{meshes[1],materials[0]};
+    // Probe one mesh upload size by letting c0 load first under a generous limit, then enforce a tight 1-mesh-per-frame limit.
+    RenderCore::GpuContentView probe{};
+    for(unsigned i=0;i<100;++i){JET_CHECK(f.assets.Pump());JET_CHECK(f.store.Ensure(c0,f.assets.Access(f.a),probe));if(probe.state==RenderCore::GpuResidency::Resident)break;}
+    JET_CHECK(probe.state==RenderCore::GpuResidency::Resident);
+    const std::uint64_t oneMeshBytes=f.backend.meshes[probe.mesh.Index()].bytes;
+    JET_CHECK(oneMeshBytes>0);
+
+    // Close and reset store to test two fresh meshes competing in the same frame budget.
+    f.backend.BeginFrameBudget();
+    f.backend.maxPerFrameUploadBytes=oneMeshBytes;
+    const RenderCore::RenderContent c2{meshes[2],materials[0]},c3{meshes[3],materials[0]};
+    RenderCore::GpuContentView v2{},v3{};
+    // Pump until both CPU payloads are ready and c2 uploads, exhausting the frame budget.
+    for(unsigned i=0;i<100;++i){
+        JET_CHECK(f.assets.Pump());
+        JET_CHECK(f.store.Ensure(c2,f.assets.Access(f.a),v2));
+        if(f.backend.uploadBytesThisFrame>0)break;
+    }
+    JET_CHECK(f.backend.uploadBytesThisFrame==oneMeshBytes);
+    // In the same frame, c3 must defer cleanly (Success + Loading) rather than failing RenderFrame.
+    bool sawDeferredLoading=false;
+    for(unsigned i=0;i<50;++i){
+        JET_CHECK(f.assets.Pump());
+        JET_CHECK(f.store.Ensure(c3,f.assets.Access(f.a),v3));
+        if(v3.state!=RenderCore::GpuResidency::Resident)sawDeferredLoading=true;
+    }
+    JET_CHECK(sawDeferredLoading&&v3.state!=RenderCore::GpuResidency::Resident);
+    // Once the next frame resets the upload budget, c3 uploads and becomes Resident.
+    f.backend.BeginFrameBudget();
+    for(unsigned i=0;i<50;++i){
+        JET_CHECK(f.assets.Pump());
+        JET_CHECK(f.store.Ensure(c3,f.assets.Access(f.a),v3));
+        if(v3.state==RenderCore::GpuResidency::Resident)break;
+    }
+    JET_CHECK(v3.state==RenderCore::GpuResidency::Resident);
+
+    // On a fresh frame (uploadBytesThisFrame == 0), a single asset larger than maxPerFrameUploadBytes must still fail honestly.
+    f.backend.BeginFrameBudget();
+    f.backend.maxPerFrameUploadBytes=oneMeshBytes-1;
+    const RenderCore::RenderContent c4{meshes[4],materials[0]};
+    RenderCore::GpuContentView v4{};
+    Core::RuntimeResult oversizeResult=Core::RuntimeResult::Success();
+    for(unsigned i=0;i<100;++i){
+        JET_CHECK(f.assets.Pump());
+        oversizeResult=f.store.Ensure(c4,f.assets.Access(f.a),v4);
+        if(!oversizeResult)break;
+    }
+    JET_CHECK(oversizeResult.Code()==Core::RuntimeResultCode::CapacityExceeded);
+}

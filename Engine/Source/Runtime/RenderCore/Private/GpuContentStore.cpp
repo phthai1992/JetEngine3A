@@ -191,10 +191,16 @@ struct GpuContentStore::Impl {
    desc.sections=ranges.data();desc.sectionCount=rangeCount;
    desc.boundsMin=boundsMin;desc.boundsMax=boundsMax;
    r=resources.CreateMeshAsync(desc,mesh.meshHandle,mesh.upload);
-   if(!r)return r;
+   if(!r)return IsFrameUploadDeferred(r)?Core::RuntimeResult::Success():r;
   }
   mesh.gpuBytes=v.length+i.length;
   mesh.indexCount=i.count;mesh.indexStride=i.stride;mesh.decoded=true;ReleaseCpu(mesh);return Core::RuntimeResult::Success();
+ }
+ bool IsFrameUploadDeferred(const Core::RuntimeResult& r) const noexcept {
+  if(r.Code()!=Core::RuntimeResultCode::CapacityExceeded||!diagnostics)return false;
+  if(r.Stage().find("FrameUploadBudget")==std::string::npos)return false;
+  RenderBackend::RenderResourceStats stats{};
+  return diagnostics->QueryResourceStats(stats)&&stats.uploadBytesThisFrame>0;
  }
  Core::RuntimeResult Texture(Resource& texture){
   if(texture.decoded)return Core::RuntimeResult::Success();Asset::AssetRequestStatus payload;auto r=Payload(texture,payload);if(!r||payload.state!=Asset::AssetRequestState::Ready)return r;stage=RenderObservationStage::Upload;
@@ -206,7 +212,10 @@ struct GpuContentStore::Impl {
   std::uint64_t texBytes=0;
   for(unsigned i=0;i<desc.mipCount;++i){const auto& c=payload.payload->chunks[i+1];mips[i]={payload.payload->bytes.data+c.offset,static_cast<std::size_t>(c.length),c.stride};texBytes+=c.length;}
   desc.mips=mips.data();
-  if(!texture.textureHandle.IsValid()){r=resources.CreateTexture2DAsync(desc,texture.textureHandle,texture.upload);if(!r)return r;}
+  if(!texture.textureHandle.IsValid()){
+   r=resources.CreateTexture2DAsync(desc,texture.textureHandle,texture.upload);
+   if(!r)return IsFrameUploadDeferred(r)?Core::RuntimeResult::Success():r;
+  }
   texture.gpuBytes=texBytes;texture.decoded=true;ReleaseCpu(texture);return Core::RuntimeResult::Success();
  }
  Core::RuntimeResult Material(Resource& material){

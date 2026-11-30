@@ -67,6 +67,9 @@ public:
     std::uint64_t allocatedBytes = 0;
     std::uint64_t retiringBytes = 0;
     std::uint64_t peakAllocatedBytes = 0;
+    std::uint64_t maxPerFrameUploadBytes = 0;
+    std::uint64_t uploadBytesThisFrame = 0;
+    void BeginFrameBudget() noexcept { uploadBytesThisFrame = 0; }
 
     RenderBackend::RenderFrameView lastView{};
     std::vector<CapturedDraw> lastDraws;
@@ -136,14 +139,22 @@ public:
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
                                                  "ResidencyTestBackend.CreateMeshAsync");
         }
+        const std::uint64_t bytes = desc.vertexBytes + desc.indexBytes;
+        if (maxPerFrameUploadBytes > 0 &&
+            (bytes > maxPerFrameUploadBytes ||
+             uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
+            return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
+                                                 "ResidencyTestBackend.FrameUploadBudget",
+                                                 "Per-frame GPU upload allowance exceeded.");
+        }
         const auto idx = nextIndex++;
         const auto gen = nextGen++;
         outMesh = RenderBackend::MeshHandle{idx, gen, epoch};
         outTicket = RenderBackend::UploadTicket{epoch, nextTicket++};
         ticketStates[outTicket.serial] = RenderBackend::UploadState::Pending;
-        const std::uint64_t bytes = desc.vertexBytes + desc.indexBytes;
         meshes[idx] = {desc.vertexCount, desc.indexCount, desc.indexStride, desc.sectionCount,
                        desc.boundsMin,   desc.boundsMax,  bytes,            true};
+        uploadBytesThisFrame += bytes;
         allocatedBytes += bytes;
         if (allocatedBytes > peakAllocatedBytes) peakAllocatedBytes = allocatedBytes;
         ++meshCreates;
@@ -172,12 +183,20 @@ public:
         }
         std::uint64_t bytes = 0;
         for (std::uint32_t m = 0; m < desc.mipCount; ++m) bytes += desc.mips[m].byteSize;
+        if (maxPerFrameUploadBytes > 0 &&
+            (bytes > maxPerFrameUploadBytes ||
+             uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
+            return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
+                                                 "ResidencyTestBackend.FrameUploadBudget",
+                                                 "Per-frame GPU upload allowance exceeded.");
+        }
         const auto idx = nextIndex++;
         const auto gen = nextGen++;
         outTexture = RenderBackend::TextureHandle{idx, gen, epoch};
         outTicket = RenderBackend::UploadTicket{epoch, nextTicket++};
         ticketStates[outTicket.serial] = RenderBackend::UploadState::Pending;
         textures[idx] = bytes;
+        uploadBytesThisFrame += bytes;
         allocatedBytes += bytes;
         if (allocatedBytes > peakAllocatedBytes) peakAllocatedBytes = allocatedBytes;
         ++textureCreates;
@@ -363,6 +382,7 @@ public:
         out.allocatedBytes = allocatedBytes;
         out.residentBytes = allocatedBytes >= retiringBytes ? allocatedBytes - retiringBytes : 0;
         out.retiringBytes = retiringBytes;
+        out.uploadBytesThisFrame = uploadBytesThisFrame;
         out.peakAllocatedBytes = peakAllocatedBytes;
         out.submittedSerial = submitted;
         out.completedSerial = completed;
