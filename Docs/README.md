@@ -8,6 +8,7 @@ Living documentation for JetEngine under Constitution 5.0.0 (Google Filament Vul
 | Layers (L0–L7), module DAG & runtime lifecycle | [ARCHITECTURE.md](Architecture/ARCHITECTURE.md) |
 | Domain status, entry headers & extension points | [CAPABILITY-MAP.md](Architecture/CAPABILITY-MAP.md) |
 | Active engineering & governance rules (Constitution 5.0.0) | [RULES.md](Architecture/RULES.md) |
+| Design & planning guidelines (memory, perf, SOLID, patterns) | [DESIGN-GUIDELINES.md](Architecture/DESIGN-GUIDELINES.md) |
 | Subsystem contracts (10 active contracts) | [Contracts/README.md](Architecture/Contracts/README.md) |
 | Architecture Decision Records (27 active ADRs) | [Decisions/README.md](Architecture/Decisions/README.md) |
 | Memory, GPU & runtime resource ceilings | [resource-budgets.md](Validation/resource-budgets.md) |

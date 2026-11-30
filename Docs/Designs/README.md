@@ -2,7 +2,7 @@
 
 Lightweight 1–2 page design notes for normal features (single-module work or multi-file features that preserve existing architecture boundaries). Replaces heavy Spec Kit directories.
 
-- **When to write a Design Note**: any non-trivial feature or subsystem extension before coding.
+- **When to write a Design Note**: any non-trivial feature or subsystem extension before coding. Follow [DESIGN-GUIDELINES.md](../Architecture/DESIGN-GUIDELINES.md) (Boundaries -> Memory Safety -> Performance -> Selective SOLID -> Engine Patterns).
 - **When to write an ADR instead**: adding/removing/reversing a module dependency, moving ownership across modules, changing a public lifecycle/threading/persistent format, or introducing a new module -> add a 1-page ADR in [Docs/Architecture/Decisions](../Architecture/Decisions/README.md).
 - **After shipping**: update [CAPABILITY-MAP.md](../Architecture/CAPABILITY-MAP.md) (3–5 lines) and delete or mark the Design Note `[Shipped]`.
 

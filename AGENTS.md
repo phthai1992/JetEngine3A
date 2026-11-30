@@ -12,6 +12,16 @@ Scope: repository engineering work (Constitution 5.0.0 active).
 6. **Decision & design discipline**: cross-module boundary or invariant changes require an accepted 1-page ADR in `Docs/Architecture/Decisions/` before merge; normal features use a 1–2 page Design Note in `Docs/Designs/`.
 7. **Output & evidence honesty**: generated directories (`Build/`, `Binaries/`, `Intermediate/`, `DerivedData/`, `Saved/`, `Captures/`) stay gitignored and disposable. Never fabricate or rewrite `Failed`, `Deferred`, or `Inconclusive` results.
 
+## Design & Planning Priority (Strict Order)
+
+When planning features, writing Design Notes, or refactoring, apply this priority order (higher wins on trade-offs) and consult [DESIGN-GUIDELINES.md](Docs/Architecture/DESIGN-GUIDELINES.md):
+
+1. **Architecture Boundaries**: obey DAG `L7 -> L0`, `Public/` vs `Private/` containment, and pure STL `Core`.
+2. **Memory Safety & Bounded Resources**: single clear owner, RAII, deterministic teardown, atomic failure rollback, worker/GPU fence-safe release, and explicit caps ([resource-budgets.md](Docs/Validation/resource-budgets.md)).
+3. **Performance & Hot-Path Discipline**: zero per-frame heap churn, contiguous/compact data, avoid `virtual`/pointer-chasing in inner loops, no steady-state blocking or GPU `WaitIdle`.
+4. **Selective C++ SOLID**: SRP, narrow ISP interfaces, DIP via `Public/` contracts, composition over inheritance.
+5. **Engine-Idiomatic Patterns Only**: Handle/Pool, Immutable Descriptor/Snapshot, Narrow Interface + Facade, Private Adapter/Bridge, Boundary Factory, Composition Root — prefer plain structs/free functions over speculative GoF OOP.
+
 ## Mandatory Query-First Protocol (Token Discipline)
 
 Do NOT read an entire source file over 150 lines upfront. Always narrow first:
@@ -29,6 +39,7 @@ Do NOT read an entire source file over 150 lines upfront. Always narrow first:
 - **Layers, DAG & lifecycle**: [ARCHITECTURE.md](Docs/Architecture/ARCHITECTURE.md)
 - **Domain index & extension points**: [CAPABILITY-MAP.md](Docs/Architecture/CAPABILITY-MAP.md)
 - **Governance & Constitution 5.0.0 rules**: [RULES.md](Docs/Architecture/RULES.md)
+- **Design & planning guidelines (memory, perf, SOLID, patterns)**: [DESIGN-GUIDELINES.md](Docs/Architecture/DESIGN-GUIDELINES.md)
 - **Active subsystem contracts**: [Contracts](Docs/Architecture/Contracts/README.md) & [Resource budgets](Docs/Validation/resource-budgets.md)
 - **Architecture decisions (27 active ADRs)**: [Decisions/README.md](Docs/Architecture/Decisions/README.md)
 - **Build & verification commands**: [BUILD.md](Docs/Build/BUILD.md)
