@@ -1,7 +1,7 @@
 function Assert-JetCookedClosure([string]$Directory){
     $root=[IO.Path]::GetFullPath($Directory).TrimEnd('\','/')
     $manifest=Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw|ConvertFrom-Json
-    if($manifest.SchemaVersion -notin @(1,2) -or @($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2){throw '[Cooked.Closure] selected catalog/schema limit.'}
+    if($manifest.SchemaVersion -notin @(1,2) -or @($manifest.Assets).Count -gt 16384 -or @($manifest.Shaders).Count -gt 2){throw '[Cooked.Closure] selected catalog/schema limit.'}
     $levelRoot=$manifest.SchemaVersion -eq 2
     $properties=@($manifest.PSObject.Properties.Name)
     if($levelRoot){

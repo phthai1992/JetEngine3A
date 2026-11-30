@@ -129,8 +129,8 @@ Core::RuntimeResult ValidateJetMesh(const JetMeshData& mesh) {
     if (!mesh.assetId.IsValid()) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid mesh assetId.");
     }
-    if (mesh.flags != 0) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Unsupported non-zero mesh flags in v1.");
+    if ((mesh.flags & ~kJetMeshFlagLegacyCook1) != 0u) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Unsupported mesh flags in v1.");
     }
     if (!IsFiniteVec3(mesh.boundsMin) || !IsFiniteVec3(mesh.boundsMax)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Non-finite mesh AABB bounds.");

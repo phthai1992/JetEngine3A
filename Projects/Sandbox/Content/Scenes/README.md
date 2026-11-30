@@ -1,5 +1,4 @@
-# Scenes
+# Sandbox Scenes & Levels
 
-Scope: authored project inputs. Owner: repository maintainer. Reviewed: 2026-11-07.
-
-Scene.jetsrc is authored technical input consumed by AssetCooker. Saved populations use TOML .jetlevel with identity sidecars under Content/Levels; retained .jetworld sources are explicit migration/compatibility inputs. Cooked bytes belong in ignored output.
+Authored levels live under `Projects/Sandbox/Content/Levels/*.jetlevel` and worlds under `Projects/Sandbox/Content/Worlds/*.jetworld` with embedded `assetId` fields and `Content/...` asset paths (zero `.meta` sidecars).
+Self-contained 3D assets (`.jetmesh`, `.jetmat`, `.jettex`, `.jetmodel`) are imported via `AssetCooker import` and cooked via `AssetCooker cook-content` + `WorldLevelTool cook`.

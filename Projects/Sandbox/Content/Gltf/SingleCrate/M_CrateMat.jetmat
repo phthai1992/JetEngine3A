@@ -1,0 +1,19 @@
+format = "jetmat"
+version = 1
+assetId = "6cdc3c00-acc8-4f93-a85c-9026689a1227"
+importSource = "SourceAssets/SingleCrate.glb"
+masterMaterial = "StandardPbr"
+alphaMode = "OPAQUE"
+alphaCutoff = 0.5
+doubleSided = false
+
+[parameters]
+baseColorFactor = [1.0, 1.0, 1.0, 1.0]
+metallicFactor = 0.0
+roughnessFactor = 0.8
+normalScale = 1.0
+occlusionStrength = 1.0
+emissiveFactor = [0.0, 0.0, 0.0]
+
+[textures]
+baseColorMap = "Content/Gltf/SingleCrate/T_CrateAlbedo.jettex"

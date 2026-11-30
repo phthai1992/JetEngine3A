@@ -1,9 +1,10 @@
 format = 'jetlevel'
 version = 4
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320401'
 name = 'Sandbox Models Entry'
 dependencies = []
 preparedModels = [ 'Content/Models/House.jetmodel' ]
-runtimeMaterials = [ '71b70d5a-30b8-49dc-bb48-97cc3c300303', '71b70d5a-30b8-49dc-bb48-97cc3c300503' ]
+runtimeMaterials = [ 'Content/Materials/M_Streaming03.jetmat', 'Content/Materials/M_Streaming05.jetmat' ]
 
 [viewpoint]
 object = '71b70d5a-30b8-49dc-bb48-97cc3c320410'
@@ -75,8 +76,8 @@ asset = 'Content/Models/House.jetmodel'
 [[objects.model.nodeOverrides]]
 node = 'shell'
 [objects.model.nodeOverrides.materials]
-wall = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
-roof = '71b70d5a-30b8-49dc-bb48-97cc3c300503'
+wall = 'Content/Materials/M_Streaming03.jetmat'
+roof = 'Content/Materials/M_Streaming05.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320413'
@@ -96,11 +97,11 @@ asset = 'Content/Models/House.jetmodel'
 node = 'trim'
 visible = true
 [objects.model.nodeOverrides.materials]
-material = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+material = 'Content/Materials/M_Streaming03.jetmat'
 [[objects.model.nodeOverrides]]
 node = 'porch'
 [objects.model.nodeOverrides.materials]
-material = '71b70d5a-30b8-49dc-bb48-97cc3c300503'
+material = 'Content/Materials/M_Streaming05.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320414'

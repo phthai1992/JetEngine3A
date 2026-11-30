@@ -13,7 +13,7 @@ $manifest=Assert-JetCookedClosure $cooked
 $levelRoot=$manifest.SchemaVersion -eq 2
 $startup=if($levelRoot){$manifest.StartupLevel}else{$manifest.StartupWorld}
 if(($descriptor.SchemaVersion -eq 3) -ne $levelRoot){throw '[Composition.LevelStreaming] project/manifest root mode disagreement.'}
-if(@($manifest.Assets).Count -gt 64 -or @($manifest.Shaders).Count -gt 2 -or $startup -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
+if(@($manifest.Assets).Count -gt 16384 -or @($manifest.Shaders).Count -gt 2 -or $startup -cnotmatch '^[0-9a-f-]{36}$'){throw '[Composition.LevelStreaming] invalid counted boot catalog.'}
 function Bytes([string]$Hex){(@(for($i=0;$i -lt $Hex.Length;$i+=2){'0x'+$Hex.Substring($i,2)}) -join ',')}
 $records=@(foreach($asset in $manifest.Assets){
     $id=Bytes $asset.Id.Replace('-','');$key=Bytes $asset.Key;$digest=Bytes $asset.Digest

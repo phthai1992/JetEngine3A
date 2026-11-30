@@ -670,13 +670,13 @@ JET_TEST("T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings,
         JET_CHECK(AC::ReadFileText(tmp.path / "Content/Asm/Assembly.jetmodel", modelAfterNoUpdate));
         JET_CHECK(modelAfterNoUpdate == modelOrigText);
 
-        // Reimport .jetmodel WITH --update-model: regenerates with 3rd node "C" and preserves assetId
+        // Reimport .jetmodel WITH --update-model: regenerates with 3rd node "C" (normalized to key 'c') and preserves assetId
         AC::ReimportOptions rModelUpdate{"Content/Asm/Assembly.jetmodel", tmp.path, {}, true};
         AC::ReimportReport rModelRep2{};
         JET_CHECK(AC::ReimportAsset(rModelUpdate, rModelRep2));
         std::string modelAfterUpdate;
         JET_CHECK(AC::ReadFileText(tmp.path / "Content/Asm/Assembly.jetmodel", modelAfterUpdate));
-        JET_CHECK(modelAfterUpdate.find("key = 'C'") != std::string::npos);
+        JET_CHECK(modelAfterUpdate.find("key = 'c'") != std::string::npos);
         AC::ParsedModelMeta modelAfterMeta{};
         JET_CHECK(AC::ParseJetModelMeta(modelAfterUpdate, modelAfterMeta));
         JET_CHECK(modelAfterMeta.assetId == modelOrigMeta.assetId);

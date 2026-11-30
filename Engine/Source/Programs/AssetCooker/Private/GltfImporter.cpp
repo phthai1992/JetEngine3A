@@ -1137,9 +1137,31 @@ Core::RuntimeResult ExtractGltfScene(
 
     auto allocateNodeKey = [&](const cgltf_node* node, std::size_t ordinal) -> std::string {
         const std::string raw = (node->name && node->name[0] != '\0') ? std::string(node->name) : std::string{};
-        std::string key = SanitizeAsciiName(raw, "node_" + std::to_string(ordinal), 56);
-        if (key == "@root") {
+        std::string key;
+        key.reserve(std::min<std::size_t>(raw.size() + 2u, 56u));
+        for (const char ch : raw) {
+            if (key.size() >= 56u) {
+                break;
+            }
+            if (ch >= 'a' && ch <= 'z') {
+                key.push_back(ch);
+            } else if (ch >= 'A' && ch <= 'Z') {
+                key.push_back(static_cast<char>(ch - 'A' + 'a'));
+            } else if (ch >= '0' && ch <= '9') {
+                key.push_back(ch);
+            } else {
+                if (!key.empty() && key.back() != '_') {
+                    key.push_back('_');
+                }
+            }
+        }
+        while (!key.empty() && key.back() == '_') {
+            key.pop_back();
+        }
+        if (key.empty()) {
             key = "node_" + std::to_string(ordinal);
+        } else if (key[0] < 'a' || key[0] > 'z') {
+            key = ("n_" + key).substr(0, 56u);
         }
         if (usedNodeKeys.insert(key).second) {
             return key;

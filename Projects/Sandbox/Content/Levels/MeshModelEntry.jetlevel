@@ -1,9 +1,10 @@
 format = 'jetlevel'
 version = 4
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320201'
 name = 'Sandbox Mesh Model Entry'
 dependencies = []
 preparedModels = [ 'Content/Models/House.jetmodel' ]
-runtimeMaterials = [ '71b70d5a-30b8-49dc-bb48-97cc3c300303' ]
+runtimeMaterials = [ 'Content/Materials/M_Streaming03.jetmat' ]
 
 [viewpoint]
 object = '71b70d5a-30b8-49dc-bb48-97cc3c320301'
@@ -30,12 +31,12 @@ asset = 'Content/Models/House.jetmodel'
 node = 'trim'
 visible = true
 [objects.model.nodeOverrides.materials]
-material = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+material = 'Content/Materials/M_Streaming03.jetmat'
 
 [[objects.model.nodeOverrides]]
 node = 'shell'
 [objects.model.nodeOverrides.materials]
-roof = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+roof = 'Content/Materials/M_Streaming03.jetmat'
 
 [[objects.components]]
 key = 'health'

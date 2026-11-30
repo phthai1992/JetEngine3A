@@ -1,9 +1,10 @@
 format = 'jetlevel'
 version = 3
+assetId = '52e884c6-8a87-4284-975e-d1cf8031f086'
 name = 'Sandbox components'
 dependencies = [
-    '71b70d5a-30b8-49dc-bb48-97cc3c300001',
-    '71b70d5a-30b8-49dc-bb48-97cc3c300003'
+    'Content/Meshes/Scene.jetmesh',
+    'Content/Materials/M_Scene.jetmat'
 ]
 
 [viewpoint]

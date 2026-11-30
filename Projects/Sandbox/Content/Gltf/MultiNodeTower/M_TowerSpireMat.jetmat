@@ -1,0 +1,19 @@
+format = "jetmat"
+version = 1
+assetId = "f92558f0-fbf5-4b06-9071-b10e7e6a4f7d"
+importSource = "SourceAssets/MultiNodeTower.glb"
+masterMaterial = "StandardPbr"
+alphaMode = "OPAQUE"
+alphaCutoff = 0.5
+doubleSided = false
+
+[parameters]
+baseColorFactor = [1.0, 1.0, 1.0, 1.0]
+metallicFactor = 0.0
+roughnessFactor = 0.8
+normalScale = 1.0
+occlusionStrength = 1.0
+emissiveFactor = [0.0, 0.0, 0.0]
+
+[textures]
+baseColorMap = "Content/Gltf/MultiNodeTower/T_TowerSpireAlbedo.jettex"

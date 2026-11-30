@@ -4,6 +4,7 @@ initialStreamingLevels = [ 'Content/Levels/RoomB.jetlevel' ]
 name = 'Alternate'
 version = 2
 
+assetId = '0b839850-8d84-43fd-8b42-c08474602512'
 [viewpoint]
 farPlane = 1000.0
 nearPlane = 0.10000000149011612

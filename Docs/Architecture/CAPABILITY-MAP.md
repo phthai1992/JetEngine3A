@@ -24,11 +24,11 @@ Machine-queryable (`python Tools/Agent/je-query.py cap <keyword>`) and human-rea
 - **Extension Points**: World:Object stage 3 remains gated on a real consumer ADR.
 
 ## 4. Assets, Cooking & Material Pipeline
-- **Status**: `[Implemented]` — Layer `L3` (`Asset`) + Host Tools (`AssetCooker`, `matc`)
-- **Public Entry**: `Engine/Source/Runtime/Asset/Public/AssetId.h`, `Engine/Source/Runtime/Asset/Public/AssetSessionService.h`, `Engine/Source/Runtime/Asset/Public/CookedPayload.h`, `Engine/Source/Runtime/Asset/Public/MeshSections.h`, `Engine/Source/Runtime/Asset/Public/IAssetByteSource.h`
-- **Governing Docs**: [assets-and-resources.md](Contracts/assets-and-resources.md), [cooked-content.md](Contracts/cooked-content.md), [ADR-0016](Decisions/0016-versioned-cooked-assets-and-async-residency.md), [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md), [ADR-0032](Decisions/0032-filament-material-pipeline-and-derived-build-cache.md)
-- **Capabilities**: Versioned `JETCOOK3`/`JETMESH2` cooked payloads, async bounded CPU residency & scope isolation, offline Filament `.mat -> .filamat` compilation via `matc`, prebuilt Filament `DerivedData` cache.
-- **Extension Points**: glTF/FBX offline mesh & texture importers in `AssetCooker` (emitting `JETMESH2` + compressed textures), KTX2/BC7/ASTC texture cooking, hot-reload watcher for host dev loops.
+- **Status**: `[Implemented]` — Layer `L3` (`Asset`) + Host Tools (`HostAssetFormat`, `AssetCooker`, `matc`)
+- **Public Entry**: `Engine/Source/Runtime/Asset/Public/AssetId.h`, `Engine/Source/Runtime/Asset/Public/AssetSessionService.h`, `Engine/Source/Runtime/Asset/Public/CookedPayload.h`, `Engine/Source/Runtime/Asset/Public/MeshSections.h`, `Engine/Source/Runtime/Asset/Public/ProjectContent.h`, `Engine/Source/Programs/HostAssetFormat/Public/JetMeshCodec.h`, `Engine/Source/Programs/HostAssetFormat/Public/JetTexCodec.h`, `Engine/Source/Programs/HostAssetFormat/Public/JetMaterialFormat.h`
+- **Governing Docs**: [assets-and-resources.md](Contracts/assets-and-resources.md), [cooked-content.md](Contracts/cooked-content.md), [ADR-0016](Decisions/0016-versioned-cooked-assets-and-async-residency.md), [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md), [ADR-0032](Decisions/0032-filament-material-pipeline-and-derived-build-cache.md), [ADR-0033](Decisions/0033-self-contained-assets-and-gltf-pipeline.md)
+- **Capabilities**: Self-contained authored assets (zero `.meta`: binary `.jetmesh` `JETMESH1` 48B vertices + slots/sections, `.jettex` `JETTEX01`, TOML `.jetmat` PBR schema) via pure-C++ `HostAssetFormat`; glTF 2.0 (`.glb`/`.gltf`) & image (`.png`/`.jpg`) `import`/`reimport`/`cook-content` in `AssetCooker` (`cgltf`, `stb_image`, `mikktspace`); dynamic `16,384`-asset project catalog; versioned `JETCOOK3` cooked payloads with sRGB-aware mipmaps, async bounded CPU residency, offline Filament `.mat -> .filamat` compilation via `matc`, and prebuilt Filament `DerivedData` cache.
+- **Extension Points**: PBR cooked mesh/material upgrade (`48B` vertices & PBR `.filamat` in M8), KTX2/BC7/ASTC texture cooking (M12), hot-reload watcher for host dev loops.
 
 ## 5. Rendering, Scene Sync & Filament Backend
 - **Status**: `[Implemented]` — Layer `L3` (`RenderBackend`, `FilamentBackend`, `RenderCore`, `Renderer`)

@@ -1,8 +1,9 @@
-dependencies = [ '71b70d5a-30b8-49dc-bb48-97cc3c310401' ]
+dependencies = [ 'Content/Meshes/HouseShell.jetmesh' ]
 format = 'jetlevel'
 name = 'MeshSectionsEntry'
 version = 4
 
+assetId = '435840de-a068-4f83-b173-22f4af7622a7'
 [viewpoint]
 component = 'camera'
 object = '6de0166f-e775-44df-a02c-fb570664b561'
@@ -53,5 +54,5 @@ visible = true
     type = 'jet.mesh'
 
         [objects.components.data]
-        mesh = '71b70d5a-30b8-49dc-bb48-97cc3c310401'
+        mesh = 'Content/Meshes/HouseShell.jetmesh'
         visible = true

@@ -688,6 +688,28 @@ Core::RuntimeResult CookProjectContent(
             }
         }
 
+        const bool cookLegacyV1 =
+            ((mesh.flags & HAF::kJetMeshFlagLegacyCook1) != 0u) &&
+            mesh.slots.size() == 1u &&
+            mesh.sections.size() == 1u;
+        if (cookLegacyV1) {
+            CookedAssetRecord rec{};
+            if (const auto r = EncodeEnvelope(
+                    "JetEngineAssetCooker/1/", "JETCOOK1", 1u, mesh.assetId,
+                    static_cast<std::uint32_t>(A::AssetKind::Mesh),
+                    {
+                        Chunk{1u, static_cast<std::uint32_t>(mesh.vertices.size()), 32u, 0u, std::move(vertices32)},
+                        Chunk{2u, static_cast<std::uint32_t>(mesh.indices.size()), indexStride, 0u, std::move(indexBytes)},
+                    },
+                    {}, rec);
+                !r) {
+                return Fail(r.Code(), relPath + ": " + r.Message());
+            }
+            rec.relPath = "Meshes/" + A::ToString(rec.id) + ".jec";
+            cookedAssets.push_back(std::move(rec));
+            continue;
+        }
+
         // Resolve slot defaultMaterialPath -> AssetId + ContentKey
         Bytes slotBytes;
         slotBytes.reserve(mesh.slots.size() * 80u);

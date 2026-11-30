@@ -1,6 +1,6 @@
 # JetEngine Authoring Guide
 
-Concise reference for C++ gameplay components, `.jetlevel` authoring (v2/v3/v4), sectioned `JETMESH2` meshes, `.jetmodel` composition, Filament `.mat -> .filamat` materials, and `WorldLevelTool` CLI workflows. Governing contracts: [components.md](../Architecture/Contracts/components.md), [level-management.md](../Architecture/Contracts/level-management.md), [cooked-content.md](../Architecture/Contracts/cooked-content.md).
+Concise reference for C++ gameplay components, self-contained 3D assets (`.jetmesh`, `.jettex`, `.jetmat`, `.jetmodel`, `.jetlevel`, `.jetworld` with zero `.meta` sidecars), glTF 2.0 importing (`AssetCooker`), `Content/...` path-based authoring, Filament `.mat -> .filamat` materials, and `WorldLevelTool` CLI workflows. Governing contracts: [components.md](../Architecture/Contracts/components.md), [level-management.md](../Architecture/Contracts/level-management.md), [cooked-content.md](../Architecture/Contracts/cooked-content.md), [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md).
 
 ## 1. Gameplay Components (`PlayComponent` & `SceneComponent`)
 
@@ -10,42 +10,55 @@ Concise reference for C++ gameplay components, `.jetlevel` authoring (v2/v3/v4),
 - **Composition**: declare default child components inside owner `OnCompose(ComponentBuilder&)`. Every `PlayObject` has a reserved `@root` borrowing the owner's `Entity`; extra `SceneComponent` instances own separate entities.
 - **Runtime access**: `AddComponent` on a `Ready` owner starts `Pending` and activates on a subsequent managed `OnTick` cohort. Reacquire borrows per callback via `FindComponent<T>(ref)` and check `PlayReferenceState::Ready`; never retain raw C++ references across callbacks. Call `RequestRemoveComponent(ref)` / `RequestRemove()` for deferred reaping.
 - **Built-in adapters**:
-  - `StaticMeshComponent` (`Framework/Source/GameFramework/Public/StaticMeshComponent.h`): binds a whole-mesh `PlayVisual` or a fixed-layout sectioned `JETMESH2` mesh (`PlayMeshSectionsSettings`).
+  - `StaticMeshComponent` (`Framework/Source/GameFramework/Public/StaticMeshComponent.h`): binds a whole-mesh `PlayVisual` or a fixed-layout sectioned `JETCOOK3` mesh (`PlayMeshSectionsSettings`).
   - `CameraComponent` (`Framework/Source/GameFramework/Public/CameraComponent.h`): requires finite `0 < verticalFovRadians < pi` and `0 < nearPlane < farPlane`; activate explicitly via `GetWorld().SetCamera(ref)`.
 
-## 2. Sectioned Meshes (`JETMESH2`), Materials (`.mat` -> `.filamat`) & `.jetmodel`
+## 2. Self-Contained 3D Assets, glTF 2.0 Import & `.jetmodel`
 
-- **Filament materials**: author `.mat` sources and compile offline via `matc` into `.filamat` binaries packaged inside cooked output (`ADR-0032`).
-- **Sectioned meshes (`JETMESH2` -> `JETCOOK3`)**: partition triangles into `1..32` contiguous index sections referencing up to `32` named material slots (`Asset::MeshSlotKey`, `1..64` printable ASCII bytes). Every referenced (`used`) slot requires a nonzero `defaultMaterial` `AssetId`.
-- **Material slot precedence**: `InstanceOverride` (`SetMaterialOverride` / `PlayModelDesc::overrides`) > `ModelNode` (`[nodes.materials]` in `.jetmodel` or `[objects.components.nodeOverrides]` in Level v4) > `MeshDefault` (`JETMESH2`). Resetting an instance override falls back to `ModelNode` or `MeshDefault`. Any `Loading`/`Failed` slot suppresses rendering for the entire component (no wrong-material fallback).
-- **Models (`.jetmodel` + `.jetmodel.meta`)**: source/sidecar pair (`format = 'jetmodel'`, `version = 1`, `kind = 'model'`) declaring `[[nodes]]` (`kind = 'scene'` or `'mesh'`, `parent`, optional `[nodes.transform]` and `[nodes.materials]`). Every spawned model owns one `PlayObject` + up to `63` child components (`64` total including `@root`). Spawn at runtime via `PlayLevel::FindPreparedModel` + `PlayLevel::CreateModel` (`Framework/Source/GameFramework/Public/PlayLevel.h`, `Framework/Source/GameFramework/Public/PreparedModel.h`).
+Every authored asset under `Content/` embeds its own stable `assetId` — **zero `.meta` sidecar files** are allowed (stray `.meta` files fail `WorldLevelTool validate`). All cross-asset references use portable `Content/...` paths.
+
+- **Binary `.jetmesh` (`JETMESH1` v1)**: 48-byte interleaved vertices (`pos3 + normal3 + tangent4 + uv2`), AABB, `sourceMeshIndex`, `1..32` sorted material slots (`slotKey` + `Content/.../*.jetmat` default path), and `1..32` contiguous triangle sections. Cooks to `JETCOOK3` (32-byte `pos3 + normal3 + uv2` in M7).
+- **Binary `.jettex` (`JETTEX01` v1)**: embedded `assetId`, dimensions (`1..16384`), `colorSpace` (`Linear`/`sRGB`), mipmap/sampler settings, and original PNG/JPEG/RGBA8 payload. Cook decodes and generates sRGB-aware mipmap chains.
+- **TOML `.jetmat` (v1 PBR schema)**: embedded `assetId`, `masterMaterial` (`StandardPbr` | `Unlit`), `alphaMode`, `[parameters]`, and `[textures]` (`Content/.../*.jettex` paths). M7 projects to `UnlitTextured` (when `baseColorMap` is set) or `UnlitColor` using offline `matc`-compiled `.filamat` binaries (`ADR-0032`).
+- **glTF 2.0 & Image Import (`AssetCooker`)**:
+  - Single-mesh `.glb`/`.gltf` (even with a linear parent chain) bakes transforms and emits `<Stem>.jetmesh` + `M_*.jetmat` + `T_*.jettex` (no `.jetmodel`; place via `jet.mesh`).
+  - Multi-node or instanced `.glb`/`.gltf` emits `<Stem>.jetmodel` + `<Stem>_<Mesh>.jetmesh` + `M_*.jetmat` + `T_*.jettex`.
+  - `reimport` preserves `assetId`, `.jetmat` edits, `.jetmesh` slot bindings, `.jettex` settings, and `.jetmodel` (unless `--update-model` is passed).
+  - Keep raw `.glb`/`.gltf`/`.png`/`.jpg` outside `Content/` (e.g. `SourceAssets/`); raw files inside `Content/` trigger a `validate` warning and are ignored by `cook`.
+- **Material slot precedence**: `InstanceOverride` (`SetMaterialOverride` / `PlayModelDesc::overrides`) > `ModelNode` (`[nodes.materials]` in `.jetmodel` or `[objects.model.nodeOverrides]` in Level v4) > `MeshDefault` (`.jetmesh` slot default). Any `Loading`/`Failed` slot suppresses rendering for the entire component.
+- **Models (`.jetmodel`)**: TOML (`format = 'jetmodel'`, `version = 1`, embedded `assetId`) declaring `[[nodes]]` (`key` lowercase `[a-z][a-z0-9_]*`, `kind = 'scene'|'mesh'`, `parent`, `mesh = 'Content/.../*.jetmesh'`, optional `[nodes.transform]` and `[nodes.materials]`). Every spawned model owns one `PlayObject` + up to `63` child components (`64` total including `@root`). Spawn via `PlayLevel::FindPreparedModel` + `PlayLevel::CreateModel`.
 
 ## 3. Level Authoring (`.jetlevel` Schemas 2, 3, 4)
 
-Author `.jetlevel` TOML 1.0 with a sibling `.meta` file (`format = 'jetasset'`, `version = 1`, stable `assetId`):
+Author `.jetlevel` TOML 1.0 with an embedded top-level `assetId = '<uuid>'` and `Content/...` paths (`dependencies` and `preparedModels` are auto-inferred during `WorldLevelTool cook` when referenced by objects/components):
 
 - **Schema 2** (default): `[[objects]]`, optional `viewpoint`, and `0..3` distinct `initialStreamingLevels`.
-- **Schema 3** (`--schema 3`): explicit `[[objects.components]]` (`key`, `type`, `dataVersion`, optional `updateEnabled`/`data`/`scene`) with built-ins `jet.scene`, `jet.mesh`, `jet.camera`; viewpoints reference `(object, componentKey)`. Declare all asset IDs in `dependencies`.
-- **Schema 4** (`--schema 4`, opt-in): adds `preparedModels`, `runtimeMaterials` (included in cooked package closure with zero initial residency demand until instantiated/selected), placed model components, and `[objects.components.nodeOverrides]`.
+- **Schema 3** (`--schema 3`): explicit `[[objects.components]]` (`key`, `type`, `dataVersion`, optional `updateEnabled`/`data`/`scene`) with built-ins `jet.scene`, `jet.mesh`, `jet.camera`; viewpoints reference `(object, componentKey)`.
+- **Schema 4** (`--schema 4`, opt-in): adds `preparedModels`, `runtimeMaterials` (`Content/.../*.jetmat`, packaged with zero eager residency demand), `[objects.model]`, and `[[objects.model.nodeOverrides]]`.
 
-Project entry levels are configured in `Config/DefaultEngine.ini` (`[Levels] GameDefaultLevel`) and `Project.psd1` (`AdditionalLevelRoots`).
+Project entry levels are configured in `Config/DefaultEngine.ini` (`[Levels] GameDefaultLevel`) and `Project.psd1` (`AdditionalLevelRoots`, `OptInSectionedLevelRoots`, `OptInModelLevelRoots` — no manual cook source lists required).
 
-## 4. `WorldLevelTool` & Cooking CLI
+## 4. `AssetCooker`, `WorldLevelTool` & Cooking CLI
 
 ```powershell
-# Build host authoring tool
-$wlt = powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/BuildWorldLevelTool.ps1 -RepositoryRoot .
+# Build host tools
+$ac  = powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/BuildAssetCooker.ps1 -RepositoryRoot (Get-Location).Path
+$wlt = powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/BuildWorldLevelTool.ps1 -RepositoryRoot (Get-Location).Path
 
-# Create and validate models and levels
+# Import and reimport glTF 2.0 / standalone images
+& $ac import --source Projects/Sandbox/SourceAssets/SingleCrate.glb --dest Content/Gltf/SingleCrate --project-root Projects/Sandbox
+& $ac reimport --asset Content/Gltf/SingleCrate/SingleCrate.jetmesh --project-root Projects/Sandbox
+& $ac reimport --asset Content/Gltf/MultiNodeTower/MultiNodeTower.jetmodel --project-root Projects/Sandbox --update-model
+
+# Create, validate, and safely refactor models and levels (rewrites TOML + binary .jetmesh slot paths on move)
 & $wlt new-model --project-root Projects/Sandbox --path Content/Models/MyModel.jetmodel --name "My Model"
 & $wlt new-level --project-root Projects/Sandbox --path Content/Levels/MyLevel.jetlevel --name "My Level" --schema 4
 & $wlt validate --project-root Projects/Sandbox
-
-# Safe AssetId-preserving edits: canonicalize, duplicate, move
 & $wlt canonicalize --project-root Projects/Sandbox --path Content/Models/MyModel.jetmodel
+& $wlt move --project-root Projects/Sandbox --from Content/Materials/M_Old.jetmat --to Content/Materials/M_New.jetmat
 
-# Two-pass cook with zero-constructor codec preflight
-powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/CookLevelStreamingContent.ps1 -RepositoryRoot . -Project Sandbox -Platform Windows -OutputDirectory Saved/Validation/authoring-cook -IncludeOptInModels -VerifyCodec -CodecReceiptPath Saved/Validation/authoring-receipt.json
+# Auto-discovered two-stage cook (AssetCooker cook-content -> WorldLevelTool cook) with codec preflight
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/CookLevelStreamingContent.ps1 -RepositoryRoot (Get-Location).Path -Project Sandbox -Platform Windows -OutputDirectory Saved/Validation/authoring-cook -IncludeOptInModels -VerifyCodec -CodecReceiptPath Saved/Validation/authoring-receipt.json
 ```
 
-See [resource-budgets.md](../Validation/resource-budgets.md) for object/component/model ceilings (`8192` components/World, `64`/owner, `64` retained models in the `4 MiB` `PlanPool`).
+See [resource-budgets.md](../Validation/resource-budgets.md) for object/component/model ceilings (`16,384` assets/project catalog, `8192` components/World, `64`/owner, `64` retained models in the `4 MiB` `PlanPool`).

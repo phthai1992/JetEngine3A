@@ -1,9 +1,10 @@
 format = 'jetlevel'
 version = 4
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320402'
 name = 'Sandbox Models Stream'
 dependencies = []
 preparedModels = [ 'Content/Models/House.jetmodel' ]
-runtimeMaterials = [ '71b70d5a-30b8-49dc-bb48-97cc3c300303', '71b70d5a-30b8-49dc-bb48-97cc3c300503' ]
+runtimeMaterials = [ 'Content/Materials/M_Streaming03.jetmat', 'Content/Materials/M_Streaming05.jetmat' ]
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320421'
@@ -37,7 +38,7 @@ asset = 'Content/Models/House.jetmodel'
 [[objects.model.nodeOverrides]]
 node = 'shell'
 [objects.model.nodeOverrides.materials]
-roof = '71b70d5a-30b8-49dc-bb48-97cc3c300303'
+roof = 'Content/Materials/M_Streaming03.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320423'
@@ -83,4 +84,4 @@ scale = [ 1.0, 1.0, 1.0 ]
 [[objects.model.nodeOverrides]]
 node = 'shell'
 [objects.model.nodeOverrides.materials]
-wall = '71b70d5a-30b8-49dc-bb48-97cc3c300503'
+wall = 'Content/Materials/M_Streaming05.jetmat'

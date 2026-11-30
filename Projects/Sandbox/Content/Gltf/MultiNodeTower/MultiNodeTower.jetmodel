@@ -1,0 +1,35 @@
+format = 'jetmodel'
+version = 1
+assetId = '82a77083-9826-48a1-bcd3-0131181e221b'
+name = 'MultiNodeTower'
+
+[[nodes]]
+key = 'towerroot'
+kind = 'scene'
+parent = '@root'
+[nodes.transform]
+translation = [ 0.0, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[nodes]]
+key = 'basenode'
+kind = 'mesh'
+parent = 'towerroot'
+mesh = 'Content/Gltf/MultiNodeTower/MultiNodeTower_BaseBlock.jetmesh'
+visible = true
+[nodes.transform]
+translation = [ 0.0, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[nodes]]
+key = 'spirenode'
+kind = 'mesh'
+parent = 'towerroot'
+mesh = 'Content/Gltf/MultiNodeTower/MultiNodeTower_TopSpire.jetmesh'
+visible = true
+[nodes.transform]
+translation = [ 0.0, 0.55, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]

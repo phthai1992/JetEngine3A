@@ -3,6 +3,7 @@ name = 'Alternate'
 persistentLevel = 'Content/Levels/Common.jetlevel'
 version = 1
 
+assetId = 'b7a097fb-a805-44cc-b604-fd60a2cc1171'
 [viewpoint]
 farPlane = 1000.0
 level = 'persistent'

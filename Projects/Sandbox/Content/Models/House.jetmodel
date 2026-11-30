@@ -1,5 +1,6 @@
 format = 'jetmodel'
 version = 1
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320101'
 name = 'House'
 
 [[nodes]]
@@ -15,23 +16,23 @@ scale = [ 1.0, 1.0, 1.0 ]
 key = 'shell'
 kind = 'mesh'
 parent = 'pivot'
-mesh = '71b70d5a-30b8-49dc-bb48-97cc3c310401'
+mesh = 'Content/Meshes/HouseShell.jetmesh'
 visible = true
 [nodes.transform]
 translation = [ 0.0, 0.0, 0.0 ]
 rotation = [ 0.0, 0.0, 0.0, 1.0 ]
 scale = [ 1.0, 1.0, 1.0 ]
 [nodes.materials]
-wall = '71b70d5a-30b8-49dc-bb48-97cc3c310103'
-roof = '71b70d5a-30b8-49dc-bb48-97cc3c310203'
-glass = '71b70d5a-30b8-49dc-bb48-97cc3c310303'
+wall = 'Content/Materials/M_HouseWall.jetmat'
+roof = 'Content/Materials/M_HouseRoof.jetmat'
+glass = 'Content/Materials/M_HouseGlass.jetmat'
 
 [[nodes]]
 key = 'porch'
 kind = 'mesh'
 parent = 'pivot'
-mesh = '71b70d5a-30b8-49dc-bb48-97cc3c300001'
-material = '71b70d5a-30b8-49dc-bb48-97cc3c300003'
+mesh = 'Content/Meshes/Scene.jetmesh'
+material = 'Content/Materials/M_Scene.jetmat'
 visible = true
 [nodes.transform]
 translation = [ 1.25, -0.25, 0.0 ]
@@ -42,8 +43,8 @@ scale = [ 0.5, 0.5, 0.5 ]
 key = 'trim'
 kind = 'mesh'
 parent = 'pivot'
-mesh = '71b70d5a-30b8-49dc-bb48-97cc3c300101'
-material = '71b70d5a-30b8-49dc-bb48-97cc3c300103'
+mesh = 'Content/Meshes/Streaming01.jetmesh'
+material = 'Content/Materials/M_Streaming01.jetmat'
 visible = false
 [nodes.transform]
 translation = [ -1.0, 0.5, 0.0 ]

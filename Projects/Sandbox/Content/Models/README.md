@@ -1,5 +1,4 @@
-# Models
+# Sandbox Models
 
-Scope: authored project inputs. Owner: repository maintainer. Reviewed: 2026-11-07.
-
-Store authored model inputs here. The implemented AssetCooker produces selected technical runtime geometry from Scene.jetsrc. General glTF import is not implied; generated platform data stays under ignored output.
+Store authored multi-node `.jetmodel` assets here (with embedded `assetId` and `Content/...` asset paths).
+Import glTF 2.0 (`.glb`/`.gltf`) models using `AssetCooker import` and validate with `WorldLevelTool validate`.

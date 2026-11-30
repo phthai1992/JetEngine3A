@@ -7,11 +7,12 @@ $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(!$output.StartsWith($repoRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $output.Replace([IO.Path]::DirectorySeparatorChar,'/') -notmatch '/(Intermediate|DerivedData|Saved)/'){throw '[Startup.Fixture] ignored repository output required.'}
 foreach($project in @('Sandbox')){
     $destination=Join-Path $output ('LevelStreaming/'+$project)
-    $legacySource=Join-Path (Split-Path -Parent $output) ('startup-legacy-source/'+$project);New-Item -ItemType Directory -Force $legacySource|Out-Null
+    $legacySource=Join-Path (Split-Path -Parent $output) ('startup-legacy-source/'+$project);if(Test-Path -LiteralPath $legacySource){Remove-Item -LiteralPath $legacySource -Recurse -Force};New-Item -ItemType Directory -Force $legacySource|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$part") -Destination $legacySource -Recurse -Force}
     Set-LegacyWorldFixture $legacySource
     & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot $legacySource -RepositoryRoot $repoRoot -OutputDirectory $destination -Platform $Platform|Out-Null
     $badSource=Join-Path (Split-Path -Parent $output) ('startup-invalid-source/'+$project)
+    if(Test-Path -LiteralPath $badSource){Remove-Item -LiteralPath $badSource -Recurse -Force}
     New-Item -ItemType Directory -Force $badSource|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$part") -Destination $badSource -Recurse -Force}
     Set-LegacyWorldFixture $badSource
@@ -21,8 +22,8 @@ foreach($project in @('Sandbox')){
     $invalid=Join-Path $destination 'InvalidConfig'
     & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot $badSource -RepositoryRoot $repoRoot -OutputDirectory $invalid -Platform $Platform|Out-Null
     foreach($name in @('Default','Alternate')){
-        $meta=Get-Content -Raw (Join-Path $repoRoot "Projects/$project/Content/Worlds/$name.jetworld.meta")
-        if($meta -notmatch "assetId\s*=\s*'([0-9a-f-]{36})'"){throw '[Startup.Fixture] source identity missing.'}
+        $worldDoc=Get-Content -Raw (Join-Path $repoRoot "Projects/$project/Content/Worlds/$name.jetworld")
+        if($worldDoc -notmatch "assetId\s*=\s*'([0-9a-f-]{36})'"){throw '[Startup.Fixture] source identity missing.'}
         $identity=$Matches[1]
         [IO.File]::WriteAllText((Join-Path $destination ($name+'.txt')),$identity)
         [IO.File]::WriteAllText((Join-Path $invalid ($name+'.txt')),$identity)
@@ -30,6 +31,7 @@ foreach($project in @('Sandbox')){
     # Isolated schema-3 sources exercise the production factories without
     # migrating either project's authored configuration/content.
     $levelSource=Join-Path (Split-Path -Parent $output) ('level-root-source/'+$project)
+    if(Test-Path -LiteralPath $levelSource){Remove-Item -LiteralPath $levelSource -Recurse -Force}
     New-Item -ItemType Directory -Force $levelSource|Out-Null
     foreach($part in @('Content','Config','Project.psd1')){Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/$part") -Destination $levelSource -Recurse -Force}
     $metadata=Join-Path $levelSource 'Project.psd1';$text=[IO.File]::ReadAllText($metadata).Replace('SchemaVersion=2','SchemaVersion=3')
@@ -39,14 +41,14 @@ foreach($project in @('Sandbox')){
     $nestedBody=[IO.File]::ReadAllText($nestedRoom).Replace('version = 1','version = 2')
     [IO.File]::WriteAllText($nestedRoom,"initialStreamingLevels=['Content/Levels/RoomB.jetlevel']`n"+$nestedBody)
     $mainBody=[IO.File]::ReadAllText((Join-Path $levelSource 'Content/Levels/Common.jetlevel')).Replace('version = 1','version = 2')
+    $mainBody=[regex]::Replace($mainBody,"(?m)^assetId\s*=.*\r?\n",'')
     $worldBody=[IO.File]::ReadAllText((Join-Path $levelSource 'Content/Worlds/Default.jetworld'))
     $viewpoint=[regex]::Match($worldBody,'(?s)\[viewpoint\](.*?)(?=\[\[|\z)').Value
     $viewpoint=[regex]::Replace($viewpoint,"(?m)^level\s*=.*\r?\n",'')
     foreach($entry in @(@('Main','RoomA'),@('AlternateMain','RoomB'),@('Empty',''))){
         $name=$entry[0];$identity=[guid]::NewGuid().ToString();$path=Join-Path $levelSource ('Content/Levels/'+$name+'.jetlevel')
-        $body=if($name -eq 'Empty'){"format='jetlevel'`nversion=2`nname='Empty'`ndependencies=[]`nobjects=[]`n"}else{"initialStreamingLevels=['Content/Levels/$($entry[1]).jetlevel']`n"+$mainBody+"`n"+$viewpoint}
+        $body=if($name -eq 'Empty'){"format='jetlevel'`nversion=2`nassetId='$identity'`nname='Empty'`ndependencies=[]`nobjects=[]`n"}else{"assetId='$identity'`ninitialStreamingLevels=['Content/Levels/$($entry[1]).jetlevel']`n"+$mainBody+"`n"+$viewpoint}
         [IO.File]::WriteAllText($path,$body)
-        [IO.File]::WriteAllText($path+'.meta',"format='jetasset'`nversion=1`nassetId='$identity'`nkind='level'`n")
     }
     $ini=Join-Path $levelSource 'Config/DefaultEngine.ini'
     foreach($selection in @(@('LevelRoot','Main'),@('LevelRootAlternate','AlternateMain'),@('LevelRootEmpty','Empty'),@('LevelRootInvalidConfig','Main'))){
@@ -73,12 +75,13 @@ foreach($project in @('Sandbox')){
     $starter=Join-Path (Split-Path -Parent $output) ('starter-source/'+$project)
     if(Test-Path -LiteralPath $starter){Remove-Item -LiteralPath $starter -Recurse -Force}
     New-Item -ItemType Directory -Force (Join-Path $starter 'Content')|Out-Null
-    Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/Content/Source") -Destination (Join-Path $starter 'Content') -Recurse -Force
+    foreach($sub in @('Meshes','Materials','Textures')){
+        $srcSub=Join-Path $repoRoot "Projects/$project/Content/$sub"
+        if(Test-Path -LiteralPath $srcSub){Copy-Item -LiteralPath $srcSub -Destination (Join-Path $starter 'Content') -Recurse -Force}
+    }
     $metadata=[IO.File]::ReadAllText((Join-Path $repoRoot "Projects/$project/Project.psd1"));$metadata=[regex]::Replace($metadata,'AdditionalLevelRoots\s*=\s*@\([^)]*\)','AdditionalLevelRoots=@()');[IO.File]::WriteAllText((Join-Path $starter 'Project.psd1'),$metadata)
-    $base=Get-Content -LiteralPath (Join-Path $destination 'manifest.json') -Raw|ConvertFrom-Json
-    $mesh=@($base.Assets|Where-Object Kind -eq 1)[0].Id;$material=@($base.Assets|Where-Object Kind -eq 3)[0].Id
     $tool=& (Join-Path $repoRoot 'Scripts/Build/BuildWorldLevelTool.ps1') -RepositoryRoot $repoRoot
-    & $tool create-starter --project-root $starter --mesh-id $mesh --material-id $material|Out-Null
+    & $tool create-starter --project-root $starter --mesh-path 'Content/Meshes/Scene.jetmesh' --material-path 'Content/Materials/M_Scene.jetmat'|Out-Null
     if($LASTEXITCODE){throw '[Startup.Starter] authoring command failed.'}
     $target=Join-Path $destination 'LevelRootStarter'
     & (Join-Path $repoRoot 'Scripts/Build/CookLevelStreamingContent.ps1') -Project $project -ProjectRoot $starter -RepositoryRoot $repoRoot -OutputDirectory $target -Platform $Platform|Out-Null

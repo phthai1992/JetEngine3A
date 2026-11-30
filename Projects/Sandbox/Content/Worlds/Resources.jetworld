@@ -1,5 +1,6 @@
 format = 'jetworld'
 version = 1
+assetId = 'f937f32c-4231-47ca-9067-5fa65a03083e'
 name = 'Packaged resource catalog'
 persistentLevel = 'Content/Levels/Resources.jetlevel'
 levels = []

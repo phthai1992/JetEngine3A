@@ -17,6 +17,7 @@ namespace JetEngine::HostAssetFormat {
 
 inline constexpr char kJetMeshMagic[8] = {'J', 'E', 'T', 'M', 'E', 'S', 'H', '1'};
 inline constexpr std::uint32_t kJetMeshVersion = 1;
+inline constexpr std::uint32_t kJetMeshFlagLegacyCook1 = 1u << 0; // Cook 1-slot/1-section mesh as legacy JETCOOK1 for PlayVisual consumers
 inline constexpr std::uint32_t kSingleMeshBakedSourceIndex = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kJetMeshVertexStride = 48;
 inline constexpr std::uint32_t kMaxJetMeshSlots = Asset::kMaxMeshSlots;

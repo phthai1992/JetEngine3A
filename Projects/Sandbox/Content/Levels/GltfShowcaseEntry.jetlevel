@@ -1,0 +1,69 @@
+format = 'jetlevel'
+version = 4
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320501'
+name = 'GltfShowcaseEntry'
+dependencies = []
+preparedModels = [ 'Content/Gltf/MultiNodeTower/MultiNodeTower.jetmodel' ]
+
+[viewpoint]
+object = '71b70d5a-30b8-49dc-bb48-97cc3c320510'
+component = 'camera'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320510'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'MainCamera'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.0, 0.75, 4.5 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'camera'
+type = 'jet.camera'
+dataVersion = 1
+[objects.components.data]
+verticalFovRadians = 0.9
+nearPlane = 0.1
+farPlane = 1000.0
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320511'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'GltfSingleCrate'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -1.4, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'crate'
+type = 'jet.mesh'
+dataVersion = 2
+[objects.components.data]
+mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
+visible = true
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320512'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'GltfMultiNodeTower'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 1.4, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[objects.model]
+asset = 'Content/Gltf/MultiNodeTower/MultiNodeTower.jetmodel'

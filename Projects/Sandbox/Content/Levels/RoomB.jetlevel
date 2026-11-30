@@ -3,6 +3,7 @@ format = 'jetlevel'
 name = 'RoomB'
 version = 1
 
+assetId = '138791a3-fef3-4c04-8e3a-0a46b0bcf911'
 [[objects]]
 dataVersion = 1
 id = 'fe43e22a-e199-4df8-a1ed-4619c58ff8ed'
@@ -20,5 +21,5 @@ visible = true
     translation = [ 2.0, 0.0, -4.0 ]
 
     [objects.visual]
-    material = '71b70d5a-30b8-49dc-bb48-97cc3c300003'
-    mesh = '71b70d5a-30b8-49dc-bb48-97cc3c300001'
+    material = 'Content/Materials/M_Scene.jetmat'
+    mesh = 'Content/Meshes/Scene.jetmesh'
