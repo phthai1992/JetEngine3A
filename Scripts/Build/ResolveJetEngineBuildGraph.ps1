@@ -37,22 +37,91 @@ $catalog = Import-PowerShellDataFile -LiteralPath $catalogPath
 if ($catalog.SchemaVersion -ne 1 -or @($catalog.Modules).Count -eq 0 -or
     @($catalog.Targets).Count -eq 0) { throw '[Graph.Schema] empty or unsupported catalog.' }
 
-# ADR-0025: this capability belongs to host targets, never module public roots.
+# ADR-0025 / ADR-0033: host capabilities belong to isolated Windows host targets, never module public roots.
 $hostCapabilities=if($catalog.ContainsKey('HostCapabilities')){$catalog.HostCapabilities}else{@{}}
+$approvedHostCapabilities=@{
+    TomlPlusPlus=@{
+        Root='Framework/ThirdParty/tomlplusplus/v3.4.0'
+        IncludeRoot='Framework/ThirdParty/tomlplusplus/v3.4.0/include'
+        Header='Framework/ThirdParty/tomlplusplus/v3.4.0/include/toml++/toml.hpp'
+        License='Framework/ThirdParty/tomlplusplus/v3.4.0/LICENSE'
+        Version='3.4.0'
+        Revision='30172438cee64926dc41fdd9c11fb3ba5b2ba9de'
+        HeaderSha256='6B5172AD4DD6519AEC67B919181FA7A38A2234131E5B2AFA232DFE444819783E'
+        LicenseSha256='529BC3900A9571E49DB285B0DF432397E70B881CC3BF48DE6667AE74FF4B06D8'
+        Defines=@('TOML_ENABLE_UNRELEASED_FEATURES=0','TOML_EXCEPTIONS=0','TOML_HEADER_ONLY=1')
+        Sources=@()
+        SourceSha256=@{}
+    }
+    Cgltf=@{
+        Root='Engine/ThirdParty/cgltf'
+        IncludeRoot='Engine/ThirdParty/cgltf'
+        Header='Engine/ThirdParty/cgltf/cgltf.h'
+        License='Engine/ThirdParty/cgltf/LICENSE'
+        Version='1.15'
+        HeaderSha256='273E199A0BC983C12A6D90C756F6CBDA999B9CF820DD13A50B156F905AA10E90'
+        LicenseSha256='49AA274374181A398D96848BE001E1773B6929119E4DD9600C4A281012171154'
+        Defines=@()
+        Sources=@()
+        SourceSha256=@{}
+    }
+    StbImage=@{
+        Root='Engine/ThirdParty/stb'
+        IncludeRoot='Engine/ThirdParty/stb'
+        Header='Engine/ThirdParty/stb/stb_image.h'
+        License='Engine/ThirdParty/stb/LICENSE'
+        Version='2.20'
+        HeaderSha256='0506BE4A0526687C089E4CF74F4070615F994D6D3573402264DD66E7190EC9F1'
+        LicenseSha256='7DB8EAF9EDE6503A93C67318BF16AC4A9EF16A92293B800010E36E7592286D44'
+        Defines=@()
+        Sources=@()
+        SourceSha256=@{}
+    }
+    MikkTSpace=@{
+        Root='Engine/ThirdParty/mikktspace'
+        IncludeRoot='Engine/ThirdParty/mikktspace'
+        Header='Engine/ThirdParty/mikktspace/mikktspace.h'
+        License='Engine/ThirdParty/mikktspace/LICENSE'
+        Version='1.0'
+        HeaderSha256='228340B4A2954BE8830F11C4BA7A2D1288290EB8BF33E0A7D1DA996C4BB0AD37'
+        LicenseSha256='85EABDB86AC228231AEA0F4B283640752147675EEDB948CBE097AB4E70476434'
+        Defines=@()
+        Sources=@('Engine/ThirdParty/mikktspace/mikktspace.c')
+        SourceSha256=@{'Engine/ThirdParty/mikktspace/mikktspace.c'='31EFFB49D61F6E338C8AFE3E7A325CEF46FA9E8F357F54EE9229ED0FA955C621'}
+    }
+}
 function Under-HostRoot([string]$Path,[string]$Root){
     $Path.Equals($Root,[StringComparison]::OrdinalIgnoreCase) -or
         $Path.StartsWith($Root.TrimEnd('/','\')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
 }
 foreach($name in $hostCapabilities.Keys){
+    if(!$approvedHostCapabilities.ContainsKey($name)){
+        throw '[Graph.HostCapability] unsupported parser pin/configuration.'
+    }
     $cap=$hostCapabilities[$name]
-    $pin='Framework/ThirdParty/tomlplusplus/v3.4.0'
-    if($name -cne 'TomlPlusPlus' -or $cap.Version -cne '3.4.0' -or
-        $cap.Revision -cne '30172438cee64926dc41fdd9c11fb3ba5b2ba9de' -or
-        $cap.Root -cne $pin -or $cap.IncludeRoot -cne "$pin/include" -or
-        $cap.Header -cne "$pin/include/toml++/toml.hpp" -or $cap.License -cne "$pin/LICENSE" -or
-        $cap.HeaderSha256 -cne '6B5172AD4DD6519AEC67B919181FA7A38A2234131E5B2AFA232DFE444819783E' -or
-        $cap.LicenseSha256 -cne '529BC3900A9571E49DB285B0DF432397E70B881CC3BF48DE6667AE74FF4B06D8' -or
-        @($cap.Defines).Count -ne 3 -or @('TOML_ENABLE_UNRELEASED_FEATURES=0','TOML_EXCEPTIONS=0','TOML_HEADER_ONLY=1'|Where-Object {$_ -notin $cap.Defines}).Count){
+    $pin=$approvedHostCapabilities[$name]
+    $capDefines=@($cap.Defines|Where-Object {$_})
+    $pinDefines=@($pin.Defines|Where-Object {$_})
+    $capSources=@($cap.Sources|Where-Object {$_})
+    $pinSources=@($pin.Sources|Where-Object {$_})
+    $capSourceHashes=if($cap.ContainsKey('SourceSha256') -and $cap.SourceSha256){$cap.SourceSha256}else{@{}}
+    $revisionMismatch=($pin.ContainsKey('Revision') -and $cap.Revision -cne $pin.Revision)
+    $sourceHashMismatch=$false
+    if($capSources.Count -ne $pinSources.Count -or @($pinSources|Where-Object {$_ -notin $capSources}).Count){
+        $sourceHashMismatch=$true
+    }else{
+        foreach($src in $pinSources){
+            if(!$capSourceHashes.ContainsKey($src) -or $capSourceHashes[$src] -cne $pin.SourceSha256[$src]){
+                $sourceHashMismatch=$true;break
+            }
+        }
+    }
+    if($cap.Version -cne $pin.Version -or $revisionMismatch -or
+        $cap.Root -cne $pin.Root -or $cap.IncludeRoot -cne $pin.IncludeRoot -or
+        $cap.Header -cne $pin.Header -or $cap.License -cne $pin.License -or
+        $cap.HeaderSha256 -cne $pin.HeaderSha256 -or $cap.LicenseSha256 -cne $pin.LicenseSha256 -or
+        $capDefines.Count -ne $pinDefines.Count -or @($pinDefines|Where-Object {$_ -notin $capDefines}).Count -or
+        $sourceHashMismatch){
         throw '[Graph.HostCapability] unsupported parser pin/configuration.'
     }
     $capRoot=[IO.Path]::GetFullPath((Join-Path $RepositoryRoot $cap.Root))
@@ -127,27 +196,35 @@ foreach ($target in $catalog.Targets) {
         }
     }
 
+    $authoredSources=@($project.Sources|Where-Object {$_})
     foreach($name in @($project.HostCapabilities|Where-Object {$_})){
         if(!$hostCapabilities.ContainsKey($name) -or $project.ValidationRole -ne 'HostTool' -or
             $project.Type -ne 'Application' -or $Platform -ne 'Windows' -or
             @($target.Platforms).Count -ne 1 -or $target.Platforms[0] -ne 'Windows' -or
-            $moduleNames[$target.Owner].Root -notmatch '^(Projects/[^/]+|Framework/Source/Programs/[^/]+)$' -or
-            @($project.Sources|Where-Object {$_ -notmatch '^(Projects/[^/]+/Tools/|Framework/Source/Programs/)'}).Count){
+            $moduleNames[$target.Owner].Root -notmatch '^(Projects/[^/]+|Framework/Source/Programs/[^/]+|Engine/Source/Programs/[^/]+)$' -or
+            @($authoredSources|Where-Object {$_ -notmatch '^(Projects/[^/]+/Tools/|Framework/Source/Programs/|Engine/Source/Programs/)'}).Count){
             throw '[Graph.HostCapability] parser grant requires an isolated Windows host-tool target.'
         }
         $cap=$hostCapabilities[$name]
         # Inactive host capabilities do not impose host files on Android/native graphs.
-        foreach($file in @(@{Path=$cap.Header;Hash=$cap.HeaderSha256},@{Path=$cap.License;Hash=$cap.LicenseSha256})){
+        $pinnedFiles=@(@{Path=$cap.Header;Hash=$cap.HeaderSha256},@{Path=$cap.License;Hash=$cap.LicenseSha256})
+        foreach($src in @($cap.Sources|Where-Object {$_})){
+            $pinnedFiles+=@{Path=$src;Hash=$cap.SourceSha256[$src]}
+        }
+        foreach($file in $pinnedFiles){
             $full=Join-Path $RepositoryRoot $file.Path
             if(!(Test-Path -LiteralPath $full -PathType Leaf) -or (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash -cne $file.Hash){
                 throw '[Graph.HostCapability] pinned parser input is missing or modified.'
             }
         }
-        if(@($project.Defines|Where-Object {$_ -match '^TOML_' -and $_ -notin $cap.Defines}).Count){
+        if($name -ceq 'TomlPlusPlus' -and @($project.Defines|Where-Object {$_ -match '^TOML_' -and $_ -notin $cap.Defines}).Count){
             throw '[Graph.HostCapability] parser feature overrides are forbidden.'
         }
         $project.Includes=@(@($project.Includes)+$cap.IncludeRoot|Where-Object {$_}|Select-Object -Unique)
         $project.Defines=@(@($project.Defines)+@($cap.Defines)|Where-Object {$_}|Select-Object -Unique)
+        if(@($cap.Sources|Where-Object {$_}).Count){
+            $project.Sources=@(@($project.Sources)+@($cap.Sources)|Where-Object {$_}|Select-Object -Unique)
+        }
     }
     foreach($capName in $hostCapabilities.Keys){
         $cap=$hostCapabilities[$capName]

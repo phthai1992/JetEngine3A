@@ -161,8 +161,12 @@ foreach ($file in $scanFiles) {
     }
 }
 # Every governed translation unit must participate in the resolved graph.
+$hostCapabilitySources=@($hostCapabilities.Values | ForEach-Object { @($_.Sources) } | Where-Object { $_ } | ForEach-Object { Full $_ })
 $declared=@($graph.Projects | ForEach-Object { @($_.Sources)+@($_.DebugOnlySources) } | Where-Object { $_ } | ForEach-Object { Full $_ })
-foreach ($source in $declared) { [void](Owner $source) }
+foreach ($source in $declared) {
+    if ($source -in $hostCapabilitySources) { continue }
+    [void](Owner $source)
+}
 # A new/unlisted module must not escape the catalog by being absent from every
 # target. Discover authored product areas as well as the declared module roots.
 foreach ($area in @('Engine/Source','Engine/Tests','Projects','Framework/Source')) {

@@ -1,6 +1,6 @@
 # Shared authored ownership and native target catalog. ADR-0017; schema 1.
 @{
-    # Host-only parser input; never a module public dependency/include root.
+    # Host-only parser/importer inputs; never a module public dependency/include root.
     HostCapabilities=@{
         TomlPlusPlus=@{
             Root='Framework/ThirdParty/tomlplusplus/v3.4.0';IncludeRoot='Framework/ThirdParty/tomlplusplus/v3.4.0/include'
@@ -10,6 +10,32 @@
             LicenseSha256='529BC3900A9571E49DB285B0DF432397E70B881CC3BF48DE6667AE74FF4B06D8'
             Defines=@('TOML_ENABLE_UNRELEASED_FEATURES=0', 'TOML_EXCEPTIONS=0', 'TOML_HEADER_ONLY=1')
         }
+        Cgltf=@{
+            Root='Engine/ThirdParty/cgltf';IncludeRoot='Engine/ThirdParty/cgltf'
+            Header='Engine/ThirdParty/cgltf/cgltf.h';License='Engine/ThirdParty/cgltf/LICENSE'
+            Version='1.15'
+            HeaderSha256='273E199A0BC983C12A6D90C756F6CBDA999B9CF820DD13A50B156F905AA10E90'
+            LicenseSha256='49AA274374181A398D96848BE001E1773B6929119E4DD9600C4A281012171154'
+            Defines=@()
+        }
+        StbImage=@{
+            Root='Engine/ThirdParty/stb';IncludeRoot='Engine/ThirdParty/stb'
+            Header='Engine/ThirdParty/stb/stb_image.h';License='Engine/ThirdParty/stb/LICENSE'
+            Version='2.20'
+            HeaderSha256='0506BE4A0526687C089E4CF74F4070615F994D6D3573402264DD66E7190EC9F1'
+            LicenseSha256='7DB8EAF9EDE6503A93C67318BF16AC4A9EF16A92293B800010E36E7592286D44'
+            Defines=@()
+        }
+        MikkTSpace=@{
+            Root='Engine/ThirdParty/mikktspace';IncludeRoot='Engine/ThirdParty/mikktspace'
+            Header='Engine/ThirdParty/mikktspace/mikktspace.h';License='Engine/ThirdParty/mikktspace/LICENSE'
+            Sources=@('Engine/ThirdParty/mikktspace/mikktspace.c')
+            SourceSha256=@{'Engine/ThirdParty/mikktspace/mikktspace.c'='31EFFB49D61F6E338C8AFE3E7A325CEF46FA9E8F357F54EE9229ED0FA955C621'}
+            Version='1.0'
+            HeaderSha256='228340B4A2954BE8830F11C4BA7A2D1288290EB8BF33E0A7D1DA996C4BB0AD37'
+            LicenseSha256='85EABDB86AC228231AEA0F4B283640752147675EEDB948CBE097AB4E70476434'
+            Defines=@()
+        }
     }
     'ExpectedNativeSuites' = @{
         'Android' = @('SandboxLevelEntryTests', 'SceneFrameworkTests', 'SandboxLevelPrototypeTests', 'GameFrameworkTests', 'GameFrameworkPublicContractCompile',
@@ -18,7 +44,7 @@
         'Windows' = @('SandboxLevelEntryTests', 'SandboxLevelEntryHost', 'SceneFrameworkTests', 'WorldLevelToolTests', 'SandboxLevelStreamingContentCheck',
             'SandboxLevelPrototypeTests', 'SandboxWorldLevelPrototypeHost', 'GameFrameworkTests', 'GameFrameworkPublicContractCompile', 'ObjectRuntimeTests',
             'JetEngineTests', 'JetEngineRuntimeTests', 'RenderCoreTests', 'RendererTests', 'WorldTests', 'HeadlessHostTests', 'LauncherTests',
-            'SandboxPublicContractCompile', 'AssetFormatTests', 'HostAssetFormatTests', 'PlatformTests', 'FilamentBackendTests')
+            'SandboxPublicContractCompile', 'AssetFormatTests', 'HostAssetFormatTests', 'AssetCookerTests', 'PlatformTests', 'FilamentBackendTests')
     }
     'ExpectedTargets' = @{
         'Android' = @('SandboxLevelEntryTests', 'SceneFrameworkTests', 'SceneFramework', 'SandboxLevelPrototypeTests', 'GameFramework', 'GameFrameworkTests',
@@ -28,7 +54,7 @@
             'FilamentBackend', 'FilamentBackendTests')
         'Windows' = @('SandboxLevelEntryTests', 'SandboxLevelEntryHost', 'WorldLevelTool', 'SceneFrameworkTests', 'SceneFramework', 'WorldLevelToolTests',
             'SandboxLevelStreamingContentCheck', 'SandboxLevelPrototypeTests', 'SandboxWorldLevelPrototypeHost', 'GameFramework', 'GameFrameworkTests',
-            'GameFrameworkPublicContractCompile', 'WorldScaleBenchmark', 'AssetCooker', 'HostAssetFormat', 'HostAssetFormatTests', 'JetEngineCore', 'ObjectRuntime', 'ObjectRuntimeTests', 'World', 'JetEngineRuntime',
+            'GameFrameworkPublicContractCompile', 'WorldScaleBenchmark', 'AssetCooker', 'AssetCookerTests', 'HostAssetFormat', 'HostAssetFormatTests', 'JetEngineCore', 'ObjectRuntime', 'ObjectRuntimeTests', 'World', 'JetEngineRuntime',
             'RenderCore', 'Renderer', 'Sandbox', 'JetEngineSandbox', 'JetEngineTests', 'JetEngineRuntimeTests', 'RenderCoreTests', 'RendererTests', 'WorldTests',
             'HeadlessHostTests', 'LauncherTests', 'SandboxPublicContractCompile', 'Asset', 'AssetFormatTests', 'Platform', 'PlatformTests', 'FilamentBackend',
             'FilamentBackendTests')
@@ -55,7 +81,7 @@
         @{
             Name='AssetCooker';Root='Engine/Source/Programs/AssetCooker';Platforms=@('Windows')
             Capabilities=@();PublicRoots=@();PrivateRoots=@('Engine/Source/Programs/AssetCooker/Private')
-            PublicDependencies=@();PrivateDependencies=@('Asset', 'Core')
+            PublicDependencies=@();PrivateDependencies=@('HostAssetFormat', 'Asset', 'Core')
         }
         @{
             Name='HostAssetFormat';Root='Engine/Source/Programs/HostAssetFormat';Platforms=@('Windows')
@@ -392,8 +418,24 @@
         @{
             Name='AssetCooker';Owner='AssetCooker';Platforms=@('Windows')
             Common=@{Type='Application';OutputName='AssetCooker';ValidationRole='HostTool'
-                Includes=@('Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/Core/Public')
-                References=@('Asset', 'JetEngineCore');Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp')}
+                HostCapabilities=@('TomlPlusPlus', 'Cgltf', 'StbImage', 'MikkTSpace')
+                Includes=@('Engine/Source/Programs/AssetCooker/Private', 'Engine/Source/Programs/HostAssetFormat/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/Core/Public')
+                References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
+                Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='AssetCookerTests';Owner='AssetCooker';Platforms=@('Windows')
+            Common=@{Type='Application';OutputName='AssetCookerTests';ValidationRole='HostTool'
+                HostCapabilities=@('TomlPlusPlus', 'Cgltf', 'StbImage', 'MikkTSpace')
+                Includes=@('Engine/Source/Programs/AssetCooker/Private', 'Engine/Tests', 'Engine/Source/Programs/HostAssetFormat/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/Core/Public')
+                References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
+                Sources=@('Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
+            'Engine/Source/Programs/AssetCooker/Tests/AssetCookerTests.cpp')}
             Platform=@{Windows=@{}}
         }
         @{

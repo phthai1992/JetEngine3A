@@ -1,6 +1,10 @@
 #include "CookedPayload.h"
+#include "GltfImporter.h"
+#include "ImageImporter.h"
+#include "ImportCommon.h"
 #include "MeshSections.h"
 #include "ProjectContent.h"
+#include "Reimporter.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -308,8 +312,77 @@ bool TryOptionalArg(int argc,char** argv,const char* name,std::string& value){
     }
     return seen;
 }
+int RunImportCommand(int argc,char** argv){
+    namespace AC=JetEngine::AssetCooker;
+    AC::ImportOptions opts{};
+    for(int i=2;i<argc;++i){
+        const std::string arg=argv[i];
+        if(arg=="--source"&&i+1<argc){opts.sourcePath=argv[++i];}
+        else if(arg=="--dest"&&i+1<argc){opts.destContentDir=argv[++i];}
+        else if(arg=="--project-root"&&i+1<argc){opts.projectRoot=argv[++i];}
+        else if(arg=="--create-subfolders"){opts.createSubfolders=true;}
+        else if(arg=="--overwrite"){opts.overwrite=true;}
+        else{std::cerr<<"[AssetCooker.Import] Unknown or incomplete argument: "<<arg<<"\n";return 2;}
+    }
+    if(opts.sourcePath.empty()||opts.destContentDir.empty()){
+        std::cerr<<"[AssetCooker.Import] Usage: AssetCooker import --source <file> --dest <Content/...> [--project-root <dir>] [--create-subfolders] [--overwrite]\n";
+        return 2;
+    }
+    if(opts.projectRoot.empty()){opts.projectRoot=fs::current_path();}
+    AC::ImportReport report{};
+    JetEngine::Core::RuntimeResult result=JetEngine::Core::RuntimeResult::Success();
+    if(AC::IsSupportedGltfExtension(opts.sourcePath)){
+        result=AC::ImportGltf(opts,report);
+    }else if(AC::IsSupportedImageExtension(opts.sourcePath)){
+        result=AC::ImportStandaloneImage(opts,report);
+    }else{
+        std::cerr<<"[AssetCooker.Import] Unsupported source extension: "<<opts.sourcePath.extension().string()<<"\n";
+        return 2;
+    }
+    for(const auto& warn:report.warnings){
+        std::cerr<<"[AssetCooker.Warning] "<<warn<<"\n";
+    }
+    if(!result){
+        std::cerr<<"[AssetCooker.Import] "<<result.Message()<<"\n";
+        return 2;
+    }
+    std::cout<<"Imported "<<report.primaryAssetPath<<"; emitted="<<report.emittedAssets.size()
+             <<"; warnings="<<report.warnings.size()<<"\n";
+    return 0;
+}
+int RunReimportCommand(int argc,char** argv){
+    namespace AC=JetEngine::AssetCooker;
+    AC::ReimportOptions opts{};
+    for(int i=2;i<argc;++i){
+        const std::string arg=argv[i];
+        if(arg=="--asset"&&i+1<argc){opts.assetContentPath=argv[++i];}
+        else if(arg=="--project-root"&&i+1<argc){opts.projectRoot=argv[++i];}
+        else if(arg=="--source"&&i+1<argc){opts.sourceOverride=argv[++i];}
+        else if(arg=="--update-model"){opts.updateModel=true;}
+        else{std::cerr<<"[AssetCooker.Reimport] Unknown or incomplete argument: "<<arg<<"\n";return 2;}
+    }
+    if(opts.assetContentPath.empty()){
+        std::cerr<<"[AssetCooker.Reimport] Usage: AssetCooker reimport --asset <Content/...> [--project-root <dir>] [--source <override>] [--update-model]\n";
+        return 2;
+    }
+    if(opts.projectRoot.empty()){opts.projectRoot=fs::current_path();}
+    AC::ReimportReport report{};
+    const auto result=AC::ReimportAsset(opts,report);
+    for(const auto& warn:report.warnings){
+        std::cerr<<"[AssetCooker.Warning] "<<warn<<"\n";
+    }
+    if(!result){
+        std::cerr<<"[AssetCooker.Reimport] "<<result.Message()<<"\n";
+        return 2;
+    }
+    std::cout<<"Reimported "<<opts.assetContentPath<<"; updated="<<report.updatedAssets.size()
+             <<"; created="<<report.createdAssets.size()<<"; warnings="<<report.warnings.size()<<"\n";
+    return 0;
+}
 }
 int main(int argc,char** argv){
+    if(argc>=2&&std::string_view(argv[1])=="import"){return RunImportCommand(argc,argv);}
+    if(argc>=2&&std::string_view(argv[1])=="reimport"){return RunReimportCommand(argc,argv);}
     try{
         const auto source=Argument(argc,argv,"--source"),project=Argument(argc,argv,"--project"),platform=Argument(argc,argv,"--platform");
         const fs::path output=Argument(argc,argv,"--out");
