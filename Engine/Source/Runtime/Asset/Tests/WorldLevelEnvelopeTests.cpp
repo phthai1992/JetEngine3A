@@ -34,8 +34,14 @@ JET_TEST("Generic Level catalog edges validate ID key and kind without demanding
 }
 JET_TEST("Counted catalogs validate bounds before borrowing and preserve legacy three file meaning"){
  Asset::ProjectContentDesc out;auto old=out.files.data();JET_CHECK(out.Files().size()==3 && out.Files().data==old);
- std::array<Asset::CookedFileDesc,64> files{};JET_CHECK(Asset::SetProjectCatalog(files.data(),64,nullptr,0,out));JET_CHECK(out.Files().size()==64);
- JET_CHECK(!Asset::SetProjectCatalog(files.data(),65,nullptr,0,out));JET_CHECK(out.Files().size()==64);JET_CHECK(!Asset::SetProjectCatalog(nullptr,1,nullptr,0,out));
+ JET_CHECK(Asset::kMaxProjectCatalogAssets==16384);
+ std::vector<Asset::CookedFileDesc> files(Asset::kMaxProjectCatalogAssets+1);
+ JET_CHECK(Asset::SetProjectCatalog(files.data(),65,nullptr,0,out));JET_CHECK(out.Files().size()==65 && out.ValidCatalog());
+ JET_CHECK(Asset::SetProjectCatalog(files.data(),Asset::kMaxProjectCatalogAssets,nullptr,0,out));JET_CHECK(out.Files().size()==Asset::kMaxProjectCatalogAssets && out.ValidCatalog());
+ JET_CHECK(!Asset::SetProjectCatalog(files.data(),Asset::kMaxProjectCatalogAssets+1,nullptr,0,out));JET_CHECK(out.Files().size()==Asset::kMaxProjectCatalogAssets);
+ JET_CHECK(!Asset::SetProjectCatalog(files.data(),Asset::kMaxProjectCatalogAssets+1,nullptr,0,nullptr,0,out));JET_CHECK(out.Files().size()==Asset::kMaxProjectCatalogAssets);
+ JET_CHECK(!Asset::SetProjectCatalog(nullptr,1,nullptr,0,out));
+ Asset::ProjectContentDesc direct;direct.counted=true;direct.countedFiles={files.data(),Asset::kMaxProjectCatalogAssets+1};JET_CHECK(!direct.ValidCatalog());
 }
 JET_TEST("JETCOOK2 exact envelope and canonical scalar bounds reject corruption without output mutation"){
  Asset::CookedPayloadDesc d;auto b=Envelope(d);Asset::CookedPayloadView view;JET_CHECK(Asset::ValidateCookedPayload({b.data(),b.size()},d,{},view));JET_CHECK(view.chunkCount==2);

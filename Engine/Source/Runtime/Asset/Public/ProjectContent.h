@@ -2,8 +2,10 @@
 #include "IAssetByteSource.h"
 #include <array>
 #include <memory>
+#include <vector>
 
 namespace JetEngine::Asset {
+inline constexpr std::size_t kMaxProjectCatalogAssets=16384;
 struct CookedFileDesc final {const char* path=nullptr;CookedPayloadDesc payload;};
 struct CookedShaderVariant final {
     ContentKey key{};std::uint64_t layoutKey=0;std::uint32_t layoutVersion=1,variant=0;
@@ -42,11 +44,11 @@ struct ProjectContentDesc final {
     }
     bool ValidCatalog()const noexcept{
         auto f=Files();auto s=Shaders();auto m=Materials();
-        return f.size()<=64&&s.size()<=2&&m.size()<=kMaxMaterialPackages&&(!f.size()||f.data)&&(!s.size()||s.data)&&(!m.size()||m.data);
+        return f.size()<=kMaxProjectCatalogAssets&&s.size()<=2&&m.size()<=kMaxMaterialPackages&&(!f.size()||f.data)&&(!s.size()||s.data)&&(!m.size()||m.data);
     }
 };
 inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files,std::size_t count,const CookedShaderVariant* shaders,std::size_t shaderCount,ProjectContentDesc& out)noexcept{
-    if(count>64||shaderCount>2||(count&&!files)||(shaderCount&&!shaders))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
+    if(count>kMaxProjectCatalogAssets||shaderCount>2||(count&&!files)||(shaderCount&&!shaders))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
     auto next=out;next.counted=true;next.countedFiles={files,count};next.countedShaders={shaders,shaderCount};out=next;return Core::RuntimeResult::Success();
 }
 inline Core::RuntimeResult SetProjectMaterialPackages(const CookedMaterialPackageDesc* materials,std::size_t materialCount,ProjectContentDesc& out)noexcept{
@@ -54,7 +56,7 @@ inline Core::RuntimeResult SetProjectMaterialPackages(const CookedMaterialPackag
     auto next=out;next.countedMaterialPackages=true;next.countedMaterials={materials,materialCount};out=next;return Core::RuntimeResult::Success();
 }
 inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files,std::size_t count,const CookedShaderVariant* shaders,std::size_t shaderCount,const CookedMaterialPackageDesc* materials,std::size_t materialCount,ProjectContentDesc& out)noexcept{
-    if(count>64||shaderCount>2||materialCount>kMaxMaterialPackages||(count&&!files)||(shaderCount&&!shaders)||(materialCount&&!materials))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
+    if(count>kMaxProjectCatalogAssets||shaderCount>2||materialCount>kMaxMaterialPackages||(count&&!files)||(shaderCount&&!shaders)||(materialCount&&!materials))return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,"Asset.Catalog","Invalid counted catalog.",Core::RuntimeResultSeverity::Recoverable);
     auto next=out;next.counted=true;next.countedMaterialPackages=true;next.countedFiles={files,count};next.countedShaders={shaders,shaderCount};next.countedMaterials={materials,materialCount};out=next;return Core::RuntimeResult::Success();
 }
 struct ProjectContentLimits final {
@@ -76,7 +78,7 @@ private:
     friend class ProjectContentLoader;
     struct Storage;std::unique_ptr<Storage> storage_;
 };
-struct LoadedProjectContent final {std::array<LoadedCookedPayload,64> payloads;std::uint32_t count=0;};
+struct LoadedProjectContent final {std::vector<LoadedCookedPayload> payloads;std::uint32_t count=0;};
 // Exact typed-loader groundwork before extraction of a registry/cache/service.
 // Blocking cost is explicit. Owner thread; loaded payloads must precede loader
 // destruction. EngineRuntime guarantees this by destroying game state first.

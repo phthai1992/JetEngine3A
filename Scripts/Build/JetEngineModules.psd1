@@ -18,7 +18,7 @@
         'Windows' = @('SandboxLevelEntryTests', 'SandboxLevelEntryHost', 'SceneFrameworkTests', 'WorldLevelToolTests', 'SandboxLevelStreamingContentCheck',
             'SandboxLevelPrototypeTests', 'SandboxWorldLevelPrototypeHost', 'GameFrameworkTests', 'GameFrameworkPublicContractCompile', 'ObjectRuntimeTests',
             'JetEngineTests', 'JetEngineRuntimeTests', 'RenderCoreTests', 'RendererTests', 'WorldTests', 'HeadlessHostTests', 'LauncherTests',
-            'SandboxPublicContractCompile', 'AssetFormatTests', 'PlatformTests', 'FilamentBackendTests')
+            'SandboxPublicContractCompile', 'AssetFormatTests', 'HostAssetFormatTests', 'PlatformTests', 'FilamentBackendTests')
     }
     'ExpectedTargets' = @{
         'Android' = @('SandboxLevelEntryTests', 'SceneFrameworkTests', 'SceneFramework', 'SandboxLevelPrototypeTests', 'GameFramework', 'GameFrameworkTests',
@@ -28,7 +28,7 @@
             'FilamentBackend', 'FilamentBackendTests')
         'Windows' = @('SandboxLevelEntryTests', 'SandboxLevelEntryHost', 'WorldLevelTool', 'SceneFrameworkTests', 'SceneFramework', 'WorldLevelToolTests',
             'SandboxLevelStreamingContentCheck', 'SandboxLevelPrototypeTests', 'SandboxWorldLevelPrototypeHost', 'GameFramework', 'GameFrameworkTests',
-            'GameFrameworkPublicContractCompile', 'WorldScaleBenchmark', 'AssetCooker', 'JetEngineCore', 'ObjectRuntime', 'ObjectRuntimeTests', 'World', 'JetEngineRuntime',
+            'GameFrameworkPublicContractCompile', 'WorldScaleBenchmark', 'AssetCooker', 'HostAssetFormat', 'HostAssetFormatTests', 'JetEngineCore', 'ObjectRuntime', 'ObjectRuntimeTests', 'World', 'JetEngineRuntime',
             'RenderCore', 'Renderer', 'Sandbox', 'JetEngineSandbox', 'JetEngineTests', 'JetEngineRuntimeTests', 'RenderCoreTests', 'RendererTests', 'WorldTests',
             'HeadlessHostTests', 'LauncherTests', 'SandboxPublicContractCompile', 'Asset', 'AssetFormatTests', 'Platform', 'PlatformTests', 'FilamentBackend',
             'FilamentBackendTests')
@@ -56,6 +56,14 @@
             Name='AssetCooker';Root='Engine/Source/Programs/AssetCooker';Platforms=@('Windows')
             Capabilities=@();PublicRoots=@();PrivateRoots=@('Engine/Source/Programs/AssetCooker/Private')
             PublicDependencies=@();PrivateDependencies=@('Asset', 'Core')
+        }
+        @{
+            Name='HostAssetFormat';Root='Engine/Source/Programs/HostAssetFormat';Platforms=@('Windows')
+            Capabilities=@()
+            PublicRoots=@('Engine/Source/Programs/HostAssetFormat/Public')
+            PrivateRoots=@('Engine/Source/Programs/HostAssetFormat/Private')
+            PublicDependencies=@('Asset', 'Core')
+            PrivateDependencies=@()
         }
 
         @{
@@ -386,6 +394,24 @@
             Common=@{Type='Application';OutputName='AssetCooker';ValidationRole='HostTool'
                 Includes=@('Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/Core/Public')
                 References=@('Asset', 'JetEngineCore');Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='HostAssetFormat';Owner='HostAssetFormat';Platforms=@('Windows')
+            Common=@{Type='StaticLibrary'
+                Includes=@('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Programs/HostAssetFormat/Public', 'Engine/Source/Programs/HostAssetFormat/Private')
+                References=@('JetEngineCore', 'Asset')
+                Sources=@('Engine/Source/Programs/HostAssetFormat/Private/HostAssetPaths.cpp', 'Engine/Source/Programs/HostAssetFormat/Private/JetMeshCodec.cpp',
+            'Engine/Source/Programs/HostAssetFormat/Private/JetTexCodec.cpp', 'Engine/Source/Programs/HostAssetFormat/Private/JetMaterialFormat.cpp')}
+            Platform=@{Windows=@{}}
+        }
+        @{
+            Name='HostAssetFormatTests';Owner='HostAssetFormat';Platforms=@('Windows')
+            Common=@{Type='Application';OutputName='HostAssetFormatTests'
+                Includes=@('Engine/Tests', 'Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Programs/HostAssetFormat/Public')
+                References=@('JetEngineCore', 'Asset', 'HostAssetFormat')
+                Sources=@('Engine/Tests/TestMain.cpp', 'Engine/Source/Programs/HostAssetFormat/Tests/JetMeshCodecTests.cpp',
+            'Engine/Source/Programs/HostAssetFormat/Tests/JetTexCodecTests.cpp', 'Engine/Source/Programs/HostAssetFormat/Tests/JetMaterialFormatTests.cpp')}
             Platform=@{Windows=@{}}
         }
 

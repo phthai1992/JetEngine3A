@@ -75,49 +75,89 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
     const auto begin=std::chrono::steady_clock::now();LoadedProjectContent candidate;
     Core::RuntimeResult result=Core::RuntimeResult::Success();
     if(!content.ValidCatalog())return Fail(Core::RuntimeResultCode::DataInvalid);
-    const auto files=content.Files();candidate.count=static_cast<std::uint32_t>(files.size());
+    const auto files=content.Files();
+    try{candidate.payloads.resize(files.size());}
+    catch(const std::bad_alloc&){return Fail(Core::RuntimeResultCode::CapacityExceeded);}
+    candidate.count=static_cast<std::uint32_t>(files.size());
     for(std::size_t index=0;index<files.size();++index){
         if(!content.counted && files[index].payload.kind!=static_cast<AssetKind>(index+1)){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
         result=Load(files[index],candidate.payloads[index]);if(!result){break;}
     }
-    if(result)for(std::size_t i=0;i<candidate.count;++i){
-        const auto& view=candidate.payloads[i].View();
-        if(view.descriptor.kind==AssetKind::Mesh && view.chunkCount==5 && view.chunks[4].tag==kChunkTagDeps){
-            const auto& deps=view.chunks[4];
-            for(std::uint32_t d=0;d<deps.count;++d){
-                const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
-                bool matched=false;
-                for(std::size_t j=0;j<candidate.count;++j){
-                    const auto& target=candidate.payloads[j].View().descriptor;
-                    if(target.kind==AssetKind::Material&&std::equal(target.id.bytes.begin(),target.id.bytes.end(),row)&&std::equal(target.key.bytes.begin(),target.key.bytes.end(),row+16)){matched=true;break;}
-                }
-                if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+    if(result){
+        struct PayloadIndexEntry final {
+            AssetId id{};
+            ContentKey key{};
+            AssetKind kind=AssetKind::Mesh;
+        };
+        auto lessByIdKey=[](const PayloadIndexEntry& a,const PayloadIndexEntry& b) noexcept {
+            if(a.id.bytes!=b.id.bytes)return a.id.bytes<b.id.bytes;
+            return a.key.bytes<b.key.bytes;
+        };
+        auto lessByAssetId=[](const AssetId& a,const AssetId& b) noexcept {
+            return a.bytes<b.bytes;
+        };
+        std::vector<PayloadIndexEntry> byIdKey;
+        std::vector<AssetId> textureIds;
+        try{
+            byIdKey.reserve(candidate.count);
+            for(std::size_t j=0;j<candidate.count;++j){
+                const auto& desc=candidate.payloads[j].View().descriptor;
+                byIdKey.push_back({desc.id,desc.key,desc.kind});
+                if(desc.kind==AssetKind::Texture){textureIds.push_back(desc.id);}
             }
-            if(!result)break;
+        }catch(const std::bad_alloc&){
+            result=Fail(Core::RuntimeResultCode::CapacityExceeded);
         }
-        if(view.descriptor.kind==AssetKind::WorldDocument||view.descriptor.kind==AssetKind::LevelDocument||view.descriptor.kind==AssetKind::ModelDocument){
-            const auto& deps=view.chunks[1];
-            for(std::uint32_t d=0;d<deps.count;++d){
-                const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
-                bool matched=false;
-                for(std::size_t j=0;j<candidate.count;++j){
-                    const auto& target=candidate.payloads[j].View().descriptor;
-                    if(std::equal(target.id.bytes.begin(),target.id.bytes.end(),row)&&std::equal(target.key.bytes.begin(),target.key.bytes.end(),row+16)){
-                        const auto tk=static_cast<std::uint32_t>(target.kind);
-                        if(view.descriptor.kind==AssetKind::WorldDocument)matched=(tk==5);
-                        else if(view.descriptor.kind==AssetKind::LevelDocument)matched=((tk>=1&&tk<=3)||tk==5||tk==6);
-                        else matched=(tk==1||tk==3);
-                        break;
+        if(result){
+            std::sort(byIdKey.begin(),byIdKey.end(),lessByIdKey);
+            std::sort(textureIds.begin(),textureIds.end(),lessByAssetId);
+            for(std::size_t i=0;i<candidate.count;++i){
+                const auto& view=candidate.payloads[i].View();
+                if(view.descriptor.kind==AssetKind::Mesh && view.chunkCount==5 && view.chunks[4].tag==kChunkTagDeps){
+                    const auto& deps=view.chunks[4];
+                    for(std::uint32_t d=0;d<deps.count;++d){
+                        const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
+                        PayloadIndexEntry needle{};
+                        std::memcpy(needle.id.bytes.data(),row,16);
+                        std::memcpy(needle.key.bytes.data(),row+16,32);
+                        bool matched=false;
+                        for(auto it=std::lower_bound(byIdKey.begin(),byIdKey.end(),needle,lessByIdKey);
+                            it!=byIdKey.end() && it->id==needle.id && it->key==needle.key; ++it){
+                            if(it->kind==AssetKind::Material){matched=true;break;}
+                        }
+                        if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
                     }
+                    if(!result)break;
                 }
-                if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+                if(view.descriptor.kind==AssetKind::WorldDocument||view.descriptor.kind==AssetKind::LevelDocument||view.descriptor.kind==AssetKind::ModelDocument){
+                    const auto& deps=view.chunks[1];
+                    for(std::uint32_t d=0;d<deps.count;++d){
+                        const auto* row=view.bytes.data+deps.offset+std::uint64_t(d)*48;
+                        PayloadIndexEntry needle{};
+                        std::memcpy(needle.id.bytes.data(),row,16);
+                        std::memcpy(needle.key.bytes.data(),row+16,32);
+                        bool matched=false;
+                        for(auto it=std::lower_bound(byIdKey.begin(),byIdKey.end(),needle,lessByIdKey);
+                            it!=byIdKey.end() && it->id==needle.id && it->key==needle.key; ++it){
+                            const auto tk=static_cast<std::uint32_t>(it->kind);
+                            if(view.descriptor.kind==AssetKind::WorldDocument)matched=(tk==5);
+                            else if(view.descriptor.kind==AssetKind::LevelDocument)matched=((tk>=1&&tk<=3)||tk==5||tk==6);
+                            else matched=(tk==1||tk==3);
+                            if(matched)break;
+                        }
+                        if(!matched){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
+                    }
+                    if(!result)break;
+                }
+                const auto& material=view;if(material.descriptor.kind!=AssetKind::Material)continue;
+                const auto& chunk=material.chunks[0];if(chunk.length!=64)continue;
+                AssetId texId{};
+                std::memcpy(texId.bytes.data(),material.bytes.data+chunk.offset+48,16);
+                if(!std::binary_search(textureIds.begin(),textureIds.end(),texId,lessByAssetId)){
+                    result=Fail(Core::RuntimeResultCode::DataInvalid);break;
+                }
             }
-            if(!result)break;
         }
-        const auto& material=view;if(material.descriptor.kind!=AssetKind::Material)continue;
-        const auto& chunk=material.chunks[0];if(chunk.length!=64)continue;bool found=false;
-        for(std::size_t j=0;j<candidate.count;++j){const auto& texture=candidate.payloads[j].View();if(texture.descriptor.kind==AssetKind::Texture&&std::equal(texture.descriptor.id.bytes.begin(),texture.descriptor.id.bytes.end(),material.bytes.data+chunk.offset+48))found=true;}
-        if(!found){result=Fail(Core::RuntimeResultCode::DataInvalid);break;}
     }
     self.stats.blockingMicroseconds+=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-begin).count());
     if(!result){return result;}output=std::move(candidate);return Core::RuntimeResult::Success();
