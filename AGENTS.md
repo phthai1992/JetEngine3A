@@ -19,10 +19,10 @@ Do NOT read an entire source file over 150 lines upfront. Always narrow first:
 1. **Locate domain/module**: `python Tools/Agent/je-query.py cap <topic>` or `map` / `module <Name>`.
 2. **Locate exact line ranges**: `python Tools/Agent/je-query.py sym <name>` or `outline <file>` (or `refs <pattern> --scope <Module>`).
 3. **Read targeted slice**: read only `StartLine..EndLine` (±10 lines context).
-4. **Close the loop**: after implementing a feature, update `Docs/Architecture/CAPABILITY-MAP.md` (3–5 lines) and verify via `Tests/Validation/run-validation.ps1` plus:
-   - `python Tests/Documentation/verify-documentation.py`
-   - `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-foundation-governance.ps1`
-   - `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-foundation-boundary.ps1 -RunFixtureTests -RequireProductionEntry`
+4. **Close the loop**: after implementing a feature, update `Docs/Architecture/CAPABILITY-MAP.md` (3–5 lines) and verify via `Scripts/Verify.ps1`:
+   - Inner loop: `powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Fast -Module <Name>`
+   - Pre-commit / PR: `powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier PR`
+   - Architecture gates only: `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-architecture.ps1`
 
 ## Topic Router
 

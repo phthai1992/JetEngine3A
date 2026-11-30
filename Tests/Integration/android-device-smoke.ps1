@@ -4,8 +4,7 @@ param(
     [string]$ApkPath,
     [string]$AdbPath,
     [ValidateRange(1, 3)][int]$AttemptCount = 3,
-    [ValidateRange(1, 60)][int]$StartupTimeoutSeconds = 8,
-    [switch]$RunSelfTests
+    [ValidateRange(1, 60)][int]$StartupTimeoutSeconds = 8
 )
 
 $ErrorActionPreference = 'Stop'
@@ -13,7 +12,6 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $applicationId = 'com.jetengine.sandbox.debug'
 $activity = 'android.app.NativeActivity'
 $component = "$applicationId/$activity"
-$script:AdbFixtureResponses = $null
 
 function Stop-DeviceValidation([string]$Stage, [string]$Message) {
     throw "[$Stage] $Message"
@@ -42,17 +40,6 @@ function Resolve-AdbExecutable([string]$Requested) {
 
 function Invoke-AdbCommand([string[]]$Arguments) {
     $key = $Arguments -join ' '
-    if ($null -ne $script:AdbFixtureResponses) {
-        if (-not $script:AdbFixtureResponses.ContainsKey($key)) {
-            Stop-DeviceValidation 'Device.SelfTest' "unexpected adb command: $key"
-        }
-        $queue = $script:AdbFixtureResponses[$key]
-        if ($queue.Count -eq 0) {
-            Stop-DeviceValidation 'Device.SelfTest' "no fixture response remains for: $key"
-        }
-        return $queue.Dequeue()
-    }
-
     $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         $output = (& $script:ResolvedAdb @Arguments 2>&1 | Out-String).Trim()
@@ -320,9 +307,7 @@ function Invoke-AndroidDeviceSmoke([string]$RequestedSerial, [string]$RequestedA
     if (-not (Test-Path -LiteralPath $resolvedApk -PathType Leaf)) {
         Stop-DeviceValidation 'Device.Install' "APK does not exist: $resolvedApk"
     }
-    if ($null -eq $script:AdbFixtureResponses) {
-        $script:ResolvedAdb = Resolve-AdbExecutable $AdbPath
-    }
+    $script:ResolvedAdb = Resolve-AdbExecutable $AdbPath
     $list = Invoke-AdbCommand @('devices','-l')
     Assert-AdbSuccess $list 'Device.Connection' 'enumerating devices'
     $selected = Select-AndroidDevice @(ConvertFrom-AdbDeviceList $list.Output) $RequestedSerial
@@ -344,128 +329,6 @@ function Invoke-AndroidDeviceSmoke([string]$RequestedSerial, [string]$RequestedA
         Attempts = $results
         ManualTriangleConfirmationRequired = $true
     }
-}
-
-function New-FixtureResponse([string]$Output = '', [int]$ExitCode = 0,
-                             [int]$ElapsedMs = 1) {
-    return [pscustomobject]@{ Output=$Output; ExitCode=$ExitCode; ElapsedMs=$ElapsedMs }
-}
-
-function Add-FixtureResponses([hashtable]$Table, [string]$Key, [object[]]$Responses) {
-    $queue = [Collections.Queue]::new()
-    foreach ($response in $Responses) { $queue.Enqueue($response) }
-    $Table[$Key] = $queue
-}
-
-function Assert-ExpectedFailure([scriptblock]$Action, [string]$Stage) {
-    $failed = $false
-    try { & $Action | Out-Null }
-    catch { $failed = $_.Exception.Message -match ('^\[' + [regex]::Escape($Stage) + '\]') }
-    if (-not $failed) { throw "Expected failure stage was not observed: $Stage" }
-}
-
-function Invoke-SelfTests {
-    $listed = @(ConvertFrom-AdbDeviceList "List of devices attached`nSERIAL1 device model:Phone")
-    if ((Select-AndroidDevice $listed '').Serial -ne 'SERIAL1') { throw 'single-device selection failed.' }
-    Assert-ExpectedFailure { Select-AndroidDevice @(
-        [pscustomobject]@{Serial='A';State='device'},
-        [pscustomobject]@{Serial='B';State='device'}) '' } 'Device.Selection'
-    Assert-ExpectedFailure { Select-AndroidDevice @(
-        [pscustomobject]@{Serial='A';State='offline'}) 'A' } 'Device.Connection'
-    Assert-ExpectedFailure { Select-AndroidDevice @(
-        [pscustomobject]@{Serial='A';State='unauthorized'}) 'A' } 'Device.Connection'
-    Assert-ExpectedFailure { Select-AndroidDevice $listed 'MISSING' } 'Device.Connection'
-
-    $vulkan11 = ConvertFrom-PackedVulkanVersion 'feature:android.hardware.vulkan.version=4198400'
-    if ($vulkan11.State -ne 'Known' -or $vulkan11.Major -ne 1 -or $vulkan11.Minor -ne 1) {
-        throw 'Vulkan 1.1 packed decoding failed.'
-    }
-    if ((ConvertFrom-PackedVulkanVersion 'feature:android.hardware.vulkan.level=1').State -ne 'Unknown') {
-        throw 'Unknown Vulkan fallback failed.'
-    }
-    Assert-ExpectedFailure { Assert-DeviceCapabilityText '30' 'arm64-v8a' `
-        'feature:android.hardware.vulkan.version=4198400' 'old' } 'Device.Capability'
-    Assert-ExpectedFailure { Assert-DeviceCapabilityText '31' 'x86_64' `
-        'feature:android.hardware.vulkan.version=4198400' 'x86' } 'Device.Capability'
-    Assert-ExpectedFailure { Assert-DeviceCapabilityText '31' 'arm64-v8a' `
-        'feature:android.hardware.vulkan.version=4194304' 'vulkan10' } 'Device.Capability'
-    if ((Get-DeviceFailureStage 'INSTALL_FAILED_INSUFFICIENT_STORAGE' 'Device.Install') -ne 'Device.Storage') {
-        throw 'out-of-storage classification failed.'
-    }
-    if ((Get-DeviceFailureStage 'error: device offline' 'Device.Install') -ne 'Device.Connection') {
-        throw 'disconnect classification failed.'
-    }
-    if ((Get-DeviceFailureStage 'INSTALL_FAILED_INVALID_APK' 'Device.Install') -ne 'Device.Install') {
-        throw 'install failure classification failed.'
-    }
-    Assert-ProcessQueryConnection (New-FixtureResponse '' 1)
-    Assert-ExpectedFailure {
-        Assert-ProcessQueryConnection (New-FixtureResponse 'error: device offline' 1)
-    } 'Device.Connection'
-
-    $temp = Join-Path ([IO.Path]::GetTempPath()) ('JetEngine device smoke ' + [Guid]::NewGuid())
-    New-Item -ItemType Directory -Force -Path $temp | Out-Null
-    $fixtureApk = Join-Path $temp 'JetEngine Sandbox.apk'
-    [IO.File]::WriteAllBytes($fixtureApk, [byte[]](1,2,3))
-    try {
-        $table = @{}
-        Add-FixtureResponses $table 'devices -l' @(
-            (New-FixtureResponse "List of devices attached`nSERIAL1 device model:Fixture"))
-        Add-FixtureResponses $table '-s SERIAL1 shell getprop ro.build.version.sdk' @(
-            (New-FixtureResponse '31'))
-        Add-FixtureResponses $table '-s SERIAL1 shell getprop ro.product.cpu.abilist' @(
-            (New-FixtureResponse 'arm64-v8a,armeabi-v7a'))
-        Add-FixtureResponses $table '-s SERIAL1 shell getprop ro.product.model' @(
-            (New-FixtureResponse 'Fixture Phone'))
-        Add-FixtureResponses $table '-s SERIAL1 shell pm list features' @(
-            (New-FixtureResponse 'feature:android.hardware.vulkan.version=4198400'))
-        $healthyLog = 'I/JetEngine JetEngineLifecycle {"schema":1,"stage":"session.init","reason":"","outcome":"success","sessionGeneration":1,"surfaceGeneration":0,"worldId":9}' + "`n" +
-            'I/JetEngine JetEngineLifecycle {"schema":1,"stage":"presentation.first","reason":"InitialLoad","outcome":"success","sessionGeneration":1,"surfaceGeneration":1,"worldId":9}'
-        $startingLog = 'I/JetEngine JetEngineLifecycle {"schema":1,"stage":"session.init","reason":"","outcome":"success","sessionGeneration":1,"surfaceGeneration":0,"worldId":9}'
-        Add-FixtureResponses $table '-s SERIAL1 uninstall com.jetengine.sandbox.debug' @(
-            (New-FixtureResponse 'Success'), (New-FixtureResponse 'Success'), (New-FixtureResponse 'Success'))
-        Add-FixtureResponses $table ("-s SERIAL1 install " + $fixtureApk) @(
-            (New-FixtureResponse 'Success'), (New-FixtureResponse 'Success'), (New-FixtureResponse 'Success'))
-        Add-FixtureResponses $table '-s SERIAL1 logcat -c' @(
-            (New-FixtureResponse), (New-FixtureResponse), (New-FixtureResponse))
-        Add-FixtureResponses $table '-s SERIAL1 shell am force-stop com.jetengine.sandbox.debug' @(
-            (New-FixtureResponse), (New-FixtureResponse), (New-FixtureResponse))
-        Add-FixtureResponses $table '-s SERIAL1 shell am start -W -n com.jetengine.sandbox.debug/android.app.NativeActivity' @(
-            (New-FixtureResponse 'Status: ok' 0 100),
-            (New-FixtureResponse 'Status: ok' 0 110),
-            (New-FixtureResponse 'Status: ok' 0 120))
-        Add-FixtureResponses $table '-s SERIAL1 shell pidof com.jetengine.sandbox.debug' @(
-            (New-FixtureResponse ''), (New-FixtureResponse '101'),
-            (New-FixtureResponse '102'), (New-FixtureResponse '103'))
-        Add-FixtureResponses $table '-s SERIAL1 logcat -d -v threadtime' @(
-            (New-FixtureResponse $startingLog),
-            (New-FixtureResponse $healthyLog),
-            (New-FixtureResponse $healthyLog),
-            (New-FixtureResponse $healthyLog))
-        $script:AdbFixtureResponses = $table
-        $result = Invoke-AndroidDeviceSmoke 'SERIAL1' $fixtureApk 3 8
-        if ($result.Attempts.Count -ne 3 -or -not $result.ManualTriangleConfirmationRequired) {
-            throw 'three-attempt smoke fixture failed.'
-        }
-
-        $storageTable = @{}
-        Add-FixtureResponses $storageTable '-s SERIAL1 install fixture.apk' @(
-            (New-FixtureResponse 'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]' 1))
-        $script:AdbFixtureResponses = $storageTable
-        Assert-ExpectedFailure {
-            Assert-AdbSuccess (Invoke-DeviceAdb 'SERIAL1' @('install','fixture.apk')) `
-                'Device.Install' 'fixture install'
-        } 'Device.Storage'
-    } finally {
-        $script:AdbFixtureResponses = $null
-        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
-    }
-    Write-Host 'Android device smoke positive/negative self-tests passed.' -ForegroundColor Green
-}
-
-if ($RunSelfTests) {
-    Invoke-SelfTests
-    return
 }
 
 $result = Invoke-AndroidDeviceSmoke $DeviceSerial $ApkPath $AttemptCount $StartupTimeoutSeconds

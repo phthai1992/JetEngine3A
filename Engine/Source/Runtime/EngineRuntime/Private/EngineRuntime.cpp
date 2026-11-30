@@ -872,12 +872,19 @@ public:
             return;
         }
 
+        const bool legacyLongContext = !critical && stage && message && std::strlen(message) > 95 &&
+            (!std::strcmp(stage, "Content.Operation") || !std::strcmp(stage, "Play.Census"));
+        const auto retentionClass = legacyLongContext
+            ? Core::DiagnosticRetentionClass::Ordinary
+            : (critical || (currentPhase_ && *currentPhase_ == FramePhase::WorldTransition)
+                ? Core::DiagnosticRetentionClass::Critical
+                : Core::DiagnosticRetentionClass::Automatic);
         diagnostics_.Record(stage != nullptr ? stage : "Game.Diagnostic",
                             Core::DiagnosticOutcome::Success, sessionGeneration_,
                             surfaceGeneration_, message,
                             currentPhase_ ? FramePhaseName(*currentPhase_) : "",
                             worldContext_.Generation(), /*gameAuthored=*/true,
-                            critical||(currentPhase_&&*currentPhase_==FramePhase::WorldTransition)?Core::DiagnosticRetentionClass::Critical:Core::DiagnosticRetentionClass::Automatic);
+                            retentionClass);
 
     }
 

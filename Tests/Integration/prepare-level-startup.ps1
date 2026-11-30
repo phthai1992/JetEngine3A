@@ -71,6 +71,7 @@ foreach($project in @('Sandbox')){
     # Execute the documented starter authoring path in an empty isolated tree.
     # Reuse only technical inputs/metadata, never a World or Common Level.
     $starter=Join-Path (Split-Path -Parent $output) ('starter-source/'+$project)
+    if(Test-Path -LiteralPath $starter){Remove-Item -LiteralPath $starter -Recurse -Force}
     New-Item -ItemType Directory -Force (Join-Path $starter 'Content')|Out-Null
     Copy-Item -LiteralPath (Join-Path $repoRoot "Projects/$project/Content/Source") -Destination (Join-Path $starter 'Content') -Recurse -Force
     $metadata=[IO.File]::ReadAllText((Join-Path $repoRoot "Projects/$project/Project.psd1"));$metadata=[regex]::Replace($metadata,'AdditionalLevelRoots\s*=\s*@\([^)]*\)','AdditionalLevelRoots=@()');[IO.File]::WriteAllText((Join-Path $starter 'Project.psd1'),$metadata)

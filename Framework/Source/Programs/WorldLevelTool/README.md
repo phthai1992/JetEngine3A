@@ -59,9 +59,8 @@ still certify codecs/configuration before gameplay construction.
 
 Explicit `new-level` and `create-starter --schema 3` generate component source;
 no-flag output remains schema 2. `migrate-level --source <relative.jetlevel>
---schema 3 --dry-run --out <ignored-plan.json>` plans an in-place upgrade.
-[PrepareComponentMigration](../../../../Scripts/Build/PrepareComponentMigration.ps1)
-cooks an isolated candidate and checks it with the selected project's real codecs.
+--schema 3 --dry-run --out <ignored-plan.json>` plans an in-place upgrade;
+isolated candidate cooking and real-codec preflight must precede apply.
 Apply requires matching `--apply --plan --validation --journal` and the same source/schema;
 recovery takes `--project-root` and either `--resume <journal>` or `--rollback <journal>`.
 

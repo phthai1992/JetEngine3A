@@ -9,6 +9,19 @@ A native C++17/20 game engine targeting **Windows (x64)** and **Android (arm64-v
 - **L2–L3 Runtime Services**: handle-based `ObjectRuntime`, versioned cooked `Asset` + `.mat`/`.filamat` material pipeline, ISP `RenderBackend`, private `FilamentBackend`, `RenderCore`, and `Renderer`.
 - **L4–L7 Simulation & Gameplay**: `EngineRuntime` + `Launcher` Composition Root, slot-based `World` + extraction, checked `GameFramework`/`SceneFramework` (`PlayObject`, `PlayComponent`, `StaticMeshComponent`, `CameraComponent`, sectioned `JETMESH2` meshes, `.jetmodel` composition, Level streaming), and the canonical `Sandbox` game project (`Projects/Sandbox`, 4-cell build matrix: `Binaries/Win64/{Debug,Release}` and `Binaries/Android/arm64-v8a/{Debug,Release}/JetEngineSandbox.apk`).
 
+## Quick Verification
+
+```powershell
+# Fast module inner loop (10–30s)
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Fast -Module FilamentBackend
+
+# Full PR gate (Windows Debug + all C++ suites + architecture gates + live Vulkan smoke)
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier PR
+
+# Release gate (PR + Windows Release + Android Debug APK + APK validation)
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Release
+```
+
 ## Getting Started
 
 - **Agent rules & query CLI**: [AGENTS.md](AGENTS.md) (`Tools/Agent/je-query.py`)
