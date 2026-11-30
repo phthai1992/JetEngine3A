@@ -1,6 +1,6 @@
 # Design Note: M7 — Content Pipeline 3D (glTF 2.0 + Self-Contained Assets)
 
-- **Status**: Implemented
+- **Status**: Shipped
 - **Date**: 2026-11-30
 - **Owning Module(s) & Layer**: `Asset` (L3), `HostAssetFormat` (Engine Host), `AssetCooker` (Engine Host), `WorldLevelTool` (Framework Host), `SceneFramework` (L6 Host preflight only), `Sandbox` (Project)
 - **Related ADRs / Contracts**: [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md), [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md), [ADR-0025](../Architecture/Decisions/0025-authored-worlds-and-additive-levels.md), [ADR-0016](../Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md), [resource-budgets.md](../Validation/resource-budgets.md)

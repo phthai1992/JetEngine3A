@@ -13,7 +13,9 @@ Living documentation for JetEngine under Constitution 5.0.0 (Google Filament Vul
 | Memory, GPU & runtime resource ceilings | [resource-budgets.md](Validation/resource-budgets.md) |
 | Windows & Android build and verification | [BUILD.md](Build/BUILD.md) |
 | Component, Level, sectioned mesh & model authoring | [authoring.md](Guides/authoring.md) |
+| Milestone execution workflow & prompt templates | [milestone-workflow.md](Guides/milestone-workflow.md) |
 | Feature Design Notes (1–2 page template) | [Designs/README.md](Designs/README.md) |
+| Active milestone roadmap (M7–M12, living/temporary) | [ROADMAP.md](ROADMAP.md) |
 
 ## Authority Order
 
