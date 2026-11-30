@@ -59,8 +59,8 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
         if(!generated||!descendant||absolute.filename().empty())return DocumentError("Cook output requires an ignored descendant directory",Core::RuntimeResultCode::InvalidArgument);
         if(platform!="Windows"&&platform!="Android")return DocumentError("Cook platform",Core::RuntimeResultCode::InvalidArgument);
         std::vector<SourceEntry> entries;StartupConfig startup;Check(ValidateProject(root,&entries,&startup));std::map<std::string,SourceEntry> sourceById;for(auto& entry:entries)sourceById.emplace(Asset::ToString(entry.id),entry);
-        auto bytes=ReadBytes(technicalManifest,1024*1024);std::string_view text(reinterpret_cast<const char*>(bytes.data()),bytes.size());if(text.substr(0,3)=="\xef\xbb\xbf")text.remove_prefix(3);JsonReader reader{text};auto manifest=reader.Read();reader.Space();if(reader.at!=text.size()||manifest.At("SchemaVersion").UInt()!=1)throw std::runtime_error("technical manifest schema/trailing bytes");
-        std::map<std::string,Record> records;std::set<std::string> paths;auto& assets=manifest.At("Assets");if(assets.type!=Json::Array||assets.array.size()>64)FailCode("technical catalog cap >64",assets.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
+        auto bytes=ReadBytes(technicalManifest,64*1024*1024);std::string_view text(reinterpret_cast<const char*>(bytes.data()),bytes.size());if(text.substr(0,3)=="\xef\xbb\xbf")text.remove_prefix(3);JsonReader reader{text};auto manifest=reader.Read();reader.Space();if(reader.at!=text.size()||manifest.At("SchemaVersion").UInt()!=1)throw std::runtime_error("technical manifest schema/trailing bytes");
+        std::map<std::string,Record> records;std::set<std::string> paths;auto& assets=manifest.At("Assets");if(assets.type!=Json::Array||assets.array.size()>Asset::kMaxProjectCatalogAssets)FailCode("technical catalog cap >16384",assets.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
         struct MaterialPackageRecord { std::string path; Bytes bytes; };
         std::vector<MaterialPackageRecord> materialPackages;
         const auto itMatPkgs=manifest.table.find("materialPackages");
@@ -280,7 +280,7 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
             if(!records.emplace(Asset::ToString(rootId),Envelope(rootId,Asset::AssetKind::WorldDocument,worldSource.body,levelIds,records,platform)).second)throw std::runtime_error("duplicate World AssetId");
         }
         std::set<std::string> visiting;std::function<void(const std::string&)> select=[&](const std::string& id){auto at=records.find(id);if(at==records.end())throw std::runtime_error("package missing dependency "+id);if(visiting.count(id))throw std::runtime_error("package dependency cycle");if(at->second.selected)return;visiting.insert(id);for(auto dep:at->second.dependencies)select(Asset::ToString(dep));visiting.erase(id);at->second.selected=true;};for(auto& id:cookedRoots)select(id);
-        std::vector<const Record*> selected;for(auto& pair:records)if(pair.second.selected)selected.push_back(&pair.second);if(selected.size()>64)FailCode("merged catalog >64 files",Core::RuntimeResultCode::CapacityExceeded);
+        std::vector<const Record*> selected;for(auto& pair:records)if(pair.second.selected)selected.push_back(&pair.second);if(selected.size()>Asset::kMaxProjectCatalogAssets)FailCode("merged catalog >16384 files",Core::RuntimeResultCode::CapacityExceeded);
         const auto itShaders=manifest.table.find("Shaders");Json emptyShaders;emptyShaders.type=Json::Array;const auto& shaders=(itShaders!=manifest.table.end())?itShaders->second:emptyShaders;if(shaders.type!=Json::Array||shaders.array.size()>2)FailCode("merged shader cap >2",shaders.type==Json::Array?Core::RuntimeResultCode::CapacityExceeded:Core::RuntimeResultCode::DataInvalid);
         Asset::AssetId boot;Check(ReadIdentity(root,startup.GamePath(),startup.RootKind(),boot));
         std::string result="{\"SchemaVersion\":"+std::to_string(startup.levelRoot?2:1)+",\"Profile\":"+Q(std::string("LevelStreaming-")+std::string(platform))+","+Q(startup.levelRoot?"StartupLevel":"StartupWorld")+":"+Q(Asset::ToString(boot))+","+Q(startup.levelRoot?"LevelRoots":"WorldRoots")+":[";
@@ -292,7 +292,7 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot,std::string_view pla
         // Validate the complete closure before writing any success marker. The
         // caller stages this directory transactionally before package replace.
         bool unchanged=fs::is_regular_file(output/"manifest.json");
-        if(unchanged){auto prior=ReadBytes(output/"manifest.json",1024*1024);unchanged=std::string_view(reinterpret_cast<const char*>(prior.data()),prior.size())==result;}
+        if(unchanged){auto prior=ReadBytes(output/"manifest.json",64*1024*1024);unchanged=std::string_view(reinterpret_cast<const char*>(prior.data()),prior.size())==result;}
         for(auto* record:selected)if(unchanged)unchanged=fs::is_regular_file(output/record->path)&&ReadBytes(output/record->path)==record->bytes;
         for(const auto& mp:materialPackages)if(unchanged)unchanged=fs::is_regular_file(output/mp.path)&&ReadBytes(output/mp.path)==mp.bytes;
         if(unchanged)return Core::RuntimeResult::Success();

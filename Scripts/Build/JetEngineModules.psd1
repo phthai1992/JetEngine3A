@@ -68,7 +68,7 @@
         @{
             Name='WorldLevelTool';Root='Framework/Source/Programs/WorldLevelTool';Platforms=@('Windows')
             Capabilities=@();PublicRoots=@();PrivateRoots=@('Framework/Source/Programs/WorldLevelTool/Private')
-            PublicDependencies=@();PrivateDependencies=@('SceneFramework', 'Asset', 'Core')
+            PublicDependencies=@();PrivateDependencies=@('SceneFramework', 'HostAssetFormat', 'Asset', 'Core')
         }
         @{
             Name='GameFramework'; Root='Framework/Source/GameFramework'; Platforms=@('Windows', 'Android')
@@ -251,7 +251,7 @@
         @{
             Name='WorldLevelTool';Owner='WorldLevelTool';Platforms=@('Windows')
             Common=@{Type='Application';OutputName='WorldLevelTool';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
-                Includes=@('Framework/Source/Programs/WorldLevelTool/Private');References=@('SceneFramework')
+                Includes=@('Framework/Source/Programs/WorldLevelTool/Private', 'Engine/Source/Programs/HostAssetFormat/Public');References=@('SceneFramework', 'HostAssetFormat')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/Main.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp')}
@@ -277,7 +277,7 @@
         @{
             Name='WorldLevelToolTests';Owner='WorldLevelTool';Platforms=@('Windows')
             Common=@{Type='Application';OutputName='WorldLevelToolTests';ValidationRole='HostTool';HostCapabilities=@('TomlPlusPlus')
-                Includes=@('Framework/Source/Programs/WorldLevelTool/Private', 'Engine/Tests');References=@('SceneFramework')
+                Includes=@('Framework/Source/Programs/WorldLevelTool/Private', 'Engine/Tests', 'Engine/Source/Programs/HostAssetFormat/Public');References=@('SceneFramework', 'HostAssetFormat')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp',
             'Framework/Source/Programs/WorldLevelTool/Tests/HostTestMain.cpp', 'Framework/Source/Programs/WorldLevelTool/Tests/SourceSchemaTests.cpp',
@@ -423,7 +423,8 @@
                 References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp',
             'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp')}
+            'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp', 'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
@@ -434,7 +435,8 @@
                 References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp',
             'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
             'Engine/Source/Programs/AssetCooker/Tests/AssetCookerTests.cpp')}
             Platform=@{Windows=@{}}
         }

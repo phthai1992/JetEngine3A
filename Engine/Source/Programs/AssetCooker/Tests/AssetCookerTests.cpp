@@ -1,3 +1,5 @@
+#include "ContentCooker.h"
+#include "CookedPayload.h"
 #include "GltfImporter.h"
 #include "ImageImporter.h"
 #include "ImportCommon.h"
@@ -5,6 +7,8 @@
 #include "JetMeshCodec.h"
 #include "JetTexCodec.h"
 #include "MaterialTomlParser.h"
+#include "MeshSections.h"
+#include "MipmapGen.h"
 #include "Reimporter.h"
 #include "TestFramework.h"
 
@@ -865,4 +869,203 @@ JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >3
         AC::ImportReport rep{};
         JET_CHECK(!AC::ImportGltf(opts, rep));
     }
+}
+
+// ============================================================================
+// 9. Slice 3: MipmapGen (sRGB-aware vs Linear, generateMipmaps=0/1)
+// ============================================================================
+JET_TEST("AssetCooker MipmapGen produces sRGB-aware box filter chain and respects generateMipmaps flag") {
+    // 2x2 checkerboard: two black (0,0,0,255) and two white (255,255,255,255).
+    // In linear space, average is 0.5 -> linear byte ~128.
+    // In sRGB space, linear average is 0.5 -> sRGB byte ~188 (significantly brighter than 128!).
+    const std::vector<std::uint8_t> checker = {
+        0, 0, 0, 255,     255, 255, 255, 255,
+        255, 255, 255, 255, 0, 0, 0, 255
+    };
+
+    std::vector<AC::MipLevel> srgbMips;
+    JET_CHECK(AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Srgb, true, srgbMips));
+    JET_CHECK(srgbMips.size() == 2);
+    JET_CHECK(srgbMips[0].width == 2 && srgbMips[0].height == 2);
+    JET_CHECK(srgbMips[1].width == 1 && srgbMips[1].height == 1);
+    // sRGB(0.5) ~= 0.7353 * 255 ~= 188
+    JET_CHECK(srgbMips[1].rgba8[0] >= 185 && srgbMips[1].rgba8[0] <= 190);
+    JET_CHECK(srgbMips[1].rgba8[3] == 255);
+
+    std::vector<AC::MipLevel> linearMips;
+    JET_CHECK(AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Linear, true, linearMips));
+    JET_CHECK(linearMips.size() == 2);
+    JET_CHECK(linearMips[1].rgba8[0] >= 127 && linearMips[1].rgba8[0] <= 128);
+    JET_CHECK(srgbMips[1].rgba8[0] > linearMips[1].rgba8[0] + 50);
+
+    std::vector<AC::MipLevel> noMips;
+    JET_CHECK(AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Srgb, false, noMips));
+    JET_CHECK(noMips.size() == 1);
+    JET_CHECK(noMips[0].width == 2 && noMips[0].height == 2);
+}
+
+// ============================================================================
+// 10. Slice 3: cook-content auto-discovery, 48B->32B JETCOOK3, PBR->Unlit, raw ignore
+// ============================================================================
+JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JETCOOK3, packs only baseColorMap, ignores raw files") {
+    TempDir tmp;
+    const fs::path matRoot = tmp.path / "CompiledMats";
+    const fs::path outDir = tmp.path / "TechnicalOut";
+
+    // Stub compiled .filamat files (no materials-manifest.json required when absent)
+    JET_CHECK(AC::WriteFileBytes(matRoot / "UnlitColor.filamat", {'F', 'I', 'L', 'A', 1, 2, 3, 4}));
+    JET_CHECK(AC::WriteFileBytes(matRoot / "UnlitTextured.filamat", {'F', 'I', 'L', 'A', 5, 6, 7, 8}));
+
+    // 1. Three .jettex assets: PNG 2x2 sRGB with mipmaps=true (baseColor), JPEG 1x1 sRGB, RGBA8 2x2 Linear with mipmaps=false (normal)
+    const std::vector<std::uint8_t> png2x2 = Make2x2Png();
+    HAF::JetTexData texBase{};
+    texBase.assetId = AC::GenerateAssetId();
+    texBase.width = 2;
+    texBase.height = 2;
+    texBase.colorSpace = HAF::JetTexColorSpace::Srgb;
+    texBase.generateMipmaps = true;
+    texBase.sourceEncoding = HAF::JetTexSourceEncoding::Png;
+    texBase.payload = png2x2;
+    std::vector<std::uint8_t> texBaseBytes;
+    JET_CHECK(HAF::EncodeJetTex(texBase, texBaseBytes));
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Textures/T_Base.jettex", texBaseBytes));
+
+    HAF::JetTexData texJpg{};
+    texJpg.assetId = AC::GenerateAssetId();
+    texJpg.width = 1;
+    texJpg.height = 1;
+    texJpg.colorSpace = HAF::JetTexColorSpace::Srgb;
+    texJpg.generateMipmaps = true;
+    texJpg.sourceEncoding = HAF::JetTexSourceEncoding::Jpeg;
+    texJpg.payload = Make1x1Jpeg();
+    std::vector<std::uint8_t> texJpgBytes;
+    JET_CHECK(HAF::EncodeJetTex(texJpg, texJpgBytes));
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Textures/T_Jpg.jettex", texJpgBytes));
+
+    HAF::JetTexData texNormal{};
+    texNormal.assetId = AC::GenerateAssetId();
+    texNormal.width = 2;
+    texNormal.height = 2;
+    texNormal.colorSpace = HAF::JetTexColorSpace::Linear;
+    texNormal.generateMipmaps = false;
+    texNormal.sourceEncoding = HAF::JetTexSourceEncoding::Rgba8;
+    texNormal.payload.assign(2 * 2 * 4, 128);
+    std::vector<std::uint8_t> texNormalBytes;
+    JET_CHECK(HAF::EncodeJetTex(texNormal, texNormalBytes));
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Textures/T_Normal.jettex", texNormalBytes));
+
+    // 2. Two .jetmat assets: textured (with baseColorMap + normalMap; M7 must pack ONLY baseColorMap) and untextured (UnlitColor)
+    HAF::JetMaterialDesc matTex{};
+    matTex.assetId = AC::GenerateAssetId();
+    matTex.masterMaterial = HAF::JetMasterMaterial::StandardPbr;
+    matTex.textures.baseColorMap = "Content/Textures/T_Base.jettex";
+    matTex.textures.normalMap = "Content/Textures/T_Normal.jettex";
+    std::string matTexToml;
+    JET_CHECK(HAF::SerializeJetMaterialToml(matTex, matTexToml));
+    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_Textured.jetmat", matTexToml));
+
+    HAF::JetMaterialDesc matCol{};
+    matCol.assetId = AC::GenerateAssetId();
+    matCol.masterMaterial = HAF::JetMasterMaterial::Unlit;
+    std::string matColToml;
+    JET_CHECK(HAF::SerializeJetMaterialToml(matCol, matColToml));
+    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_Color.jetmat", matColToml));
+
+    // 3. One .jetmesh asset (48B vertices, 2 slots, 2 sections)
+    HAF::JetMeshData mesh{};
+    mesh.assetId = AC::GenerateAssetId();
+    mesh.boundsMin = {0.0f, 0.0f, 0.0f};
+    mesh.boundsMax = {1.0f, 1.0f, 0.0f};
+    mesh.indexStride = 2;
+    mesh.slots = {
+        {"body", "Content/Materials/M_Textured.jetmat"},
+        {"trim", "Content/Materials/M_Color.jetmat"},
+    };
+    mesh.sections = {
+        {0, 3, 0, 0},
+        {3, 3, 1, 0},
+    };
+    mesh.vertices = {
+        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {0.25f, 0.75f}},
+        {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
+    };
+    mesh.indices = {0, 1, 2, 0, 2, 1};
+    std::vector<std::uint8_t> meshBytes;
+    JET_CHECK(HAF::EncodeJetMesh(mesh, meshBytes));
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Meshes/Prop.jetmesh", meshBytes));
+
+    // 4. Stray raw files and authoring documents under Content/ that cook-content MUST ignore
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Raw/Ignored.png", png2x2));
+    JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Raw/Ignored.glb", {'g', 'l', 'T', 'F'}));
+    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Levels/Ignored.jetlevel", "format='jetlevel'\n"));
+
+    AC::CookContentOptions opts{};
+    opts.projectRoot = tmp.path;
+    opts.platform = "Windows";
+    opts.materialRoot = matRoot;
+    opts.outputDir = outDir;
+
+    AC::CookContentReport report{};
+    JET_CHECK(AC::CookProjectContent(opts, report));
+    JET_CHECK(report.cookedTextures == 3);
+    JET_CHECK(report.cookedMaterials == 2);
+    JET_CHECK(report.cookedMeshes == 1);
+    JET_CHECK(fs::exists(report.manifestPath));
+    JET_CHECK(fs::exists(outDir / "Materials/UnlitColor.filamat"));
+    JET_CHECK(fs::exists(outDir / "Materials/UnlitTextured.filamat"));
+
+    // Verify cooked base texture has 2 mip levels (2x2, 1x1) and sRGB=1
+    std::vector<std::uint8_t> cookedBaseTex;
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texBase.assetId) + ".jec"), cookedBaseTex));
+    JET_CHECK(cookedBaseTex.size() >= 96 + 32 * 3);
+    JET_CHECK(std::memcmp(cookedBaseTex.data(), "JETCOOK1", 8) == 0);
+    // Chunk count at header offset 80 should be 3 (1 info + 2 mips)
+    std::uint32_t baseChunkCount = 0;
+    std::memcpy(&baseChunkCount, cookedBaseTex.data() + 80, 4);
+    JET_CHECK(baseChunkCount == 3);
+
+    // Verify cooked normal texture has 1 mip level (chunkCount = 2) and colorSpace = 0
+    std::vector<std::uint8_t> cookedNormalTex;
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texNormal.assetId) + ".jec"), cookedNormalTex));
+    std::uint32_t normalChunkCount = 0;
+    std::memcpy(&normalChunkCount, cookedNormalTex.data() + 80, 4);
+    JET_CHECK(normalChunkCount == 2);
+
+    // Verify cooked mesh is JETCOOK3 with 32B vertex stride and UV preserved
+    std::vector<std::uint8_t> cookedMeshBytes;
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Meshes/" + A::ToString(mesh.assetId) + ".jec"), cookedMeshBytes));
+    JET_CHECK(std::memcmp(cookedMeshBytes.data(), "JETCOOK3", 8) == 0);
+    std::uint32_t vStride = 0;
+    std::uint64_t vOffset = 0;
+    std::memcpy(&vOffset, cookedMeshBytes.data() + 96 + 8, 8);
+    std::memcpy(&vStride, cookedMeshBytes.data() + 96 + 24, 4);
+    JET_CHECK(vStride == 32);
+    float u0 = 0.0f, v0 = 0.0f;
+    std::memcpy(&u0, cookedMeshBytes.data() + vOffset + 24, 4);
+    std::memcpy(&v0, cookedMeshBytes.data() + vOffset + 28, 4);
+    JET_CHECK(std::fabs(u0 - 0.25f) < 1e-6f && std::fabs(v0 - 0.75f) < 1e-6f);
+
+    // Verify manifest.json: M_Textured depends ONLY on texBase (not texNormal)
+    std::string manifestText;
+    JET_CHECK(AC::ReadFileText(report.manifestPath, manifestText));
+    const std::string matTexIdStr = A::ToString(matTex.assetId);
+    const std::string texBaseIdStr = A::ToString(texBase.assetId);
+    const std::string texNormalIdStr = A::ToString(texNormal.assetId);
+    const std::size_t matPos = manifestText.find("\"Id\":\"" + matTexIdStr + "\"");
+    JET_CHECK(matPos != std::string::npos);
+    const std::size_t depsStart = manifestText.find("\"Dependencies\":[", matPos);
+    const std::size_t depsEnd = manifestText.find("]", depsStart);
+    const std::string depsSlice = manifestText.substr(depsStart, depsEnd - depsStart);
+    JET_CHECK(depsSlice.find(texBaseIdStr) != std::string::npos);
+    JET_CHECK(depsSlice.find(texNormalIdStr) == std::string::npos);
+
+    // Invalid .jetmat range must fail cook-content
+    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_Bad.jetmat",
+        "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
+        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
+        "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 5.0\n"
+        "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n[textures]\n"));
+    AC::CookContentReport badReport{};
+    JET_CHECK(!AC::CookProjectContent(opts, badReport));
 }

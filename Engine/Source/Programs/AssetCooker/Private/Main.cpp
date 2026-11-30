@@ -1,3 +1,4 @@
+#include "ContentCooker.h"
 #include "CookedPayload.h"
 #include "GltfImporter.h"
 #include "ImageImporter.h"
@@ -379,10 +380,39 @@ int RunReimportCommand(int argc,char** argv){
              <<"; created="<<report.createdAssets.size()<<"; warnings="<<report.warnings.size()<<"\n";
     return 0;
 }
+int RunCookContentCommand(int argc,char** argv){
+    namespace AC=JetEngine::AssetCooker;
+    AC::CookContentOptions opts{};
+    for(int i=2;i<argc;++i){
+        const std::string arg=argv[i];
+        if(arg=="--project-root"&&i+1<argc){opts.projectRoot=argv[++i];}
+        else if(arg=="--platform"&&i+1<argc){opts.platform=argv[++i];}
+        else if(arg=="--material-root"&&i+1<argc){opts.materialRoot=argv[++i];}
+        else if(arg=="--shader-root"&&i+1<argc){opts.shaderRoot=argv[++i];}
+        else if(arg=="--out"&&i+1<argc){opts.outputDir=argv[++i];}
+        else{std::cerr<<"[AssetCooker.CookContent] Unknown or incomplete argument: "<<arg<<"\n";return 2;}
+    }
+    if(opts.projectRoot.empty()||opts.platform.empty()||opts.outputDir.empty()||(opts.materialRoot.empty()&&opts.shaderRoot.empty())){
+        std::cerr<<"[AssetCooker.CookContent] Usage: AssetCooker cook-content --project-root <dir> --platform <Windows|Android> --material-root <dir> [--shader-root <dir>] --out <technicalDir>\n";
+        return 2;
+    }
+    AC::CookContentReport report{};
+    const auto result=AC::CookProjectContent(opts,report);
+    if(!result){
+        std::cerr<<"[AssetCooker.CookContent] "<<result.Message()<<"\n";
+        return 2;
+    }
+    std::cout<<"Cooked content for "<<opts.platform
+             <<"; textures="<<report.cookedTextures
+             <<"; materials="<<report.cookedMaterials
+             <<"; meshes="<<report.cookedMeshes<<"\n";
+    return 0;
+}
 }
 int main(int argc,char** argv){
     if(argc>=2&&std::string_view(argv[1])=="import"){return RunImportCommand(argc,argv);}
     if(argc>=2&&std::string_view(argv[1])=="reimport"){return RunReimportCommand(argc,argv);}
+    if(argc>=2&&std::string_view(argv[1])=="cook-content"){return RunCookContentCommand(argc,argv);}
     try{
         const auto source=Argument(argc,argv,"--source"),project=Argument(argc,argv,"--project"),platform=Argument(argc,argv,"--platform");
         const fs::path output=Argument(argc,argv,"--out");
