@@ -177,4 +177,47 @@ JET_TEST("JetTexCodec rejects corrupt headers, bounds, enums, and mismatched pay
     }
 }
 
+JET_TEST("DecodeJetTexHeaderIdentity validates header and large totalFileSize without reading payload") {
+    const auto tex = MakeValidPngTex();
+    std::vector<std::uint8_t> encoded;
+    JET_CHECK(EncodeJetTex(tex, encoded));
+
+    Asset::AssetId parsedId{};
+    JET_CHECK(DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size(), parsedId));
+    JET_CHECK(parsedId == tex.assetId);
+
+    // Mismatched totalFileSize must fail without touching outAssetId
+    Asset::AssetId untouched = tex.assetId;
+    JET_CHECK(!DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size() + 1, untouched));
+    JET_CHECK(untouched == tex.assetId);
+
+    // Simulated 16384x16384 RGBA8 header (1 GiB payload) validated using only header bytes
+    std::vector<std::uint8_t> hugeHeader;
+    hugeHeader.insert(hugeHeader.end(), std::begin(kJetTexMagic), std::end(kJetTexMagic));
+    auto pushU32 = [&](std::uint32_t v) {
+        hugeHeader.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+        hugeHeader.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFFu));
+        hugeHeader.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFFu));
+        hugeHeader.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFFu));
+    };
+    pushU32(kJetTexVersion);
+    hugeHeader.insert(hugeHeader.end(), tex.assetId.bytes.begin(), tex.assetId.bytes.end());
+    pushU32(16384u);
+    pushU32(16384u);
+    hugeHeader.push_back(static_cast<std::uint8_t>(JetTexColorSpace::Linear));
+    hugeHeader.push_back(0u);
+    hugeHeader.push_back(static_cast<std::uint8_t>(JetTexFilterMode::Linear));
+    hugeHeader.push_back(static_cast<std::uint8_t>(JetTexWrapMode::Repeat));
+    hugeHeader.push_back(static_cast<std::uint8_t>(JetTexWrapMode::Repeat));
+    hugeHeader.push_back(static_cast<std::uint8_t>(JetTexSourceEncoding::Rgba8));
+    pushU32(kMaxJetTexPayloadBytes);
+    pushU32(0u); // empty importSource
+    Asset::AssetId hugeId{};
+    JET_CHECK(DecodeJetTexHeaderIdentity(
+        {hugeHeader.data(), hugeHeader.size()},
+        hugeHeader.size() + static_cast<std::uint64_t>(kMaxJetTexPayloadBytes),
+        hugeId));
+    JET_CHECK(hugeId == tex.assetId);
+}
+
 } // namespace

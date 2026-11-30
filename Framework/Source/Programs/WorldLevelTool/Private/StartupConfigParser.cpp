@@ -36,10 +36,29 @@ Core::RuntimeResult ReadBinaryFile(const std::filesystem::path& path, std::vecto
     out = std::move(bytes);
     return Core::RuntimeResult::Success();
 }
+Core::RuntimeResult ReadBinaryPrefix(
+    const std::filesystem::path& path,
+    std::size_t maxHeaderBytes,
+    std::vector<std::uint8_t>& outHeader,
+    std::uint64_t& outTotalSize) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(HostFilePath(path), ec);
+    if (ec) return DocumentError(path.generic_string(), Core::RuntimeResultCode::NotFound);
+    const std::size_t toRead = static_cast<std::size_t>(std::min<std::uint64_t>(size, maxHeaderBytes));
+    std::ifstream stream(HostFilePath(path), std::ios::binary);
+    if (!stream) return DocumentError(path.generic_string(), Core::RuntimeResultCode::IoFailure);
+    std::vector<std::uint8_t> bytes(toRead);
+    if (toRead && !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(toRead))) {
+        return DocumentError(path.generic_string(), Core::RuntimeResultCode::IoFailure);
+    }
+    outHeader = std::move(bytes);
+    outTotalSize = size;
+    return Core::RuntimeResult::Success();
+}
 } // namespace
 
 bool PortableSourcePath(std::string_view path) noexcept {
-    if (path.empty() || path.size() > 240 || path.substr(0, 8) != "Content/" || !ValidUtf8(path)) return false;
+    if (path.empty() || path.size() > HostAssetFormat::kMaxContentAssetPathBytes || path.substr(0, 8) != "Content/" || !ValidUtf8(path)) return false;
     std::size_t start = 0;
     while (start < path.size()) {
         auto end = path.find('/', start);
@@ -169,7 +188,7 @@ Core::RuntimeResult ReadIdentity(const std::filesystem::path& root, std::string_
 
     if (kind == Asset::AssetKind::Mesh) {
         std::vector<std::uint8_t> bytes;
-        result = ReadBinaryFile(path, bytes);
+        result = ReadBinaryFile(path, bytes, 128ULL * 1024 * 1024);
         if (!result) return result;
         HostAssetFormat::JetMeshData mesh{};
         result = HostAssetFormat::DecodeJetMesh({bytes.data(), bytes.size()}, mesh);
@@ -178,13 +197,14 @@ Core::RuntimeResult ReadIdentity(const std::filesystem::path& root, std::string_
         return Core::RuntimeResult::Success();
     }
     if (kind == Asset::AssetKind::Texture) {
-        std::vector<std::uint8_t> bytes;
-        result = ReadBinaryFile(path, bytes);
+        std::vector<std::uint8_t> headerBytes;
+        std::uint64_t totalSize = 0;
+        result = ReadBinaryPrefix(path, HostAssetFormat::kMaxJetTexHeaderBytes, headerBytes, totalSize);
         if (!result) return result;
-        HostAssetFormat::JetTexData tex{};
-        result = HostAssetFormat::DecodeJetTex({bytes.data(), bytes.size()}, tex);
+        Asset::AssetId texId{};
+        result = HostAssetFormat::DecodeJetTexHeaderIdentity({headerBytes.data(), headerBytes.size()}, totalSize, texId);
         if (!result) return DocumentError("Invalid .jettex " + std::string(relative) + ": " + result.Message(), result.Code());
-        out = tex.assetId;
+        out = texId;
         return Core::RuntimeResult::Success();
     }
 

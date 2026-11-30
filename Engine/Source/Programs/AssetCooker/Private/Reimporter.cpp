@@ -48,37 +48,47 @@ Core::RuntimeResult EnsureTextureForNewMaterial(
     ReimportReport& outReport,
     std::string& outContentPath) {
     const std::string base = "T_" + srcTex.suggestedName;
-    const std::string candidate = JoinContentPath(texDir, base + ".jettex");
-    if (!HostAssetFormat::IsValidContentTexturePath(candidate)) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated texture path is invalid: " + candidate);
-    }
-    const fs::path fullPath = ResolveProjectAssetPath(projectRoot, candidate);
+    std::string candidate = JoinContentPath(texDir, base + ".jettex");
     std::error_code ec;
-    if (fs::exists(fullPath, ec)) {
-        // Reuse existing texture without overwriting its colorSpace/sampler/mipmap settings.
-        outContentPath = candidate;
-        return Core::RuntimeResult::Success();
-    }
+    for (int suffix = 0;; ++suffix) {
+        if (suffix > 0) {
+            candidate = JoinContentPath(texDir, base + "_" + std::to_string(suffix) + ".jettex");
+        }
+        if (!HostAssetFormat::IsValidContentTexturePath(candidate)) {
+            return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated texture path is invalid: " + candidate);
+        }
+        const fs::path fullPath = ResolveProjectAssetPath(projectRoot, candidate);
+        if (!fs::exists(fullPath, ec)) {
+            BuildJetTexParams params{};
+            params.colorSpace = srcTex.colorSpace;
+            params.generateMipmaps = true;
+            params.filterMode = srcTex.filterMode;
+            params.wrapS = srcTex.wrapS;
+            params.wrapT = srcTex.wrapT;
+            params.importSource = std::string(importSource);
 
-    BuildJetTexParams params{};
-    params.colorSpace = srcTex.colorSpace;
-    params.generateMipmaps = true;
-    params.filterMode = srcTex.filterMode;
-    params.wrapS = srcTex.wrapS;
-    params.wrapT = srcTex.wrapT;
-    params.importSource = std::string(importSource);
-
-    HostAssetFormat::JetTexData texData{};
-    std::vector<std::uint8_t> encoded;
-    if (const auto r = BuildJetTexFromImageBytes(srcTex.imageBytes, params, texData, encoded); !r) {
-        return r;
+            HostAssetFormat::JetTexData texData{};
+            std::vector<std::uint8_t> encoded;
+            if (const auto r = BuildJetTexFromImageBytes(srcTex.imageBytes, params, texData, encoded); !r) {
+                return r;
+            }
+            if (const auto r = WriteFileBytes(fullPath, encoded); !r) {
+                return r;
+            }
+            outReport.createdAssets.push_back(candidate);
+            outContentPath = candidate;
+            return Core::RuntimeResult::Success();
+        }
+        // Reuse existing texture only if it decodes cleanly with a matching colorSpace.
+        std::vector<std::uint8_t> existingBytes;
+        HostAssetFormat::JetTexData existingTex{};
+        if (ReadFileBytes(fullPath, existingBytes) &&
+            HostAssetFormat::DecodeJetTex({existingBytes.data(), existingBytes.size()}, existingTex) &&
+            existingTex.colorSpace == srcTex.colorSpace) {
+            outContentPath = candidate;
+            return Core::RuntimeResult::Success();
+        }
     }
-    if (const auto r = WriteFileBytes(fullPath, encoded); !r) {
-        return r;
-    }
-    outReport.createdAssets.push_back(candidate);
-    outContentPath = candidate;
-    return Core::RuntimeResult::Success();
 }
 
 Core::RuntimeResult CreateNewMaterialForSlot(
@@ -174,6 +184,11 @@ Core::RuntimeResult ReimportTextureFile(
     }
 
     if (!IsSupportedImageExtension(sourcePath)) {
+        if (IsSupportedGltfExtension(sourcePath)) {
+            return Fail(
+                Core::RuntimeResultCode::Unsupported,
+                "Texture was imported from a glTF/GLB container; pass --source <file.png|jpg> to reimport its image payload.");
+        }
         return Fail(Core::RuntimeResultCode::Unsupported, "Texture reimport requires a .png or .jpg source file.");
     }
 
@@ -376,6 +391,16 @@ Core::RuntimeResult ReimportModelFile(
     const std::string matDir = ResolveSiblingAssetDir(meshDir, "Materials");
     const std::string texDir = ResolveSiblingAssetDir(meshDir, "Textures");
 
+    // Track known slot bindings from existing meshes and newly created materials in this pass
+    // so new meshes added via --update-model share materials instead of creating duplicates.
+    std::map<std::string, std::string> knownSlotBindings;
+    for (const auto& [_, pair] : existingBySourceIndex) {
+        for (const auto& slot : pair.second.slots) {
+            knownSlotBindings.emplace(slot.slotKey, slot.defaultMaterialPath);
+        }
+    }
+    std::map<int, std::string> resolvedNewMaterials;
+
     std::vector<std::string> resolvedMeshPaths(scene.meshes.size());
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
         const auto& srcMesh = scene.meshes[i];
@@ -407,6 +432,9 @@ Core::RuntimeResult ReimportModelFile(
                     }
                 }
             }
+            if (!HostAssetFormat::IsValidContentAssetPath(candidate, ".jetmesh")) {
+                return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated .jetmesh path is invalid: " + candidate);
+            }
 
             HostAssetFormat::JetMeshData newMesh{};
             newMesh.assetId = GenerateAssetId();
@@ -420,20 +448,29 @@ Core::RuntimeResult ReimportModelFile(
             newMesh.vertices = srcMesh.vertices;
             newMesh.indices = srcMesh.indices;
             for (const auto& slot : srcMesh.slots) {
-                std::string newMatPath;
-                if (const auto r = CreateNewMaterialForSlot(
-                        scene,
-                        slot.materialIndex,
-                        options.projectRoot,
-                        matDir,
-                        texDir,
-                        importSource,
-                        outReport,
-                        newMatPath);
-                    !r) {
-                    return r;
+                std::string matPath;
+                if (const auto createdIt = resolvedNewMaterials.find(slot.materialIndex); createdIt != resolvedNewMaterials.end()) {
+                    matPath = createdIt->second;
+                } else if (const auto existingSlotIt = knownSlotBindings.find(slot.slotKey); existingSlotIt != knownSlotBindings.end()) {
+                    matPath = existingSlotIt->second;
+                    resolvedNewMaterials.emplace(slot.materialIndex, matPath);
+                } else {
+                    if (const auto r = CreateNewMaterialForSlot(
+                            scene,
+                            slot.materialIndex,
+                            options.projectRoot,
+                            matDir,
+                            texDir,
+                            importSource,
+                            outReport,
+                            matPath);
+                        !r) {
+                        return r;
+                    }
+                    resolvedNewMaterials.emplace(slot.materialIndex, matPath);
+                    knownSlotBindings.emplace(slot.slotKey, matPath);
                 }
-                newMesh.slots.push_back({slot.slotKey, std::move(newMatPath)});
+                newMesh.slots.push_back({slot.slotKey, std::move(matPath)});
             }
 
             std::vector<std::uint8_t> encoded;

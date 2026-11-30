@@ -347,8 +347,10 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source, std::str
 
     // 1. Update references in all TOML files (.jetworld, .jetlevel, .jetmodel, .jetmat)
     const auto contentDir = HostFilePath(root) / "Content";
-    for (const auto& entry : fs::recursive_directory_iterator(contentDir)) {
-        if (!entry.is_regular_file()) continue;
+    std::error_code iterEc;
+    for (const auto& entry : fs::recursive_directory_iterator(contentDir, iterEc)) {
+        if (iterEc) return DocumentError("Move scan Content directory", Core::RuntimeResultCode::IoFailure);
+        if (!entry.is_regular_file(iterEc) || iterEc) continue;
         const auto rel = LogicalFilePath(entry.path()).lexically_relative(LogicalFilePath(HostFilePath(root))).generic_u8string();
         Asset::AssetKind fileKind{};
         if (!AssetKindFromPath(rel, fileKind)) continue;
@@ -445,7 +447,9 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source, std::str
             std::error_code fsec;
             const auto sz = fs::file_size(HostFilePath(entry.path()), fsec);
             if (fsec) return DocumentError("Move .jetmesh size", Core::RuntimeResultCode::IoFailure);
+            if (sz > 128ULL * 1024 * 1024) return DocumentError("Move .jetmesh size cap", Core::RuntimeResultCode::CapacityExceeded);
             std::ifstream in(HostFilePath(entry.path()), std::ios::binary);
+            if (!in) return DocumentError("Move .jetmesh open", Core::RuntimeResultCode::IoFailure);
             std::string beforeBytes(static_cast<std::size_t>(sz), '\0');
             if (sz && !in.read(beforeBytes.data(), static_cast<std::streamsize>(sz))) {
                 return DocumentError("Move .jetmesh read", Core::RuntimeResultCode::IoFailure);
@@ -533,9 +537,10 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source, std::str
         if (anyChanged) edits.push_back({metadata, before, after});
     }
 
-    fs::create_directories(to.parent_path());
     std::error_code ec;
-    fs::rename(from, to, ec);
+    fs::create_directories(HostFilePath(to.parent_path()), ec);
+    if (ec) return DocumentError("Move destination directory", Core::RuntimeResultCode::IoFailure);
+    fs::rename(HostFilePath(from), HostFilePath(to), ec);
     if (ec) return DocumentError("Move source", Core::RuntimeResultCode::IoFailure);
 
     std::size_t done = 0;
@@ -548,7 +553,7 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source, std::str
             --done;
             (void)WriteChanged(edits[done].path, edits[done].before);
         }
-        fs::rename(to, from, ec);
+        fs::rename(HostFilePath(to), HostFilePath(from), ec);
         return r;
     }
     return Core::RuntimeResult::Success();

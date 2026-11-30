@@ -102,9 +102,9 @@ Core::RuntimeResult ParseJetMaterialToml(
     if (!masterText || !HostAssetFormat::TryParseMasterMaterial(*masterText, desc.masterMaterial)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat masterMaterial is missing or invalid.");
     }
-    const auto alphaText = root["alphaMode"].value<std::string_view>();
-    if (alphaText) {
-        if (!HostAssetFormat::TryParseAlphaMode(*alphaText, desc.alphaMode)) {
+    if (const auto* alphaNode = root.get("alphaMode")) {
+        const auto* alphaStr = alphaNode->as_string();
+        if (!alphaStr || !HostAssetFormat::TryParseAlphaMode(alphaStr->get(), desc.alphaMode)) {
             return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat alphaMode is invalid.");
         }
     }

@@ -1,6 +1,6 @@
 # Architecture Decisions
 
-Index of the **27 active Accepted ADRs** governing JetEngine under [RULES.md](../RULES.md) (Constitution 5.0.0). Accepted ADR files are immutable historical records; changing an accepted decision requires adding a new superseding ADR.
+Index of the **28 active Accepted ADRs** governing JetEngine under [RULES.md](../RULES.md) (Constitution 5.0.0). Accepted ADR files are immutable historical records; changing an accepted decision requires adding a new superseding ADR.
 
 > **Archived superseded ADRs:** Five Forge-era ADRs fully superseded by Constitution 5.0.0 (`0002`, `0004`, `0005`, `0006`, `0010`) are permanently archived under git tag `archive/pre-streamline-filament-m6` (`git show archive/pre-streamline-filament-m6:Docs/Architecture/Decisions/<file>`).
 
@@ -35,9 +35,9 @@ Index of the **27 active Accepted ADRs** governing JetEngine under [RULES.md](..
 
 | ADR | Status | Subject |
 | --- | --- | --- |
-| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/scopes), 0028 (sectioned-mesh/model formats), 0032 (.mat/.filamat & Platform byte-source) | Version cooked content and separate asset identity from residency |
+| [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/scopes), 0028 (sectioned-mesh/model formats), 0032 (.mat/.filamat & Platform byte-source), 0033 (16384 catalog cap) | Version cooked content and separate asset identity from residency |
 | [0032](0032-filament-material-pipeline-and-derived-build-cache.md) | Accepted | Compile Filament .mat materials to .filamat packages and cache Filament foundation builds in DerivedData |
-| [0033](0033-self-contained-assets-and-gltf-pipeline.md) | Proposed | Self-contained 3D source assets, glTF 2.0 host pipeline, and dynamic project catalog |
+| [0033](0033-self-contained-assets-and-gltf-pipeline.md) | Accepted | Self-contained 3D source assets, glTF 2.0 host pipeline, and dynamic project catalog |
 
 ## Object, Runtime & World
 
@@ -55,10 +55,10 @@ Index of the **27 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | ADR | Status | Subject |
 | --- | --- | --- |
 | [0024](0024-playobject-and-playworld-gameplay-layer.md) | Accepted; partially superseded by 0025 (Level/cleanup/resources), 0027 (component extensions) | Add a thin PlayObject and PlayWorld gameplay layer |
-| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (Level roots/admission), 0027 (Level-v3), 0028 (model/Level-v4) | Author Worlds and stream independently owned Levels |
+| [0025](0025-authored-worlds-and-additive-levels.md) | Accepted; partially superseded by 0026 (Level roots/admission), 0027 (Level-v3), 0028 (model/Level-v4), 0033 (embedded assetId, zero .meta) | Author Worlds and stream independently owned Levels |
 | [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (Level-v3 viewpoints), 0028 (Level-v4 admission) | Open Levels into engine-managed Worlds through one checked manager |
 | [0027](0027-extensible-playobject-components.md) | Accepted; partially superseded by 0028 (mesh/model extensions) | Extensible PlayObject components, runtime composition and Level-v3 authoring |
-| [0028](0028-mesh-sections-and-model-composition.md) | Accepted | Sectioned mesh selections, material slots and prepared single-owner model composition |
+| [0028](0028-mesh-sections-and-model-composition.md) | Accepted; partially superseded by 0033 (Content/... path authoring) | Sectioned mesh selections, material slots and prepared single-owner model composition |
 
 ## Build & Governance
 

@@ -600,6 +600,21 @@ Core::RuntimeResult CookProjectContent(
             return Fail(Core::RuntimeResultCode::DataInvalid, "Duplicate AssetId in " + relPath);
         }
 
+        // Validate that every declared texture map exists under Content/ (even though M7 only packs baseColorMap)
+        for (const auto& [fieldName, texPath] : std::array<std::pair<const char*, const std::string*>, 5>{{
+                 {"baseColorMap", &mat.textures.baseColorMap},
+                 {"metallicRoughnessMap", &mat.textures.metallicRoughnessMap},
+                 {"normalMap", &mat.textures.normalMap},
+                 {"occlusionMap", &mat.textures.occlusionMap},
+                 {"emissiveMap", &mat.textures.emissiveMap},
+             }}) {
+            if (!texPath->empty() && cookedTexByPath.find(*texPath) == cookedTexByPath.end()) {
+                return Fail(
+                    Core::RuntimeResultCode::NotFound,
+                    relPath + ": " + fieldName + " texture not found in Content/: " + *texPath);
+            }
+        }
+
         const bool hasBaseColorMap = !mat.textures.baseColorMap.empty();
         const std::uint32_t variantId = hasBaseColorMap ? 2u : 1u;
 

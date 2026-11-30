@@ -14,20 +14,22 @@ namespace {
 using namespace JetEngine;namespace fs=std::filesystem;
 void Check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 struct SandboxCatalog {
-    std::array<std::string,64> paths{};std::array<Asset::CookedFileDesc,64> files{};
+    std::vector<std::string> paths{};std::vector<Asset::CookedFileDesc> files{};
     std::array<Asset::CookedShaderVariant,2> shaders{};Asset::ProjectContentDesc catalog{};
     std::size_t count=0,shaderCount=0;fs::path root;Asset::AssetId first{},second{};unsigned levels=0,codecs=0;
     std::vector<std::uint8_t> Bytes(std::size_t i)const{std::ifstream f(root/paths[i],std::ios::binary);Check(bool(f),"Sandbox proof payload missing");return {std::istreambuf_iterator<char>(f),{}};}
     void Load(fs::path directory,bool baseline){
         root=directory;std::ifstream input(root/"index.txt");Check(bool(input),"Sandbox proof index missing");std::string path,id,key,digest;unsigned kind;std::uint64_t size;
         while(input>>path>>kind>>id>>key>>digest>>size){
-            if(baseline&&kind==4)continue;Check(kind>=1&&kind<=5&&kind!=4&&count<64,"Sandbox proof catalog kind/count");
-            Check(path.find("..") == std::string::npos&&!fs::path(path).is_absolute(),"Sandbox proof portable path");paths[count]=path;auto& f=files[count];f.path=paths[count].c_str();f.payload.kind=static_cast<Asset::AssetKind>(kind);f.payload.byteSize=size;
+            if(baseline&&kind==4)continue;Check(kind>=1&&kind<=5&&kind!=4&&count<Asset::kMaxProjectCatalogAssets,"Sandbox proof catalog kind/count");
+            Check(path.find("..") == std::string::npos&&!fs::path(path).is_absolute(),"Sandbox proof portable path");paths.push_back(path);Asset::CookedFileDesc f{};f.payload.kind=static_cast<Asset::AssetKind>(kind);f.payload.byteSize=size;
             Check(Asset::TryParseAssetId(id,f.payload.id)&&Asset::TryParseContentKey(key,f.payload.key)&&Asset::TryParseContentKey(digest,f.payload.digest),"Sandbox proof identity");
+            files.push_back(f);
             if(kind==3){auto bytes=Bytes(count);Asset::CookedPayloadView view;Check(bool(Asset::ValidateCookedPayload({bytes.data(),bytes.size()},f.payload,{},view)),"Sandbox material envelope");Asset::ContentKey shader;std::copy_n(bytes.data()+view.chunks[0].offset+16,32,shader.bytes.begin());bool found=false;for(std::size_t s=0;s<shaderCount;++s)if(shaders[s].key==shader)found=true;
                 if(!found){Check(shaderCount<2,"Sandbox shader cap");auto& s=shaders[shaderCount++];s.key=shader;s.variant=bytes[view.chunks[0].offset+8];s.layoutKey=s.variant;s.vertex=s.variant==2?"UnlitTextured.vert":"UnlitColor.vert";s.fragment=s.variant==2?"UnlitTextured.frag":"UnlitColor.frag";}}
             ++count;
         }
+        for(std::size_t i=0;i<count;++i)files[i].path=paths[i].c_str();
         Check(input.eof()&&count>0&&bool(Asset::SetProjectCatalog(files.data(),count,shaders.data(),shaderCount,catalog)),"Sandbox counted catalog");
         SceneFramework::WorldTypeRegistry registry;Check(bool(Sandbox::RegisterSandboxContentTypes(registry)),"Sandbox real codec registrations");
         std::vector<std::uint8_t> arena(4*1024*1024);SceneFramework::PlanPool pool({arena.data(),arena.size()});

@@ -1,7 +1,10 @@
 #include "AssetSessionService.h"
 #include "CookedFixtureSource.h"
 #include "TestFramework.h"
+#include <cstring>
+#include <string>
 #include <thread>
+#include <vector>
 using namespace JetEngine;
 namespace {
 void Ready(Asset::AssetSessionService& service,Asset::AssetAccess access,Asset::AssetDemand demand){
@@ -138,4 +141,111 @@ JET_TEST("US3 Asset retention observation tracks preload demand, held cancellati
     Ready(service,service.Access(c),dc);
     JET_CHECK(service.ObserveRetention(obs)&&obs.entryCount==1&&obs.entries[0].generation>firstGen);
     JET_CHECK(service.CloseScope(c)&&service.Shutdown());
+}
+JET_TEST("AssetSessionService supports dynamic catalogs above 64 files in sequential and deferred worker preparation") {
+    constexpr std::uint32_t kCount = 128;
+    struct LocalByteSource final : Asset::IAssetByteSource {
+        std::vector<std::string> paths;
+        std::vector<std::vector<std::uint8_t>> blobs;
+        Asset::ByteView slice{};
+        std::uint32_t ticket = 0;
+        Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc, Asset::ByteReadTicket& out) override {
+            for (std::size_t i = 0; i < paths.size(); ++i) {
+                if (desc.relativePath && paths[i] == desc.relativePath) {
+                    if (desc.offset > blobs[i].size() || desc.byteCount > blobs[i].size() - desc.offset) {
+                        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::IoFailure, "Test.Bytes", "Range", Core::RuntimeResultSeverity::Recoverable);
+                    }
+                    slice = {blobs[i].data() + desc.offset, desc.byteCount};
+                    out = MakeTicket(2, ++ticket);
+                    return Core::RuntimeResult::Success();
+                }
+            }
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "Test.Bytes", "Missing", Core::RuntimeResultSeverity::Recoverable);
+        }
+        Core::RuntimeResult Poll(Asset::ByteReadTicket, Asset::ByteReadCompletion& out) override {
+            out.state = Asset::ByteReadState::Ready;
+            out.bytes = slice;
+            out.result = Core::RuntimeResult::Success();
+            return out.result;
+        }
+        Core::RuntimeResult Cancel(Asset::ByteReadTicket) override { return Core::RuntimeResult::Success(); }
+        Core::RuntimeResult Release(Asset::ByteReadTicket) override { return Core::RuntimeResult::Success(); }
+    };
+    auto putLe32 = [](std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v) {
+        for (unsigned i = 0; i < 4; ++i) b[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
+    };
+    auto makeLevel = [&](Asset::CookedPayloadDesc& desc, std::uint32_t seed, const Asset::CookedPayloadDesc* dep) {
+        const std::size_t depBytes = dep ? 48u : 0u;
+        std::vector<std::uint8_t> b(165 + depBytes, 0);
+        std::memcpy(b.data(), "JETCOOK2", 8);
+        putLe32(b, 8, 2);
+        putLe32(b, 12, 96);
+        desc = {};
+        desc.id.bytes[0] = static_cast<std::uint8_t>(1 + (seed & 0xFFu));
+        desc.id.bytes[1] = static_cast<std::uint8_t>(1 + ((seed >> 8) & 0xFFu));
+        desc.key.bytes[0] = static_cast<std::uint8_t>(0x80u | (seed & 0x7Fu));
+        desc.key.bytes[1] = static_cast<std::uint8_t>(1 + ((seed >> 7) & 0xFFu));
+        desc.kind = Asset::AssetKind::LevelDocument;
+        desc.byteSize = b.size();
+        std::memcpy(b.data() + 16, desc.id.bytes.data(), 16);
+        std::memcpy(b.data() + 32, desc.key.bytes.data(), 32);
+        putLe32(b, 64, static_cast<std::uint32_t>(b.size()));
+        putLe32(b, 72, 96);
+        putLe32(b, 80, 2);
+        putLe32(b, 84, static_cast<std::uint32_t>(Asset::AssetKind::LevelDocument));
+        putLe32(b, 96, 0x4c415644u); putLe32(b, 100, 1); putLe32(b, 104, 160); putLe32(b, 112, 5); putLe32(b, 124, 1);
+        putLe32(b, 128, Asset::kChunkTagDeps); putLe32(b, 132, dep ? 1u : 0u); putLe32(b, 136, 165); putLe32(b, 144, static_cast<std::uint32_t>(depBytes)); putLe32(b, 152, 48);
+        b[160] = 6;
+        if (dep) {
+            std::memcpy(b.data() + 165, dep->id.bytes.data(), 16);
+            std::memcpy(b.data() + 165 + 16, dep->key.bytes.data(), 32);
+        }
+        desc.digest = Asset::ComputeSha256({b.data(), b.size()});
+        return b;
+    };
+
+    LocalByteSource source;
+    source.paths.reserve(kCount);
+    source.blobs.reserve(kCount);
+    std::vector<Asset::CookedFileDesc> files;
+    files.reserve(kCount);
+    for (std::uint32_t i = 0; i < kCount; ++i) {
+        Asset::CookedPayloadDesc desc{};
+        const Asset::CookedPayloadDesc* dep = (i > 0) ? &files[i - 1].payload : nullptr;
+        source.paths.push_back("Cooked/dyn_" + std::to_string(i) + ".jec");
+        source.blobs.push_back(makeLevel(desc, i + 1, dep));
+        files.push_back({source.paths.back().c_str(), desc});
+    }
+
+    Asset::ProjectContentDesc catalog{};
+    JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), nullptr, 0, catalog));
+
+    Asset::AssetSessionService service(&source, 93, &catalog);
+    JET_CHECK(service.Initialize());
+    Asset::AssetScope scope{};
+    JET_CHECK(service.OpenScope(scope));
+    auto access = service.Access(scope);
+
+    // 1. Descriptor & sequential Pump for entry past index 64 (index 127)
+    Asset::CookedPayloadDesc descOut{};
+    JET_CHECK(access.Descriptor(files[kCount - 1].payload.id, descOut));
+    JET_CHECK(descOut.id == files[kCount - 1].payload.id);
+    Asset::AssetDemand syncDemand{};
+    JET_CHECK(access.Request(files[kCount - 1].payload.id, syncDemand));
+    Ready(service, access, syncDemand);
+
+    // 2. Deferred CapturePreparation + worker Prepare + ApplyPreparation for entry 126
+    Asset::AssetDemand asyncDemand{};
+    JET_CHECK(access.Request(files[kCount - 2].payload.id, asyncDemand));
+    JET_CHECK(service.Pump(true));
+    Asset::AssetSessionService::PreparationWork work;
+    JET_CHECK(service.CapturePreparation(work));
+    std::thread worker([&] { Asset::AssetSessionService::Prepare(work); });
+    worker.join();
+    JET_CHECK(service.ApplyPreparation(work));
+    Asset::AssetRequestStatus status{};
+    JET_CHECK(access.Poll(asyncDemand, status) && status.state == Asset::AssetRequestState::Ready);
+
+    JET_CHECK(service.CloseScope(scope) && service.Shutdown());
+    JET_CHECK(service.Stats().allocatedBytes == service.Stats().metadataBytes);
 }

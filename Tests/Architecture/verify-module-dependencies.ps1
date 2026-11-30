@@ -104,9 +104,14 @@ foreach ($file in $scanFiles) {
         $directive=$match.Groups[1].Value.Trim()
         if ($directive -match '^<([^>]+)>$') {
             # Standard/native SDK includes are governed by the foundation
-            # checker; a repository-shaped angle include still resolves below.
+            # checker; a repository-shaped or host-capability angle include still resolves below.
             $include=$Matches[1]
-            if ($include -notmatch '^(?:Engine/|Projects/|Framework/|Core/|toml\+\+/|\.\.)') { continue }
+            $isHostCapAngle=$false
+            foreach($cap in $hostCapabilities.Values){
+                $capHeaderLeaf=[IO.Path]::GetFileName($cap.Header)
+                if($include -ieq $capHeaderLeaf){$isHostCapAngle=$true;break}
+            }
+            if (-not $isHostCapAngle -and $include -notmatch '^(?:Engine/|Projects/|Framework/|Core/|toml\+\+/|\.\.)') { continue }
         } elseif ($directive -match '^"([^"\r\n]+)"$') { $include=$Matches[1] }
         else { $violations.Add("[Dependencies.Include] unsupported include form in $($file.FullName): $directive"); continue }
         if ($include -match '^Common_3/') { continue } # checked by the finite foundation gate
@@ -161,11 +166,26 @@ foreach ($file in $scanFiles) {
     }
 }
 # Every governed translation unit must participate in the resolved graph.
-$hostCapabilitySources=@($hostCapabilities.Values | ForEach-Object { @($_.Sources) } | Where-Object { $_ } | ForEach-Object { Full $_ })
-$declared=@($graph.Projects | ForEach-Object { @($_.Sources)+@($_.DebugOnlySources) } | Where-Object { $_ } | ForEach-Object { Full $_ })
-foreach ($source in $declared) {
-    if ($source -in $hostCapabilitySources) { continue }
-    [void](Owner $source)
+$hostCapabilitySourceOwner=@{}
+foreach($capName in $hostCapabilities.Keys){
+    foreach($src in @($hostCapabilities[$capName].Sources|Where-Object {$_})){
+        $hostCapabilitySourceOwner[(Full $src)]=$capName
+    }
+}
+$declared=@()
+foreach($project in $graph.Projects){
+    foreach($rawSource in @($project.Sources)+@($project.DebugOnlySources)|Where-Object {$_}){
+        $fullSource=Full $rawSource
+        $declared+=$fullSource
+        if($hostCapabilitySourceOwner.ContainsKey($fullSource)){
+            $reqCap=$hostCapabilitySourceOwner[$fullSource]
+            if($project.ValidationRole -ne 'HostTool' -or $reqCap -notin @($project.HostCapabilities)){
+                $violations.Add("[Dependencies.HostCapability] target '$($project.Name)' compiles '$rawSource' without '$reqCap' host grant")
+            }
+            continue
+        }
+        [void](Owner $fullSource)
+    }
 }
 # A new/unlisted module must not escape the catalog by being absent from every
 # target. Discover authored product areas as well as the declared module roots.

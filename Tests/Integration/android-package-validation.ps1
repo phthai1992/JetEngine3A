@@ -92,11 +92,17 @@ function Assert-CookedFixtures([string]$Path) {
         $sr = [IO.StreamReader]::new($mEntry.Open(), [Text.Encoding]::UTF8, $true)
         try { $manifest = $sr.ReadToEnd() | ConvertFrom-Json } finally { $sr.Dispose() }
         Assert-True ($manifest.Profile -ceq 'LevelStreaming-Android') "Wrong cooked profile: '$($manifest.Profile)'."
-        Assert-True ($manifest.SchemaVersion -in @(1,2,3) -and @($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 64) 'Invalid cooked catalog count/schema.'
+        Assert-True ($manifest.SchemaVersion -in @(1,2,3) -and @($manifest.Assets).Count -gt 0 -and @($manifest.Assets).Count -le 16384) 'Invalid cooked catalog count/schema.'
         $methods = Get-ApkCompressionMethods $Path; $ids = @{}; $names = @{}
         foreach ($asset in $manifest.Assets) {
-            $tech = '^Sandbox/[a-z][a-z0-9_]{0,63}/(mesh|texture|material)\.jec$'
-            $def = '^Definitions/' + [regex]::Escape($asset.Id) + '\.jec$'
+            $idEsc = [regex]::Escape($asset.Id)
+            $tech = switch ([int]$asset.Kind) {
+                1 { '^(?:Meshes/' + $idEsc + '|Sandbox/[a-z][a-z0-9_]{0,63}/mesh)\.jec$' }
+                2 { '^(?:Textures/' + $idEsc + '|Sandbox/[a-z][a-z0-9_]{0,63}/texture)\.jec$' }
+                3 { '^(?:Materials/' + $idEsc + '|Sandbox/[a-z][a-z0-9_]{0,63}/material)\.jec$' }
+                default { '^$' }
+            }
+            $def = '^Definitions/' + $idEsc + '\.jec$'
             Assert-True (($asset.Kind -in @(1,2,3) -and $asset.Path -cmatch $tech) -or ($asset.Kind -in @(4,5,6) -and $asset.Path -cmatch $def)) "Invalid catalog kind/path: $($asset.Path)"
             Assert-True (-not $ids.ContainsKey($asset.Id) -and -not $names.ContainsKey($asset.Path)) "Duplicate cooked asset: $($asset.Path)"
             $ids[$asset.Id] = $true; $names[$asset.Path] = $true

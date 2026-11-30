@@ -12,7 +12,7 @@ sequential Pump remains compatible.
 
 JETCOOK1 kinds 1-3 coexist with JETCOOK2 kinds 4/5. Generic envelopes/counts/DEPS are
 validated here; semantic schemas/codecs remain above Asset. Counted catalogs are
-borrowed immutable 64-file/two-shader views supplied by composition.
+borrowed immutable views up to `kMaxProjectCatalogAssets` (`16,384` files, [ADR-0033](../../../../Docs/Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md)) and two shader recipes supplied by composition.
 
 Detailed behavior: [maintained contract](../../../../Docs/Architecture/Contracts/assets-and-resources.md).
 

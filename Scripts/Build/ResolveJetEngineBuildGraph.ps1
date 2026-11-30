@@ -228,10 +228,17 @@ foreach ($target in $catalog.Targets) {
     }
     foreach($capName in $hostCapabilities.Keys){
         $cap=$hostCapabilities[$capName]
+        $capRootFull=[IO.Path]::GetFullPath((Join-Path $RepositoryRoot $cap.Root))
         foreach($include in @($project.Includes|Where-Object {$_})){
-            if((Under-HostRoot ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $include))) ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $cap.Root)))) -and
+            if((Under-HostRoot ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $include))) $capRootFull) -and
                 $capName -notin @($project.HostCapabilities)){
                 throw '[Graph.HostCapability] parser include root requires an explicit host grant.'
+            }
+        }
+        foreach($src in @($project.Sources)+@($project.DebugOnlySources)|Where-Object {$_}){
+            if((Under-HostRoot ([IO.Path]::GetFullPath((Join-Path $RepositoryRoot $src))) $capRootFull) -and
+                $capName -notin @($project.HostCapabilities)){
+                throw '[Graph.HostCapability] host capability source requires an explicit host grant.'
             }
         }
     }

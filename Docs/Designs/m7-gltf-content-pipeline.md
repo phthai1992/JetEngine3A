@@ -1,6 +1,6 @@
 # Design Note: M7 — Content Pipeline 3D (glTF 2.0 + Self-Contained Assets)
 
-- **Status**: Draft
+- **Status**: Implemented
 - **Date**: 2026-11-30
 - **Owning Module(s) & Layer**: `Asset` (L3), `HostAssetFormat` (Engine Host), `AssetCooker` (Engine Host), `WorldLevelTool` (Framework Host), `SceneFramework` (L6 Host preflight only), `Sandbox` (Project)
 - **Related ADRs / Contracts**: [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md), [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md), [ADR-0025](../Architecture/Decisions/0025-authored-worlds-and-additive-levels.md), [ADR-0016](../Architecture/Decisions/0016-versioned-cooked-assets-and-async-residency.md), [resource-budgets.md](../Validation/resource-budgets.md)
@@ -46,7 +46,7 @@
   - Vertex buffer: 48B interleaved `pos3 + normal3 + tangent4 + uv2` (`float32` finite). Index buffer: `u16` or `u32`.
 - **`.jettex` (`JETTEX01` v1)**:
   - Header: `magic[8]="JETTEX01"`, `version=1`, `assetId[16]`, `width`, `height` (`1..16384`), `colorSpace` (`0=Linear|1=sRGB`), `generateMipmaps` (`0|1`), `filterMode`, `wrapS`, `wrapT`, `sourceEncoding` (`1=PNG|2=JPEG|3=RGBA8`), `payloadBytes`, `importSource` (≤1024B).
-  - Payload: original compressed PNG/JPEG bytes (or raw RGBA8 bytes). M7 Cook decodes, generates sRGB-aware box-filter mipmaps (`1..32`) into `JETCOOK3` texture; `filterMode`/`wrapS`/`wrapT` are validated/preserved in `.jettex` and deferred to M8+ at runtime.
+  - Payload: original compressed PNG/JPEG bytes (or raw RGBA8 bytes). M7 Cook decodes, generates sRGB-aware box-filter mipmaps (`1..32`) into `JETCOOK1` texture; `filterMode`/`wrapS`/`wrapT` are validated/preserved in `.jettex` and deferred to M8+ at runtime.
 - **`.jetmat` (TOML v1)**:
   - `format='jetmat'`, `version=1`, `assetId`, `importSource`, `masterMaterial='StandardPbr'|'Unlit'`, `alphaMode='OPAQUE'|'MASK'|'BLEND'`, `alphaCutoff`, `doubleSided`, `[parameters]` (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `normalScale`, `occlusionStrength`, `emissiveFactor`), `[textures]` (`baseColorMap`, `metallicRoughnessMap`, `normalMap`, `occlusionMap`, `emissiveMap` as `Content/.../*.jettex`).
   - M7 Cook validates all paths/ranges, projects to `UnlitTextured` (if `baseColorMap` present) or `UnlitColor` (otherwise), and packs only `baseColorMap` into M7 cooked closure.

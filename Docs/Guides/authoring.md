@@ -61,4 +61,4 @@ $wlt = powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/BuildWo
 powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Build/CookLevelStreamingContent.ps1 -RepositoryRoot (Get-Location).Path -Project Sandbox -Platform Windows -OutputDirectory Saved/Validation/authoring-cook -IncludeOptInModels -VerifyCodec -CodecReceiptPath Saved/Validation/authoring-receipt.json
 ```
 
-See [resource-budgets.md](../Validation/resource-budgets.md) for object/component/model ceilings (`16,384` assets/project catalog, `8192` components/World, `64`/owner, `64` retained models in the `4 MiB` `PlanPool`).
+See [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md) (`16,384` assets/project catalog) and [resource-budgets.md](../Validation/resource-budgets.md) for runtime pool and object/component/model ceilings (`8192` components/World, `64`/owner, `64` retained models in the `4 MiB` `PlanPool`).

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -286,8 +287,8 @@ std::string FormatTomlFloat(float value) {
         value = 0.0f; // eliminate -0.0
     }
     char buffer[64]{};
-    std::snprintf(buffer, sizeof(buffer), "%.7g", static_cast<double>(value));
-    std::string result(buffer);
+    const auto res = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    std::string result(buffer, static_cast<std::size_t>(res.ptr - buffer));
     if (result.find('.') == std::string::npos && result.find('e') == std::string::npos && result.find('E') == std::string::npos) {
         result += ".0";
     }

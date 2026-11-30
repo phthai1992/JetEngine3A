@@ -280,9 +280,10 @@ Core::RuntimeResult ReadGltfImageBytes(
     std::vector<std::uint8_t>& outBytes) {
     if (image.buffer_view && image.buffer_view->buffer && image.buffer_view->buffer->data) {
         const auto* base = static_cast<const std::uint8_t*>(image.buffer_view->buffer->data);
+        const std::size_t bufSize = static_cast<std::size_t>(image.buffer_view->buffer->size);
         const std::size_t offset = static_cast<std::size_t>(image.buffer_view->offset);
         const std::size_t size = static_cast<std::size_t>(image.buffer_view->size);
-        if (offset + size > static_cast<std::size_t>(image.buffer_view->buffer->size)) {
+        if (offset > bufSize || size > bufSize - offset) {
             return Fail(Core::RuntimeResultCode::DataInvalid, "glTF image bufferView exceeds buffer bounds.");
         }
         outBytes.assign(base + offset, base + offset + size);
@@ -437,10 +438,12 @@ void DecomposeMatrixToTrs(
     if (det < 0.0f) {
         sx = -sx;
     }
-    if (std::fabs(sx) < 1e-8f) sx = 1.0f;
-    if (std::fabs(sy) < 1e-8f) sy = 1.0f;
-    if (std::fabs(sz) < 1e-8f) sz = 1.0f;
     outS = {sx, sy, sz};
+    if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz) ||
+        std::fabs(sx) < 1e-8f || std::fabs(sy) < 1e-8f || std::fabs(sz) < 1e-8f) {
+        outR = {0.0f, 0.0f, 0.0f, 1.0f};
+        return;
+    }
 
     const Vec3 r0 = Scale(c0, 1.0f / sx);
     const Vec3 r1 = Scale(c1, 1.0f / sy);
@@ -453,25 +456,25 @@ void DecomposeMatrixToTrs(
     const float trace = m00 + m11 + m22;
     float qx = 0.0f, qy = 0.0f, qz = 0.0f, qw = 1.0f;
     if (trace > 0.0f) {
-        const float s = std::sqrt(trace + 1.0f) * 2.0f;
+        const float s = std::sqrt(std::max(0.0f, trace + 1.0f)) * 2.0f;
         qw = 0.25f * s;
         qx = (m21 - m12) / s;
         qy = (m02 - m20) / s;
         qz = (m10 - m01) / s;
     } else if (m00 > m11 && m00 > m22) {
-        const float s = std::sqrt(1.0f + m00 - m11 - m22) * 2.0f;
+        const float s = std::sqrt(std::max(0.0f, 1.0f + m00 - m11 - m22)) * 2.0f;
         qw = (m21 - m12) / s;
         qx = 0.25f * s;
         qy = (m01 + m10) / s;
         qz = (m02 + m20) / s;
     } else if (m11 > m22) {
-        const float s = std::sqrt(1.0f + m11 - m00 - m22) * 2.0f;
+        const float s = std::sqrt(std::max(0.0f, 1.0f + m11 - m00 - m22)) * 2.0f;
         qw = (m02 - m20) / s;
         qx = (m01 + m10) / s;
         qy = 0.25f * s;
         qz = (m12 + m21) / s;
     } else {
-        const float s = std::sqrt(1.0f + m22 - m00 - m11) * 2.0f;
+        const float s = std::sqrt(std::max(0.0f, 1.0f + m22 - m00 - m11)) * 2.0f;
         qw = (m10 - m01) / s;
         qx = (m02 + m20) / s;
         qy = (m12 + m21) / s;
@@ -586,7 +589,7 @@ struct GltfExtractionState final {
             if (gltfMat->has_pbr_metallic_roughness) {
                 const auto& pbr = gltfMat->pbr_metallic_roughness;
                 for (int i = 0; i < 4; ++i) {
-                    mat.parameters.baseColorFactor[i] = std::isfinite(pbr.base_color_factor[i]) ? std::max(0.0f, pbr.base_color_factor[i]) : 1.0f;
+                    mat.parameters.baseColorFactor[i] = std::isfinite(pbr.base_color_factor[i]) ? std::clamp(pbr.base_color_factor[i], 0.0f, 1.0f) : 1.0f;
                 }
                 mat.parameters.metallicFactor = std::clamp(pbr.metallic_factor, 0.0f, 1.0f);
                 mat.parameters.roughnessFactor = std::clamp(pbr.roughness_factor, 0.0f, 1.0f);
@@ -610,7 +613,7 @@ struct GltfExtractionState final {
                 }
             }
             for (int i = 0; i < 3; ++i) {
-                mat.parameters.emissiveFactor[i] = std::isfinite(gltfMat->emissive_factor[i]) ? std::max(0.0f, gltfMat->emissive_factor[i]) : 0.0f;
+                mat.parameters.emissiveFactor[i] = std::isfinite(gltfMat->emissive_factor[i]) ? std::clamp(gltfMat->emissive_factor[i], 0.0f, 1.0f) : 0.0f;
             }
             if (gltfMat->emissive_texture.texture) {
                 if (const auto r = RegisterTexture(gltfMat->emissive_texture, HostAssetFormat::JetTexColorSpace::Srgb, mat.emissiveTexIndex); !r) {
@@ -704,10 +707,16 @@ struct GltfExtractionState final {
             if (!posAcc || posAcc->count == 0) {
                 return Fail(Core::RuntimeResultCode::DataInvalid, "glTF mesh primitive is missing POSITION attribute.");
             }
+            if (posAcc->count > HostAssetFormat::kMaxJetMeshVertices) {
+                return Fail(Core::RuntimeResultCode::CapacityExceeded, "glTF primitive vertex count exceeds maximum mesh vertex limit.");
+            }
             const std::size_t vCount = static_cast<std::size_t>(posAcc->count);
 
             std::vector<std::uint32_t> rawIndices;
             if (prim.indices) {
+                if (prim.indices->count > HostAssetFormat::kMaxJetMeshIndices) {
+                    return Fail(Core::RuntimeResultCode::CapacityExceeded, "glTF primitive index count exceeds maximum mesh index limit.");
+                }
                 rawIndices.resize(static_cast<std::size_t>(prim.indices->count));
                 for (cgltf_size i = 0; i < prim.indices->count; ++i) {
                     const cgltf_size idx = cgltf_accessor_read_index(prim.indices, i);
@@ -732,6 +741,9 @@ struct GltfExtractionState final {
                 }
             } else if (prim.type == cgltf_primitive_type_triangle_strip) {
                 if (rawIndices.size() >= 3) {
+                    if ((rawIndices.size() - 2) * 3 > HostAssetFormat::kMaxJetMeshIndices) {
+                        return Fail(Core::RuntimeResultCode::CapacityExceeded, "Expanded triangle strip exceeds maximum mesh index limit.");
+                    }
                     triIndices.reserve((rawIndices.size() - 2) * 3);
                     for (std::size_t i = 0; i + 2 < rawIndices.size(); ++i) {
                         const std::uint32_t a = rawIndices[i];
@@ -747,6 +759,9 @@ struct GltfExtractionState final {
                 }
             } else if (prim.type == cgltf_primitive_type_triangle_fan) {
                 if (rawIndices.size() >= 3) {
+                    if ((rawIndices.size() - 2) * 3 > HostAssetFormat::kMaxJetMeshIndices) {
+                        return Fail(Core::RuntimeResultCode::CapacityExceeded, "Expanded triangle fan exceeds maximum mesh index limit.");
+                    }
                     triIndices.reserve((rawIndices.size() - 2) * 3);
                     for (std::size_t i = 1; i + 1 < rawIndices.size(); ++i) {
                         const std::uint32_t a = rawIndices[0];
@@ -764,6 +779,9 @@ struct GltfExtractionState final {
 
             if (triIndices.size() < 3) {
                 continue;
+            }
+            if (triIndices.size() > HostAssetFormat::kMaxJetMeshIndices) {
+                return Fail(Core::RuntimeResultCode::CapacityExceeded, "glTF primitive triangle index count exceeds maximum mesh index limit.");
             }
             hasAnyTrianglePrimitive = true;
 
@@ -867,6 +885,10 @@ struct GltfExtractionState final {
                 bucket.slotKey = scene->materials[static_cast<std::size_t>(matIdx)].slotKey;
             }
 
+            if (verts.size() > HostAssetFormat::kMaxJetMeshVertices - bucket.vertices.size() ||
+                triIndices.size() > HostAssetFormat::kMaxJetMeshIndices - bucket.indices.size()) {
+                return Fail(Core::RuntimeResultCode::CapacityExceeded, "glTF mesh exceeds vertex or index count limit.");
+            }
             const auto baseVertex = static_cast<std::uint32_t>(bucket.vertices.size());
             bucket.vertices.insert(bucket.vertices.end(), verts.begin(), verts.end());
             bucket.indices.reserve(bucket.indices.size() + triIndices.size());
@@ -1417,13 +1439,21 @@ Core::RuntimeResult ImportGltf(
             meshPaths[i] = allocateUniquePath(meshDir, base, ".jetmesh");
         }
     }
+    for (const auto& mp : meshPaths) {
+        if (!HostAssetFormat::IsValidContentAssetPath(mp, ".jetmesh")) {
+            return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated .jetmesh path is invalid: " + mp);
+        }
+    }
 
     std::string modelPath;
     if (!scene.isSingleMesh) {
         modelPath = allocateUniquePath(destContentDir, scene.stem, ".jetmodel");
+        if (!HostAssetFormat::IsValidContentAssetPath(modelPath, ".jetmodel")) {
+            return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated .jetmodel path is invalid: " + modelPath);
+        }
     }
 
-    // Pre-flight collision checks before writing any files
+    // Pre-flight collision checks before encoding or writing any files
     for (const auto& p : texPaths) {
         if (const auto r = CheckOutputCollision(toFullPath(p), p, options.overwrite); !r) return r;
     }
@@ -1437,7 +1467,17 @@ Core::RuntimeResult ImportGltf(
         if (const auto r = CheckOutputCollision(toFullPath(modelPath), modelPath, options.overwrite); !r) return r;
     }
 
-    // 1. Write .jettex files
+    // Encode and validate all outputs in memory before writing any file to disk
+    struct StagedBinary {
+        std::string contentPath;
+        std::vector<std::uint8_t> bytes;
+    };
+    struct StagedText {
+        std::string contentPath;
+        std::string text;
+    };
+    std::vector<StagedBinary> stagedTex;
+    stagedTex.reserve(scene.textures.size());
     for (std::size_t i = 0; i < scene.textures.size(); ++i) {
         const auto& srcTex = scene.textures[i];
         BuildJetTexParams params{};
@@ -1453,13 +1493,11 @@ Core::RuntimeResult ImportGltf(
         if (const auto r = BuildJetTexFromImageBytes(srcTex.imageBytes, params, texData, encoded); !r) {
             return r;
         }
-        if (const auto r = WriteFileBytes(toFullPath(texPaths[i]), encoded); !r) {
-            return r;
-        }
-        outReport.emittedAssets.push_back(texPaths[i]);
+        stagedTex.push_back({texPaths[i], std::move(encoded)});
     }
 
-    // 2. Write .jetmat files
+    std::vector<StagedText> stagedMats;
+    stagedMats.reserve(scene.materials.size());
     for (std::size_t i = 0; i < scene.materials.size(); ++i) {
         const auto& srcMat = scene.materials[i];
         HostAssetFormat::JetMaterialDesc mat{};
@@ -1480,13 +1518,11 @@ Core::RuntimeResult ImportGltf(
         if (const auto r = HostAssetFormat::SerializeJetMaterialToml(mat, tomlText); !r) {
             return r;
         }
-        if (const auto r = WriteFileText(toFullPath(matPaths[i]), tomlText); !r) {
-            return r;
-        }
-        outReport.emittedAssets.push_back(matPaths[i]);
+        stagedMats.push_back({matPaths[i], std::move(tomlText)});
     }
 
-    // 3. Write .jetmesh files
+    std::vector<StagedBinary> stagedMeshes;
+    stagedMeshes.reserve(scene.meshes.size());
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
         const auto& srcMesh = scene.meshes[i];
         HostAssetFormat::JetMeshData mesh{};
@@ -1509,17 +1545,36 @@ Core::RuntimeResult ImportGltf(
         if (const auto r = HostAssetFormat::EncodeJetMesh(mesh, encoded); !r) {
             return r;
         }
-        if (const auto r = WriteFileBytes(toFullPath(meshPaths[i]), encoded); !r) {
-            return r;
-        }
-        outReport.emittedAssets.push_back(meshPaths[i]);
+        stagedMeshes.push_back({meshPaths[i], std::move(encoded)});
     }
 
-    // 4. Write .jetmodel file if multi-node
+    std::string stagedModelToml;
     if (!modelPath.empty()) {
         const Asset::AssetId modelId = GenerateAssetId();
-        const std::string modelToml = SerializeJetModelToml(modelId, scene.stem, scene.modelNodes, meshPaths);
-        if (const auto r = WriteFileText(toFullPath(modelPath), modelToml); !r) {
+        stagedModelToml = SerializeJetModelToml(modelId, scene.stem, scene.modelNodes, meshPaths);
+    }
+
+    // Write all validated outputs to disk
+    for (const auto& item : stagedTex) {
+        if (const auto r = WriteFileBytes(toFullPath(item.contentPath), item.bytes); !r) {
+            return r;
+        }
+        outReport.emittedAssets.push_back(item.contentPath);
+    }
+    for (const auto& item : stagedMats) {
+        if (const auto r = WriteFileText(toFullPath(item.contentPath), item.text); !r) {
+            return r;
+        }
+        outReport.emittedAssets.push_back(item.contentPath);
+    }
+    for (const auto& item : stagedMeshes) {
+        if (const auto r = WriteFileBytes(toFullPath(item.contentPath), item.bytes); !r) {
+            return r;
+        }
+        outReport.emittedAssets.push_back(item.contentPath);
+    }
+    if (!modelPath.empty()) {
+        if (const auto r = WriteFileText(toFullPath(modelPath), stagedModelToml); !r) {
             return r;
         }
         outReport.emittedAssets.push_back(modelPath);

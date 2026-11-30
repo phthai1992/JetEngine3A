@@ -34,7 +34,7 @@ and schema-1 manifests keep World field meanings. Mixed modes reject. Package
 membership includes startup and manual roots plus closure; zero kind-4 records is
 valid. Residency holds only requested population/technical demands.
 
-Per-project counted catalogs cap at 64 files and two deduplicated shader recipes.
+Per-project counted catalogs cap at 16,384 files (`Asset::kMaxProjectCatalogAssets`, [ADR-0033](../Decisions/0033-self-contained-assets-and-gltf-pipeline.md)) and two deduplicated shader recipes.
 Cooking is transactional under ignored roots; validate closure before replacing a
 successful package. Equal inputs retain bytes, membership and unchanged timestamps.
 Source identities and explicit authoring are described in the
@@ -191,6 +191,6 @@ actual semantic-schema 3; v1/v2 golden bytes/hashes remain unchanged. See
 
 **Implemented in [CookedPayload](../../../Engine/Source/Runtime/Asset/Public/CookedPayload.h), [ModelDocument](../../../Framework/Source/SceneFramework/Public/ModelDocument.h), AssetCooker, and WorldLevelTool.**
 
-`AssetCooker` and `Asset` add `JETMESH2` -> `JETCOOK3` sectioned meshes; `SceneFramework` and `WorldLevelTool` add `ModelDocument` (`kind = 6`, `JETCOOK2`/`DVAL` version `1`, semantic `1`) and opt-in Level semantic schema `4`. Model source pairs use `.jetmodel` and `.jetmodel.meta` (`jetasset/1`, `kind = 'model'`). `JETSCENE1`, `JETCOOK1`, `Level-v1..v3`, and default CLI/manifest modes preserve their exact bytes and `ContentKey` recipes; package closure (`packageDeps`) remains separate from `effectivePopulationDemands`.
+`AssetCooker` and `Asset` add `JETMESH1`/`JETMESH2` -> `JETCOOK3` sectioned meshes; `SceneFramework` and `WorldLevelTool` add `ModelDocument` (`kind = 6`, `JETCOOK2`/`DVAL` version `1`, semantic `1`) and opt-in Level semantic schema `4`. Authored `.jetmodel`, `.jetlevel`, `.jetworld`, `.jetmat`, `.jetmesh`, and `.jettex` files embed their own `assetId` with zero `.meta` sidecars ([ADR-0033](../Decisions/0033-self-contained-assets-and-gltf-pipeline.md)). `JETSCENE1`, `JETCOOK1`, `Level-v1..v3`, and default CLI/manifest modes preserve their exact bytes and `ContentKey` recipes; package closure (`packageDeps`) remains separate from `effectivePopulationDemands`.
 
 Authority: [ADR-0028](../Decisions/0028-mesh-sections-and-model-composition.md). Guide: [authoring.md](../../Guides/authoring.md).

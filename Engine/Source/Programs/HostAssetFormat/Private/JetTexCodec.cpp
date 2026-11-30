@@ -227,4 +227,96 @@ Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture) 
     return Core::RuntimeResult::Success();
 }
 
+Core::RuntimeResult DecodeJetTexHeaderIdentity(
+    Asset::ByteView headerBytes,
+    std::uint64_t totalFileSize,
+    Asset::AssetId& outAssetId) {
+    if (!headerBytes.data && headerBytes.size != 0) {
+        return Fail(Core::RuntimeResultCode::InvalidArgument, "Null byte buffer with non-zero size.");
+    }
+    if (headerBytes.size > totalFileSize) {
+        return Fail(Core::RuntimeResultCode::InvalidArgument, "Header slice exceeds total file size.");
+    }
+    ByteReader reader{headerBytes.data, headerBytes.size, 0};
+
+    char magic[8]{};
+    if (!reader.ReadBytes(magic, sizeof(magic)) || std::memcmp(magic, kJetTexMagic, sizeof(kJetTexMagic)) != 0) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid JETTEX01 magic.");
+    }
+
+    std::uint32_t version = 0;
+    if (!reader.ReadU32(version) || version != kJetTexVersion) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Unsupported JETTEX01 version.");
+    }
+
+    Asset::AssetId id{};
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::uint8_t colorSpaceRaw = 0;
+    std::uint8_t generateMipmapsRaw = 0;
+    std::uint8_t filterModeRaw = 0;
+    std::uint8_t wrapSRaw = 0;
+    std::uint8_t wrapTRaw = 0;
+    std::uint8_t sourceEncodingRaw = 0;
+    std::uint32_t payloadBytes = 0;
+    std::string importSource;
+
+    if (!reader.ReadBytes(id.bytes.data(), id.bytes.size()) ||
+        !reader.ReadU32(width) ||
+        !reader.ReadU32(height) ||
+        !reader.ReadU8(colorSpaceRaw) ||
+        !reader.ReadU8(generateMipmapsRaw) ||
+        !reader.ReadU8(filterModeRaw) ||
+        !reader.ReadU8(wrapSRaw) ||
+        !reader.ReadU8(wrapTRaw) ||
+        !reader.ReadU8(sourceEncodingRaw) ||
+        !reader.ReadU32(payloadBytes) ||
+        !reader.ReadString(static_cast<std::uint32_t>(kMaxImportSourceBytes), importSource)) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Truncated or invalid JETTEX01 header.");
+    }
+
+    if (!id.IsValid()) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture assetId.");
+    }
+    if (width < kMinJetTexDimension || width > kMaxJetTexDimension ||
+        height < kMinJetTexDimension || height > kMaxJetTexDimension) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Texture dimensions out of range (1..16384).");
+    }
+    if (!IsValidColorSpace(static_cast<JetTexColorSpace>(colorSpaceRaw))) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture colorSpace.");
+    }
+    if (generateMipmapsRaw > 1u) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid generateMipmaps boolean byte.");
+    }
+    if (!IsValidFilterMode(static_cast<JetTexFilterMode>(filterModeRaw))) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture filterMode.");
+    }
+    if (!IsValidWrapMode(static_cast<JetTexWrapMode>(wrapSRaw)) ||
+        !IsValidWrapMode(static_cast<JetTexWrapMode>(wrapTRaw))) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture wrap mode.");
+    }
+    const auto sourceEncoding = static_cast<JetTexSourceEncoding>(sourceEncodingRaw);
+    if (!IsValidSourceEncoding(sourceEncoding)) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture sourceEncoding.");
+    }
+    if (!IsValidImportSource(importSource)) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture importSource.");
+    }
+    if (payloadBytes == 0 || payloadBytes > kMaxJetTexPayloadBytes) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "JETTEX01 payloadBytes out of bounds.");
+    }
+    if (sourceEncoding == JetTexSourceEncoding::Rgba8) {
+        const std::uint64_t expectedBytes = std::uint64_t(width) * std::uint64_t(height) * 4u;
+        if (payloadBytes != expectedBytes) {
+            return Fail(Core::RuntimeResultCode::DataInvalid, "RGBA8 payload size does not match width * height * 4.");
+        }
+    }
+    if (reader.cursor > totalFileSize || (totalFileSize - reader.cursor) != payloadBytes) {
+        return Fail(Core::RuntimeResultCode::DataInvalid, "JETTEX01 payload size mismatch.");
+    }
+
+    outAssetId = id;
+    return Core::RuntimeResult::Success();
+}
+
 } // namespace JetEngine::HostAssetFormat

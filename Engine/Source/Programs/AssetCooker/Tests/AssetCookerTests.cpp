@@ -1068,4 +1068,22 @@ JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JE
         "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n[textures]\n"));
     AC::CookContentReport badReport{};
     JET_CHECK(!AC::CookProjectContent(opts, badReport));
+
+    // Non-string alphaMode must fail ParseJetMaterialToml
+    HAF::JetMaterialDesc badAlpha{};
+    JET_CHECK(!AC::ParseJetMaterialToml(
+        "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
+        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 123\n",
+        badAlpha));
+
+    // Dangling secondary PBR texture map (normalMap missing on disk) must fail cook-content
+    fs::remove(tmp.path / "Content/Materials/M_Bad.jetmat");
+    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_DanglingNormal.jetmat",
+        "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
+        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
+        "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 0.5\n"
+        "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n"
+        "[textures]\nnormalMap = 'Content/Textures/T_DoesNotExist.jettex'\n"));
+    AC::CookContentReport danglingReport{};
+    JET_CHECK(!AC::CookProjectContent(opts, danglingReport));
 }

@@ -16,6 +16,7 @@ inline constexpr std::uint32_t kJetTexVersion = 1;
 inline constexpr std::uint32_t kMinJetTexDimension = 1;
 inline constexpr std::uint32_t kMaxJetTexDimension = 16384;
 inline constexpr std::uint32_t kMaxJetTexPayloadBytes = 1024u * 1024u * 1024u;
+inline constexpr std::size_t kMaxJetTexHeaderBytes = 50u + kMaxImportSourceBytes;
 
 enum class JetTexColorSpace : std::uint8_t {
     Linear = 0,
@@ -60,5 +61,12 @@ struct JetTexData final {
 [[nodiscard]] Core::RuntimeResult ValidateJetTex(const JetTexData& texture);
 [[nodiscard]] Core::RuntimeResult EncodeJetTex(const JetTexData& texture, std::vector<std::uint8_t>& outBytes);
 [[nodiscard]] Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture);
+
+// Validates the JETTEX01 header (up to kMaxJetTexHeaderBytes) against totalFileSize
+// and extracts the embedded AssetId without loading the image payload into memory.
+[[nodiscard]] Core::RuntimeResult DecodeJetTexHeaderIdentity(
+    Asset::ByteView headerBytes,
+    std::uint64_t totalFileSize,
+    Asset::AssetId& outAssetId);
 
 } // namespace JetEngine::HostAssetFormat

@@ -9,39 +9,60 @@
 #include <exception>
 #include <new>
 #include <thread>
+#include <type_traits>
 
 namespace JetEngine::Asset {
 namespace {
 Core::RuntimeResult Fail(Core::RuntimeResultCode code){return Core::RuntimeResult::Failure(code,"Asset.Session","Asset operation rejected.",Core::RuntimeResultSeverity::Recoverable);}
 std::uint64_t Domain(){static std::atomic<std::uint64_t> next{1};auto value=next.load();for(;;){if(!value||value==UINT64_MAX)return 0;if(next.compare_exchange_weak(value,value+1))return value;}}
-bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDesc* entries,std::size_t count){
+std::size_t AlignUp(std::size_t value,std::size_t align) noexcept {
+    return (value+(align-1))&~(align-1);
+}
+bool LessByIdKey(const CookedPayloadDesc& a,const CookedPayloadDesc& b) noexcept {
+    if(a.id.bytes!=b.id.bytes)return a.id.bytes<b.id.bytes;
+    return a.key.bytes<b.key.bytes;
+}
+bool LessByAssetId(const AssetId& a,const AssetId& b) noexcept {
+    return a.bytes<b.bytes;
+}
+bool DefinitionDependencies(const CookedPayloadView& view,const CookedPayloadDesc* sortedEntries,std::size_t count){
     if(view.descriptor.kind==AssetKind::Mesh){
         if(view.chunkCount!=5||view.chunks[4].tag!=kChunkTagDeps)return view.chunkCount==2;
         const auto& deps=view.chunks[4];
         if(deps.stride!=48||deps.length!=std::uint64_t(deps.count)*48)return false;
         for(std::uint32_t i=0;i<deps.count;++i){
             const auto* row=view.bytes.data+deps.offset+std::uint64_t(i)*48;
-            AssetId id{};ContentKey key{};
-            std::copy_n(row,16,id.bytes.begin());
-            std::copy_n(row+16,32,key.bytes.begin());
+            CookedPayloadDesc needle{};
+            std::copy_n(row,16,needle.id.bytes.begin());
+            std::copy_n(row+16,32,needle.key.bytes.begin());
             bool matched=false;
-            for(std::size_t e=0;e<count;++e){
-                if(entries[e].id==id&&entries[e].key==key&&entries[e].kind==AssetKind::Material){matched=true;break;}
+            for(const auto* it=std::lower_bound(sortedEntries,sortedEntries+count,needle,LessByIdKey);
+                it!=sortedEntries+count && it->id==needle.id && it->key==needle.key; ++it){
+                if(it->kind==AssetKind::Material){matched=true;break;}
             }
             if(!matched)return false;
         }
         return true;
     }
     if(view.descriptor.kind!=AssetKind::WorldDocument&&view.descriptor.kind!=AssetKind::LevelDocument&&view.descriptor.kind!=AssetKind::ModelDocument)return true;
-    const auto& deps=view.chunks[1];for(std::uint32_t i=0;i<deps.count;++i){const auto* row=view.bytes.data+deps.offset+48*i;bool found=false;
-        for(std::size_t j=0;j<count;++j)if(std::equal(entries[j].id.bytes.begin(),entries[j].id.bytes.end(),row)&&std::equal(entries[j].key.bytes.begin(),entries[j].key.bytes.end(),row+16)){
-            const auto kind=static_cast<std::uint32_t>(entries[j].kind);
-            if(view.descriptor.kind==AssetKind::WorldDocument)found=kind==5;
-            else if(view.descriptor.kind==AssetKind::LevelDocument)found=(kind>=1&&kind<=3)||kind==5||kind==6;
-            else found=kind==1||kind==3;
-            break;}
+    const auto& deps=view.chunks[1];
+    for(std::uint32_t i=0;i<deps.count;++i){
+        const auto* row=view.bytes.data+deps.offset+std::uint64_t(i)*48;
+        CookedPayloadDesc needle{};
+        std::copy_n(row,16,needle.id.bytes.begin());
+        std::copy_n(row+16,32,needle.key.bytes.begin());
+        bool found=false;
+        for(const auto* it=std::lower_bound(sortedEntries,sortedEntries+count,needle,LessByIdKey);
+            it!=sortedEntries+count && it->id==needle.id && it->key==needle.key; ++it){
+            const auto kind=static_cast<std::uint32_t>(it->kind);
+            if(view.descriptor.kind==AssetKind::WorldDocument)found=(kind==5);
+            else if(view.descriptor.kind==AssetKind::LevelDocument)found=((kind>=1&&kind<=3)||kind==5||kind==6);
+            else found=(kind==1||kind==3);
+            if(found)break;
+        }
         if(!found)return false;
-    }return true;
+    }
+    return true;
 }
 bool Same(AssetScope a,AssetScope b){return a.domain==b.domain&&a.index==b.index&&a.generation==b.generation;}
 }
@@ -52,6 +73,7 @@ struct AssetSessionService::Impl final {
     struct Scope final{std::uint32_t generation=1;ScopeState state=ScopeState::Free;};
     struct Demand final{std::uint32_t generation=1,node=0;AssetScope scope{};bool active=false;};
     struct Entry final{std::array<char,256> path{};CookedPayloadDesc descriptor;};
+    struct IdEntryIndex final{AssetId id{};std::uint32_t entryIndex=0;};
     struct MaterialEntry final{std::array<char,256> path{};CookedMaterialPackageDesc descriptor{};};
     struct Node final{
         Private::PayloadPages bytes;CookedPayloadView view{};ByteReadTicket io{};
@@ -63,20 +85,36 @@ struct AssetSessionService::Impl final {
     };
     struct Storage final{
         std::array<Scope,32> scopes{};std::array<Demand,1024> demands{};
-        std::array<Entry,64> entries{};std::array<MaterialEntry,kMaxMaterialPackages> materialEntries{};
+        std::array<MaterialEntry,kMaxMaterialPackages> materialEntries{};
         std::array<Node,64> nodes{};
     };
     IAssetByteSource* source;std::uint64_t session,domain=Domain();const ProjectContentDesc* selected;AssetServiceLimits limits;
-    Private::PayloadPages metadata;Storage* data=nullptr;std::uint32_t entryCount=0,materialEntryCount=0;
+    Private::PayloadPages metadata;Storage* data=nullptr;
+    Entry* entries=nullptr;CookedPayloadDesc* sortedCatalog=nullptr;IdEntryIndex* idIndex=nullptr;AssetId* sortedTextures=nullptr;
+    std::uint32_t entryCount=0,textureCount=0,materialEntryCount=0;
     std::uint64_t nextPreparation=1,nextNodeGeneration=1;
     AssetServiceStats stats{};std::thread::id owner=std::this_thread::get_id();bool initialized=false,stopping=false;
     Impl(IAssetByteSource* bytes,std::uint64_t generation,const ProjectContentDesc* content,AssetServiceLimits cfg):source(bytes),session(generation),selected(content),limits(cfg){}
     ~Impl(){if(data)data->~Storage();}
+    void ResetMetadata() noexcept {
+        if(data){data->~Storage();data=nullptr;}
+        entries=nullptr;sortedCatalog=nullptr;idIndex=nullptr;sortedTextures=nullptr;
+        entryCount=0;textureCount=0;materialEntryCount=0;
+        metadata.Reset();
+        stats={};
+    }
     Core::RuntimeResult Thread()const{return owner==std::this_thread::get_id()?Core::RuntimeResult::Success():Fail(Core::RuntimeResultCode::ThreadViolation);}
+    std::uint32_t FindEntryById(AssetId id) const noexcept {
+        if(!idIndex||!entryCount)return entryCount;
+        const IdEntryIndex needle{id,0};
+        const auto* it=std::lower_bound(idIndex,idIndex+entryCount,needle,[](const IdEntryIndex& a,const IdEntryIndex& b) noexcept {return a.id.bytes<b.id.bytes;});
+        if(it!=idIndex+entryCount && it->id==id)return it->entryIndex;
+        return entryCount;
+    }
     Scope* Find(AssetScope scope){if(!data||scope.domain!=domain||!scope.IsValid()||scope.index>=limits.scopes)return nullptr;auto& item=data->scopes[scope.index];return item.state!=ScopeState::Free&&item.generation==scope.generation?&item:nullptr;}
     Demand* Find(AssetDemand demand,AssetScope scope){if(!data||demand.domain!=domain||!demand.IsValid()||demand.index>=limits.demands)return nullptr;auto& item=data->demands[demand.index];return item.active&&item.generation==demand.generation&&Same(item.scope,scope)?&item:nullptr;}
-    std::uint64_t NodeByteSize(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].descriptor.byteSize:data->entries[node.entry].descriptor.byteSize;}
-    const char* NodePath(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].path.data():data->entries[node.entry].path.data();}
+    std::uint64_t NodeByteSize(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].descriptor.byteSize:entries[node.entry].descriptor.byteSize;}
+    const char* NodePath(const Node& node)const noexcept{return node.kind==NodeKind::MaterialPackage?data->materialEntries[node.entry].path.data():entries[node.entry].path.data();}
     void FreeBytes(Node& node){const auto bytes=node.bytes.Bytes();node.bytes.Reset();node.view={};stats.allocatedBytes-=bytes;}
     void FreeNode(Node& node){FreeBytes(node);node.kind=NodeKind::Asset;node.state=NodeState::Free;node.io={};node.references=0;node.offset=0;node.generation=0;node.error=Core::RuntimeResultCode::Success;--stats.requests;}
     bool Evict(std::uint64_t wanted,Node* except=nullptr){
@@ -99,8 +137,7 @@ struct AssetSessionService::Impl final {
         if(view.descriptor.kind!=AssetKind::Material)return true;
         const auto& chunk=view.chunks[0];if(chunk.length==48)return true;
         AssetId texture;std::copy_n(view.bytes.data+chunk.offset+48,16,texture.bytes.begin());
-        for(std::uint32_t i=0;i<entryCount;++i)if(data->entries[i].descriptor.kind==AssetKind::Texture&&data->entries[i].descriptor.id==texture)return true;
-        return false;
+        return std::binary_search(sortedTextures,sortedTextures+textureCount,texture,LessByAssetId);
     }
     // Private sequential preparation consumer. Reads immutable admitted bytes;
     // publishes no service state. Pump alone applies the prepared value.
@@ -113,13 +150,12 @@ struct AssetSessionService::Impl final {
             }
             return Core::RuntimeResult::Success();
         }
-        const auto& entry = data->entries[node.entry];
+        const auto& entry = entries[node.entry];
         auto result = ValidateCookedPayload(
             {node.bytes.Data(), static_cast<std::size_t>(entry.descriptor.byteSize)},
             entry.descriptor, limits.content.validation, prepared);
         if (!result) return result;
-        std::array<CookedPayloadDesc,64> catalog{};for(std::uint32_t i=0;i<entryCount;++i)catalog[i]=data->entries[i].descriptor;
-        return MaterialDependencies(prepared)&&DefinitionDependencies(prepared,catalog.data(),entryCount) ? Core::RuntimeResult::Success()
+        return MaterialDependencies(prepared)&&DefinitionDependencies(prepared,sortedCatalog,entryCount) ? Core::RuntimeResult::Success()
             : Fail(Core::RuntimeResultCode::DataInvalid);
     }
     void Start(Node& node){
@@ -157,8 +193,8 @@ struct AssetSessionService::Impl final {
 struct AssetSessionService::PreparationWork::Data final {
     Private::PayloadPages allocation;
     CookedPayloadDesc descriptor{};CookedValidationLimits limits{};CookedPayloadView prepared{};
-    std::array<CookedPayloadDesc,64> catalog{};std::uint32_t catalogCount=0;
-    std::array<AssetId,64> textures{};std::uint32_t textureCount=0,index=0;
+    CookedPayloadDesc* catalog=nullptr;std::uint32_t catalogCount=0;
+    AssetId* textures=nullptr;std::uint32_t textureCount=0,index=0;
     std::uint64_t domain=0,session=0,token=0,charge=0;
     bool isMaterialPackage=false;std::uint64_t materialByteSize=0;ContentKey materialDigest{};
     std::uint8_t* bytes=nullptr;
@@ -183,21 +219,41 @@ Core::RuntimeResult AssetSessionService::CapturePreparation(PreparationWork& out
     for(std::uint32_t i=0;i<self.limits.requests;++i){auto& node=self.data->nodes[i];
         if(node.state!=Impl::NodeState::AwaitingPreparation)continue;
         const auto byteSize=self.NodeByteSize(node);
-        if(self.nextPreparation==UINT64_MAX || byteSize>SIZE_MAX-sizeof(PreparationWork::Data))return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        const auto charge=Private::PayloadPages::Reservation(sizeof(PreparationWork::Data)+byteSize);
+        std::uint32_t catCount=0,texCount=0;
+        if(node.kind==Impl::NodeKind::Asset){
+            const auto kind=self.entries[node.entry].descriptor.kind;
+            if(kind==AssetKind::Material){texCount=self.textureCount;}
+            else if(kind!=AssetKind::Texture){catCount=self.entryCount;}
+        }
+        const std::size_t catOffset=AlignUp(sizeof(PreparationWork::Data),alignof(CookedPayloadDesc));
+        const std::size_t catBytes=std::size_t(catCount)*sizeof(CookedPayloadDesc);
+        const std::size_t texOffset=AlignUp(catOffset+catBytes,alignof(AssetId));
+        const std::size_t texBytes=std::size_t(texCount)*sizeof(AssetId);
+        const std::size_t payloadOffset=AlignUp(texOffset+texBytes,16);
+        if(self.nextPreparation==UINT64_MAX || byteSize>SIZE_MAX-payloadOffset)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        const auto charge=Private::PayloadPages::Reservation(payloadOffset+byteSize);
         if(!charge || !self.Evict(charge,&node))return Fail(Core::RuntimeResultCode::CapacityExceeded);
         Private::PayloadPages storage;if(!storage.Allocate(charge))return Fail(Core::RuntimeResultCode::CapacityExceeded);
-        auto* data=new(storage.Data())PreparationWork::Data{};
+        auto* base=storage.Data();
+        auto* data=new(base)PreparationWork::Data{};
         data->allocation=std::move(storage);data->charge=charge;data->limits=self.limits.content.validation;
-        data->bytes=data->allocation.Data()+sizeof(PreparationWork::Data);
+        data->bytes=base+payloadOffset;
         std::memcpy(data->bytes,node.bytes.Data(),static_cast<std::size_t>(byteSize));
         if(node.kind==Impl::NodeKind::MaterialPackage){
             const auto& mat=self.data->materialEntries[node.entry].descriptor;
             data->isMaterialPackage=true;data->materialByteSize=mat.byteSize;data->materialDigest=mat.digest;
         }else{
-            data->descriptor=self.data->entries[node.entry].descriptor;
-            for(std::uint32_t entry=0;entry<self.entryCount;++entry)if(self.data->entries[entry].descriptor.kind==AssetKind::Texture)data->textures[data->textureCount++]=self.data->entries[entry].descriptor.id;
-            data->catalogCount=self.entryCount;for(std::uint32_t entry=0;entry<self.entryCount;++entry)data->catalog[entry]=self.data->entries[entry].descriptor;
+            data->descriptor=self.entries[node.entry].descriptor;
+            if(catCount){
+                data->catalog=reinterpret_cast<CookedPayloadDesc*>(base+catOffset);
+                data->catalogCount=catCount;
+                std::memcpy(data->catalog,self.sortedCatalog,catBytes);
+            }
+            if(texCount){
+                data->textures=reinterpret_cast<AssetId*>(base+texOffset);
+                data->textureCount=texCount;
+                std::memcpy(data->textures,self.sortedTextures,texBytes);
+            }
         }
         data->index=i;data->domain=self.domain;data->session=self.session;data->token=self.nextPreparation++;
         node.preparationToken=data->token;node.preparationBytes=charge;
@@ -219,10 +275,10 @@ void AssetSessionService::Prepare(PreparationWork& work) {
     }else {
         const auto validated=ValidateCookedPayload({data.bytes,static_cast<std::size_t>(data.descriptor.byteSize)},data.descriptor,data.limits,data.prepared);
         data.result=validated.Code();
-        if(validated&&!DefinitionDependencies(data.prepared,data.catalog.data(),data.catalogCount))data.result=Core::RuntimeResultCode::DataInvalid;
+        if(validated&&!DefinitionDependencies(data.prepared,data.catalog,data.catalogCount))data.result=Core::RuntimeResultCode::DataInvalid;
         if(validated && data.descriptor.kind==AssetKind::Material && data.prepared.chunks[0].length!=48){
             AssetId texture{};std::copy_n(data.bytes+data.prepared.chunks[0].offset+48,16,texture.bytes.begin());
-            if(std::find(data.textures.begin(),data.textures.begin()+data.textureCount,texture)==data.textures.begin()+data.textureCount)data.result=Core::RuntimeResultCode::DataInvalid;
+            if(!std::binary_search(data.textures,data.textures+data.textureCount,texture,LessByAssetId))data.result=Core::RuntimeResultCode::DataInvalid;
         }
     }
     }catch(...){data.result=Core::RuntimeResultCode::CapacityExceeded;}
@@ -255,26 +311,75 @@ Core::RuntimeResult AssetSessionService::Initialize(){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;
     if(self.initialized||self.data)return Fail(Core::RuntimeResultCode::InvalidTransition);
     if(!self.session||!self.domain||!self.limits.demands||self.limits.demands>1024||!self.limits.requests||self.limits.requests>64||!self.limits.scopes||self.limits.scopes>32||!self.limits.maxGeneration||!self.limits.content.readChunkBytes)return Fail(Core::RuntimeResultCode::InvalidArgument);
-    const auto metadata=Private::PayloadPages::Reservation(sizeof(Impl::Storage));
-    if(!metadata||metadata>self.limits.content.maxCpuBytes)return Fail(Core::RuntimeResultCode::CapacityExceeded);
-    if(!self.metadata.Allocate(metadata))return Fail(Core::RuntimeResultCode::CapacityExceeded);
-    self.data=new(self.metadata.Data())Impl::Storage;self.stats.metadataBytes=metadata;self.stats.allocatedBytes=self.stats.peakBytes=metadata;
+    std::size_t fileCount=0,texCount=0;
     if(self.selected){
         if(!self.source)return Fail(Core::RuntimeResultCode::InvalidArgument);
         if(!self.selected->ValidCatalog())return Fail(Core::RuntimeResultCode::DataInvalid);
+        const auto files=self.selected->Files();
+        fileCount=files.size();
+        for(const auto& file:files){
+            if(file.payload.kind==AssetKind::Texture)++texCount;
+        }
+    }
+    static_assert(std::is_trivially_destructible_v<Impl::Entry>);
+    static_assert(std::is_trivially_destructible_v<CookedPayloadDesc>);
+    static_assert(std::is_trivially_destructible_v<Impl::IdEntryIndex>);
+    static_assert(std::is_trivially_destructible_v<AssetId>);
+    const std::size_t entriesOffset=AlignUp(sizeof(Impl::Storage),alignof(Impl::Entry));
+    const std::size_t catalogOffset=AlignUp(entriesOffset+fileCount*sizeof(Impl::Entry),alignof(CookedPayloadDesc));
+    const std::size_t idIndexOffset=AlignUp(catalogOffset+fileCount*sizeof(CookedPayloadDesc),alignof(Impl::IdEntryIndex));
+    const std::size_t texturesOffset=AlignUp(idIndexOffset+fileCount*sizeof(Impl::IdEntryIndex),alignof(AssetId));
+    const std::size_t totalMetaBytes=texturesOffset+texCount*sizeof(AssetId);
+    const auto metadata=Private::PayloadPages::Reservation(totalMetaBytes);
+    if(!metadata||metadata>self.limits.content.maxCpuBytes)return Fail(Core::RuntimeResultCode::CapacityExceeded);
+    if(!self.metadata.Allocate(metadata))return Fail(Core::RuntimeResultCode::CapacityExceeded);
+    auto* base=self.metadata.Data();
+    self.data=new(base)Impl::Storage;
+    if(fileCount){
+        self.entries=reinterpret_cast<Impl::Entry*>(base+entriesOffset);
+        self.sortedCatalog=reinterpret_cast<CookedPayloadDesc*>(base+catalogOffset);
+        self.idIndex=reinterpret_cast<Impl::IdEntryIndex*>(base+idIndexOffset);
+    }
+    if(texCount){
+        self.sortedTextures=reinterpret_cast<AssetId*>(base+texturesOffset);
+    }
+    self.stats.metadataBytes=metadata;self.stats.allocatedBytes=self.stats.peakBytes=metadata;
+    auto failInit=[&](Core::RuntimeResultCode code){
+        self.ResetMetadata();
+        return Fail(code);
+    };
+    if(self.selected){
         for(std::uint32_t i=0;i<self.selected->Shaders().size();++i){const auto& shader=self.selected->Shaders()[i];
-            if(!shader.key.IsValid()||!shader.layoutKey||!shader.layoutVersion||!shader.variant||!IsPortableCookedPath(shader.vertex)||!IsPortableCookedPath(shader.fragment))return Fail(Core::RuntimeResultCode::DataInvalid);
-            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Shaders()[previous].key==shader.key)return Fail(Core::RuntimeResultCode::DataInvalid);
+            if(!shader.key.IsValid()||!shader.layoutKey||!shader.layoutVersion||!shader.variant||!IsPortableCookedPath(shader.vertex)||!IsPortableCookedPath(shader.fragment))return failInit(Core::RuntimeResultCode::DataInvalid);
+            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Shaders()[previous].key==shader.key)return failInit(Core::RuntimeResultCode::DataInvalid);
         }
         for(std::uint32_t i=0;i<self.selected->Materials().size();++i){const auto& mat=self.selected->Materials()[i];
-            if(!IsValidMaterialPackageDesc(mat))return Fail(Core::RuntimeResultCode::DataInvalid);
-            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Materials()[previous].key==mat.key)return Fail(Core::RuntimeResultCode::DataInvalid);
+            if(!IsValidMaterialPackageDesc(mat))return failInit(Core::RuntimeResultCode::DataInvalid);
+            for(std::uint32_t previous=0;previous<i;++previous)if(self.selected->Materials()[previous].key==mat.key)return failInit(Core::RuntimeResultCode::DataInvalid);
             auto& dst=self.data->materialEntries[self.materialEntryCount++];std::strcpy(dst.path.data(),mat.path);dst.descriptor=mat;dst.descriptor.path=dst.path.data();
         }
         for(const auto& file:self.selected->Files()){
-            if(!IsPortableCookedPath(file.path)||std::strlen(file.path)>=256||!file.payload.id.IsValid()||!file.payload.key.IsValid()||file.payload.byteSize<96)return Fail(Core::RuntimeResultCode::DataInvalid);
-            for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==file.payload.id)return Fail(Core::RuntimeResultCode::DataInvalid);
-            auto& entry=self.data->entries[self.entryCount++];std::strcpy(entry.path.data(),file.path);entry.descriptor=file.payload;
+            if(!IsPortableCookedPath(file.path)||std::strlen(file.path)>=256||!file.payload.id.IsValid()||!file.payload.key.IsValid()||file.payload.byteSize<96)return failInit(Core::RuntimeResultCode::DataInvalid);
+            const std::uint32_t idx=self.entryCount++;
+            auto& entry=self.entries[idx];
+            entry.path={};
+            std::strcpy(entry.path.data(),file.path);
+            entry.descriptor=file.payload;
+            self.sortedCatalog[idx]=file.payload;
+            self.idIndex[idx]={file.payload.id,idx};
+            if(file.payload.kind==AssetKind::Texture){
+                self.sortedTextures[self.textureCount++]=file.payload.id;
+            }
+        }
+        if(self.entryCount){
+            std::sort(self.idIndex,self.idIndex+self.entryCount,[](const Impl::IdEntryIndex& a,const Impl::IdEntryIndex& b) noexcept {return a.id.bytes<b.id.bytes;});
+            for(std::uint32_t i=1;i<self.entryCount;++i){
+                if(self.idIndex[i-1].id==self.idIndex[i].id)return failInit(Core::RuntimeResultCode::DataInvalid);
+            }
+            std::sort(self.sortedCatalog,self.sortedCatalog+self.entryCount,LessByIdKey);
+        }
+        if(self.textureCount){
+            std::sort(self.sortedTextures,self.sortedTextures+self.textureCount,LessByAssetId);
         }
     }
     self.initialized=true;return Core::RuntimeResult::Success();
@@ -312,9 +417,9 @@ Core::RuntimeResult AssetSessionService::CloseScope(AssetScope scope){
 Core::RuntimeResult AssetSessionService::Request(AssetScope scope,AssetId asset,AssetDemand& output){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* owner=self.Find(scope);
     if(!owner||owner->state!=Impl::ScopeState::Open||self.stopping)return Fail(Core::RuntimeResultCode::InvalidTransition);
-    std::uint32_t entry=0;while(entry<self.entryCount&&self.data->entries[entry].descriptor.id!=asset)++entry;
+    const std::uint32_t entry=self.FindEntryById(asset);
     if(entry==self.entryCount)return Fail(Core::RuntimeResultCode::NotFound);
-    return self.RequestNode(Impl::NodeKind::Asset,entry,self.data->entries[entry].descriptor.byteSize,scope,output);
+    return self.RequestNode(Impl::NodeKind::Asset,entry,self.entries[entry].descriptor.byteSize,scope,output);
 }
 Core::RuntimeResult AssetSessionService::RequestMaterialPackage(AssetScope scope,ContentKey key,AssetDemand& output){
     auto& self=*impl_;if(auto thread=self.Thread();!thread)return thread;auto* owner=self.Find(scope);
@@ -427,7 +532,7 @@ Core::RuntimeResult AssetSessionService::ObserveRetention(AssetRetentionObservat
         const auto& node=self.data->nodes[i];
         if(node.state==Impl::NodeState::Free)continue;
         AssetRetentionEntry item{};
-        item.asset=node.kind==Impl::NodeKind::Asset?self.data->entries[node.entry].descriptor.id:AssetId{};
+        item.asset=node.kind==Impl::NodeKind::Asset?self.entries[node.entry].descriptor.id:AssetId{};
         item.generation=node.generation;
         item.demands=node.references;
         item.currentBytes=node.bytes.Bytes();
@@ -451,7 +556,7 @@ Core::RuntimeResult AssetSessionService::ObserveRetention(AssetRetentionObservat
     return Core::RuntimeResult::Success();
 }
 bool AssetSessionService::IsOpen(AssetScope scope)const noexcept{auto& self=*impl_;if(self.owner!=std::this_thread::get_id())return false;const auto* s=self.Find(scope);return s&&s->state==Impl::ScopeState::Open&&!self.stopping;}
-Core::RuntimeResult AssetSessionService::Descriptor(AssetScope scope,AssetId id,CookedPayloadDesc& out)const{auto& self=*impl_;if(auto r=self.Thread();!r)return r;if(!IsOpen(scope))return Fail(Core::RuntimeResultCode::Cancelled);for(std::uint32_t i=0;i<self.entryCount;++i)if(self.data->entries[i].descriptor.id==id){out=self.data->entries[i].descriptor;return Core::RuntimeResult::Success();}return Fail(Core::RuntimeResultCode::NotFound);}
+Core::RuntimeResult AssetSessionService::Descriptor(AssetScope scope,AssetId id,CookedPayloadDesc& out)const{auto& self=*impl_;if(auto r=self.Thread();!r)return r;if(!IsOpen(scope))return Fail(Core::RuntimeResultCode::Cancelled);const std::uint32_t entry=self.FindEntryById(id);if(entry==self.entryCount)return Fail(Core::RuntimeResultCode::NotFound);out=self.entries[entry].descriptor;return Core::RuntimeResult::Success();}
 bool AssetAccess::IsOpen()const noexcept{return owner_&&owner_->IsOpen(scope_);}
 Core::RuntimeResult AssetAccess::Descriptor(AssetId id,CookedPayloadDesc& out)const{return owner_?owner_->Descriptor(scope_,id,out):Fail(Core::RuntimeResultCode::InvalidArgument);}
 Core::RuntimeResult AssetAccess::Request(AssetId asset,AssetDemand& output)const{return owner_?owner_->Request(scope_,asset,output):Fail(Core::RuntimeResultCode::InvalidTransition);}
