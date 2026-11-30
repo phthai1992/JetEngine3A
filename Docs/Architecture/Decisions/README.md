@@ -37,6 +37,7 @@ Index of the **27 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | --- | --- | --- |
 | [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/scopes), 0028 (sectioned-mesh/model formats), 0032 (.mat/.filamat & Platform byte-source) | Version cooked content and separate asset identity from residency |
 | [0032](0032-filament-material-pipeline-and-derived-build-cache.md) | Accepted | Compile Filament .mat materials to .filamat packages and cache Filament foundation builds in DerivedData |
+| [0033](0033-self-contained-assets-and-gltf-pipeline.md) | Proposed | Self-contained 3D source assets, glTF 2.0 host pipeline, and dynamic project catalog |
 
 ## Object, Runtime & World
 
