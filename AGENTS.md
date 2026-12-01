@@ -34,6 +34,18 @@ Do NOT read an entire source file over 150 lines upfront. Always narrow first:
    - Pre-commit / PR: `powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier PR`
    - Architecture gates only: `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-architecture.ps1`
 
+### Local AI Offload (`Tools/Agent/ask-bonsai.ps1`)
+
+When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is running, offload heavy reading (>150 lines, multi-file tracing), noisy build/test log filtering, and light mechanical tasks to it, keeping cloud models for planning, architecture, and final surgical edits:
+
+- **One-shot read/trace** (stateless default — best for independent lookups & log filtering):
+  `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode read -Prompt "<task>"`
+- **Task-scoped multi-turn investigation** (reuses KV cache via `-Task <slug>`; reset with `-ResetTask` when switching tasks or after major edits):
+  `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode read -Task "<slug>" -Prompt "<follow-up>"`
+- **Tool / build / test execution & light edits** (`--agent build`):
+  `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode exec -Prompt "<command + summary rules>"`
+- If local server is offline (exit code `3`), fall back cleanly to `Tools/Agent/je-query.py` and direct targeted reads.
+
 ## Topic Router
 
 - **Layers, DAG & lifecycle**: [ARCHITECTURE.md](Docs/Architecture/ARCHITECTURE.md)
