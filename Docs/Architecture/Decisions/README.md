@@ -39,6 +39,7 @@ Index of the **28 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0016](0016-versioned-cooked-assets-and-async-residency.md) | Accepted; partially superseded by 0025 (formats/scopes), 0028 (sectioned-mesh/model formats), 0032 (.mat/.filamat & Platform byte-source), 0033 (16384 catalog cap) | Version cooked content and separate asset identity from residency |
 | [0032](0032-filament-material-pipeline-and-derived-build-cache.md) | Accepted | Compile Filament .mat materials to .filamat packages and cache Filament foundation builds in DerivedData |
 | [0033](0033-self-contained-assets-and-gltf-pipeline.md) | Accepted | Self-contained 3D source assets, glTF 2.0 host pipeline, and dynamic project catalog |
+| [0037](0037-open-asset-type-registration-and-typed-gpu-pools.md) | Proposed | Open AssetTypeId (FourCC) registration, cooker registry, and decoupled typed GPU/Filament resource pools |
 
 ## Object, Runtime & World
 
@@ -50,6 +51,7 @@ Index of the **28 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0012](0012-restrict-object-mutation-authority.md) | Accepted; partially superseded by 0024 (initialized admission/checked cleanup) | Restrict object mutation authority to the owning sequencer |
 | [0013](0013-scope-object-identities-to-registry-domains.md) | Accepted | Scope object identities to nonreused registry domains |
 | [0021](0021-schedule-private-work-with-owner-thread-apply.md) | Accepted | Schedule private preparation with owner-thread apply |
+| [0036](0036-runtime-subsystem-registry-and-narrow-game-contracts.md) | Proposed | Pluggable fixed-capacity Runtime SubsystemRegistry and ISP-segregated IGameInstance contracts |
 
 ## Gameplay & Levels
 
@@ -60,6 +62,7 @@ Index of the **28 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0026](0026-level-centric-management.md) | Accepted; partially superseded by 0027 (Level-v3 viewpoints), 0028 (Level-v4 admission) | Open Levels into engine-managed Worlds through one checked manager |
 | [0027](0027-extensible-playobject-components.md) | Accepted; partially superseded by 0028 (mesh/model extensions) | Extensible PlayObject components, runtime composition and Level-v3 authoring |
 | [0028](0028-mesh-sections-and-model-composition.md) | Accepted; partially superseded by 0033 (Content/... path authoring) | Sectioned mesh selections, material slots and prepared single-owner model composition |
+| [0035](0035-horizontal-component-domains-and-world-storages.md) | Proposed | Horizontal IComponentDomain registry (L6) and fixed-slot typed WorldStorage channels (L5) |
 
 ## Build & Governance
 

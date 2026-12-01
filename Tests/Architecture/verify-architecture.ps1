@@ -75,7 +75,8 @@ $gates = @(
     @{ Name = '7. Module Deps (Windows)';      Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-module-dependencies.ps1', '-Platform', 'Windows', '-RunFixtureTests') },
     @{ Name = '8. Module Deps (Android)';      Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-module-dependencies.ps1', '-Platform', 'Android') },
     @{ Name = '9. Generated Output';           Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-generated-output.ps1') },
-    @{ Name = '10. Object Access Contracts';   Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-object-access-contracts.ps1', '-Platform', 'Windows'); Skip = [bool]$SkipCompileContracts }
+    @{ Name = '10. Object Access Contracts';   Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-object-access-contracts.ps1', '-Platform', 'Windows'); Skip = [bool]$SkipCompileContracts },
+    @{ Name = '11. Structural Health (Warn)';  Cmd = $psExe; Args = $psBase + @('Tests/Architecture/verify-structural-health.ps1') }
 )
 
 $allPassed = $true

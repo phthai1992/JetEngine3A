@@ -19,8 +19,14 @@ When planning features, writing Design Notes, or refactoring, apply this priorit
 1. **Architecture Boundaries**: obey DAG `L7 -> L0`, `Public/` vs `Private/` containment, and pure STL `Core`.
 2. **Memory Safety & Bounded Resources**: single clear owner, RAII, deterministic teardown, atomic failure rollback, worker/GPU fence-safe release, and explicit caps ([resource-budgets.md](Docs/Validation/resource-budgets.md)).
 3. **Performance & Hot-Path Discipline**: zero per-frame heap churn, contiguous/compact data, avoid `virtual`/pointer-chasing in inner loops, no steady-state blocking or GPU `WaitIdle`.
-4. **Selective C++ SOLID**: SRP, narrow ISP interfaces, DIP via `Public/` contracts, composition over inheritance.
-5. **Engine-Idiomatic Patterns Only**: Handle/Pool, Immutable Descriptor/Snapshot, Narrow Interface + Facade, Private Adapter/Bridge, Boundary Factory, Composition Root — prefer plain structs/free functions over speculative GoF OOP.
+4. **Selective C++ SOLID**: SRP, narrow ISP interfaces, DIP via `Public/` contracts, and OCP via registration/composition — never turn hot paths into virtual OOP graphs.
+5. **Engine-Idiomatic Patterns Only**: Handle/Dense Pool, Fixed-Slot Typed Storage/Domain, Immutable Descriptor/Snapshot, Narrow Interface + Capability Query, Fixed-Capacity Registry + Composition Root, Private Adapter/Bridge — reject App/Enterprise GoF OOP (`AbstractFactory`, `Visitor`, deep inheritance, `shared_ptr` graphs).
+
+## Horizontal Extensibility & Anti-Patchwork Rules (Mandatory)
+
+1. **No bolting features onto coordinators**: NEVER add concrete leaf component branches/methods (`StaticMesh`, `Camera`, `Light`, `RigidBody`, `Audio`...), extra constructor dependencies, `friend` backdoors, or default-stub optional hooks onto `PlayWorldState`, `PlayComponentDispatcher`, `World`, `EngineRuntime`, `IGameInstance`, `GpuContentStore`, or `FilamentResourceManager`. Extend through the designated seams ([ADR-0035](Docs/Architecture/Decisions/0035-horizontal-component-domains-and-world-storages.md), [ADR-0036](Docs/Architecture/Decisions/0036-runtime-subsystem-registry-and-narrow-game-contracts.md), [ADR-0037](Docs/Architecture/Decisions/0037-open-asset-type-registration-and-typed-gpu-pools.md)).
+2. **Blast-Radius Stop Rule**: Before implementing any new Component, Subsystem, or Asset kind, complete the **Extension Seam & Blast-Radius Audit** in the Design Note ([Designs/README.md](Docs/Designs/README.md)). If the plan mutates >2–3 existing core/framework files or adds concrete-type switching to a coordinator, STOP and propose/refactor the extension seam via ADR rather than recommending a patchwork edit.
+3. **Inspect structural warnings**: When running `Tests/Architecture/verify-architecture.ps1`, review `verify-structural-health.ps1` warnings (coupling signals: concrete types in coordinators, `I* > 15` virtuals, `friend > 3`, `Public/*.h > 12` includes; advisory size signals: `.cpp > 1200`, `.h > 350`, function `> 180`). Do not introduce new coupling warnings.
 
 ## Mandatory Query-First Protocol (Token Discipline)
 
@@ -44,7 +50,7 @@ When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is runn
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode read -Task "<slug>" -Prompt "<follow-up>"`
 - **Tool / build / test execution & light edits** (`--agent build`):
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode exec -Prompt "<command + summary rules>"`
-- **Wait discipline (strict)**: always pass `NotificationTimeoutSeconds: 1200` (20 minutes) when invoking `ask-bonsai.ps1` and **wait for Bonsai to finish**. Do NOT duplicate its work (do NOT call `read_file`, grep, or run parallel checks on the same files while Bonsai is still running); only intervene if the command exits non-zero or is genuinely stuck after the timeout.
+- **Wait discipline (strict)**: always pass `NotificationTimeoutSeconds: 1800` (30 minutes) when invoking `ask-bonsai.ps1` and **wait for Bonsai to finish**. Do NOT duplicate its work (do NOT call `read_file`, grep, or run parallel checks on the same files while Bonsai is still running); only intervene if the command exits non-zero or is genuinely stuck after the timeout.
 - If local server is offline (exit code `3`), fall back cleanly to `Tools/Agent/je-query.py` and direct targeted reads.
 
 ## Topic Router
@@ -54,7 +60,7 @@ When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is runn
 - **Governance & Constitution 5.0.0 rules**: [RULES.md](Docs/Architecture/RULES.md)
 - **Design & planning guidelines (memory, perf, SOLID, patterns)**: [DESIGN-GUIDELINES.md](Docs/Architecture/DESIGN-GUIDELINES.md)
 - **Active subsystem contracts**: [Contracts](Docs/Architecture/Contracts/README.md) & [Resource budgets](Docs/Validation/resource-budgets.md)
-- **Architecture decisions (27 active ADRs)**: [Decisions/README.md](Docs/Architecture/Decisions/README.md)
+- **Architecture decisions (active & proposed ADRs)**: [Decisions/README.md](Docs/Architecture/Decisions/README.md)
 - **Build & verification commands**: [BUILD.md](Docs/Build/BUILD.md)
 - **Content, component, mesh & model authoring**: [authoring.md](Docs/Guides/authoring.md)
 - **Feature Design Note template**: [Designs/README.md](Docs/Designs/README.md)
