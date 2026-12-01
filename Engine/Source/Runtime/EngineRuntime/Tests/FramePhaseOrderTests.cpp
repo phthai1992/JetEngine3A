@@ -48,7 +48,10 @@ public:
         world_ = &world;
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override { world_ = nullptr; }
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+        world_ = nullptr;
+    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (Watch().watching && world_ != nullptr) {
             Watch().aliveDuringTick = world_->IsAlive(Watch().entity);
@@ -56,7 +59,8 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
 
 private:
     World::World* world_ = nullptr;
@@ -68,8 +72,12 @@ EngineRuntime::GameInstancePtr CreateMinimalGameInstance() {
 
 struct ReadyGraphics final {
     Tests::NullRenderBackend inner;
-    ReadyGraphics() { inner.submitStatus = RenderBackend::SubmitStatus::Submitted; }
-    operator RenderBackend::IRenderBackend&() noexcept { return inner; }
+    ReadyGraphics() {
+        inner.submitStatus = RenderBackend::SubmitStatus::Submitted;
+    }
+    operator RenderBackend::IRenderBackend&() noexcept {
+        return inner;
+    }
 };
 
 RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation) {
@@ -88,7 +96,9 @@ public:
     EntityOwningObject() = default;
 
     ~EntityOwningObject() override {
-        if (world_ != nullptr && entity_.IsValid()) { (void)world_->DestroyEntity(entity_); }
+        if (world_ != nullptr && entity_.IsValid()) {
+            (void)world_->DestroyEntity(entity_);
+        }
     }
 
     // Both borrowed for this object's life. Its lifetime is bounded by the
@@ -109,7 +119,7 @@ JET_OBJECT_IMPL(EntityOwningObject, ObjectRuntime::Object)
 // The canonical nine-phase order. Events not attributed to a frame phase
 // (empty phaseName -- lifecycle events like Initialize/Shutdown) are ignored.
 const std::vector<std::string> kCanonicalOrder = {
-    "BeginFrame", "Input", "WorldTransition", "Tick", "DeferredRelease",
+    "BeginFrame", "Input",  "WorldTransition", "Tick",     "DeferredRelease",
     "Extract",    "Render", "Present",         "EndFrame",
 };
 
@@ -121,8 +131,12 @@ std::vector<std::string> PhaseSequenceAfter(const Core::DiagnosticRecorder& diag
     const auto& events = diagnostics.Events();
     for (std::size_t index = fromIndex; index < events.size(); ++index) {
         const std::string phase = events[index].phaseName;
-        if (phase.empty()) { continue; }
-        if (sequence.empty() || sequence.back() != phase) { sequence.push_back(phase); }
+        if (phase.empty()) {
+            continue;
+        }
+        if (sequence.empty() || sequence.back() != phase) {
+            sequence.push_back(phase);
+        }
     }
     return sequence;
 }
@@ -148,7 +162,8 @@ JET_TEST("A normal frame's phases occur in the documented order with none skippe
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
-JET_TEST("Only presentation is skipped when the surface is unusable; every other phase is reached") {
+JET_TEST(
+    "Only presentation is skipped when the surface is unusable; every other phase is reached") {
     ReadyGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 2);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
@@ -159,15 +174,15 @@ JET_TEST("Only presentation is skipped when the surface is unusable; every other
     JET_CHECK(runtime.RenderFrame());
 
     const auto sequence = PhaseSequenceAfter(runtime.Diagnostics(), markBeforeFrame);
-    const std::vector<std::string> expected = {"BeginFrame", "Input", "WorldTransition", "Tick",
-                                               "DeferredRelease", "Present"};
+    const std::vector<std::string> expected = {"BeginFrame", "Input",           "WorldTransition",
+                                               "Tick",       "DeferredRelease", "Present"};
     JET_CHECK(sequence == expected);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
 JET_TEST("No World is created or destroyed outside the transition phase, and no release occurs "
-        "outside the release phase") {
+         "outside the release phase") {
     ReadyGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 3);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
@@ -397,8 +412,7 @@ JET_TEST("An object destroyed in the release flush has the entity its destructor
 
     const ObjectRuntime::ObjectId owner = runtime.Objects().Create<EntityOwningObject>();
     JET_CHECK(owner.IsValid());
-    auto* ownerObject =
-        ObjectRuntime::Cast<EntityOwningObject>(runtime.Objects().Resolve(owner));
+    auto* ownerObject = ObjectRuntime::Cast<EntityOwningObject>(runtime.Objects().Resolve(owner));
     JET_CHECK(ownerObject != nullptr);
     ownerObject->Own(*world, entity);
 
@@ -459,7 +473,9 @@ public:
     Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (engine_ != nullptr) {
             Commit().sequenceDuringUpdate = EngineRuntime::SessionInput(*engine_).sampleSequence;
@@ -467,7 +483,8 @@ public:
         ++Commit().updates;
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
 
 private:
     EngineRuntime::EngineRuntime* engine_ = nullptr;
@@ -532,167 +549,289 @@ JET_TEST("The frame's input is committed during the Input phase, before the game
 JET_TEST("Bounded diagnostics preserve critical records and count ordinary eviction") {
     JetEngine::Core::DiagnosticRecorder recorder;
     recorder.Record("Session.Open");
-    for(unsigned i=0;i<5000;++i) recorder.Record("Frame",JetEngine::Core::DiagnosticOutcome::Success,1,1,"value","Tick");
-    JET_CHECK(recorder.Events().size()==4097);
-    JET_CHECK(recorder.Events().front().stage=="Session.Open");
-    JET_CHECK(recorder.Retention().ordinaryDropped==904);
+    for (unsigned i = 0; i < 5000; ++i)
+        recorder.Record("Frame", JetEngine::Core::DiagnosticOutcome::Success, 1, 1, "value",
+                        "Tick");
+    JET_CHECK(recorder.Events().size() == 4097);
+    JET_CHECK(recorder.Events().front().stage == "Session.Open");
+    JET_CHECK(recorder.Retention().ordinaryDropped == 904);
     JET_CHECK(!recorder.Retention().Inconclusive());
-    for(unsigned i=0;i<1100;++i) recorder.Record("Session.Close");
-    JET_CHECK(recorder.Events().size()==5120);
-    JET_CHECK(recorder.Retention().criticalDropped==77);
+    for (unsigned i = 0; i < 1100; ++i)
+        recorder.Record("Session.Close");
+    JET_CHECK(recorder.Events().size() == 5120);
+    JET_CHECK(recorder.Retention().criticalDropped == 77);
     JET_CHECK(recorder.Retention().Inconclusive());
 }
 JET_TEST("Diagnostic values own bounded phase and message text") {
     JetEngine::Core::DiagnosticRecorder recorder;
-    char phase[]="Tick";
-    const std::string longMessage(128,'x');
-    recorder.Record("Frame",JetEngine::Core::DiagnosticOutcome::Success,1,1,longMessage.c_str(),phase);
-    phase[0]='X';
-    JET_CHECK(recorder.Events()[0].phaseName=="Tick");
-    JET_CHECK(recorder.Events()[0].message.size()==95);
-    JET_CHECK(recorder.Retention().truncated==1);
+    char phase[] = "Tick";
+    const std::string longMessage(128, 'x');
+    recorder.Record("Frame", JetEngine::Core::DiagnosticOutcome::Success, 1, 1, longMessage.c_str(),
+                    phase);
+    phase[0] = 'X';
+    JET_CHECK(recorder.Events()[0].phaseName == "Tick");
+    JET_CHECK(recorder.Events()[0].message.size() == 95);
+    JET_CHECK(recorder.Retention().truncated == 1);
 }
 
 #include "../Private/BoundedWorkExecutor.h"
 JET_TEST("Bounded executor fences zero one and two workers and rejects saturation") {
-    using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
-    for(unsigned workers=0;workers<3;++workers) {
-        Executor executor(workers);std::array<unsigned,64> values{};
-        for(auto& value:values) {
-            Executor::Work work;work.context=&value;
-            work.prepare=[](void* context){++*static_cast<unsigned*>(context);};
-            work.access[0]={reinterpret_cast<std::uintptr_t>(&value),sizeof(value),true};
+    using Executor = JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
+    for (unsigned workers = 0; workers < 3; ++workers) {
+        Executor executor(workers);
+        std::array<unsigned, 64> values{};
+        for (auto& value : values) {
+            Executor::Work work;
+            work.context = &value;
+            work.prepare = [](void* context) {
+                ++*static_cast<unsigned*>(context);
+            };
+            work.access[0] = {reinterpret_cast<std::uintptr_t>(&value), sizeof(value), true};
             JET_CHECK(executor.Admit(work));
         }
-        Executor::Work extra;extra.prepare=[](void*){};
-        JET_CHECK(!executor.Admit(extra));executor.Fence();
-        for(auto value:values)JET_CHECK(value==1);
-        JET_CHECK(executor.Pending()==0);
+        Executor::Work extra;
+        extra.prepare = [](void*) {
+        };
+        JET_CHECK(!executor.Admit(extra));
+        executor.Fence();
+        for (auto value : values)
+            JET_CHECK(value == 1);
+        JET_CHECK(executor.Pending() == 0);
     }
 }
 JET_TEST("Bounded executor observes cancellation before preparation") {
-    using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
-    Executor executor(2);std::atomic<bool> cancelled{true};unsigned value=0;
-    Executor::Work work;work.context=&value;work.cancelled=&cancelled;
-    work.prepare=[](void* context){++*static_cast<unsigned*>(context);};
-    JET_CHECK(executor.Admit(work));executor.Fence();JET_CHECK(value==0);
+    using Executor = JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
+    Executor executor(2);
+    std::atomic<bool> cancelled{true};
+    unsigned value = 0;
+    Executor::Work work;
+    work.context = &value;
+    work.cancelled = &cancelled;
+    work.prepare = [](void* context) {
+        ++*static_cast<unsigned*>(context);
+    };
+    JET_CHECK(executor.Admit(work));
+    executor.Fence();
+    JET_CHECK(value == 0);
 }
 
 JET_TEST("Cancellation during a fence acknowledges running work and skips queued records") {
-    using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
-    for(unsigned workers=0;workers<3;++workers){
-        Executor executor(workers);std::atomic<unsigned> entered{0};
-        std::atomic<bool> cancelled{false},release{false};
-        struct Context{std::atomic<unsigned>* entered;std::atomic<bool>* release;unsigned value=0;};
-        std::array<Context,64> contexts{};
-        for(auto& context:contexts){context.entered=&entered;context.release=&release;
-            Executor::Work work;work.context=&context;work.cancelled=&cancelled;
-            work.prepare=[](void* pointer){auto& value=*static_cast<Context*>(pointer);++*value.entered;while(!value.release->load(std::memory_order_acquire))std::this_thread::yield();++value.value;};
-            work.access[0]={reinterpret_cast<std::uintptr_t>(&context.value),sizeof(context.value),true};JET_CHECK(executor.Admit(work));
+    using Executor = JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
+    for (unsigned workers = 0; workers < 3; ++workers) {
+        Executor executor(workers);
+        std::atomic<unsigned> entered{0};
+        std::atomic<bool> cancelled{false}, release{false};
+        struct Context {
+            std::atomic<unsigned>* entered;
+            std::atomic<bool>* release;
+            unsigned value = 0;
+        };
+        std::array<Context, 64> contexts{};
+        for (auto& context : contexts) {
+            context.entered = &entered;
+            context.release = &release;
+            Executor::Work work;
+            work.context = &context;
+            work.cancelled = &cancelled;
+            work.prepare = [](void* pointer) {
+                auto& value = *static_cast<Context*>(pointer);
+                ++*value.entered;
+                while (!value.release->load(std::memory_order_acquire))
+                    std::this_thread::yield();
+                ++value.value;
+            };
+            work.access[0] = {reinterpret_cast<std::uintptr_t>(&context.value),
+                              sizeof(context.value), true};
+            JET_CHECK(executor.Admit(work));
         }
-        const unsigned running=workers?workers:1;
-        std::thread controller([&]{const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
-            while(entered.load()<running&&std::chrono::steady_clock::now()<deadline)std::this_thread::yield();
-            cancelled.store(true,std::memory_order_release);release.store(true,std::memory_order_release);
+        const unsigned running = workers ? workers : 1;
+        std::thread controller([&] {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (entered.load() < running && std::chrono::steady_clock::now() < deadline)
+                std::this_thread::yield();
+            cancelled.store(true, std::memory_order_release);
+            release.store(true, std::memory_order_release);
         });
-        executor.Fence();controller.join();unsigned applied=0;for(const auto& context:contexts)applied+=context.value;
-        JET_CHECK(applied==running&&entered.load()==running&&executor.Pending()==0);
+        executor.Fence();
+        controller.join();
+        unsigned applied = 0;
+        for (const auto& context : contexts)
+            applied += context.value;
+        JET_CHECK(applied == running && entered.load() == running && executor.Pending() == 0);
     }
 }
 
 JET_TEST("Shipping diagnostics sample ordinary frames and never sample failures") {
-    JetEngine::Core::DiagnosticRecorder recorder;recorder.SetFrame(1);
-    recorder.Record("Frame",JetEngine::Core::DiagnosticOutcome::Success,1,1,"value","Tick");
-    const auto expected=JetEngine::BuildConfig::RuntimeDiagnostics?1u:0u;
-    JET_CHECK(recorder.Events().size()==expected);
-    recorder.Record("Failure",JetEngine::Core::DiagnosticOutcome::Failure,1,1,"value","Tick");
-    JET_CHECK(recorder.Events().size()==expected+1);
+    JetEngine::Core::DiagnosticRecorder recorder;
+    recorder.SetFrame(1);
+    recorder.Record("Frame", JetEngine::Core::DiagnosticOutcome::Success, 1, 1, "value", "Tick");
+    const auto expected = JetEngine::BuildConfig::RuntimeDiagnostics ? 1u : 0u;
+    JET_CHECK(recorder.Events().size() == expected);
+    recorder.Record("Failure", JetEngine::Core::DiagnosticOutcome::Failure, 1, 1, "value", "Tick");
+    JET_CHECK(recorder.Events().size() == expected + 1);
     recorder.SetFrame(120);
-    recorder.Record("Frame",JetEngine::Core::DiagnosticOutcome::Success,1,1,"value","Tick");
-    JET_CHECK(recorder.Events().size()==expected+2);
+    recorder.Record("Frame", JetEngine::Core::DiagnosticOutcome::Success, 1, 1, "value", "Tick");
+    JET_CHECK(recorder.Events().size() == expected + 2);
 }
 
 JET_TEST("Diagnostic export bounds its queue and preserves failed export evidence") {
     JetEngine::Core::DiagnosticExportQueue queue;
-    JET_CHECK(queue.Enqueue("one",3));JET_CHECK(queue.Enqueue("two",3));
-    JET_CHECK(!queue.Enqueue("three",5));JET_CHECK(queue.Dropped()==1);
-    unsigned calls=0;
-    JET_CHECK(queue.DrainOne([](const char* bytes,std::size_t size,void* value){++*static_cast<unsigned*>(value);return size==3&&bytes[0]=='o';},&calls));
-    JET_CHECK(!queue.DrainOne([](const char*,std::size_t,void*){return false;},nullptr));
-    JET_CHECK(queue.Failed()==1&&queue.Inconclusive()&&calls==1);
+    JET_CHECK(queue.Enqueue("one", 3));
+    JET_CHECK(queue.Enqueue("two", 3));
+    JET_CHECK(!queue.Enqueue("three", 5));
+    JET_CHECK(queue.Dropped() == 1);
+    unsigned calls = 0;
+    JET_CHECK(queue.DrainOne(
+        [](const char* bytes, std::size_t size, void* value) {
+            ++*static_cast<unsigned*>(value);
+            return size == 3 && bytes[0] == 'o';
+        },
+        &calls));
+    JET_CHECK(!queue.DrainOne([](const char*, std::size_t, void*) { return false; }, nullptr));
+    JET_CHECK(queue.Failed() == 1 && queue.Inconclusive() && calls == 1);
 }
 
 JET_TEST("Captured World settlement has identical owner apply with zero one or two workers") {
-    using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
-    for(unsigned workers=0;workers<3;++workers){
-        World::World world(World::WorldId{301},1);std::vector<World::EntityId> ids;
-        for(unsigned i=0;i<256;++i){ids.push_back(world.CreateEntity());auto local=Math::Transform::Identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(ids.back(),local));if(i)JET_CHECK(world.SetParent(ids.back(),ids[i-1]));}
-        World::World::SettlementWork captured;JET_CHECK(world.CaptureSettlement(captured));
-        Executor executor(workers);Executor::Work work;work.context=&captured;
-        work.prepare=[](void* value){World::World::Prepare(*static_cast<World::World::SettlementWork*>(value));};
-        const auto ranges=captured.Access();for(unsigned i=0;i<ranges.size();++i)work.access[i]={ranges[i].begin,ranges[i].size,ranges[i].write};
-        JET_CHECK(executor.Admit(work));executor.Fence();JET_CHECK(world.ApplySettlement(captured));
-        auto matrix=Math::Mat4::Identity();JET_CHECK(world.GetWorldMatrix(ids.back(),matrix));JET_CHECK(float(matrix.Col(3).x)==256.f);
-        JET_CHECK(world.CaptureSettlement(captured));JET_CHECK(world.SetParent(ids.back(),ids.front()));
-        World::World::Prepare(captured);JET_CHECK(world.ApplySettlement(captured).Code()==Core::RuntimeResultCode::Cancelled);
+    using Executor = JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
+    for (unsigned workers = 0; workers < 3; ++workers) {
+        World::World world(World::WorldId{301}, 1);
+        std::vector<World::EntityId> ids;
+        for (unsigned i = 0; i < 256; ++i) {
+            ids.push_back(world.CreateEntity());
+            auto local = Math::Transform::Identity();
+            local.translation = Math::Vec3(1, 0, 0);
+            JET_CHECK(world.SetLocalTransform(ids.back(), local));
+            if (i)
+                JET_CHECK(world.SetParent(ids.back(), ids[i - 1]));
+        }
+        World::World::SettlementWork captured;
+        JET_CHECK(world.CaptureSettlement(captured));
+        Executor executor(workers);
+        Executor::Work work;
+        work.context = &captured;
+        work.prepare = [](void* value) {
+            World::World::Prepare(*static_cast<World::World::SettlementWork*>(value));
+        };
+        const auto ranges = captured.Access();
+        for (unsigned i = 0; i < ranges.size(); ++i)
+            work.access[i] = {ranges[i].begin, ranges[i].size, ranges[i].write};
+        JET_CHECK(executor.Admit(work));
+        executor.Fence();
+        JET_CHECK(world.ApplySettlement(captured));
+        auto matrix = Math::Mat4::Identity();
+        JET_CHECK(world.GetWorldMatrix(ids.back(), matrix));
+        JET_CHECK(float(matrix.Col(3).x) == 256.f);
+        JET_CHECK(world.CaptureSettlement(captured));
+        JET_CHECK(world.SetParent(ids.back(), ids.front()));
+        World::World::Prepare(captured);
+        JET_CHECK(world.ApplySettlement(captured).Code() == Core::RuntimeResultCode::Cancelled);
     }
 }
 
 JET_TEST("Overlapping preparation writes serialize in stable admission order") {
-    using Executor=JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
-    struct Context {unsigned* value;unsigned expected;bool* correct;};
-    Executor executor(2);unsigned value=0;bool correct=true;std::array<Context,64> contexts{};
-    for(unsigned i=0;i<contexts.size();++i){contexts[i]={&value,i,&correct};Executor::Work work;work.context=&contexts[i];
-        work.prepare=[](void* pointer){auto& context=*static_cast<Context*>(pointer);if(*context.value!=context.expected)*context.correct=false;++*context.value;};
-        work.access[0]={reinterpret_cast<std::uintptr_t>(&value),sizeof(value),true};JET_CHECK(executor.Admit(work));}
-    executor.Fence();JET_CHECK(correct&&value==64);
+    using Executor = JetEngine::EngineRuntime::Private::BoundedWorkExecutor;
+    struct Context {
+        unsigned* value;
+        unsigned expected;
+        bool* correct;
+    };
+    Executor executor(2);
+    unsigned value = 0;
+    bool correct = true;
+    std::array<Context, 64> contexts{};
+    for (unsigned i = 0; i < contexts.size(); ++i) {
+        contexts[i] = {&value, i, &correct};
+        Executor::Work work;
+        work.context = &contexts[i];
+        work.prepare = [](void* pointer) {
+            auto& context = *static_cast<Context*>(pointer);
+            if (*context.value != context.expected)
+                *context.correct = false;
+            ++*context.value;
+        };
+        work.access[0] = {reinterpret_cast<std::uintptr_t>(&value), sizeof(value), true};
+        JET_CHECK(executor.Admit(work));
+    }
+    executor.Fence();
+    JET_CHECK(correct && value == 64);
 }
 
 JET_TEST("Diagnostic rotation requires a complete export acknowledgement and a fresh interval") {
-    Core::DiagnosticRecorder recorder;recorder.Record("Session.Open");
-    recorder.Clear();JET_CHECK(recorder.Events().size()==1&&recorder.Retention().interval==1);
+    Core::DiagnosticRecorder recorder;
+    recorder.Record("Session.Open");
+    recorder.Clear();
+    JET_CHECK(recorder.Events().size() == 1 && recorder.Retention().interval == 1);
     JET_CHECK(!recorder.AcknowledgeExport(0));
-    const auto sequence=recorder.Events().back().sequence;
-    JET_CHECK(recorder.AcknowledgeExport(sequence));recorder.Clear();
-    JET_CHECK(recorder.Events().empty()&&recorder.Retention().interval==2);
-    recorder.Record("Session.Close");JET_CHECK(recorder.Events().back().sequence>sequence);
+    const auto sequence = recorder.Events().back().sequence;
+    JET_CHECK(recorder.AcknowledgeExport(sequence));
+    recorder.Clear();
+    JET_CHECK(recorder.Events().empty() && recorder.Retention().interval == 2);
+    recorder.Record("Session.Close");
+    JET_CHECK(recorder.Events().back().sequence > sequence);
 }
 
 JET_TEST("Compact settlement preserves reverse-slot rotation and scale") {
-    World::World world(World::WorldId{302},1);const auto child=world.CreateEntity(),parent=world.CreateEntity();
-    auto local=Math::Transform::Identity();local.translation=Math::Vec3(1,0,0);JET_CHECK(world.SetLocalTransform(child,local));
-    local.translation=Math::Vec3(5,0,0);local.scale=Math::Vec3(2,3,4);
-    local.rotation=Math::Quaternion(0,0,0.70710678f,0.70710678f);JET_CHECK(world.SetLocalTransform(parent,local));JET_CHECK(world.SetParent(child,parent));
-    World::World::SettlementWork captured;JET_CHECK(world.CaptureSettlement(captured));World::World::Prepare(captured);JET_CHECK(world.ApplySettlement(captured));
-    auto matrix=Math::Mat4::Identity();JET_CHECK(world.GetWorldMatrix(child,matrix));
-    JET_CHECK(std::abs(float(matrix.Col(3).x)-5.f)<0.001f&&std::abs(float(matrix.Col(3).y)-2.f)<0.001f);
+    World::World world(World::WorldId{302}, 1);
+    const auto child = world.CreateEntity(), parent = world.CreateEntity();
+    auto local = Math::Transform::Identity();
+    local.translation = Math::Vec3(1, 0, 0);
+    JET_CHECK(world.SetLocalTransform(child, local));
+    local.translation = Math::Vec3(5, 0, 0);
+    local.scale = Math::Vec3(2, 3, 4);
+    local.rotation = Math::Quaternion(0, 0, 0.70710678f, 0.70710678f);
+    JET_CHECK(world.SetLocalTransform(parent, local));
+    JET_CHECK(world.SetParent(child, parent));
+    World::World::SettlementWork captured;
+    JET_CHECK(world.CaptureSettlement(captured));
+    World::World::Prepare(captured);
+    JET_CHECK(world.ApplySettlement(captured));
+    auto matrix = Math::Mat4::Identity();
+    JET_CHECK(world.GetWorldMatrix(child, matrix));
+    JET_CHECK(std::abs(float(matrix.Col(3).x) - 5.f) < 0.001f &&
+              std::abs(float(matrix.Col(3).y) - 2.f) < 0.001f);
 }
 
 namespace JetEngine::Core {
 struct DiagnosticRecorderTestAccess {
-    static DiagnosticRetentionStats& Stats(DiagnosticRecorder& recorder){return recorder.retention_;}
-    static void Sequence(DiagnosticRecorder& recorder,std::uint64_t value){recorder.nextSequence_=value;}
+    static DiagnosticRetentionStats& Stats(DiagnosticRecorder& recorder) {
+        return recorder.retention_;
+    }
+    static void Sequence(DiagnosticRecorder& recorder, std::uint64_t value) {
+        recorder.nextSequence_ = value;
+    }
 };
 struct DiagnosticExportQueueTestAccess {
-    static void NearSaturation(DiagnosticExportQueue& queue){queue.dropped_=UINT64_MAX-1;queue.failed_=UINT64_MAX-1;}
+    static void NearSaturation(DiagnosticExportQueue& queue) {
+        queue.dropped_ = UINT64_MAX - 1;
+        queue.failed_ = UINT64_MAX - 1;
+    }
 };
 }
 JET_TEST("Diagnostic counters saturate and exhausted sequences never alias earlier records") {
-    Core::DiagnosticRecorder recorder;auto& counters=Core::DiagnosticRecorderTestAccess::Stats(recorder);
-    counters.ordinaryAccepted=UINT64_MAX-1;counters.truncated=UINT64_MAX-1;
-    const std::string message(128,'x');
-    for(unsigned i=0;i<2;++i)recorder.Record("Frame",Core::DiagnosticOutcome::Success,1,1,message.c_str(),"Tick");
-    JET_CHECK(counters.ordinaryAccepted==UINT64_MAX&&counters.truncated==UINT64_MAX);
-    counters.criticalDropped=UINT64_MAX-1;Core::DiagnosticRecorderTestAccess::Sequence(recorder,UINT64_MAX);
-    recorder.Record("Session.Close");recorder.Record("Session.Close");
-    JET_CHECK(counters.criticalDropped==UINT64_MAX&&recorder.Events().size()==2&&counters.Inconclusive());
+    Core::DiagnosticRecorder recorder;
+    auto& counters = Core::DiagnosticRecorderTestAccess::Stats(recorder);
+    counters.ordinaryAccepted = UINT64_MAX - 1;
+    counters.truncated = UINT64_MAX - 1;
+    const std::string message(128, 'x');
+    for (unsigned i = 0; i < 2; ++i)
+        recorder.Record("Frame", Core::DiagnosticOutcome::Success, 1, 1, message.c_str(), "Tick");
+    JET_CHECK(counters.ordinaryAccepted == UINT64_MAX && counters.truncated == UINT64_MAX);
+    counters.criticalDropped = UINT64_MAX - 1;
+    Core::DiagnosticRecorderTestAccess::Sequence(recorder, UINT64_MAX);
+    recorder.Record("Session.Close");
+    recorder.Record("Session.Close");
+    JET_CHECK(counters.criticalDropped == UINT64_MAX && recorder.Events().size() == 2 &&
+              counters.Inconclusive());
 }
 JET_TEST("Diagnostic export drop and failure counters saturate without hiding loss") {
-    Core::DiagnosticExportQueue queue;Core::DiagnosticExportQueueTestAccess::NearSaturation(queue);
-    JET_CHECK(queue.Enqueue("one",3)&&queue.Enqueue("two",3));
-    JET_CHECK(!queue.Enqueue("overflow",8)&&!queue.Enqueue("overflow",8));
-    JET_CHECK(queue.Dropped()==UINT64_MAX);
-    const auto fail=[](const char*,std::size_t,void*)->bool{throw 1;};
-    JET_CHECK(!queue.DrainOne(fail,nullptr)&&!queue.DrainOne(fail,nullptr));
-    JET_CHECK(queue.Failed()==UINT64_MAX&&queue.Inconclusive());
+    Core::DiagnosticExportQueue queue;
+    Core::DiagnosticExportQueueTestAccess::NearSaturation(queue);
+    JET_CHECK(queue.Enqueue("one", 3) && queue.Enqueue("two", 3));
+    JET_CHECK(!queue.Enqueue("overflow", 8) && !queue.Enqueue("overflow", 8));
+    JET_CHECK(queue.Dropped() == UINT64_MAX);
+    const auto fail = [](const char*, std::size_t, void*) -> bool {
+        throw 1;
+    };
+    JET_CHECK(!queue.DrainOne(fail, nullptr) && !queue.DrainOne(fail, nullptr));
+    JET_CHECK(queue.Failed() == UINT64_MAX && queue.Inconclusive());
 }

@@ -8,7 +8,8 @@ namespace JetEngine::HostAssetFormat {
 namespace {
 
 Core::RuntimeResult Fail(Core::RuntimeResultCode code, const char* message) {
-    return Core::RuntimeResult::Failure(code, "HostAssetFormat.JetMaterial", message, Core::RuntimeResultSeverity::Recoverable);
+    return Core::RuntimeResult::Failure(code, "HostAssetFormat.JetMaterial", message,
+                                        Core::RuntimeResultSeverity::Recoverable);
 }
 
 [[nodiscard]] bool IsUnitFloat(float v) noexcept {
@@ -41,8 +42,7 @@ void AppendTomlFloat(std::string& out, float value) {
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     std::string_view text(buffer, static_cast<std::size_t>(result.ptr - buffer));
     out.append(text);
-    if (text.find('.') == std::string_view::npos &&
-        text.find('e') == std::string_view::npos &&
+    if (text.find('.') == std::string_view::npos && text.find('e') == std::string_view::npos &&
         text.find('E') == std::string_view::npos) {
         out += ".0";
     }
@@ -64,8 +64,10 @@ void AppendTomlFloatArray(std::string& out, const std::array<float, N>& values) 
 
 std::string_view ToString(JetMasterMaterial value) noexcept {
     switch (value) {
-    case JetMasterMaterial::StandardPbr: return "StandardPbr";
-    case JetMasterMaterial::Unlit:       return "Unlit";
+    case JetMasterMaterial::StandardPbr:
+        return "StandardPbr";
+    case JetMasterMaterial::Unlit:
+        return "Unlit";
     }
     return {};
 }
@@ -84,9 +86,12 @@ bool TryParseMasterMaterial(std::string_view text, JetMasterMaterial& outValue) 
 
 std::string_view ToString(JetAlphaMode value) noexcept {
     switch (value) {
-    case JetAlphaMode::Opaque: return "OPAQUE";
-    case JetAlphaMode::Mask:   return "MASK";
-    case JetAlphaMode::Blend:  return "BLEND";
+    case JetAlphaMode::Opaque:
+        return "OPAQUE";
+    case JetAlphaMode::Mask:
+        return "MASK";
+    case JetAlphaMode::Blend:
+        return "BLEND";
     }
     return {};
 }
@@ -121,30 +126,36 @@ Core::RuntimeResult ValidateJetMaterial(const JetMaterialDesc& material) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid alphaMode enum value.");
     }
     if (!IsUnitFloat(material.alphaCutoff)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "alphaCutoff must be finite and in [0, 1].");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "alphaCutoff must be finite and in [0, 1].");
     }
 
     const auto& p = material.parameters;
     for (float c : p.baseColorFactor) {
         if (!IsUnitFloat(c)) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "baseColorFactor components must be finite and in [0, 1].");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "baseColorFactor components must be finite and in [0, 1].");
         }
     }
     if (!IsUnitFloat(p.metallicFactor)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "metallicFactor must be finite and in [0, 1].");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "metallicFactor must be finite and in [0, 1].");
     }
     if (!IsUnitFloat(p.roughnessFactor)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "roughnessFactor must be finite and in [0, 1].");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "roughnessFactor must be finite and in [0, 1].");
     }
     if (!IsNonNegativeFloat(p.normalScale)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "normalScale must be finite and >= 0.");
     }
     if (!IsUnitFloat(p.occlusionStrength)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "occlusionStrength must be finite and in [0, 1].");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "occlusionStrength must be finite and in [0, 1].");
     }
     for (float c : p.emissiveFactor) {
         if (!IsUnitFloat(c)) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "emissiveFactor components must be finite and in [0, 1].");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "emissiveFactor components must be finite and in [0, 1].");
         }
     }
 
@@ -152,18 +163,19 @@ Core::RuntimeResult ValidateJetMaterial(const JetMaterialDesc& material) {
         return path.empty() || IsValidContentTexturePath(path);
     };
     const auto& t = material.textures;
-    if (!validateOptionalTex(t.baseColorMap) ||
-        !validateOptionalTex(t.metallicRoughnessMap) ||
-        !validateOptionalTex(t.normalMap) ||
-        !validateOptionalTex(t.occlusionMap) ||
+    if (!validateOptionalTex(t.baseColorMap) || !validateOptionalTex(t.metallicRoughnessMap) ||
+        !validateOptionalTex(t.normalMap) || !validateOptionalTex(t.occlusionMap) ||
         !validateOptionalTex(t.emissiveMap)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Material texture map path must be empty or a valid Content/.../*.jettex path.");
+        return Fail(
+            Core::RuntimeResultCode::DataInvalid,
+            "Material texture map path must be empty or a valid Content/.../*.jettex path.");
     }
 
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult SerializeJetMaterialToml(const JetMaterialDesc& material, std::string& outToml) {
+Core::RuntimeResult SerializeJetMaterialToml(const JetMaterialDesc& material,
+                                             std::string& outToml) {
     auto validation = ValidateJetMaterial(material);
     if (!validation) {
         return validation;

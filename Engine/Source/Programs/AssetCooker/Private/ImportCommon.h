@@ -20,7 +20,8 @@ struct ImportOptions final {
 };
 
 struct ImportReport final {
-    std::string primaryAssetPath; // Content-relative path of primary output (.jetmodel, .jetmesh, or .jettex)
+    std::string
+        primaryAssetPath; // Content-relative path of primary output (.jetmodel, .jetmesh, or .jettex)
     std::vector<std::string> emittedAssets; // Content-relative paths
     std::vector<std::string> warnings;
 };
@@ -42,36 +43,40 @@ struct ReimportReport final {
 
 [[nodiscard]] Asset::AssetId GenerateAssetId();
 
-[[nodiscard]] std::string SanitizeAsciiName(std::string_view raw, std::string_view fallback, std::size_t maxLen = 64);
+[[nodiscard]] std::string SanitizeAsciiName(std::string_view raw, std::string_view fallback,
+                                            std::size_t maxLen = 64);
 
 [[nodiscard]] std::string NormalizeSlashes(std::string_view path);
 
 [[nodiscard]] std::string ToLowerAscii(std::string_view text);
 
-[[nodiscard]] Core::RuntimeResult NormalizeContentDir(std::string_view rawDest, std::string& outContentDir);
+[[nodiscard]] Core::RuntimeResult NormalizeContentDir(std::string_view rawDest,
+                                                      std::string& outContentDir);
 
-[[nodiscard]] Core::RuntimeResult NormalizeContentAssetPath(std::string_view rawPath, std::string& outContentPath);
+[[nodiscard]] Core::RuntimeResult NormalizeContentAssetPath(std::string_view rawPath,
+                                                            std::string& outContentPath);
 
 [[nodiscard]] std::string JoinContentPath(std::string_view dir, std::string_view filename);
 
-[[nodiscard]] Core::RuntimeResult MakeImportSourceString(
-    const std::filesystem::path& sourcePath,
-    const std::filesystem::path& projectRoot,
-    std::string& outImportSource);
+[[nodiscard]] Core::RuntimeResult MakeImportSourceString(const std::filesystem::path& sourcePath,
+                                                         const std::filesystem::path& projectRoot,
+                                                         std::string& outImportSource);
 
-[[nodiscard]] std::filesystem::path ResolveImportSourcePath(
-    std::string_view importSource,
-    const std::filesystem::path& projectRoot);
+[[nodiscard]] std::filesystem::path
+ResolveImportSourcePath(std::string_view importSource, const std::filesystem::path& projectRoot);
 
-[[nodiscard]] Core::RuntimeResult ReadFileBytes(const std::filesystem::path& path, std::vector<std::uint8_t>& outBytes);
-[[nodiscard]] Core::RuntimeResult WriteFileBytes(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes);
-[[nodiscard]] Core::RuntimeResult ReadFileText(const std::filesystem::path& path, std::string& outText);
-[[nodiscard]] Core::RuntimeResult WriteFileText(const std::filesystem::path& path, std::string_view text);
+[[nodiscard]] Core::RuntimeResult ReadFileBytes(const std::filesystem::path& path,
+                                                std::vector<std::uint8_t>& outBytes);
+[[nodiscard]] Core::RuntimeResult WriteFileBytes(const std::filesystem::path& path,
+                                                 const std::vector<std::uint8_t>& bytes);
+[[nodiscard]] Core::RuntimeResult ReadFileText(const std::filesystem::path& path,
+                                               std::string& outText);
+[[nodiscard]] Core::RuntimeResult WriteFileText(const std::filesystem::path& path,
+                                                std::string_view text);
 
-[[nodiscard]] Core::RuntimeResult CheckOutputCollision(
-    const std::filesystem::path& fullPath,
-    std::string_view contentPath,
-    bool overwrite);
+[[nodiscard]] Core::RuntimeResult CheckOutputCollision(const std::filesystem::path& fullPath,
+                                                       std::string_view contentPath,
+                                                       bool overwrite);
 
 [[nodiscard]] std::string FormatTomlFloat(float value);
 [[nodiscard]] std::string FormatTomlString(std::string_view value);

@@ -47,11 +47,13 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    void OnWorldClosing(World::World& world,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         gObservation->events.push_back({WorldEvent::Kind::Closing, world.Id().Value()});
     }
 
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
 };
 
 EngineRuntime::GameInstancePtr CreateTransitionGameInstance() {
@@ -151,7 +153,8 @@ JET_TEST("A failed population leaves no world, a live play session, and a named 
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
-JET_TEST("A second request in one frame replaces the pending one, and shutdown rejects new requests") {
+JET_TEST(
+    "A second request in one frame replaces the pending one, and shutdown rejects new requests") {
     TransitionObservation observation;
     gObservation = &observation;
     NoopGraphics graphics;
@@ -174,8 +177,12 @@ JET_TEST("A second request in one frame replaces the pending one, and shutdown r
     std::size_t openings = 0;
     std::size_t closings = 0;
     for (const auto& event : observation.events) {
-        if (event.kind == WorldEvent::Kind::Opening) { ++openings; }
-        if (event.kind == WorldEvent::Kind::Closing) { ++closings; }
+        if (event.kind == WorldEvent::Kind::Opening) {
+            ++openings;
+        }
+        if (event.kind == WorldEvent::Kind::Closing) {
+            ++closings;
+        }
     }
     JET_CHECK(openings == 2); // startup + replacement
     JET_CHECK(closings == 1); // startup world closed once

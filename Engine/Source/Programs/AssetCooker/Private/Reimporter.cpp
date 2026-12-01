@@ -35,18 +35,16 @@ std::string ResolveSiblingAssetDir(std::string_view meshDir, std::string_view su
     const std::string suffix = "/Meshes";
     if (meshDir.size() > suffix.size() &&
         meshDir.substr(meshDir.size() - suffix.size()) == suffix) {
-        return std::string(meshDir.substr(0, meshDir.size() - suffix.size())) + "/" + std::string(subFolderName);
+        return std::string(meshDir.substr(0, meshDir.size() - suffix.size())) + "/" +
+               std::string(subFolderName);
     }
     return std::string(meshDir);
 }
 
-Core::RuntimeResult EnsureTextureForNewMaterial(
-    const ExtractedTexture& srcTex,
-    const fs::path& projectRoot,
-    std::string_view texDir,
-    std::string_view importSource,
-    ReimportReport& outReport,
-    std::string& outContentPath) {
+Core::RuntimeResult
+EnsureTextureForNewMaterial(const ExtractedTexture& srcTex, const fs::path& projectRoot,
+                            std::string_view texDir, std::string_view importSource,
+                            ReimportReport& outReport, std::string& outContentPath) {
     const std::string base = "T_" + srcTex.suggestedName;
     std::string candidate = JoinContentPath(texDir, base + ".jettex");
     std::error_code ec;
@@ -55,7 +53,8 @@ Core::RuntimeResult EnsureTextureForNewMaterial(
             candidate = JoinContentPath(texDir, base + "_" + std::to_string(suffix) + ".jettex");
         }
         if (!HostAssetFormat::IsValidContentTexturePath(candidate)) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated texture path is invalid: " + candidate);
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        "Generated texture path is invalid: " + candidate);
         }
         const fs::path fullPath = ResolveProjectAssetPath(projectRoot, candidate);
         if (!fs::exists(fullPath, ec)) {
@@ -69,7 +68,9 @@ Core::RuntimeResult EnsureTextureForNewMaterial(
 
             HostAssetFormat::JetTexData texData{};
             std::vector<std::uint8_t> encoded;
-            if (const auto r = BuildJetTexFromImageBytes(srcTex.imageBytes, params, texData, encoded); !r) {
+            if (const auto r =
+                    BuildJetTexFromImageBytes(srcTex.imageBytes, params, texData, encoded);
+                !r) {
                 return r;
             }
             if (const auto r = WriteFileBytes(fullPath, encoded); !r) {
@@ -83,7 +84,8 @@ Core::RuntimeResult EnsureTextureForNewMaterial(
         std::vector<std::uint8_t> existingBytes;
         HostAssetFormat::JetTexData existingTex{};
         if (ReadFileBytes(fullPath, existingBytes) &&
-            HostAssetFormat::DecodeJetTex({existingBytes.data(), existingBytes.size()}, existingTex) &&
+            HostAssetFormat::DecodeJetTex({existingBytes.data(), existingBytes.size()},
+                                          existingTex) &&
             existingTex.colorSpace == srcTex.colorSpace) {
             outContentPath = candidate;
             return Core::RuntimeResult::Success();
@@ -91,22 +93,19 @@ Core::RuntimeResult EnsureTextureForNewMaterial(
     }
 }
 
-Core::RuntimeResult CreateNewMaterialForSlot(
-    const ExtractedGltfScene& scene,
-    int materialIndex,
-    const fs::path& projectRoot,
-    std::string_view matDir,
-    std::string_view texDir,
-    std::string_view importSource,
-    ReimportReport& outReport,
-    std::string& outMatContentPath) {
+Core::RuntimeResult CreateNewMaterialForSlot(const ExtractedGltfScene& scene, int materialIndex,
+                                             const fs::path& projectRoot, std::string_view matDir,
+                                             std::string_view texDir, std::string_view importSource,
+                                             ReimportReport& outReport,
+                                             std::string& outMatContentPath) {
     const auto& srcMat = scene.materials[static_cast<std::size_t>(materialIndex)];
     const std::string base = "M_" + srcMat.suggestedName;
     std::string candidate = JoinContentPath(matDir, base + ".jetmat");
     std::error_code ec;
     if (fs::exists(ResolveProjectAssetPath(projectRoot, candidate), ec)) {
         for (int suffix = 1;; ++suffix) {
-            std::string alt = JoinContentPath(matDir, base + "_" + std::to_string(suffix) + ".jetmat");
+            std::string alt =
+                JoinContentPath(matDir, base + "_" + std::to_string(suffix) + ".jetmat");
             if (!fs::exists(ResolveProjectAssetPath(projectRoot, alt), ec)) {
                 candidate = std::move(alt);
                 break;
@@ -114,7 +113,8 @@ Core::RuntimeResult CreateNewMaterialForSlot(
         }
     }
     if (!HostAssetFormat::IsValidContentMaterialPath(candidate)) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated material path is invalid: " + candidate);
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Generated material path is invalid: " + candidate);
     }
 
     HostAssetFormat::JetMaterialDesc mat{};
@@ -130,25 +130,27 @@ Core::RuntimeResult CreateNewMaterialForSlot(
         if (texIdx < 0) {
             return Core::RuntimeResult::Success();
         }
-        return EnsureTextureForNewMaterial(
-            scene.textures[static_cast<std::size_t>(texIdx)],
-            projectRoot,
-            texDir,
-            importSource,
-            outReport,
-            destField);
+        return EnsureTextureForNewMaterial(scene.textures[static_cast<std::size_t>(texIdx)],
+                                           projectRoot, texDir, importSource, outReport, destField);
     };
-    if (const auto r = bindTex(srcMat.baseColorTexIndex, mat.textures.baseColorMap); !r) return r;
-    if (const auto r = bindTex(srcMat.metallicRoughnessTexIndex, mat.textures.metallicRoughnessMap); !r) return r;
-    if (const auto r = bindTex(srcMat.normalTexIndex, mat.textures.normalMap); !r) return r;
-    if (const auto r = bindTex(srcMat.occlusionTexIndex, mat.textures.occlusionMap); !r) return r;
-    if (const auto r = bindTex(srcMat.emissiveTexIndex, mat.textures.emissiveMap); !r) return r;
+    if (const auto r = bindTex(srcMat.baseColorTexIndex, mat.textures.baseColorMap); !r)
+        return r;
+    if (const auto r = bindTex(srcMat.metallicRoughnessTexIndex, mat.textures.metallicRoughnessMap);
+        !r)
+        return r;
+    if (const auto r = bindTex(srcMat.normalTexIndex, mat.textures.normalMap); !r)
+        return r;
+    if (const auto r = bindTex(srcMat.occlusionTexIndex, mat.textures.occlusionMap); !r)
+        return r;
+    if (const auto r = bindTex(srcMat.emissiveTexIndex, mat.textures.emissiveMap); !r)
+        return r;
 
     std::string tomlText;
     if (const auto r = HostAssetFormat::SerializeJetMaterialToml(mat, tomlText); !r) {
         return r;
     }
-    if (const auto r = WriteFileText(ResolveProjectAssetPath(projectRoot, candidate), tomlText); !r) {
+    if (const auto r = WriteFileText(ResolveProjectAssetPath(projectRoot, candidate), tomlText);
+        !r) {
         return r;
     }
     outReport.createdAssets.push_back(candidate);
@@ -156,17 +158,18 @@ Core::RuntimeResult CreateNewMaterialForSlot(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ReimportTextureFile(
-    const ReimportOptions& options,
-    const std::string& assetContentPath,
-    ReimportReport& outReport) {
+Core::RuntimeResult ReimportTextureFile(const ReimportOptions& options,
+                                        const std::string& assetContentPath,
+                                        ReimportReport& outReport) {
     const fs::path fullAssetPath = ResolveProjectAssetPath(options.projectRoot, assetContentPath);
     std::vector<std::uint8_t> existingBytes;
     if (const auto r = ReadFileBytes(fullAssetPath, existingBytes); !r) {
         return r;
     }
     HostAssetFormat::JetTexData existing{};
-    if (const auto r = HostAssetFormat::DecodeJetTex({existingBytes.data(), existingBytes.size()}, existing); !r) {
+    if (const auto r =
+            HostAssetFormat::DecodeJetTex({existingBytes.data(), existingBytes.size()}, existing);
+        !r) {
         return r;
     }
 
@@ -174,11 +177,13 @@ Core::RuntimeResult ReimportTextureFile(
     std::string importSource = existing.importSource;
     if (sourcePath.empty()) {
         if (existing.importSource.empty()) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, ".jettex has empty importSource; pass --source <file>.");
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        ".jettex has empty importSource; pass --source <file>.");
         }
         sourcePath = ResolveImportSourcePath(existing.importSource, options.projectRoot);
     } else {
-        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource); !r) {
+        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource);
+            !r) {
             return r;
         }
     }
@@ -189,7 +194,8 @@ Core::RuntimeResult ReimportTextureFile(
                 Core::RuntimeResultCode::Unsupported,
                 "Texture was imported from a glTF/GLB container; pass --source <file.png|jpg> to reimport its image payload.");
         }
-        return Fail(Core::RuntimeResultCode::Unsupported, "Texture reimport requires a .png or .jpg source file.");
+        return Fail(Core::RuntimeResultCode::Unsupported,
+                    "Texture reimport requires a .png or .jpg source file.");
     }
 
     std::vector<std::uint8_t> newImageBytes;
@@ -219,14 +225,12 @@ Core::RuntimeResult ReimportTextureFile(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult WriteReimportedMesh(
-    const fs::path& projectRoot,
-    const std::string& meshContentPath,
-    const HostAssetFormat::JetMeshData& existing,
-    const ExtractedGltfScene& scene,
-    const ExtractedMesh& extractedMesh,
-    std::string_view importSource,
-    ReimportReport& outReport) {
+Core::RuntimeResult WriteReimportedMesh(const fs::path& projectRoot,
+                                        const std::string& meshContentPath,
+                                        const HostAssetFormat::JetMeshData& existing,
+                                        const ExtractedGltfScene& scene,
+                                        const ExtractedMesh& extractedMesh,
+                                        std::string_view importSource, ReimportReport& outReport) {
     std::map<std::string, std::string> existingSlotBindings;
     for (const auto& slot : existing.slots) {
         existingSlotBindings[slot.slotKey] = slot.defaultMaterialPath;
@@ -257,15 +261,9 @@ Core::RuntimeResult WriteReimportedMesh(
         } else {
             // Brand-new slot: create a new .jetmat file (and any missing textures).
             std::string newMatPath;
-            if (const auto r = CreateNewMaterialForSlot(
-                    scene,
-                    slot.materialIndex,
-                    projectRoot,
-                    matDir,
-                    texDir,
-                    importSource,
-                    outReport,
-                    newMatPath);
+            if (const auto r =
+                    CreateNewMaterialForSlot(scene, slot.materialIndex, projectRoot, matDir, texDir,
+                                             importSource, outReport, newMatPath);
                 !r) {
                 return r;
             }
@@ -277,24 +275,27 @@ Core::RuntimeResult WriteReimportedMesh(
     if (const auto r = HostAssetFormat::EncodeJetMesh(updated, encoded); !r) {
         return r;
     }
-    if (const auto r = WriteFileBytes(ResolveProjectAssetPath(projectRoot, meshContentPath), encoded); !r) {
+    if (const auto r =
+            WriteFileBytes(ResolveProjectAssetPath(projectRoot, meshContentPath), encoded);
+        !r) {
         return r;
     }
     outReport.updatedAssets.push_back(meshContentPath);
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ReimportMeshFile(
-    const ReimportOptions& options,
-    const std::string& assetContentPath,
-    ReimportReport& outReport) {
+Core::RuntimeResult ReimportMeshFile(const ReimportOptions& options,
+                                     const std::string& assetContentPath,
+                                     ReimportReport& outReport) {
     const fs::path fullAssetPath = ResolveProjectAssetPath(options.projectRoot, assetContentPath);
     std::vector<std::uint8_t> existingBytes;
     if (const auto r = ReadFileBytes(fullAssetPath, existingBytes); !r) {
         return r;
     }
     HostAssetFormat::JetMeshData existing{};
-    if (const auto r = HostAssetFormat::DecodeJetMesh({existingBytes.data(), existingBytes.size()}, existing); !r) {
+    if (const auto r =
+            HostAssetFormat::DecodeJetMesh({existingBytes.data(), existingBytes.size()}, existing);
+        !r) {
         return r;
     }
 
@@ -302,41 +303,32 @@ Core::RuntimeResult ReimportMeshFile(
     std::string importSource = existing.importSource;
     if (sourcePath.empty()) {
         if (existing.importSource.empty()) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, ".jetmesh has empty importSource; pass --source <file>.");
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        ".jetmesh has empty importSource; pass --source <file>.");
         }
         sourcePath = ResolveImportSourcePath(existing.importSource, options.projectRoot);
     } else {
-        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource); !r) {
+        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource);
+            !r) {
             return r;
         }
     }
 
     ExtractedGltfScene scene{};
     ExtractedMesh extractedMesh{};
-    if (const auto r = ExtractGltfSingleMeshByIndex(
-            sourcePath,
-            existing.sourceMeshIndex,
-            scene,
-            extractedMesh,
-            outReport.warnings);
+    if (const auto r = ExtractGltfSingleMeshByIndex(sourcePath, existing.sourceMeshIndex, scene,
+                                                    extractedMesh, outReport.warnings);
         !r) {
         return r;
     }
 
-    return WriteReimportedMesh(
-        options.projectRoot,
-        assetContentPath,
-        existing,
-        scene,
-        extractedMesh,
-        importSource,
-        outReport);
+    return WriteReimportedMesh(options.projectRoot, assetContentPath, existing, scene,
+                               extractedMesh, importSource, outReport);
 }
 
-Core::RuntimeResult ReimportModelFile(
-    const ReimportOptions& options,
-    const std::string& assetContentPath,
-    ReimportReport& outReport) {
+Core::RuntimeResult ReimportModelFile(const ReimportOptions& options,
+                                      const std::string& assetContentPath,
+                                      ReimportReport& outReport) {
     const fs::path fullModelPath = ResolveProjectAssetPath(options.projectRoot, assetContentPath);
     std::string modelText;
     if (const auto r = ReadFileText(fullModelPath, modelText); !r) {
@@ -348,11 +340,14 @@ Core::RuntimeResult ReimportModelFile(
     }
 
     // Load existing referenced meshes to map sourceMeshIndex -> (contentPath, JetMeshData)
-    std::map<std::uint32_t, std::pair<std::string, HostAssetFormat::JetMeshData>> existingBySourceIndex;
+    std::map<std::uint32_t, std::pair<std::string, HostAssetFormat::JetMeshData>>
+        existingBySourceIndex;
     std::string inferredImportSource;
     for (const auto& meshPath : meta.meshPaths) {
         std::vector<std::uint8_t> bytes;
-        if (const auto r = ReadFileBytes(ResolveProjectAssetPath(options.projectRoot, meshPath), bytes); !r) {
+        if (const auto r =
+                ReadFileBytes(ResolveProjectAssetPath(options.projectRoot, meshPath), bytes);
+            !r) {
             return r;
         }
         HostAssetFormat::JetMeshData mesh{};
@@ -369,11 +364,13 @@ Core::RuntimeResult ReimportModelFile(
     std::string importSource = inferredImportSource;
     if (sourcePath.empty()) {
         if (inferredImportSource.empty()) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, "Cannot infer glTF importSource for .jetmodel; pass --source <file>.");
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        "Cannot infer glTF importSource for .jetmodel; pass --source <file>.");
         }
         sourcePath = ResolveImportSourcePath(inferredImportSource, options.projectRoot);
     } else {
-        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource); !r) {
+        if (const auto r = MakeImportSourceString(sourcePath, options.projectRoot, importSource);
+            !r) {
             return r;
         }
     }
@@ -383,11 +380,14 @@ Core::RuntimeResult ReimportModelFile(
         return r;
     }
     if (scene.isSingleMesh) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Source glTF is now a single-mesh asset and cannot reimport into a multi-node .jetmodel.");
+        return Fail(
+            Core::RuntimeResultCode::DataInvalid,
+            "Source glTF is now a single-mesh asset and cannot reimport into a multi-node .jetmodel.");
     }
 
     const std::string modelDir = ParentContentDir(assetContentPath);
-    const std::string meshDir = !meta.meshPaths.empty() ? ParentContentDir(meta.meshPaths[0]) : modelDir;
+    const std::string meshDir =
+        !meta.meshPaths.empty() ? ParentContentDir(meta.meshPaths[0]) : modelDir;
     const std::string matDir = ResolveSiblingAssetDir(meshDir, "Materials");
     const std::string texDir = ResolveSiblingAssetDir(meshDir, "Textures");
 
@@ -407,14 +407,9 @@ Core::RuntimeResult ReimportModelFile(
         auto it = existingBySourceIndex.find(srcMesh.sourceMeshIndex);
         if (it != existingBySourceIndex.end()) {
             resolvedMeshPaths[i] = it->second.first;
-            if (const auto r = WriteReimportedMesh(
-                    options.projectRoot,
-                    it->second.first,
-                    it->second.second,
-                    scene,
-                    srcMesh,
-                    importSource,
-                    outReport);
+            if (const auto r =
+                    WriteReimportedMesh(options.projectRoot, it->second.first, it->second.second,
+                                        scene, srcMesh, importSource, outReport);
                 !r) {
                 return r;
             }
@@ -425,7 +420,8 @@ Core::RuntimeResult ReimportModelFile(
             std::error_code ec;
             if (fs::exists(ResolveProjectAssetPath(options.projectRoot, candidate), ec)) {
                 for (int suffix = 1;; ++suffix) {
-                    std::string alt = JoinContentPath(meshDir, base + "_" + std::to_string(suffix) + ".jetmesh");
+                    std::string alt =
+                        JoinContentPath(meshDir, base + "_" + std::to_string(suffix) + ".jetmesh");
                     if (!fs::exists(ResolveProjectAssetPath(options.projectRoot, alt), ec)) {
                         candidate = std::move(alt);
                         break;
@@ -433,7 +429,8 @@ Core::RuntimeResult ReimportModelFile(
                 }
             }
             if (!HostAssetFormat::IsValidContentAssetPath(candidate, ".jetmesh")) {
-                return Fail(Core::RuntimeResultCode::InvalidArgument, "Generated .jetmesh path is invalid: " + candidate);
+                return Fail(Core::RuntimeResultCode::InvalidArgument,
+                            "Generated .jetmesh path is invalid: " + candidate);
             }
 
             HostAssetFormat::JetMeshData newMesh{};
@@ -449,21 +446,17 @@ Core::RuntimeResult ReimportModelFile(
             newMesh.indices = srcMesh.indices;
             for (const auto& slot : srcMesh.slots) {
                 std::string matPath;
-                if (const auto createdIt = resolvedNewMaterials.find(slot.materialIndex); createdIt != resolvedNewMaterials.end()) {
+                if (const auto createdIt = resolvedNewMaterials.find(slot.materialIndex);
+                    createdIt != resolvedNewMaterials.end()) {
                     matPath = createdIt->second;
-                } else if (const auto existingSlotIt = knownSlotBindings.find(slot.slotKey); existingSlotIt != knownSlotBindings.end()) {
+                } else if (const auto existingSlotIt = knownSlotBindings.find(slot.slotKey);
+                           existingSlotIt != knownSlotBindings.end()) {
                     matPath = existingSlotIt->second;
                     resolvedNewMaterials.emplace(slot.materialIndex, matPath);
                 } else {
-                    if (const auto r = CreateNewMaterialForSlot(
-                            scene,
-                            slot.materialIndex,
-                            options.projectRoot,
-                            matDir,
-                            texDir,
-                            importSource,
-                            outReport,
-                            matPath);
+                    if (const auto r = CreateNewMaterialForSlot(scene, slot.materialIndex,
+                                                                options.projectRoot, matDir, texDir,
+                                                                importSource, outReport, matPath);
                         !r) {
                         return r;
                     }
@@ -477,7 +470,9 @@ Core::RuntimeResult ReimportModelFile(
             if (const auto r = HostAssetFormat::EncodeJetMesh(newMesh, encoded); !r) {
                 return r;
             }
-            if (const auto r = WriteFileBytes(ResolveProjectAssetPath(options.projectRoot, candidate), encoded); !r) {
+            if (const auto r = WriteFileBytes(
+                    ResolveProjectAssetPath(options.projectRoot, candidate), encoded);
+                !r) {
                 return r;
             }
             outReport.createdAssets.push_back(candidate);
@@ -486,7 +481,8 @@ Core::RuntimeResult ReimportModelFile(
     }
 
     if (options.updateModel) {
-        const std::string updatedToml = SerializeJetModelToml(meta.assetId, meta.name, scene.modelNodes, resolvedMeshPaths);
+        const std::string updatedToml =
+            SerializeJetModelToml(meta.assetId, meta.name, scene.modelNodes, resolvedMeshPaths);
         if (const auto r = WriteFileText(fullModelPath, updatedToml); !r) {
             return r;
         }
@@ -498,9 +494,7 @@ Core::RuntimeResult ReimportModelFile(
 
 } // namespace
 
-Core::RuntimeResult ReimportAsset(
-    const ReimportOptions& options,
-    ReimportReport& outReport) {
+Core::RuntimeResult ReimportAsset(const ReimportOptions& options, ReimportReport& outReport) {
     std::string assetContentPath;
     if (const auto r = NormalizeContentAssetPath(options.assetContentPath, assetContentPath); !r) {
         return r;
@@ -516,9 +510,8 @@ Core::RuntimeResult ReimportAsset(
     if (ext == ".jetmodel") {
         return ReimportModelFile(options, assetContentPath, outReport);
     }
-    return Fail(
-        Core::RuntimeResultCode::Unsupported,
-        "Reimport supports .jettex, .jetmesh, and .jetmodel assets (got '" + ext + "').");
+    return Fail(Core::RuntimeResultCode::Unsupported,
+                "Reimport supports .jettex, .jetmesh, and .jetmodel assets (got '" + ext + "').");
 }
 
 } // namespace JetEngine::AssetCooker

@@ -12,11 +12,20 @@ public:
                                 AutomationFailureStage failure = AutomationFailureStage::None,
                                 bool injectDeviceReset = false) noexcept
         : enabled_(enabled), captureTriangle_(captureTriangle), failure_(failure),
-          injectDeviceReset_(injectDeviceReset) {}
-    [[nodiscard]] constexpr bool Enabled() const noexcept { return enabled_; }
-    [[nodiscard]] constexpr bool CaptureTriangle() const noexcept { return captureTriangle_; }
-    [[nodiscard]] constexpr AutomationFailureStage FailureStage() const noexcept { return failure_; }
-    [[nodiscard]] constexpr bool InjectDeviceReset() const noexcept { return injectDeviceReset_; }
+          injectDeviceReset_(injectDeviceReset) {
+    }
+    [[nodiscard]] constexpr bool Enabled() const noexcept {
+        return enabled_;
+    }
+    [[nodiscard]] constexpr bool CaptureTriangle() const noexcept {
+        return captureTriangle_;
+    }
+    [[nodiscard]] constexpr AutomationFailureStage FailureStage() const noexcept {
+        return failure_;
+    }
+    [[nodiscard]] constexpr bool InjectDeviceReset() const noexcept {
+        return injectDeviceReset_;
+    }
 
 private:
     bool enabled_;

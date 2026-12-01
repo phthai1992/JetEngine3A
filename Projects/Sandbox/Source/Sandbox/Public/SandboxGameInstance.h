@@ -29,8 +29,12 @@ class SandboxConfiguredObject final : public ObjectRuntime::Object {
 public:
     SandboxConfiguredObject() = default;
 
-    void NoteTick() noexcept { ++observedTicks_; }
-    [[nodiscard]] std::uint64_t ObservedTicks() const noexcept { return observedTicks_; }
+    void NoteTick() noexcept {
+        ++observedTicks_;
+    }
+    [[nodiscard]] std::uint64_t ObservedTicks() const noexcept {
+        return observedTicks_;
+    }
 
 private:
     std::uint64_t observedTicks_ = 0;
@@ -47,8 +51,11 @@ public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override;
     [[nodiscard]] World::WorldDesc StartupWorld() const override;
     Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc& desc) override;
-    void OnWorldAssetScope(Asset::AssetAccess access)override{assets_=access;}
-    void OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override;
+    void OnWorldAssetScope(Asset::AssetAccess access) override {
+        assets_ = access;
+    }
+    void OnWorldClosing(World::World& world,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override;
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override;
     void OnShutdown() noexcept override;
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
@@ -59,16 +66,22 @@ public:
     // (research R9).
     static constexpr const char* kConfiguredObjectTypeName = "SandboxConfiguredObject";
 
-    [[nodiscard]] World::WorldId CurrentWorldId() const noexcept { return currentWorldId_; }
+    [[nodiscard]] World::WorldId CurrentWorldId() const noexcept {
+        return currentWorldId_;
+    }
     // The object built from kConfiguredObjectTypeName. Invalid before the first
     // World opens and from the moment one closes.
     [[nodiscard]] ObjectRuntime::ObjectId ConfiguredObject() const noexcept {
         return configuredObject_;
     }
-    [[nodiscard]] bool IsWorldPlaying() const noexcept { return worldPlaying_; }
+    [[nodiscard]] bool IsWorldPlaying() const noexcept {
+        return worldPlaying_;
+    }
     // The marker entity this instance populates into every World it opens.
     // Invalid before the first World opens and after it closes.
-    [[nodiscard]] World::EntityId MarkerEntity() const noexcept { return markerEntity_; }
+    [[nodiscard]] World::EntityId MarkerEntity() const noexcept {
+        return markerEntity_;
+    }
 
     // The accumulated viewpoint steering. Reported so the input path can be
     // measured without a window: what a player does is only observable through
@@ -78,11 +91,21 @@ public:
     // position is in world units. All three are reset when a World closes,
     // because the next World issues a new viewpoint entity at its own authored
     // placement.
-    [[nodiscard]] float ViewYawRadians() const noexcept { return viewYawRadians_; }
-    [[nodiscard]] float ViewPitchRadians() const noexcept { return viewPitchRadians_; }
-    [[nodiscard]] float ViewPositionX() const noexcept { return viewPositionX_; }
-    [[nodiscard]] float ViewPositionY() const noexcept { return viewPositionY_; }
-    [[nodiscard]] float ViewPositionZ() const noexcept { return viewPositionZ_; }
+    [[nodiscard]] float ViewYawRadians() const noexcept {
+        return viewYawRadians_;
+    }
+    [[nodiscard]] float ViewPitchRadians() const noexcept {
+        return viewPitchRadians_;
+    }
+    [[nodiscard]] float ViewPositionX() const noexcept {
+        return viewPositionX_;
+    }
+    [[nodiscard]] float ViewPositionY() const noexcept {
+        return viewPositionY_;
+    }
+    [[nodiscard]] float ViewPositionZ() const noexcept {
+        return viewPositionZ_;
+    }
 
     // How many times this instance has written the viewpoint entity's
     // transform since the World opened.
@@ -117,9 +140,9 @@ private:
     // ambient table to reach instead.
     EngineRuntime::EngineRuntime* engine_ = nullptr;
     ObjectRuntime::ObjectId configuredObject_{};
-    const Asset::ProjectContentDesc* startupContent_=nullptr;
+    const Asset::ProjectContentDesc* startupContent_ = nullptr;
     Asset::AssetAccess assets_{};
-    std::array<Asset::AssetDemand,3> contentDemands_{};
+    std::array<Asset::AssetDemand, 3> contentDemands_{};
     World::WorldId currentWorldId_{0};
     World::EntityId markerEntity_{};
     // The two drawable sample entities and the entity the world is seen

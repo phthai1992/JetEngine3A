@@ -51,15 +51,9 @@ struct ModelFixtureCatalog final {
         const auto* env = std::getenv("JETENGINE_COOKED_FIXTURES");
         const std::string root = env ? env : "DerivedData/CookedFixtures";
         const std::array<const char*, 10> wanted{
-            "MeshSections/tex_a.jec",
-            "MeshSections/tex_b.jec",
-            "MeshSections/mat_a.jec",
-            "MeshSections/mat_b.jec",
-            "MeshSections/mat_c.jec",
-            "MeshSections/mat_unused.jec",
-            "MeshSections/mesh_valid.jec",
-            "Sandbox/mesh.jec",
-            "Sandbox/material.jec",
+            "MeshSections/tex_a.jec",      "MeshSections/tex_b.jec", "MeshSections/mat_a.jec",
+            "MeshSections/mat_b.jec",      "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
+            "MeshSections/mesh_valid.jec", "Sandbox/mesh.jec",       "Sandbox/material.jec",
             "Sandbox/texture.jec",
         };
         std::size_t shaderCount = 0;
@@ -70,7 +64,8 @@ struct ModelFixtureCatalog final {
             std::uint64_t size = 0;
             while (idx >> rel >> kind >> id >> key >> digest >> size) {
                 for (std::size_t i = 0; i < wanted.size(); ++i) {
-                    if (rel != wanted[i]) continue;
+                    if (rel != wanted[i])
+                        continue;
                     paths[i] = "Cooked/" + rel;
                     files[i].path = paths[i].c_str();
                     JET_CHECK(Asset::TryParseAssetId(id, files[i].payload.id));
@@ -82,24 +77,28 @@ struct ModelFixtureCatalog final {
                         std::ifstream in(root + "/" + rel, std::ios::binary);
                         std::vector<std::uint8_t> raw{std::istreambuf_iterator<char>(in), {}};
                         Asset::CookedPayloadView view{};
-                        JET_CHECK(Asset::ValidateCookedPayload(
-                            {raw.data(), raw.size()}, files[i].payload, {}, view));
+                        JET_CHECK(Asset::ValidateCookedPayload({raw.data(), raw.size()},
+                                                               files[i].payload, {}, view));
                         if (i == 6) {
                             JET_CHECK(Asset::DecodeMeshSections(view, validView));
                         } else {
                             Asset::ContentKey sk{};
-                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32,
+                                        sk.bytes.begin());
                             bool seen = false;
                             for (std::size_t s = 0; s < shaderCount; ++s) {
-                                if (shaders[s].key == sk) seen = true;
+                                if (shaders[s].key == sk)
+                                    seen = true;
                             }
                             if (!seen && shaderCount < shaders.size()) {
                                 auto& sh = shaders[shaderCount++];
                                 sh.key = sk;
                                 sh.variant = raw[view.chunks[0].offset + 8];
                                 sh.layoutKey = sh.variant;
-                                sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
-                                sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                                sh.vertex =
+                                    sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                                sh.fragment =
+                                    sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
                             }
                         }
                     }
@@ -109,16 +108,30 @@ struct ModelFixtureCatalog final {
         parseIndex(root + "/MeshSections/index.txt");
         parseIndex(root + "/index.txt");
         fileCount = wanted.size();
-        for (const auto& f : files) JET_CHECK(f.payload.id.IsValid());
-        JET_CHECK(Asset::SetProjectCatalog(files.data(), fileCount, shaders.data(), shaderCount, descriptor));
+        for (const auto& f : files)
+            JET_CHECK(f.payload.id.IsValid());
+        JET_CHECK(Asset::SetProjectCatalog(files.data(), fileCount, shaders.data(), shaderCount,
+                                           descriptor));
     }
 
-    Asset::AssetId MatA() const noexcept { return files[2].payload.id; }
-    Asset::AssetId MatB() const noexcept { return files[3].payload.id; }
-    Asset::AssetId MatC() const noexcept { return files[4].payload.id; }
-    const Asset::CookedFileDesc& SectionedMeshFile() const noexcept { return files[6]; }
-    const Asset::CookedFileDesc& LegacyMeshFile() const noexcept { return files[7]; }
-    Asset::AssetId LegacyMat() const noexcept { return files[8].payload.id; }
+    Asset::AssetId MatA() const noexcept {
+        return files[2].payload.id;
+    }
+    Asset::AssetId MatB() const noexcept {
+        return files[3].payload.id;
+    }
+    Asset::AssetId MatC() const noexcept {
+        return files[4].payload.id;
+    }
+    const Asset::CookedFileDesc& SectionedMeshFile() const noexcept {
+        return files[6];
+    }
+    const Asset::CookedFileDesc& LegacyMeshFile() const noexcept {
+        return files[7];
+    }
+    Asset::AssetId LegacyMat() const noexcept {
+        return files[8].payload.id;
+    }
 };
 
 class ThrowingModelOwner final : public PlayObject {
@@ -129,9 +142,12 @@ public:
     static inline bool throwInCtor = false;
     ThrowingModelOwner() {
         ++ctorCount;
-        if (throwInCtor) throw std::runtime_error("Injected owner ctor failure");
+        if (throwInCtor)
+            throw std::runtime_error("Injected owner ctor failure");
     }
-    ~ThrowingModelOwner() override { ++dtorCount; }
+    ~ThrowingModelOwner() override {
+        ++dtorCount;
+    }
 };
 JET_OBJECT_IMPL(ThrowingModelOwner, PlayObject)
 
@@ -156,7 +172,9 @@ public:
     std::uint32_t finishCalls = 0;
     std::uint32_t cancelCalls = 0;
 
-    std::string_view WorldName() const noexcept override { return "StubModelWorld"; }
+    std::string_view WorldName() const noexcept override {
+        return "StubModelWorld";
+    }
     EngineRuntime::InitialLevelSet InitialLevels() const noexcept override {
         EngineRuntime::InitialLevelSet set{};
         set.count = twoLevels ? 2u : 1u;
@@ -170,7 +188,8 @@ public:
         }
         return set;
     }
-    Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& req, Asset::AssetAccess,
+    Core::RuntimeResult PrepareOpening(const EngineRuntime::ContentOpeningRequest& req,
+                                       Asset::AssetAccess,
                                        EngineRuntime::LevelOperationStatus& status) override {
         status.operation = req.operation;
         if (!allowPrepare) {
@@ -181,9 +200,12 @@ public:
         status.state = EngineRuntime::ContentOperationState::Succeeded;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult PrepareStartup(Asset::AssetId, Asset::AssetAccess, EngineRuntime::LevelOperationStatus& status) override {
-        status.actual = allowPrepare ? EngineRuntime::LevelActualState::Loaded : EngineRuntime::LevelActualState::Loading;
-        if (allowPrepare) status.state = EngineRuntime::ContentOperationState::Succeeded;
+    Core::RuntimeResult PrepareStartup(Asset::AssetId, Asset::AssetAccess,
+                                       EngineRuntime::LevelOperationStatus& status) override {
+        status.actual = allowPrepare ? EngineRuntime::LevelActualState::Loaded
+                                     : EngineRuntime::LevelActualState::Loading;
+        if (allowPrepare)
+            status.state = EngineRuntime::ContentOperationState::Succeeded;
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult Populate(std::uint32_t, PlayLevel, PlayViewpoint&) override {
@@ -191,21 +213,25 @@ public:
     }
     PlayModelObjectFactory DefaultModelObject() const noexcept override {
         if (useThrowingOwner) {
-            return {&ThrowingModelOwner::StaticClass(), +[](void*) -> Core::Owned<ObjectRuntime::Object> {
-                return Core::Owned<ObjectRuntime::Object>(new ThrowingModelOwner);
-            }};
+            return {&ThrowingModelOwner::StaticClass(),
+                    +[](void*) -> Core::Owned<ObjectRuntime::Object> {
+                        return Core::Owned<ObjectRuntime::Object>(new ThrowingModelOwner);
+                    }};
         }
         return IPlayLevelContentSession::DefaultModelObject();
     }
-    Core::RuntimeResult DescribePreparedModels(std::uint32_t slot, std::uint32_t& outCount) const override {
+    Core::RuntimeResult DescribePreparedModels(std::uint32_t slot,
+                                               std::uint32_t& outCount) const override {
         const bool validSlot = (slot == 0u) || (twoLevels && roomALoaded && slot == 1u);
         outCount = validSlot ? 1u : 0u;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult FindPreparedModel(std::uint32_t slot, Asset::AssetId id, PreparedModelInfo& out) const override {
+    Core::RuntimeResult FindPreparedModel(std::uint32_t slot, Asset::AssetId id,
+                                          PreparedModelInfo& out) const override {
         const bool validSlot = (slot == 0u) || (twoLevels && roomALoaded && slot == 1u);
         if (!validSlot || id != modelId) {
-            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "StubModel", "Model not found");
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "StubModel",
+                                                "Model not found");
         }
         out = {};
         out.ref.levelSlot = slot;
@@ -219,22 +245,31 @@ public:
         out.overrideCount = 1;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index, PreparedModelInfo& out) const override {
-        if (index != 0) return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "StubModel", "Index OOB");
+    Core::RuntimeResult DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index,
+                                                PreparedModelInfo& out) const override {
+        if (index != 0)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "StubModel",
+                                                "Index OOB");
         return FindPreparedModel(slot, modelId, out);
     }
     Core::RuntimeResult ReservePreparedModelBatch(std::uint32_t slot, std::uint32_t modelIndex,
-        const PlayModelDesc& desc, GameFramework::CompositionRequirements& req, std::uint64_t& batchId) override {
+                                                  const PlayModelDesc& desc,
+                                                  GameFramework::CompositionRequirements& req,
+                                                  std::uint64_t& batchId) override {
         const bool validSlot = (slot == 0u) || (twoLevels && roomALoaded && slot == 1u);
         if (!validSlot || modelIndex != 0) {
-            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled, "StubModel", "Invalid slot");
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Cancelled, "StubModel",
+                                                "Invalid slot");
         }
         if (desc.overrideCount > 1u) {
-            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "StubModel", "Too many overrides");
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                "StubModel", "Too many overrides");
         }
         for (std::uint32_t i = 0; i < desc.overrideCount; ++i) {
-            if (desc.overrides[i].node.View() != "body" && (!includeSectionedNode || desc.overrides[i].node.View() != "trim")) {
-                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "StubModel", "Unknown override node");
+            if (desc.overrides[i].node.View() != "body" &&
+                (!includeSectionedNode || desc.overrides[i].node.View() != "trim")) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                    "StubModel", "Unknown override node");
             }
         }
         ++reserveCalls;
@@ -242,15 +277,19 @@ public:
         req.owners = 1;
         req.components = includeSectionedNode ? 3u : 2u;
         req.ownerBytes = useThrowingOwner ? sizeof(ThrowingModelOwner) : sizeof(PlayObject);
-        req.componentBytes = sizeof(SceneComponent) + (includeSectionedNode ? 2u : 1u) * sizeof(StaticMeshComponent);
+        req.componentBytes =
+            sizeof(SceneComponent) + (includeSectionedNode ? 2u : 1u) * sizeof(StaticMeshComponent);
         batchId = 100u + reserveCalls;
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult ComposePreparedModelNode(std::uint64_t, std::uint32_t nodeIndex,
-        ModelNodeKey& outKey, std::int32_t& outParent, Math::Transform& outTx, bool& outIsMesh,
-        bool& outVisible, PlayMeshSectionsSettings& outMesh) const override {
+                                                 ModelNodeKey& outKey, std::int32_t& outParent,
+                                                 Math::Transform& outTx, bool& outIsMesh,
+                                                 bool& outVisible,
+                                                 PlayMeshSectionsSettings& outMesh) const override {
         if (rejectComposeNode && nodeIndex == 1u) {
-            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "StubModel", "Injected node failure");
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "StubModel",
+                                                "Injected node failure");
         }
         outTx = Math::Transform::Identity();
         if (nodeIndex == 0) {
@@ -303,7 +342,8 @@ public:
             }
             return Core::RuntimeResult::Success();
         }
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "StubModel", "OOB");
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument, "StubModel",
+                                            "OOB");
     }
     Core::RuntimeResult FinishPreparedModelBatch(std::uint64_t) override {
         ++finishCalls;
@@ -313,7 +353,9 @@ public:
         ++cancelCalls;
         return Core::RuntimeResult::Success();
     }
-    EngineRuntime::GameCleanupResult CloseChecked() override { return {}; }
+    EngineRuntime::GameCleanupResult CloseChecked() override {
+        return {};
+    }
 };
 
 class StubModelFactory final : public IPlayLevelContentFactory {
@@ -331,7 +373,8 @@ public:
     bool twoLevels = false;
     bool useThrowingOwner = false;
 
-    Core::RuntimeResult CreateSession(PlayPlanStorage, Core::Owned<IPlayLevelContentSession>& out) override {
+    Core::RuntimeResult CreateSession(PlayPlanStorage,
+                                      Core::Owned<IPlayLevelContentSession>& out) override {
         auto s = std::make_unique<StubModelProviderSession>();
         s->worldId = worldId;
         s->levelId = levelId;
@@ -356,6 +399,7 @@ public:
     static inline PlayLevel targetLevel{};
     static inline PreparedModelRef targetRef{};
     static inline Core::RuntimeResult reentrantResult = Core::RuntimeResult::Success();
+
 protected:
     Core::RuntimeResult OnCompose(ComponentBuilder&) override {
         reentrantResult = targetLevel.CreateModel(targetRef, {}).result;
@@ -387,11 +431,14 @@ public:
 
     Core::RuntimeResult OnConfigure(PlayTypeRegistry& t) override {
         auto r = t.Register<ThrowingModelOwner>();
-        if (r) r = t.Register<ReentrantOnComposeOwner>();
-        if (r) r = t.RegisterComponent<StaticMeshComponent>();
+        if (r)
+            r = t.Register<ReentrantOnComposeOwner>();
+        if (r)
+            r = t.RegisterComponent<StaticMeshComponent>();
         return r ? t.RegisterComponent<TestComponent>() : r;
     }
-    Core::RuntimeResult OnLevelInstanceSetup(PlayLevel level, const PlayLevelInstanceInfo& infoDesc) override {
+    Core::RuntimeResult OnLevelInstanceSetup(PlayLevel level,
+                                             const PlayLevelInstanceInfo& infoDesc) override {
         if (std::strcmp(infoDesc.key.data(), "room_a") == 0) {
             roomA = level;
             return Core::RuntimeResult::Success();
@@ -406,17 +453,20 @@ public:
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnFrame(float) override {
-        if (!GetWorld().IsOpen()) return Core::RuntimeResult::Success();
+        if (!GetWorld().IsOpen())
+            return Core::RuntimeResult::Success();
         if (phase == 0) {
             findResult = root.FindPreparedModel(MakeSyntheticId(1), ref);
             if (findResult) {
                 infoResult = root.GetPreparedModelInfo(ref, info);
-                if (roomA.IsOpen()) (void)roomA.FindPreparedModel(MakeSyntheticId(1), roomRef);
+                if (roomA.IsOpen())
+                    (void)roomA.FindPreparedModel(MakeSyntheticId(1), roomRef);
                 if (runCreate) {
                     createResult = root.CreateModel(ref, desc);
                     if (createResult.result) {
                         createdRoot = createResult.root;
-                        createPendingImmediately = (root.Inspect(createdRoot).state == PlayReferenceState::Pending);
+                        createPendingImmediately =
+                            (root.Inspect(createdRoot).state == PlayReferenceState::Pending);
                     }
                 }
             }
@@ -427,7 +477,8 @@ public:
             worker.join();
             phase = 1;
         } else if (phase == 1) {
-            if (createdRoot.IsValid()) readyInspect = root.Inspect(createdRoot);
+            if (createdRoot.IsValid())
+                readyInspect = root.Inspect(createdRoot);
             phase = 2;
         }
         return Core::RuntimeResult::Success();
@@ -436,13 +487,18 @@ public:
 
 struct IndexedTestDevice final {
     JetEngine::Tests::ResidencyTestBackend backend;
-    IndexedTestDevice() { backend.submitReady = true; }
-    operator RenderBackend::IRenderBackend&() noexcept { return backend; }
+    IndexedTestDevice() {
+        backend.submitReady = true;
+    }
+    operator RenderBackend::IRenderBackend&() noexcept {
+        return backend;
+    }
 };
 
 } // namespace
 
-JET_TEST("T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs, unknown/stale/thread/foreign-Level errors, and legacySingleton overrides") {
+JET_TEST(
+    "T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs, unknown/stale/thread/foreign-Level errors, and legacySingleton overrides") {
     ModelFixtureCatalog cat{};
     JetEngine::Tests::CookedFixtureSource bytes;
     auto factory = std::make_unique<StubModelFactory>();
@@ -469,8 +525,17 @@ JET_TEST("T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs
 
     ::JetEngine::Tests::HeadlessHost host(*source, 15600, &bytes, &cat.descriptor);
     JET_CHECK(host.Initialize({}));
-    struct Guard { ::JetEngine::Tests::HeadlessHost& h; bool done = false; ~Guard() { if (!done) (void)h.Shutdown(); } } guard{host};
-    for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
+    struct Guard {
+        ::JetEngine::Tests::HeadlessHost& h;
+        bool done = false;
+        ~Guard() {
+            if (!done)
+                (void)h.Shutdown();
+        }
+    } guard{host};
+    for (unsigned i = 0;
+         i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing;
+         ++i) {
         JET_CHECK(host.Tick(0.016));
     }
     JET_CHECK(host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Ready);
@@ -495,40 +560,50 @@ JET_TEST("T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs
     JET_CHECK(sGame->createPendingImmediately);
     // Tick 2: Compose/Start transition createdRoot to Ready and OnFrame phase=1 inspects it in GameFrame.
     JET_CHECK(host.Tick(0.016));
-    JET_CHECK(sGame->phase == 2 && sGame->readyInspect && sGame->readyInspect.state == PlayReferenceState::Ready);
+    JET_CHECK(sGame->phase == 2 && sGame->readyInspect &&
+              sGame->readyInspect.state == PlayReferenceState::Ready);
 
     // Foreign Level ref rejection, unknown ID preserving caller ref, bad placements, legacySingleton virtual slot + post-Ready component add.
     const auto savedRef = sGame->ref;
-    auto* obj = static_cast<PlayObject*>(host.Runtime().Objects().Resolve(sGame->createdRoot.Object()));
+    auto* obj =
+        static_cast<PlayObject*>(host.Runtime().Objects().Resolve(sGame->createdRoot.Object()));
     JET_CHECK(obj != nullptr);
     auto& state = PlayComponentTestAccess::State(*obj);
     {
-        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state), Stage::GameFrame);
+        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state),
+                        Stage::GameFrame);
         PreparedModelInfo ignoredInfo{};
         // Foreign Level B rejects Level A's PreparedModelRef as Cancelled.
         JET_CHECK(sGame->roomA.IsOpen());
-        JET_CHECK(sGame->roomA.GetPreparedModelInfo(savedRef, ignoredInfo).Code() == Core::RuntimeResultCode::Cancelled);
-        JET_CHECK(sGame->roomA.CreateModel(savedRef, {}).result.Code() == Core::RuntimeResultCode::Cancelled);
+        JET_CHECK(sGame->roomA.GetPreparedModelInfo(savedRef, ignoredInfo).Code() ==
+                  Core::RuntimeResultCode::Cancelled);
+        JET_CHECK(sGame->roomA.CreateModel(savedRef, {}).result.Code() ==
+                  Core::RuntimeResultCode::Cancelled);
 
         // Unknown model ID returns NotFound without mutating ref.
         PreparedModelRef badRef = savedRef;
-        JET_CHECK(sGame->root.FindPreparedModel(MakeSyntheticId(77), badRef).Code() == Core::RuntimeResultCode::NotFound);
+        JET_CHECK(sGame->root.FindPreparedModel(MakeSyntheticId(77), badRef).Code() ==
+                  Core::RuntimeResultCode::NotFound);
         JET_CHECK(badRef == savedRef);
 
         // Bad transform & null overrides pointer reject BEFORE ReservePreparedModelBatch.
         const auto reservesBefore = factoryPtr->last->reserveCalls;
         PlayModelDesc nanDesc{};
-        nanDesc.transform.translation = Math::Vec3(std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f);
-        JET_CHECK(sGame->root.CreateModel(savedRef, nanDesc).result.Code() == Core::RuntimeResultCode::InvalidArgument);
+        nanDesc.transform.translation =
+            Math::Vec3(std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f);
+        JET_CHECK(sGame->root.CreateModel(savedRef, nanDesc).result.Code() ==
+                  Core::RuntimeResultCode::InvalidArgument);
         PlayModelDesc nullOvDesc{};
         nullOvDesc.overrideCount = 1;
-        JET_CHECK(sGame->root.CreateModel(savedRef, nullOvDesc).result.Code() == Core::RuntimeResultCode::InvalidArgument);
+        JET_CHECK(sGame->root.CreateModel(savedRef, nullOvDesc).result.Code() ==
+                  Core::RuntimeResultCode::InvalidArgument);
         JET_CHECK(factoryPtr->last->reserveCalls == reservesBefore);
 
         // Unloading / losing model claim on room_a invalidates roomRef while persistent stays usable.
         const auto savedRoomRef = sGame->roomRef;
         factoryPtr->last->roomALoaded = false;
-        JET_CHECK(sGame->roomA.GetPreparedModelInfo(savedRoomRef, ignoredInfo).Code() == Core::RuntimeResultCode::Cancelled);
+        JET_CHECK(sGame->roomA.GetPreparedModelInfo(savedRoomRef, ignoredInfo).Code() ==
+                  Core::RuntimeResultCode::Cancelled);
 
         // LegacySingleton node supports SetMaterial, "material" virtual slot, ClearMaterialOverrides, and rejects SetMesh/SetVisual/ClearVisual.
         auto found = sGame->root.Find<PlayObject>(sGame->createdRoot);
@@ -542,33 +617,42 @@ JET_TEST("T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs
                 PlayComponentRef parentRef{};
                 JET_CHECK(m.GetParent(parentRef) && parentRef == pivotRef);
                 PlayVisual v{};
-                JET_CHECK(m.GetVisual(v) && v.mesh == cat.LegacyMeshFile().payload.id && v.material == cat.LegacyMat());
+                JET_CHECK(m.GetVisual(v) && v.mesh == cat.LegacyMeshFile().payload.id &&
+                          v.material == cat.LegacyMat());
                 PlayMaterialSlotState slot{};
-                JET_CHECK(m.FindSlotState("material", slot) && slot.origin == PlayMaterialOverrideOrigin::ModelNode &&
-                          slot.baseMaterial == cat.LegacyMat() && slot.effectiveMaterial == cat.LegacyMat());
-                JET_CHECK(m.SetMesh(cat.SectionedMeshFile().payload.id).Code() == Core::RuntimeResultCode::Unsupported);
-                JET_CHECK(m.SetVisual({cat.LegacyMeshFile().payload.id, cat.MatC()}).Code() == Core::RuntimeResultCode::Unsupported);
+                JET_CHECK(m.FindSlotState("material", slot) &&
+                          slot.origin == PlayMaterialOverrideOrigin::ModelNode &&
+                          slot.baseMaterial == cat.LegacyMat() &&
+                          slot.effectiveMaterial == cat.LegacyMat());
+                JET_CHECK(m.SetMesh(cat.SectionedMeshFile().payload.id).Code() ==
+                          Core::RuntimeResultCode::Unsupported);
+                JET_CHECK(m.SetVisual({cat.LegacyMeshFile().payload.id, cat.MatC()}).Code() ==
+                          Core::RuntimeResultCode::Unsupported);
                 JET_CHECK(m.ClearVisual().Code() == Core::RuntimeResultCode::Unsupported);
                 JET_CHECK(m.SetMaterial(cat.MatC()));
                 JET_CHECK(m.GetVisual(v) && v.material == cat.MatC());
-                JET_CHECK(m.FindSlotState("material", slot) && slot.origin == PlayMaterialOverrideOrigin::InstanceOverride &&
+                JET_CHECK(m.FindSlotState("material", slot) &&
+                          slot.origin == PlayMaterialOverrideOrigin::InstanceOverride &&
                           slot.effectiveMaterial == cat.MatC());
                 JET_CHECK(m.ResetMaterialOverride("material"));
                 JET_CHECK(m.GetVisual(v) && v.material == cat.LegacyMat());
-                JET_CHECK(m.FindSlotState("material", slot) && slot.origin == PlayMaterialOverrideOrigin::ModelNode);
+                JET_CHECK(m.FindSlotState("material", slot) &&
+                          slot.origin == PlayMaterialOverrideOrigin::ModelNode);
                 return Core::RuntimeResult::Success();
             });
             JET_CHECK(rb);
             // Post-Ready behavior component addition enters in a future cohort without replaying owner hooks.
             static ComponentScenario extraScenario{};
-            auto added = owner.AddComponent<TestComponent>(ComponentSpawnDesc{"runtime_extra"}, extraScenario);
+            auto added = owner.AddComponent<TestComponent>(ComponentSpawnDesc{"runtime_extra"},
+                                                           extraScenario);
             JET_CHECK(added);
             return Core::RuntimeResult::Success();
         }));
     }
     JET_CHECK(host.Tick(0.016));
     {
-        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state), Stage::GameFrame);
+        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state),
+                        Stage::GameFrame);
         auto found = sGame->root.Find<PlayObject>(sGame->createdRoot);
         JET_CHECK(found && found.borrow);
         JET_CHECK(found.borrow.Use([&](PlayObject& owner) {
@@ -585,7 +669,8 @@ JET_TEST("T056 PlayLevel FindPreparedModel and CreateModel enforce semantic refs
     JET_CHECK(!savedRoot.CreateModel(savedRef, {}).result);
 }
 
-JET_TEST("T056 Tiny PlayLimits, unbuilt credit reservations, pending lease drain, and constructor rollback leave zero leaks") {
+JET_TEST(
+    "T056 Tiny PlayLimits, unbuilt credit reservations, pending lease drain, and constructor rollback leave zero leaks") {
     ModelFixtureCatalog cat{};
     JetEngine::Tests::CookedFixtureSource bytes;
 
@@ -610,15 +695,26 @@ JET_TEST("T056 Tiny PlayLimits, unbuilt credit reservations, pending lease drain
         PlayLimits tiny{};
         tiny.maxComponents = 1;
         Core::Owned<EngineRuntime::IGameInstanceSource> source;
-        JET_CHECK(CreatePlayApplication(+[]() -> Core::Owned<PlayGame> {
-            auto g = std::make_unique<ProbeModelGame>();
-            sGame = g.get();
-            return g;
-        }, tiny, std::move(factory), boot, source));
+        JET_CHECK(CreatePlayApplication(
+            +[]() -> Core::Owned<PlayGame> {
+                auto g = std::make_unique<ProbeModelGame>();
+                sGame = g.get();
+                return g;
+            },
+            tiny, std::move(factory), boot, source));
         ::JetEngine::Tests::HeadlessHost host(*source, 15601, &bytes, &cat.descriptor);
         JET_CHECK(host.Initialize({}));
-        struct Guard { ::JetEngine::Tests::HeadlessHost& h; bool done = false; ~Guard() { if (!done) (void)h.Shutdown(); } } guard{host};
-        for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
+        struct Guard {
+            ::JetEngine::Tests::HeadlessHost& h;
+            bool done = false;
+            ~Guard() {
+                if (!done)
+                    (void)h.Shutdown();
+            }
+        } guard{host};
+        for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state ==
+                                          EngineRuntime::StartupState::Preparing;
+             ++i) {
             JET_CHECK(host.Tick(0.016));
         }
         JET_CHECK(host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Ready);
@@ -651,15 +747,26 @@ JET_TEST("T056 Tiny PlayLimits, unbuilt credit reservations, pending lease drain
 
         static ProbeModelGame* sGame = nullptr;
         Core::Owned<EngineRuntime::IGameInstanceSource> source;
-        JET_CHECK(CreatePlayApplication(+[]() -> Core::Owned<PlayGame> {
-            auto g = std::make_unique<ProbeModelGame>();
-            sGame = g.get();
-            return g;
-        }, {}, std::move(factory), boot, source));
+        JET_CHECK(CreatePlayApplication(
+            +[]() -> Core::Owned<PlayGame> {
+                auto g = std::make_unique<ProbeModelGame>();
+                sGame = g.get();
+                return g;
+            },
+            {}, std::move(factory), boot, source));
         ::JetEngine::Tests::HeadlessHost host(*source, 15602, &bytes, &cat.descriptor);
         JET_CHECK(host.Initialize({}));
-        struct Guard { ::JetEngine::Tests::HeadlessHost& h; bool done = false; ~Guard() { if (!done) (void)h.Shutdown(); } } guard{host};
-        for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
+        struct Guard {
+            ::JetEngine::Tests::HeadlessHost& h;
+            bool done = false;
+            ~Guard() {
+                if (!done)
+                    (void)h.Shutdown();
+            }
+        } guard{host};
+        for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state ==
+                                          EngineRuntime::StartupState::Preparing;
+             ++i) {
             JET_CHECK(host.Tick(0.016));
         }
         JET_CHECK(host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Ready);
@@ -673,7 +780,8 @@ JET_TEST("T056 Tiny PlayLimits, unbuilt credit reservations, pending lease drain
     }
 }
 
-JET_TEST("T056 Unbuilt credits prevent overcommit before Compose, non-reentrant OnCompose guard rejects, and Pending destroy drains batch lease") {
+JET_TEST(
+    "T056 Unbuilt credits prevent overcommit before Compose, non-reentrant OnCompose guard rejects, and Pending destroy drains batch lease") {
     ModelFixtureCatalog cat{};
     JetEngine::Tests::CookedFixtureSource bytes;
 
@@ -689,15 +797,18 @@ JET_TEST("T056 Unbuilt credits prevent overcommit before Compose, non-reentrant 
 
         Core::RuntimeResult OnConfigure(PlayTypeRegistry& t) override {
             auto r = t.Register<ReentrantOnComposeOwner>();
-            if (r) r = t.RegisterComponent<StaticMeshComponent>();
+            if (r)
+                r = t.RegisterComponent<StaticMeshComponent>();
             return r ? t.RegisterComponent<TestComponent>() : r;
         }
-        Core::RuntimeResult OnLevelInstanceSetup(PlayLevel l, const PlayLevelInstanceInfo&) override {
+        Core::RuntimeResult OnLevelInstanceSetup(PlayLevel l,
+                                                 const PlayLevelInstanceInfo&) override {
             level = l;
             return Core::RuntimeResult::Success();
         }
         Core::RuntimeResult OnFrame(float) override {
-            if (!GetWorld().IsOpen()) return Core::RuntimeResult::Success();
+            if (!GetWorld().IsOpen())
+                return Core::RuntimeResult::Success();
             if (step == 0) {
                 JET_CHECK(level.FindPreparedModel(MakeSyntheticId(1), ref));
                 first = level.CreateModel(ref, {});
@@ -731,21 +842,33 @@ JET_TEST("T056 Unbuilt credits prevent overcommit before Compose, non-reentrant 
     PlayLimits cap3{};
     cap3.maxComponents = 3;
     Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(+[]() -> Core::Owned<PlayGame> {
-        auto g = std::make_unique<CreditGame>();
-        sGame = g.get();
-        return g;
-    }, cap3, std::move(factory), boot, source));
+    JET_CHECK(CreatePlayApplication(
+        +[]() -> Core::Owned<PlayGame> {
+            auto g = std::make_unique<CreditGame>();
+            sGame = g.get();
+            return g;
+        },
+        cap3, std::move(factory), boot, source));
     ::JetEngine::Tests::HeadlessHost host(*source, 15604, &bytes, &cat.descriptor);
     JET_CHECK(host.Initialize({}));
-    struct Guard { ::JetEngine::Tests::HeadlessHost& h; bool done = false; ~Guard() { if (!done) (void)h.Shutdown(); } } guard{host};
-    for (unsigned i = 0; i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
+    struct Guard {
+        ::JetEngine::Tests::HeadlessHost& h;
+        bool done = false;
+        ~Guard() {
+            if (!done)
+                (void)h.Shutdown();
+        }
+    } guard{host};
+    for (unsigned i = 0;
+         i < 8 && host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Preparing;
+         ++i) {
         JET_CHECK(host.Tick(0.016));
     }
     JET_CHECK(host.Runtime().GetStartupStatus().state == EngineRuntime::StartupState::Ready);
     JET_CHECK(host.Tick(0.016));
     JET_CHECK(sGame->first.result);
-    JET_CHECK(sGame->overcommitBeforeCompose.result.Code() == Core::RuntimeResultCode::CapacityExceeded);
+    JET_CHECK(sGame->overcommitBeforeCompose.result.Code() ==
+              Core::RuntimeResultCode::CapacityExceeded);
     JET_CHECK(sGame->actorOvercommit.result.Code() == Core::RuntimeResultCode::CapacityExceeded);
     // Pending RequestDestroy drains during BeginFrame/Drain on the following tick.
     if (factoryPtr->last->cancelCalls == 0) {
@@ -760,7 +883,8 @@ JET_TEST("T056 Unbuilt credits prevent overcommit before Compose, non-reentrant 
     JET_CHECK(host.Shutdown());
 }
 
-JET_TEST("T072 Model with both legacySingleton and sectioned ModelNode baselines restores ModelNode baselines on reset/clear") {
+JET_TEST(
+    "T072 Model with both legacySingleton and sectioned ModelNode baselines restores ModelNode baselines on reset/clear") {
     ModelFixtureCatalog cat{};
     JetEngine::Tests::CookedFixtureSource bytes;
     auto factory = std::make_unique<StubModelFactory>();
@@ -789,12 +913,14 @@ JET_TEST("T072 Model with both legacySingleton and sectioned ModelNode baselines
             auto r = t.Register<ReentrantOnComposeOwner>();
             return r ? t.RegisterComponent<StaticMeshComponent>() : r;
         }
-        Core::RuntimeResult OnLevelInstanceSetup(PlayLevel l, const PlayLevelInstanceInfo&) override {
+        Core::RuntimeResult OnLevelInstanceSetup(PlayLevel l,
+                                                 const PlayLevelInstanceInfo&) override {
             sLevel = l;
             return Core::RuntimeResult::Success();
         }
         Core::RuntimeResult OnFrame(float) override {
-            if (!GetWorld().IsOpen()) return Core::RuntimeResult::Success();
+            if (!GetWorld().IsOpen())
+                return Core::RuntimeResult::Success();
             if (!sRef.IsValid()) {
                 JET_CHECK(sLevel.FindPreparedModel(MakeSyntheticId(1), sRef));
                 // Also verify non-reentrant guard via OnCompose inside an actor!
@@ -821,40 +947,58 @@ JET_TEST("T072 Model with both legacySingleton and sectioned ModelNode baselines
     boot.catalog = &cat.descriptor;
 
     Core::Owned<EngineRuntime::IGameInstanceSource> source;
-    JET_CHECK(CreatePlayApplication(+[]() -> Core::Owned<PlayGame> { return std::make_unique<MixedGame>(); },
-        {}, std::move(factory), boot, source));
+    JET_CHECK(CreatePlayApplication(
+        +[]() -> Core::Owned<PlayGame> { return std::make_unique<MixedGame>(); }, {},
+        std::move(factory), boot, source));
 
     IndexedTestDevice dev{};
-    EngineRuntime::EngineRuntime runtime(dev, *source, 15605, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
+    EngineRuntime::EngineRuntime runtime(
+        dev, *source, 15605, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
     JET_CHECK(runtime.Initialize({}));
-    struct Guard { EngineRuntime::EngineRuntime& r; bool done = false; ~Guard() { if (!done) (void)r.FinalizeShutdown(); } } guard{runtime};
-    for (unsigned i = 0; i < 8 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
+    struct Guard {
+        EngineRuntime::EngineRuntime& r;
+        bool done = false;
+        ~Guard() {
+            if (!done)
+                (void)r.FinalizeShutdown();
+        }
+    } guard{runtime};
+    for (unsigned i = 0;
+         i < 8 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i) {
         JET_CHECK(runtime.Tick(0.016, {}));
     }
     JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready);
     RenderBackend::RenderSurfaceDesc surf{};
-    surf.width = 320; surf.height = 240; surf.generation = 1;
-    surf.imageCount = 2; surf.colorFormat = RenderBackend::SurfaceFormat::R8G8B8A8Unorm;
+    surf.width = 320;
+    surf.height = 240;
+    surf.generation = 1;
+    surf.imageCount = 2;
+    surf.colorFormat = RenderBackend::SurfaceFormat::R8G8B8A8Unorm;
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, surf));
     JET_CHECK(runtime.Tick(0.016, {}));
     JET_CHECK(runtime.Tick(0.016, {}));
     JET_CHECK(!ReentrantOnComposeOwner::reentrantResult);
-    JET_CHECK(ReentrantOnComposeOwner::reentrantResult.Code() == Core::RuntimeResultCode::InvalidTransition);
+    JET_CHECK(ReentrantOnComposeOwner::reentrantResult.Code() ==
+              Core::RuntimeResultCode::InvalidTransition);
 
     auto* obj = static_cast<PlayObject*>(runtime.Objects().Resolve(sModelObj.Object()));
     JET_CHECK(obj != nullptr);
     auto& state = PlayComponentTestAccess::State(*obj);
     {
-        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state), Stage::GameFrame);
+        Invocation call(PlayComponentTestAccess::Arena(state), PlayComponentTestAccess::Key(state),
+                        Stage::GameFrame);
         // Non-empty PlaySpawnDesc.visual on default model owner admission rejects BEFORE factory.
         PlaySpawnDesc badSpawn{};
         badSpawn.visual = {cat.LegacyMeshFile().payload.id, cat.LegacyMat()};
-        auto nonEmptyVisual = state.Create(PlayObject::StaticClass(), sizeof(PlayObject), badSpawn,
+        auto nonEmptyVisual = state.Create(
+            PlayObject::StaticClass(), sizeof(PlayObject), badSpawn,
             +[](void*) -> Core::Owned<ObjectRuntime::Object> {
                 JET_CHECK(false); // Must never invoke constructor!
                 return {};
-            }, nullptr, {}, nullptr, true);
-        JET_CHECK(!nonEmptyVisual.result && nonEmptyVisual.result.Code() == Core::RuntimeResultCode::InvalidArgument);
+            },
+            nullptr, {}, nullptr, true);
+        JET_CHECK(!nonEmptyVisual.result &&
+                  nonEmptyVisual.result.Code() == Core::RuntimeResultCode::InvalidArgument);
 
         auto found = sLevel.Find<PlayObject>(sModelObj);
         JET_CHECK(found && found.borrow);

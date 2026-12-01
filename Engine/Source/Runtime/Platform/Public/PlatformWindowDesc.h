@@ -23,8 +23,8 @@ struct PlatformWindowDesc final {
         return !title.empty() && HasUsableClientArea();
     }
 
-    [[nodiscard]] static PlatformWindowDesc FromLaunchDesc(
-        const Application::ApplicationLaunchDesc& launchDesc) {
+    [[nodiscard]] static PlatformWindowDesc
+    FromLaunchDesc(const Application::ApplicationLaunchDesc& launchDesc) {
         PlatformWindowDesc desc{};
         desc.title = launchDesc.windowTitle;
         desc.clientWidth = launchDesc.clientWidth;

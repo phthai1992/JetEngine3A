@@ -34,7 +34,8 @@ SectionFixture LoadSectionFixture(const char* requested) {
     unsigned kind = 0;
     std::uint64_t size = 0;
     while (index >> path >> kind >> id >> key >> digest >> size) {
-        if (path != requested) continue;
+        if (path != requested)
+            continue;
         SectionFixture f;
         f.path = path;
         JET_CHECK(Asset::TryParseAssetId(id, f.expected.id));
@@ -53,23 +54,29 @@ SectionFixture LoadSectionFixture(const char* requested) {
 }
 
 void PutU32(std::vector<std::uint8_t>& b, std::size_t off, std::uint32_t v) {
-    for (unsigned i = 0; i < 4; ++i) b.at(off + i) = static_cast<std::uint8_t>(v >> (i * 8));
+    for (unsigned i = 0; i < 4; ++i)
+        b.at(off + i) = static_cast<std::uint8_t>(v >> (i * 8));
 }
 void PutU64(std::vector<std::uint8_t>& b, std::size_t off, std::uint64_t v) {
-    for (unsigned i = 0; i < 8; ++i) b.at(off + i) = static_cast<std::uint8_t>(v >> (i * 8));
+    for (unsigned i = 0; i < 8; ++i)
+        b.at(off + i) = static_cast<std::uint8_t>(v >> (i * 8));
 }
 void Rehash(SectionFixture& f) {
     f.expected.byteSize = f.bytes.size();
     f.expected.digest = Asset::ComputeSha256({f.bytes.data(), f.bytes.size()});
 }
 
-void ExpectReject(const SectionFixture& f, const char* expectedStage = nullptr, Asset::CookedValidationLimits limits = {}) {
+void ExpectReject(const SectionFixture& f, const char* expectedStage = nullptr,
+                  Asset::CookedValidationLimits limits = {}) {
     Asset::CookedPayloadView view;
     view.chunkCount = 41;
-    const auto validated = Asset::ValidateCookedPayload({f.bytes.data(), f.bytes.size()}, f.expected, limits, view);
+    const auto validated =
+        Asset::ValidateCookedPayload({f.bytes.data(), f.bytes.size()}, f.expected, limits, view);
     if (!validated) {
-        JET_CHECK(validated.Code() == Core::RuntimeResultCode::DataInvalid || validated.Code() == Core::RuntimeResultCode::CapacityExceeded);
-        if (expectedStage) JET_CHECK(validated.Stage() == expectedStage);
+        JET_CHECK(validated.Code() == Core::RuntimeResultCode::DataInvalid ||
+                  validated.Code() == Core::RuntimeResultCode::CapacityExceeded);
+        if (expectedStage)
+            JET_CHECK(validated.Stage() == expectedStage);
         JET_CHECK(view.chunkCount == 41);
         return;
     }
@@ -88,15 +95,13 @@ struct SectionCatalogFixture final {
     std::size_t count = 0;
 
     explicit SectionCatalogFixture(const char* meshRel = "MeshSections/mesh_valid.jec") {
-        const char* entries[] = {
-            "MeshSections/tex_a.jec",
-            "MeshSections/tex_b.jec",
-            "MeshSections/mat_a.jec",
-            "MeshSections/mat_b.jec",
-            "MeshSections/mat_c.jec",
-            "MeshSections/mat_unused.jec",
-            meshRel
-        };
+        const char* entries[] = {"MeshSections/tex_a.jec",
+                                 "MeshSections/tex_b.jec",
+                                 "MeshSections/mat_a.jec",
+                                 "MeshSections/mat_b.jec",
+                                 "MeshSections/mat_c.jec",
+                                 "MeshSections/mat_unused.jec",
+                                 meshRel};
         count = 7;
         for (std::size_t i = 0; i < count; ++i) {
             loaded[i] = LoadSectionFixture(entries[i]);
@@ -109,7 +114,8 @@ struct SectionCatalogFixture final {
 };
 } // namespace
 
-JET_TEST("JETCOOK3 valid mesh with 64-byte key, unused zero/nonzero defaults, and DEPS decodes cleanly") {
+JET_TEST(
+    "JETCOOK3 valid mesh with 64-byte key, unused zero/nonzero defaults, and DEPS decodes cleanly") {
     const auto valid = LoadSectionFixture("MeshSections/mesh_valid.jec");
     const auto reordered = LoadSectionFixture("MeshSections/mesh_reordered.jec");
     const auto depChanged = LoadSectionFixture("MeshSections/mesh_dep_changed.jec");
@@ -118,7 +124,8 @@ JET_TEST("JETCOOK3 valid mesh with 64-byte key, unused zero/nonzero defaults, an
     JET_CHECK(valid.expected.key != depChanged.expected.key);
 
     Asset::CookedPayloadView view;
-    JET_CHECK(Asset::ValidateCookedPayload({valid.bytes.data(), valid.bytes.size()}, valid.expected, {}, view));
+    JET_CHECK(Asset::ValidateCookedPayload({valid.bytes.data(), valid.bytes.size()}, valid.expected,
+                                           {}, view));
     JET_CHECK(view.chunkCount == 5);
     JET_CHECK(view.chunks[2].tag == Asset::kChunkTagMeshSlots);
     JET_CHECK(view.chunks[3].tag == Asset::kChunkTagMeshSections);
@@ -133,31 +140,39 @@ JET_TEST("JETCOOK3 valid mesh with 64-byte key, unused zero/nonzero defaults, an
     JET_CHECK(decoded.vertexCount == 9 && decoded.vertexStride == 32);
     JET_CHECK(decoded.indexCount == 9 && decoded.indexStride == 2);
     JET_CHECK(decoded.slotCount == 5 && decoded.sectionCount == 3);
-    JET_CHECK(decoded.usedSlotMask == 0b00111u); // sorted: accent_trim(0), base_brick(1), slot_64...(2), unused_nonzero(3), unused_zero(4)
+    JET_CHECK(
+        decoded.usedSlotMask ==
+        0b00111u); // sorted: accent_trim(0), base_brick(1), slot_64...(2), unused_nonzero(3), unused_zero(4)
 
     for (std::uint32_t i = 1; i < decoded.slotCount; ++i) {
         JET_CHECK(decoded.slots[i - 1].key < decoded.slots[i].key);
     }
-    const std::string expected64 = "slot_64_01234567890123456789012345678901234567890123456789012345";
+    const std::string expected64 =
+        "slot_64_01234567890123456789012345678901234567890123456789012345";
     JET_CHECK(expected64.size() == 64);
     JET_CHECK(decoded.slots[2].key.length == 64);
     JET_CHECK(decoded.slots[2].key.View() == expected64);
     JET_CHECK(decoded.slots[2].defaultMaterial.IsValid());
-    JET_CHECK(decoded.slots[3].key.View() == "unused_nonzero" && decoded.slots[3].defaultMaterial.IsValid());
-    JET_CHECK(decoded.slots[4].key.View() == "unused_zero" && !decoded.slots[4].defaultMaterial.IsValid());
+    JET_CHECK(decoded.slots[3].key.View() == "unused_nonzero" &&
+              decoded.slots[3].defaultMaterial.IsValid());
+    JET_CHECK(decoded.slots[4].key.View() == "unused_zero" &&
+              !decoded.slots[4].defaultMaterial.IsValid());
     // Direct DEPS must include unused nonzero default material
     JET_CHECK(decoded.dependencyMaterialCount == 4);
     bool foundUnusedDep = false;
     for (std::uint32_t d = 0; d < decoded.dependencyMaterialCount; ++d) {
-        if (decoded.dependencyMaterials[d] == decoded.slots[3].defaultMaterial) foundUnusedDep = true;
+        if (decoded.dependencyMaterials[d] == decoded.slots[3].defaultMaterial)
+            foundUnusedDep = true;
     }
     JET_CHECK(foundUnusedDep);
 }
 
-JET_TEST("JETCOOK3 accepts exact 32 slots and 32 sections while legacy JETCOOK1 does not decode as sectioned") {
+JET_TEST(
+    "JETCOOK3 accepts exact 32 slots and 32 sections while legacy JETCOOK1 does not decode as sectioned") {
     const auto mesh32 = LoadSectionFixture("MeshSections/mesh_32slots.jec");
     Asset::CookedPayloadView view;
-    JET_CHECK(Asset::ValidateCookedPayload({mesh32.bytes.data(), mesh32.bytes.size()}, mesh32.expected, {}, view));
+    JET_CHECK(Asset::ValidateCookedPayload({mesh32.bytes.data(), mesh32.bytes.size()},
+                                           mesh32.expected, {}, view));
     Asset::MeshSectionsView decoded;
     JET_CHECK(Asset::DecodeMeshSections(view, decoded));
     JET_CHECK(decoded.slotCount == Asset::kMaxMeshSlots);
@@ -173,9 +188,11 @@ JET_TEST("JETCOOK3 accepts exact 32 slots and 32 sections while legacy JETCOOK1 
     std::uint64_t sz = 0;
     bool checkedLegacy = false;
     while (idx >> p >> kind >> id >> k >> d >> sz) {
-        if (p != "Sandbox/mesh.jec") continue;
+        if (p != "Sandbox/mesh.jec")
+            continue;
         Asset::CookedPayloadDesc leg;
-        JET_CHECK(Asset::TryParseAssetId(id, leg.id) && Asset::TryParseContentKey(k, leg.key) && Asset::TryParseContentKey(d, leg.digest));
+        JET_CHECK(Asset::TryParseAssetId(id, leg.id) && Asset::TryParseContentKey(k, leg.key) &&
+                  Asset::TryParseContentKey(d, leg.digest));
         leg.kind = static_cast<Asset::AssetKind>(kind);
         leg.byteSize = sz;
         std::ifstream f(root + "/" + p, std::ios::binary);
@@ -189,16 +206,13 @@ JET_TEST("JETCOOK3 accepts exact 32 slots and 32 sections while legacy JETCOOK1 
     JET_CHECK(checkedLegacy);
 }
 
-JET_TEST("JETCOOK3 rejects corrupt headers, post-NUL key bytes, unsorted slots, zero used defaults, bad partitions, 33rd slot, and DEPS mismatches") {
-    for (const char* path : {
-        "MeshSections/corrupt_header.jec",
-        "MeshSections/corrupt_postnul_key.jec",
-        "MeshSections/corrupt_unsorted_slots.jec",
-        "MeshSections/corrupt_used_zero_default.jec",
-        "MeshSections/corrupt_bad_partition.jec",
-        "MeshSections/corrupt_33_slots.jec",
-        "MeshSections/corrupt_deps_mismatch.jec"
-    }) {
+JET_TEST(
+    "JETCOOK3 rejects corrupt headers, post-NUL key bytes, unsorted slots, zero used defaults, bad partitions, 33rd slot, and DEPS mismatches") {
+    for (const char* path :
+         {"MeshSections/corrupt_header.jec", "MeshSections/corrupt_postnul_key.jec",
+          "MeshSections/corrupt_unsorted_slots.jec", "MeshSections/corrupt_used_zero_default.jec",
+          "MeshSections/corrupt_bad_partition.jec", "MeshSections/corrupt_33_slots.jec",
+          "MeshSections/corrupt_deps_mismatch.jec"}) {
         ExpectReject(LoadSectionFixture(path));
     }
 
@@ -235,7 +249,8 @@ JET_TEST("JETCOOK3 rejects corrupt headers, post-NUL key bytes, unsorted slots, 
     ExpectReject(badReserved);
 }
 
-JET_TEST("AssetSessionService validates JETCOOK3 default-material kinds and keys in sequential and worker paths without unconditional requests") {
+JET_TEST(
+    "AssetSessionService validates JETCOOK3 default-material kinds and keys in sequential and worker paths without unconditional requests") {
     Tests::CookedFixtureSource source;
     {
         SectionCatalogFixture cat;
@@ -261,9 +276,11 @@ JET_TEST("AssetSessionService validates JETCOOK3 default-material kinds and keys
                 preparedWorker = true;
             }
             JET_CHECK(access.Poll(demand, status));
-            if (status.state == Asset::AssetRequestState::Ready) break;
+            if (status.state == Asset::AssetRequestState::Ready)
+                break;
         }
-        JET_CHECK(preparedWorker && status.state == Asset::AssetRequestState::Ready && status.payload);
+        JET_CHECK(preparedWorker && status.state == Asset::AssetRequestState::Ready &&
+                  status.payload);
         Asset::MeshSectionsView view;
         JET_CHECK(Asset::DecodeMeshSections(*status.payload, view));
         JET_CHECK(access.Release(demand));
@@ -285,7 +302,8 @@ JET_TEST("AssetSessionService validates JETCOOK3 default-material kinds and keys
         for (int step = 0; step < 20; ++step) {
             JET_CHECK(svc.Pump(false));
             JET_CHECK(access.Poll(demand, status));
-            if (status.state != Asset::AssetRequestState::Pending) break;
+            if (status.state != Asset::AssetRequestState::Pending)
+                break;
         }
         JET_CHECK(status.state == Asset::AssetRequestState::Failed && !status.result);
         JET_CHECK(status.result.Code() == Core::RuntimeResultCode::DataInvalid);

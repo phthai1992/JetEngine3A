@@ -26,8 +26,14 @@ struct InputSnapshot final {
     InputCapabilities capabilities{};
     std::array<InputContactSnapshot, kInputContactCapacity> contacts{};
     InputEventBatch events{};
-    [[nodiscard]] constexpr bool IsDown(InputButton button) const noexcept { return (down & ToInputButtonMask(button)) != 0; }
-    [[nodiscard]] constexpr bool WasPressed(InputButton button) const noexcept { return (pressed & ToInputButtonMask(button)) != 0; }
-    [[nodiscard]] constexpr bool WasReleased(InputButton button) const noexcept { return (released & ToInputButtonMask(button)) != 0; }
+    [[nodiscard]] constexpr bool IsDown(InputButton button) const noexcept {
+        return (down & ToInputButtonMask(button)) != 0;
+    }
+    [[nodiscard]] constexpr bool WasPressed(InputButton button) const noexcept {
+        return (pressed & ToInputButtonMask(button)) != 0;
+    }
+    [[nodiscard]] constexpr bool WasReleased(InputButton button) const noexcept {
+        return (released & ToInputButtonMask(button)) != 0;
+    }
 };
 } // namespace JetEngine::Application

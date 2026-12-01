@@ -50,12 +50,10 @@ namespace {
     transform.rotation = quaternion;
     transform.scale = Vec3(2.0f, 3.0f, 1.0f);
     const Mat4 transformResult = Mat4::Translation(transform.translation) *
-                                 Mat4::Rotation(transform.rotation) *
-                                 Mat4::Scale(transform.scale);
+                                 Mat4::Rotation(transform.rotation) * Mat4::Scale(transform.scale);
 
-    return vector2Result.x + vector3Result.y + vector4Result.w +
-           quaternionResult.w + rotated.x + matrix3Result.z +
-           matrix4Result.w + transformResult.Col(3).w;
+    return vector2Result.x + vector3Result.y + vector4Result.w + quaternionResult.w + rotated.x +
+           matrix3Result.z + matrix4Result.w + transformResult.Col(3).w;
 }
 
 } // namespace

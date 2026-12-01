@@ -29,7 +29,8 @@ bool ReadFloatNumber(const toml::node& node, float& outValue) {
 }
 
 template <std::size_t N>
-bool ReadFloatArray(const toml::table& table, std::string_view key, std::array<float, N>& outValues) {
+bool ReadFloatArray(const toml::table& table, std::string_view key,
+                    std::array<float, N>& outValues) {
     const auto* node = table.get(key);
     if (!node) {
         return true; // optional, keep default
@@ -71,9 +72,8 @@ bool ReadOptionalString(const toml::table& table, std::string_view key, std::str
 
 } // namespace
 
-Core::RuntimeResult ParseJetMaterialToml(
-    std::string_view tomlText,
-    HostAssetFormat::JetMaterialDesc& outDesc) {
+Core::RuntimeResult ParseJetMaterialToml(std::string_view tomlText,
+                                         HostAssetFormat::JetMaterialDesc& outDesc) {
     const toml::parse_result parsed = toml::parse(tomlText);
     if (!parsed) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Failed to parse .jetmat TOML.");
@@ -91,7 +91,8 @@ Core::RuntimeResult ParseJetMaterialToml(
 
     HostAssetFormat::JetMaterialDesc desc{};
     const auto assetIdText = root["assetId"].value<std::string_view>();
-    if (!assetIdText || !Asset::TryParseAssetId(*assetIdText, desc.assetId) || !desc.assetId.IsValid()) {
+    if (!assetIdText || !Asset::TryParseAssetId(*assetIdText, desc.assetId) ||
+        !desc.assetId.IsValid()) {
         return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat assetId is missing or invalid.");
     }
     if (!ReadOptionalString(root, "importSource", desc.importSource)) {
@@ -100,7 +101,8 @@ Core::RuntimeResult ParseJetMaterialToml(
 
     const auto masterText = root["masterMaterial"].value<std::string_view>();
     if (!masterText || !HostAssetFormat::TryParseMasterMaterial(*masterText, desc.masterMaterial)) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat masterMaterial is missing or invalid.");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    ".jetmat masterMaterial is missing or invalid.");
     }
     if (const auto* alphaNode = root.get("alphaMode")) {
         const auto* alphaStr = alphaNode->as_string();
@@ -114,7 +116,8 @@ Core::RuntimeResult ParseJetMaterialToml(
     if (const auto* dsNode = root.get("doubleSided")) {
         const auto* dsBool = dsNode->as_boolean();
         if (!dsBool) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat doubleSided must be a boolean.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmat doubleSided must be a boolean.");
         }
         desc.doubleSided = dsBool->get();
     }
@@ -122,7 +125,8 @@ Core::RuntimeResult ParseJetMaterialToml(
     if (const auto* paramsNode = root.get("parameters")) {
         const auto* params = paramsNode->as_table();
         if (!params) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat [parameters] must be a table.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmat [parameters] must be a table.");
         }
         if (!ReadFloatArray(*params, "baseColorFactor", desc.parameters.baseColorFactor) ||
             !ReadOptionalFloat(*params, "metallicFactor", desc.parameters.metallicFactor) ||
@@ -130,21 +134,25 @@ Core::RuntimeResult ParseJetMaterialToml(
             !ReadOptionalFloat(*params, "normalScale", desc.parameters.normalScale) ||
             !ReadOptionalFloat(*params, "occlusionStrength", desc.parameters.occlusionStrength) ||
             !ReadFloatArray(*params, "emissiveFactor", desc.parameters.emissiveFactor)) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat [parameters] contains invalid value.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmat [parameters] contains invalid value.");
         }
     }
 
     if (const auto* texNode = root.get("textures")) {
         const auto* textures = texNode->as_table();
         if (!textures) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat [textures] must be a table.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmat [textures] must be a table.");
         }
         if (!ReadOptionalString(*textures, "baseColorMap", desc.textures.baseColorMap) ||
-            !ReadOptionalString(*textures, "metallicRoughnessMap", desc.textures.metallicRoughnessMap) ||
+            !ReadOptionalString(*textures, "metallicRoughnessMap",
+                                desc.textures.metallicRoughnessMap) ||
             !ReadOptionalString(*textures, "normalMap", desc.textures.normalMap) ||
             !ReadOptionalString(*textures, "occlusionMap", desc.textures.occlusionMap) ||
             !ReadOptionalString(*textures, "emissiveMap", desc.textures.emissiveMap)) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmat [textures] contains non-string value.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmat [textures] contains non-string value.");
         }
     }
 
@@ -156,9 +164,7 @@ Core::RuntimeResult ParseJetMaterialToml(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ParseJetModelMeta(
-    std::string_view tomlText,
-    ParsedModelMeta& outMeta) {
+Core::RuntimeResult ParseJetModelMeta(std::string_view tomlText, ParsedModelMeta& outMeta) {
     const toml::parse_result parsed = toml::parse(tomlText);
     if (!parsed) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Failed to parse .jetmodel TOML.");
@@ -176,8 +182,10 @@ Core::RuntimeResult ParseJetModelMeta(
 
     ParsedModelMeta meta{};
     const auto assetIdText = root["assetId"].value<std::string_view>();
-    if (!assetIdText || !Asset::TryParseAssetId(*assetIdText, meta.assetId) || !meta.assetId.IsValid()) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmodel assetId is missing or invalid.");
+    if (!assetIdText || !Asset::TryParseAssetId(*assetIdText, meta.assetId) ||
+        !meta.assetId.IsValid()) {
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    ".jetmodel assetId is missing or invalid.");
     }
     const auto nameText = root["name"].value<std::string_view>();
     if (!nameText || nameText->empty()) {
@@ -189,7 +197,8 @@ Core::RuntimeResult ParseJetModelMeta(
     if (const auto* nodesNode = root.get("nodes")) {
         const auto* nodesArr = nodesNode->as_array();
         if (!nodesArr) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, ".jetmodel [[nodes]] must be an array.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        ".jetmodel [[nodes]] must be an array.");
         }
         for (const auto& entry : *nodesArr) {
             const auto* tbl = entry.as_table();

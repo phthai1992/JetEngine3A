@@ -20,9 +20,7 @@ namespace {
 constexpr std::size_t kReadChunkBytes = 64 * 1024;
 
 Core::RuntimeResult Failed(Core::RuntimeResultCode code, const char* message) {
-    return Core::RuntimeResult::Failure(code,
-                                        "Platform.Win32ByteSource",
-                                        message,
+    return Core::RuntimeResult::Failure(code, "Platform.Win32ByteSource", message,
                                         Core::RuntimeResultSeverity::Recoverable);
 }
 
@@ -120,7 +118,8 @@ std::wstring GetFinalHandlePath(HANDLE handle) {
 std::wstring ResolveExecutableDirectory() {
     std::wstring path(MAX_PATH, L'\0');
     for (;;) {
-        const DWORD copied = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        const DWORD copied =
+            GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
         if (copied == 0) {
             return {};
         }
@@ -147,13 +146,9 @@ struct Win32ByteSourceContext final {
 };
 
 std::wstring ResolveFinalDirectoryPrefix(const std::wstring& directoryPath) {
-    HANDLE dirHandle = CreateFileW(directoryPath.c_str(),
-                                   FILE_READ_ATTRIBUTES,
-                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                   nullptr,
-                                   OPEN_EXISTING,
-                                   FILE_FLAG_BACKUP_SEMANTICS,
-                                   nullptr);
+    HANDLE dirHandle = CreateFileW(directoryPath.c_str(), FILE_READ_ATTRIBUTES,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (dirHandle == INVALID_HANDLE_VALUE) {
         return {};
     }
@@ -190,12 +185,9 @@ const char* StripOptionalCookedPrefix(const char* relativePath) noexcept {
     return relativePath;
 }
 
-Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
-                                           const char* relativePath,
-                                           std::uint64_t offset,
-                                           std::uint8_t* destination,
-                                           std::size_t count,
-                                           const std::atomic_bool& cancelled) {
+Core::RuntimeResult ReadWin32PackagedRange(void* rawContext, const char* relativePath,
+                                           std::uint64_t offset, std::uint8_t* destination,
+                                           std::size_t count, const std::atomic_bool& cancelled) {
     if (cancelled.load(std::memory_order_acquire)) {
         return Failed(Core::RuntimeResultCode::Cancelled, "Read cancelled before open.");
     }
@@ -221,7 +213,8 @@ Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
     }
 
     const std::wstring canonicalCandidate = CanonicalizePath(candidate);
-    if (canonicalCandidate.empty() || !StartsWithPathPrefix(canonicalCandidate, ctx.cookedRootPrefix)) {
+    if (canonicalCandidate.empty() ||
+        !StartsWithPathPrefix(canonicalCandidate, ctx.cookedRootPrefix)) {
         return Failed(Core::RuntimeResultCode::InvalidArgument,
                       "Path escapes anchored Cooked directory.");
     }
@@ -235,13 +228,9 @@ Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
         }
     } file;
 
-    file.value = CreateFileW(canonicalCandidate.c_str(),
-                             GENERIC_READ,
-                             FILE_SHARE_READ,
-                             nullptr,
-                             OPEN_EXISTING,
-                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
-                             nullptr);
+    file.value =
+        CreateFileW(canonicalCandidate.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (file.value == INVALID_HANDLE_VALUE) {
         const DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
@@ -287,7 +276,8 @@ Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
         if (cancelled.load(std::memory_order_acquire)) {
             return Failed(Core::RuntimeResultCode::Cancelled, "Read cancelled during transfer.");
         }
-        const auto chunk = static_cast<DWORD>(std::min<std::size_t>(count - consumed, kReadChunkBytes));
+        const auto chunk =
+            static_cast<DWORD>(std::min<std::size_t>(count - consumed, kReadChunkBytes));
         DWORD bytesRead = 0;
         if (!ReadFile(file.value, destination + consumed, chunk, &bytesRead, nullptr) ||
             bytesRead == 0 || bytesRead > chunk) {
@@ -301,10 +291,9 @@ Core::RuntimeResult ReadWin32PackagedRange(void* rawContext,
 
 } // namespace
 
-Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
-    PlatformByteSourceLimits limits,
-    const char* rootDirectory,
-    void* platformContext) {
+Core::Owned<PlatformByteReadWorker>
+CreatePlatformPackagedByteSource(PlatformByteSourceLimits limits, const char* rootDirectory,
+                                 void* platformContext) {
     (void)platformContext;
 
     auto ctx = std::make_unique<Win32ByteSourceContext>();
@@ -326,10 +315,8 @@ Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
         }
     }
 
-    auto worker = std::make_unique<PlatformByteReadWorker>(limits,
-                                                           &ReadWin32PackagedRange,
-                                                           ctx.get(),
-                                                           &DeleteWin32Context);
+    auto worker = std::make_unique<PlatformByteReadWorker>(limits, &ReadWin32PackagedRange,
+                                                           ctx.get(), &DeleteWin32Context);
     ctx.release();
     return worker;
 }

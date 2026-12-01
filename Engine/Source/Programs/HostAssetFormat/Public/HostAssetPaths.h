@@ -18,7 +18,8 @@ inline constexpr std::size_t kMaxContentAssetPathBytes = 260;
 // - total length <= 260 bytes
 // - non-empty filename stem before requiredExtension
 // - portable path segments (no '\', no empty segments, no '.' or '..', ASCII [a-zA-Z0-9._-])
-[[nodiscard]] bool IsValidContentAssetPath(std::string_view path, std::string_view requiredExtension) noexcept;
+[[nodiscard]] bool IsValidContentAssetPath(std::string_view path,
+                                           std::string_view requiredExtension) noexcept;
 [[nodiscard]] bool IsValidContentMaterialPath(std::string_view path) noexcept;
 [[nodiscard]] bool IsValidContentTexturePath(std::string_view path) noexcept;
 

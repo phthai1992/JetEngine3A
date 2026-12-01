@@ -45,7 +45,9 @@ void CheckMatrixIsIdentity(const Math::Mat4& actual) {
 bool MatricesAreBitIdentical(const Math::Mat4& lhs, const Math::Mat4& rhs) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            if (lhs.Elem(column, row) != rhs.Elem(column, row)) { return false; }
+            if (lhs.Elem(column, row) != rhs.Elem(column, row)) {
+                return false;
+            }
         }
     }
     return true;
@@ -221,8 +223,8 @@ JET_TEST("Placement reads and writes reject invalid, stale, and foreign identiti
 
         Math::Mat4 matrixOut = Math::Mat4::Scale(Math::Vec3(7.0f, 7.0f, 7.0f));
         JET_CHECK(!world.GetWorldMatrix(rejected, matrixOut));
-        JET_CHECK(MatricesAreBitIdentical(matrixOut,
-                                          Math::Mat4::Scale(Math::Vec3(7.0f, 7.0f, 7.0f))));
+        JET_CHECK(
+            MatricesAreBitIdentical(matrixOut, Math::Mat4::Scale(Math::Vec3(7.0f, 7.0f, 7.0f))));
     }
 
     // Nothing the rejections touched changed the entity occupying that slot.

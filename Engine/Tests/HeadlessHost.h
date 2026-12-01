@@ -37,8 +37,12 @@ public:
     [[nodiscard]] Core::RuntimeResult SetTimeDilation(double dilation);
     [[nodiscard]] Core::RuntimeResult Shutdown();
 
-    [[nodiscard]] EngineRuntime::EngineRuntime& Runtime() noexcept { return runtime_; }
-    [[nodiscard]] NullRenderBackend& Graphics() noexcept { return graphics_; }
+    [[nodiscard]] EngineRuntime::EngineRuntime& Runtime() noexcept {
+        return runtime_;
+    }
+    [[nodiscard]] NullRenderBackend& Graphics() noexcept {
+        return graphics_;
+    }
 
 private:
     NullRenderBackend graphics_;

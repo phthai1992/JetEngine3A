@@ -36,8 +36,8 @@ constexpr std::size_t kExpectedInputBindings = 1;
 
 bool ReadDiagnosticFlag(const char* desktopEnvName, const char* androidPropertyName) noexcept {
     char value[64]{};
-    return Platform::ReadPlatformDiagnosticSetting(
-               desktopEnvName, androidPropertyName, value, sizeof(value)) &&
+    return Platform::ReadPlatformDiagnosticSetting(desktopEnvName, androidPropertyName, value,
+                                                   sizeof(value)) &&
            std::strcmp(value, "1") == 0;
 }
 
@@ -50,10 +50,8 @@ public:
 
     void Record(const char* stage, const char* message) noexcept override {
         if (enabled) {
-            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                              "Launcher",
-                              "JetEngineInputConsumer %s;stage=%s",
-                              message ? message : "",
+            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
+                              "JetEngineInputConsumer %s;stage=%s", message ? message : "",
                               stage ? stage : "");
         }
         if (forward) {
@@ -63,16 +61,12 @@ public:
 };
 
 void TraceNativeInput(std::uint64_t epoch, const Platform::DeviceInputEvent& event) noexcept {
-    JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                      "Launcher",
-                      "JetEngineInputSource nativeEpoch=%llu;nativeSequence=%llu;kind=%u;code=%u;activation=%llu;x=%.3f;y=%.3f",
-                      static_cast<unsigned long long>(epoch),
-                      static_cast<unsigned long long>(event.sequence),
-                      static_cast<unsigned>(event.kind),
-                      static_cast<unsigned>(event.button),
-                      static_cast<unsigned long long>(event.contactKey),
-                      event.x,
-                      event.y);
+    JET_PLATFORM_LOGF(
+        Platform::PlatformLogLevel::Info, "Launcher",
+        "JetEngineInputSource nativeEpoch=%llu;nativeSequence=%llu;kind=%u;code=%u;activation=%llu;x=%.3f;y=%.3f",
+        static_cast<unsigned long long>(epoch), static_cast<unsigned long long>(event.sequence),
+        static_cast<unsigned>(event.kind), static_cast<unsigned>(event.button),
+        static_cast<unsigned long long>(event.contactKey), event.x, event.y);
 }
 #endif
 
@@ -131,8 +125,12 @@ public:
     explicit DiagnosticReportBuffer(std::ostream& destination) : destination_(destination) {
         setp(staging_.data(), staging_.data() + staging_.size());
     }
-    ~DiagnosticReportBuffer() override { sync(); }
-    [[nodiscard]] bool Inconclusive() const noexcept { return queue_.Inconclusive(); }
+    ~DiagnosticReportBuffer() override {
+        sync();
+    }
+    [[nodiscard]] bool Inconclusive() const noexcept {
+        return queue_.Inconclusive();
+    }
 
 protected:
     int sync() override {
@@ -201,17 +199,14 @@ public:
 
         if (!bootstrapInitialized_) {
             const auto built = BuildLauncherProjectBootstrap(
-                argc_,
-                argv_,
-                bootstrap_,
+                argc_, argv_, bootstrap_,
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
-                ReadDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE", "debug.jetengine.level_probe"),
+                ReadDiagnosticFlag("JETENGINE_LEVEL_STREAMING_PROBE",
+                                   "debug.jetengine.level_probe"),
                 ReadDiagnosticFlag("JETENGINE_COMPONENT_PROBE", "debug.jetengine.component_probe"),
                 ReadDiagnosticFlag("JETENGINE_MESH_MODEL_PROBE", "debug.jetengine.mesh_model_probe")
 #else
-                false,
-                false,
-                false
+                false, false, false
 #endif
             );
             if (!built) {
@@ -248,8 +243,8 @@ public:
                 limits.maxCpuAllocationBytes = 96ULL * 1024 * 1024;
             }
             cookedBytes_ = std::make_unique<CookedByteSourceAdapter>(
-                Platform::CreatePlatformPackagedByteSource(
-                    limits, nullptr, app.NativeAssetContext()));
+                Platform::CreatePlatformPackagedByteSource(limits, nullptr,
+                                                           app.NativeAssetContext()));
         }
         const auto restartResult = cookedBytes_->Restart();
         if (!restartResult) {
@@ -261,9 +256,8 @@ public:
         // occurs in Launcher. Typed content policy belongs to Asset/projects.
         Asset::ByteReadTicket readiness{};
         const auto started = std::chrono::steady_clock::now();
-        auto byteResult =
-            cookedBytes_->BeginRead({"Cooked/manifest.json", 0, 64, nextSessionGeneration},
-                                    readiness);
+        auto byteResult = cookedBytes_->BeginRead(
+            {"Cooked/manifest.json", 0, 64, nextSessionGeneration}, readiness);
         Asset::ByteReadCompletion completion{};
         while (byteResult) {
             byteResult = cookedBytes_->Poll(readiness, completion);
@@ -286,15 +280,12 @@ public:
                bytesReady ? "Success" : "Failure");
 #if JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         JET_PLATFORM_LOGF(
-            Platform::PlatformLogLevel::Info,
-            "Launcher",
+            Platform::PlatformLogLevel::Info, "Launcher",
             "JetEngineCookedBytes status=%s;bytes=%u;microseconds=%llu",
-            bytesReady ? "ready" : "failed",
-            bytesReady ? 64U : 0U,
-            static_cast<unsigned long long>(
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now() - started)
-                    .count()));
+            bytesReady ? "ready" : "failed", bytesReady ? 64U : 0U,
+            static_cast<unsigned long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                                std::chrono::steady_clock::now() - started)
+                                                .count()));
 #endif
         if (!bytesReady) {
             cookedBytes_->StopAndJoin();
@@ -340,24 +331,14 @@ public:
 
         if (bootstrap_.applicationSource) {
             runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(
-                *graphics_,
-                *bootstrap_.applicationSource,
-                nextSessionGeneration,
-                EngineRuntime::RuntimeFailureInjection{failureStage},
-                cookedBytes_.get(),
-                bootstrap_.content,
-                contentLimits,
-                DiagnosticObserver());
+                *graphics_, *bootstrap_.applicationSource, nextSessionGeneration,
+                EngineRuntime::RuntimeFailureInjection{failureStage}, cookedBytes_.get(),
+                bootstrap_.content, contentLimits, DiagnosticObserver());
         } else {
             runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(
-                *graphics_,
-                bootstrap_.gameFactory,
-                nextSessionGeneration,
-                EngineRuntime::RuntimeFailureInjection{failureStage},
-                cookedBytes_.get(),
-                bootstrap_.content,
-                contentLimits,
-                DiagnosticObserver());
+                *graphics_, bootstrap_.gameFactory, nextSessionGeneration,
+                EngineRuntime::RuntimeFailureInjection{failureStage}, cookedBytes_.get(),
+                bootstrap_.content, contentLimits, DiagnosticObserver());
         }
 
         auto result = runtime_->Initialize(bootstrap_.launch);
@@ -373,9 +354,8 @@ public:
         }
 
         const bool deferred =
-            bootstrap_.applicationSource &&
-            bootstrap_.applicationSource->BootOptions().policy ==
-                EngineRuntime::WorldStartupPolicy::Deferred;
+            bootstrap_.applicationSource && bootstrap_.applicationSource->BootOptions().policy ==
+                                                EngineRuntime::WorldStartupPolicy::Deferred;
         result = lifecyclePolicy_.CommitSessionInitialized(runtime_->GameWorldId(), deferred);
         if (!result) {
             Record("Initialize", {}, "Failure");
@@ -500,15 +480,13 @@ public:
 
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         char action[128]{};
-        (void)Platform::ReadPlatformDiagnosticSetting(
-            "JETENGINE_LIFECYCLE_ACTION",
-            "debug.jetengine.lifecycle_action",
-            action,
-            sizeof(action));
+        (void)Platform::ReadPlatformDiagnosticSetting("JETENGINE_LIFECYCLE_ACTION",
+                                                      "debug.jetengine.lifecycle_action", action,
+                                                      sizeof(action));
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         char controlPath[512]{};
-        if (Platform::ReadPlatformDiagnosticSetting(
-                "JETENGINE_LIFECYCLE_CONTROL", nullptr, controlPath, sizeof(controlPath))) {
+        if (Platform::ReadPlatformDiagnosticSetting("JETENGINE_LIFECYCLE_CONTROL", nullptr,
+                                                    controlPath, sizeof(controlPath))) {
             std::ifstream file(controlPath);
             if (file) {
                 file.getline(action, sizeof(action));
@@ -521,49 +499,44 @@ public:
                 World::WorldDesc desc;
                 desc.name = "LifecycleValidationWorld";
                 const auto requested = runtime_->RequestOpenWorld(std::move(desc));
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
                                   "JetEngineLifecycleAction action=world;outcome=%s",
                                   requested ? "Success" : "Failure");
             } else if (std::strncmp(action, "surface:", 8) == 0) {
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
                                   "JetEngineLifecycleAction action=surface;outcome=Requested");
                 app_->RequestSurfaceReload(Platform::PlatformReloadKind::RenderTarget);
             } else if (std::strncmp(action, "reset:", 6) == 0) {
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
                                   "JetEngineLifecycleAction action=reset;outcome=Requested");
                 app_->RequestReset();
             } else if (std::strncmp(action, "quit:", 5) == 0) {
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
                                   "JetEngineLifecycleAction action=quit;outcome=Requested");
                 app_->RequestQuit();
 #if JETENGINE_ENABLE_AUTOMATION
             } else if (std::strncmp(action, "capture:", 8) == 0) {
                 const char* tag = action[8] ? action + 8 : "mesh_model";
                 const std::string capturePath = std::string("Captures/JetEngine_") + tag + ".png";
-                const bool ok =
-                    static_cast<bool>(graphics_->Diagnostics().RequestScreenshot(capturePath.c_str()));
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
-                                  "JetEngineLifecycleAction action=capture;tag=%s;outcome=%s",
-                                  tag,
+                const bool ok = static_cast<bool>(
+                    graphics_->Diagnostics().RequestScreenshot(capturePath.c_str()));
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
+                                  "JetEngineLifecycleAction action=capture;tag=%s;outcome=%s", tag,
                                   ok ? "Success" : "Failure");
 #endif
             }
         }
 
-        if (ReadDiagnosticFlag("JETENGINE_LEVEL_LIFECYCLE_PROBE", "debug.jetengine.level_lifecycle") &&
+        if (ReadDiagnosticFlag("JETENGINE_LEVEL_LIFECYCLE_PROBE",
+                               "debug.jetengine.level_lifecycle") &&
             runtime_->GetStartupStatus().state == EngineRuntime::StartupState::Preparing &&
             preparationHoldFrames_ < 90) {
             if (++preparationHoldFrames_ == 6) {
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                                  "Launcher",
-                                  "JetEngineLifecyclePreparing session=%llu;world=%llu;surface=Requested",
-                                  static_cast<unsigned long long>(runtime_->SessionGeneration()),
-                                  static_cast<unsigned long long>(runtime_->GameWorldId()));
+                JET_PLATFORM_LOGF(
+                    Platform::PlatformLogLevel::Info, "Launcher",
+                    "JetEngineLifecyclePreparing session=%llu;world=%llu;surface=Requested",
+                    static_cast<unsigned long long>(runtime_->SessionGeneration()),
+                    static_cast<unsigned long long>(runtime_->GameWorldId()));
                 app_->RequestSurfaceReload(Platform::PlatformReloadKind::RenderTarget);
             }
             if (preparationHoldFrames_ > 1) {
@@ -628,27 +601,22 @@ public:
             gpuProbeComplete_ = true;
             const auto checked = graphics_->Diagnostics().ValidateResourceLifetime();
             JET_PLATFORM_LOGF(
-                Platform::PlatformLogLevel::Info,
-                "Launcher",
+                Platform::PlatformLogLevel::Info, "Launcher",
                 "JetEngineGpuLifetimeProbe outcome=%s;epoch=%llu;nativePending=%d;retained=%d;discardResolved=%d",
                 checked ? "Success" : "Failure",
-                static_cast<unsigned long long>(graphics_->Device().DeviceEpoch()),
-                checked ? 1 : 0,
-                checked ? 1 : 0,
-                checked ? 1 : 0);
+                static_cast<unsigned long long>(graphics_->Device().DeviceEpoch()), checked ? 1 : 0,
+                checked ? 1 : 0, checked ? 1 : 0);
             if (!checked) {
                 app_->RequestQuit();
                 return;
             }
             const auto uploaded = graphics_->Diagnostics().ValidateUploads();
             JET_PLATFORM_LOGF(
-                Platform::PlatformLogLevel::Info,
-                "Launcher",
+                Platform::PlatformLogLevel::Info, "Launcher",
                 "JetEngineGpuUploadProbe outcome=%s;epoch=%llu;partialPending=%d;finalResident=%d",
                 uploaded ? "Success" : "Failure",
                 static_cast<unsigned long long>(graphics_->Device().DeviceEpoch()),
-                uploaded ? 1 : 0,
-                uploaded ? 1 : 0);
+                uploaded ? 1 : 0, uploaded ? 1 : 0);
             if (!uploaded) {
                 app_->RequestQuit();
                 return;
@@ -665,8 +633,9 @@ public:
             !runState_.screenshotRequested) {
             std::error_code removeErr;
             std::filesystem::remove("Captures/JetEngineSandbox_triangle.png", removeErr);
-            runState_.screenshotRequested = static_cast<bool>(
-                graphics_->Diagnostics().RequestScreenshot("Captures/JetEngineSandbox_triangle.png"));
+            runState_.screenshotRequested =
+                static_cast<bool>(graphics_->Diagnostics().RequestScreenshot(
+                    "Captures/JetEngineSandbox_triangle.png"));
         }
 #endif
 
@@ -675,10 +644,8 @@ public:
         if (!result) {
             if (!renderFailureLogged_) {
                 renderFailureLogged_ = true;
-                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error,
-                                  "Launcher",
-                                  "RenderFrame failed: %s",
-                                  result.Message().c_str());
+                JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error, "Launcher",
+                                  "RenderFrame failed: %s", result.Message().c_str());
             }
             if (result.Severity() == Core::RuntimeResultSeverity::Fatal) {
                 app_->RequestQuit();
@@ -698,17 +665,14 @@ public:
                 const auto cpu = runtime_->AssetStats();
                 const auto io = cookedBytes_->Stats();
                 const auto content = runtime_->ContentResources();
-                const auto totalCpu = cpu.allocatedBytes + gpu.cpuUploadCopyBytes +
-                                      gpu.cpuMappedStagingBytes + gpu.metadataBytes +
-                                      io.metadataBytes + io.reservedBytes +
-                                      runtime_->RenderContentMetadataBytes() +
-                                      bootstrap_.SourceResources().planBytes;
+                const auto totalCpu =
+                    cpu.allocatedBytes + gpu.cpuUploadCopyBytes + gpu.cpuMappedStagingBytes +
+                    gpu.metadataBytes + io.metadataBytes + io.reservedBytes +
+                    runtime_->RenderContentMetadataBytes() + bootstrap_.SourceResources().planBytes;
                 JET_PLATFORM_LOGF(
-                    Platform::PlatformLogLevel::Info,
-                    "Launcher",
+                    Platform::PlatformLogLevel::Info, "Launcher",
                     "JetEngineResources profile=%s;cpuAllocated=%llu;cpuAsset=%llu;cpuIo=%llu;cpuUpload=%llu;gpuAllocated=%llu;gpuResident=%llu;gpuUploading=%llu;gpuRetiring=%llu;gpuPeak=%llu;uploadFrame=%llu;pendingUploads=%u;demands=%u;cacheHits=%llu;cpuAssetPeak=%llu;cpuIoPeak=%llu;cpuUploadPeak=%llu;gpuRetiringPeak=%llu;submitted=%llu;completed=%llu;ioPending=%u;ioPeak=%u;assetPending=%u",
-                    bootstrap_.resourceProfileHash,
-                    static_cast<unsigned long long>(totalCpu),
+                    bootstrap_.resourceProfileHash, static_cast<unsigned long long>(totalCpu),
                     static_cast<unsigned long long>(cpu.allocatedBytes),
                     static_cast<unsigned long long>(io.reservedBytes),
                     static_cast<unsigned long long>(gpu.cpuUploadCopyBytes),
@@ -717,22 +681,17 @@ public:
                     static_cast<unsigned long long>(gpu.uploadingBytes),
                     static_cast<unsigned long long>(gpu.retiringBytes),
                     static_cast<unsigned long long>(gpu.peakAllocatedBytes),
-                    static_cast<unsigned long long>(gpu.uploadBytesThisFrame),
-                    gpu.pendingUploads,
-                    cpu.demands,
-                    static_cast<unsigned long long>(cpu.cacheHits),
+                    static_cast<unsigned long long>(gpu.uploadBytesThisFrame), gpu.pendingUploads,
+                    cpu.demands, static_cast<unsigned long long>(cpu.cacheHits),
                     static_cast<unsigned long long>(cpu.peakBytes),
                     static_cast<unsigned long long>(io.peakReservedBytes),
                     static_cast<unsigned long long>(gpu.peakCpuUploadCopyBytes),
                     static_cast<unsigned long long>(gpu.peakRetiringBytes),
                     static_cast<unsigned long long>(gpu.submittedSerial),
-                    static_cast<unsigned long long>(gpu.completedSerial),
-                    io.outstanding,
-                    io.peakOutstanding,
-                    cpu.pending);
+                    static_cast<unsigned long long>(gpu.completedSerial), io.outstanding,
+                    io.peakOutstanding, cpu.pending);
                 JET_PLATFORM_LOGF(
-                    Platform::PlatformLogLevel::Info,
-                    "Launcher",
+                    Platform::PlatformLogLevel::Info, "Launcher",
                     "JetEngineLevelMemory planCurrent=%llu;planPeak=%llu;planReserved=%llu;nativeRequested=%llu;nativeReserved=%llu;frameworkMetadata=%llu;retainedOwners=%u;heldPackets=%u",
                     static_cast<unsigned long long>(content.memory.planCurrent),
                     static_cast<unsigned long long>(content.memory.planPeak),
@@ -740,8 +699,7 @@ public:
                     static_cast<unsigned long long>(content.memory.nativeRequested),
                     static_cast<unsigned long long>(content.memory.nativeReserved),
                     static_cast<unsigned long long>(content.memory.frameworkMetadata),
-                    content.memory.retainedOwners,
-                    content.heldPackets);
+                    content.memory.retainedOwners, content.heldPackets);
             }
         }
 #endif
@@ -760,7 +718,8 @@ public:
         ++runState_.completedFrames;
         ++sessionFrames_;
 
-        if (automation_.InjectDeviceReset() && !runState_.deviceResetInjected && sessionFrames_ >= 1) {
+        if (automation_.InjectDeviceReset() && !runState_.deviceResetInjected &&
+            sessionFrames_ >= 1) {
             runState_.deviceResetInjected = true;
             Record("DeviceReset.Requested");
             app_->RequestReset();
@@ -813,8 +772,7 @@ public:
             AppendGameDiagnostics();
             if (runtime_->Session() != EngineRuntime::SessionState::Terminated) {
                 Record("FinalizeShutdown.RetainedSession",
-                       "Preserving Runtime, device and worker ownership.",
-                       "Failure");
+                       "Preserving Runtime, device and worker ownership.", "Failure");
                 WriteLifecycleReport();
                 return;
             }
@@ -828,7 +786,9 @@ public:
         WriteLifecycleReport();
     }
 
-    void OnInterrupted() noexcept override { inputAssembler_.QueueInterruption(); }
+    void OnInterrupted() noexcept override {
+        inputAssembler_.QueueInterruption();
+    }
 
 private:
     void CleanupFailedInitialize() {
@@ -846,16 +806,10 @@ private:
 
     static void ReportFrameTiming(const FrameTimingProbe::Summary& value) {
         JET_PLATFORM_LOGF(
-            Platform::PlatformLogLevel::Info,
-            "Launcher",
+            Platform::PlatformLogLevel::Info, "Launcher",
             "JetEngineP2Frame frames=%llu;seconds=%.3f;frameP95_ms=%.3f;frameP99_ms=%.3f;callbackP95_ms=%.3f;callbackP99_ms=%.3f;tail=%llu;gpuTimestamp=Unavailable;binWidth_ms=0.5",
-            static_cast<unsigned long long>(value.frames),
-            value.seconds,
-            value.frame95,
-            value.frame99,
-            value.work95,
-            value.work99,
-            static_cast<unsigned long long>(value.tail));
+            static_cast<unsigned long long>(value.frames), value.seconds, value.frame95,
+            value.frame99, value.work95, value.work99, static_cast<unsigned long long>(value.tail));
     }
 
     static bool FrameProfilingEnabled() noexcept {
@@ -866,25 +820,21 @@ private:
         const bool complete = app_ != nullptr && !app_->IsInputClosed();
         const std::size_t resolved = complete ? kExpectedInputBindings : 0;
         char detail[64]{};
-        (void)std::snprintf(detail,
-                            sizeof(detail),
-                            "resolved=%llu;expected=%llu",
+        (void)std::snprintf(detail, sizeof(detail), "resolved=%llu;expected=%llu",
                             static_cast<unsigned long long>(resolved),
                             static_cast<unsigned long long>(kExpectedInputBindings));
         Record("Input.Bindings", detail, complete ? "Success" : "Failure");
         RecordLifecycle("input.bindings", detail, complete ? "success" : "failure");
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         inputDrop_ = ReadDiagnosticFlag("JETENGINE_INPUT_DROP", "debug.jetengine.input_drop");
-        inputTrace_ =
-            inputDrop_ || ReadDiagnosticFlag("JETENGINE_INPUT_TRACE", "debug.jetengine.input_trace");
+        inputTrace_ = inputDrop_ ||
+                      ReadDiagnosticFlag("JETENGINE_INPUT_TRACE", "debug.jetengine.input_trace");
         inputEffectSink_.enabled = inputTrace_;
         if (inputTrace_ && app_ != nullptr) {
             app_->SetInputTrace(&TraceNativeInput);
-            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info,
-                              "Launcher",
+            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher",
                               "JetEngineInputReady resolved=%llu;drop=%u",
-                              static_cast<unsigned long long>(resolved),
-                              inputDrop_ ? 1U : 0U);
+                              static_cast<unsigned long long>(resolved), inputDrop_ ? 1U : 0U);
         }
 #endif
         return complete;
@@ -897,7 +847,8 @@ private:
             ReadDiagnosticFlag("JETENGINE_INPUT_TRACE", "debug.jetengine.input_trace") ||
             ReadDiagnosticFlag("JETENGINE_INPUT_DROP", "debug.jetengine.input_drop");
         inputEffectSink_.context = this;
-        inputEffectSink_.forward = [](void* owner, const char* stage, const char* message) noexcept {
+        inputEffectSink_.forward = [](void* owner, const char* stage,
+                                      const char* message) noexcept {
             static_cast<LauncherApp*>(owner)->ForwardGameDiagnostic(stage, message);
         };
         return &inputEffectSink_;
@@ -924,23 +875,19 @@ private:
         if (gameObserverSequence_ != UINT64_MAX) {
             ++gameObserverSequence_;
         }
-        gameDiagnostics_.push_back({gameObserverSequence_,
-                                    boundedStage,
-                                    "",
-                                    runtime_ ? runtime_->SessionGeneration() : 0,
-                                    lifecyclePolicy_.SurfaceGeneration(),
-                                    CurrentWorldGeneration(),
-                                    boundedMessage});
+        gameDiagnostics_.push_back(
+            {gameObserverSequence_, boundedStage, "", runtime_ ? runtime_->SessionGeneration() : 0,
+             lifecyclePolicy_.SurfaceGeneration(), CurrentWorldGeneration(), boundedMessage});
 #endif
 #if JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         const std::string line =
-            "JetEngineGameDiagnostic {\"schema\":1,\"stage\":\"" +
-            JsonEscape(stage ? stage : "") + "\",\"phase\":\"\",\"sessionGeneration\":" +
+            "JetEngineGameDiagnostic {\"schema\":1,\"stage\":\"" + JsonEscape(stage ? stage : "") +
+            "\",\"phase\":\"\",\"sessionGeneration\":" +
             std::to_string(runtime_ ? runtime_->SessionGeneration() : 0) +
             ",\"surfaceGeneration\":" +
             std::to_string(runtime_ ? runtime_->SurfaceGeneration() : 0) +
-            ",\"worldGeneration\":" + std::to_string(CurrentWorldGeneration()) +
-            ",\"message\":\"" + JsonEscape(message ? message : "") + "\"}";
+            ",\"worldGeneration\":" + std::to_string(CurrentWorldGeneration()) + ",\"message\":\"" +
+            JsonEscape(message ? message : "") + "\"}";
         JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher", "%s", line.c_str());
 #else
         (void)stage;
@@ -952,16 +899,12 @@ private:
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS || JETENGINE_ENABLE_ANDROID_DEBUG_DIAGNOSTICS
         if (inputTrace_ && (lastDrainedEvents_ > 0 || input.discontinuity)) {
             JET_PLATFORM_LOGF(
-                Platform::PlatformLogLevel::Info,
-                "Launcher",
+                Platform::PlatformLogLevel::Info, "Launcher",
                 "JetEngineInputFrame phase=%s;sample=%llu;epoch=%llu;events=%u;sourceLast=%llu;drained=%llu;drop=%u;down=%llu;pressed=%llu;released=%llu",
-                phase,
-                static_cast<unsigned long long>(input.sampleSequence),
-                static_cast<unsigned long long>(input.inputEpoch),
-                input.events.count,
+                phase, static_cast<unsigned long long>(input.sampleSequence),
+                static_cast<unsigned long long>(input.inputEpoch), input.events.count,
                 static_cast<unsigned long long>(app_ ? app_->LastNativeInputSequence() : 0),
-                static_cast<unsigned long long>(lastDrainedEvents_),
-                inputDrop_ ? 1U : 0U,
+                static_cast<unsigned long long>(lastDrainedEvents_), inputDrop_ ? 1U : 0U,
                 static_cast<unsigned long long>(input.down),
                 static_cast<unsigned long long>(input.pressed),
                 static_cast<unsigned long long>(input.released));
@@ -1029,11 +972,11 @@ private:
         const std::string safeOutcome = JsonEscape(outcome ? outcome : "failure");
         const std::string message =
             "JetEngineLifecycle {\"schema\":1,\"stage\":\"" + safeStage + "\",\"reason\":\"" +
-            safeReason + "\",\"outcome\":\"" + safeOutcome + "\",\"sessionGeneration\":" +
-            std::to_string(lifecyclePolicy_.SessionGeneration()) + ",\"surfaceGeneration\":" +
-            std::to_string(lifecyclePolicy_.SurfaceGeneration()) + ",\"worldId\":" +
-            std::to_string(lifecyclePolicy_.WorldId()) + ",\"worldGeneration\":" +
-            std::to_string(CurrentWorldGeneration()) + "}";
+            safeReason + "\",\"outcome\":\"" + safeOutcome +
+            "\",\"sessionGeneration\":" + std::to_string(lifecyclePolicy_.SessionGeneration()) +
+            ",\"surfaceGeneration\":" + std::to_string(lifecyclePolicy_.SurfaceGeneration()) +
+            ",\"worldId\":" + std::to_string(lifecyclePolicy_.WorldId()) +
+            ",\"worldGeneration\":" + std::to_string(CurrentWorldGeneration()) + "}";
         JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher", "%s", message.c_str());
 #else
         (void)stage;
@@ -1052,10 +995,9 @@ private:
 
     void Record(const char* stage, const char* reason = "", const char* outcome = "Success") {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
-        const bool critical = !stage ||
-                              (std::strcmp(stage, "Tick") != 0 &&
-                               std::strcmp(stage, "RenderFrame") != 0) ||
-                              !outcome || std::strcmp(outcome, "Success") != 0;
+        const bool critical =
+            !stage || (std::strcmp(stage, "Tick") != 0 && std::strcmp(stage, "RenderFrame") != 0) ||
+            !outcome || std::strcmp(outcome, "Success") != 0;
         if (critical && hostCriticalCount_ == 1024) {
             if (hostCriticalDropped_ != UINT64_MAX) {
                 ++hostCriticalDropped_;
@@ -1063,22 +1005,18 @@ private:
             return;
         }
         if (!critical && hostOrdinaryCount_ == 256) {
-            const auto oldest = std::find_if(
-                events_.begin(), events_.end(), [](const auto& value) { return !value.critical; });
+            const auto oldest = std::find_if(events_.begin(), events_.end(),
+                                             [](const auto& value) { return !value.critical; });
             events_.erase(oldest);
             --hostOrdinaryCount_;
             if (hostOrdinaryDropped_ != UINT64_MAX) {
                 ++hostOrdinaryDropped_;
             }
         }
-        events_.push_back({stage ? stage : "Unknown",
-                           reason ? reason : "",
-                           outcome ? outcome : "Unknown",
-                           lifecyclePolicy_.SessionGeneration(),
-                           lifecyclePolicy_.SurfaceGeneration(),
-                           lifecyclePolicy_.WorldId(),
-                           CurrentWorldGeneration(),
-                           critical});
+        events_.push_back({stage ? stage : "Unknown", reason ? reason : "",
+                           outcome ? outcome : "Unknown", lifecyclePolicy_.SessionGeneration(),
+                           lifecyclePolicy_.SurfaceGeneration(), lifecyclePolicy_.WorldId(),
+                           CurrentWorldGeneration(), critical});
         if (critical) {
             ++hostCriticalCount_;
         } else {
@@ -1094,13 +1032,8 @@ private:
     void RecordWorldEvent(const char* stage, std::uint64_t worldId, std::uint64_t worldGeneration) {
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
         if (hostCriticalCount_ < 1024) {
-            events_.push_back({stage,
-                               "",
-                               "Success",
-                               lifecyclePolicy_.SessionGeneration(),
-                               lifecyclePolicy_.SurfaceGeneration(),
-                               worldId,
-                               worldGeneration});
+            events_.push_back({stage, "", "Success", lifecyclePolicy_.SessionGeneration(),
+                               lifecyclePolicy_.SurfaceGeneration(), worldId, worldGeneration});
             ++hostCriticalCount_;
         } else if (hostCriticalDropped_ != UINT64_MAX) {
             ++hostCriticalDropped_;
@@ -1111,10 +1044,10 @@ private:
         const std::string message =
             "JetEngineLifecycle {\"schema\":1,\"stage\":\"" + safeStage +
             "\",\"reason\":\"\",\"outcome\":\"success\",\"sessionGeneration\":" +
-            std::to_string(lifecyclePolicy_.SessionGeneration()) + ",\"surfaceGeneration\":" +
-            std::to_string(lifecyclePolicy_.SurfaceGeneration()) + ",\"worldId\":" +
-            std::to_string(worldId) + ",\"worldGeneration\":" + std::to_string(worldGeneration) +
-            "}";
+            std::to_string(lifecyclePolicy_.SessionGeneration()) +
+            ",\"surfaceGeneration\":" + std::to_string(lifecyclePolicy_.SurfaceGeneration()) +
+            ",\"worldId\":" + std::to_string(worldId) +
+            ",\"worldGeneration\":" + std::to_string(worldGeneration) + "}";
         JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Info, "Launcher", "%s", message.c_str());
 #else
         (void)stage;
@@ -1124,8 +1057,7 @@ private:
     }
 
     void RecordWorldOpen() {
-        RecordWorldEvent("world.open",
-                         runtime_ ? runtime_->GameWorldId() : 0,
+        RecordWorldEvent("world.open", runtime_ ? runtime_->GameWorldId() : 0,
                          CurrentWorldGeneration());
     }
 
@@ -1217,8 +1149,9 @@ private:
             if (!event.reason.empty()) {
                 output << ",\"reason\":\"" << JsonEscape(event.reason) << "\"";
             }
-            output << ",\"outcome\":\"" << event.outcome.c_str() << "\",\"sessionGeneration\":"
-                   << event.sessionGeneration << ",\"surfaceGeneration\":" << event.surfaceGeneration
+            output << ",\"outcome\":\"" << event.outcome.c_str()
+                   << "\",\"sessionGeneration\":" << event.sessionGeneration
+                   << ",\"surfaceGeneration\":" << event.surfaceGeneration
                    << ",\"worldId\":" << event.worldId
                    << ",\"worldGeneration\":" << event.worldGeneration << '}';
             output << (index + 1 == events_.size() ? "\n" : ",\n");
@@ -1254,18 +1187,16 @@ private:
         output.flush();
         file.close();
         if (!output || !file || exportBuffer.Inconclusive()) {
-            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error,
-                              "Launcher",
-                              "JetEngine diagnostics export Inconclusive: sink failure/backpressure.");
+            JET_PLATFORM_LOGF(
+                Platform::PlatformLogLevel::Error, "Launcher",
+                "JetEngine diagnostics export Inconclusive: sink failure/backpressure.");
             return;
         }
         std::error_code commitError;
         std::filesystem::rename("Lifecycle/entry-lifecycle.json.pending",
-                                "Lifecycle/entry-lifecycle.json",
-                                commitError);
+                                "Lifecycle/entry-lifecycle.json", commitError);
         if (commitError) {
-            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error,
-                              "Launcher",
+            JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error, "Launcher",
                               "JetEngine diagnostics export Inconclusive: commit failure.");
         }
 #endif
@@ -1333,8 +1264,8 @@ private:
 namespace JetEngine::Platform {
 
 Core::Owned<IPlatformAppHooks> CreateLauncherPlatformHooks() {
-    return std::make_unique<JetEngine::Launcher::Private::LauncherApp>(
-        0, nullptr, PlatformKind::Android);
+    return std::make_unique<JetEngine::Launcher::Private::LauncherApp>(0, nullptr,
+                                                                       PlatformKind::Android);
 }
 
 } // namespace JetEngine::Platform
@@ -1351,8 +1282,8 @@ int main(int argc, char** argv) {
     if (!platformApp) {
         return 1;
     }
-    JetEngine::Launcher::Private::LauncherApp hooks(
-        argc, argv, JetEngine::Platform::PlatformKind::Windows);
+    JetEngine::Launcher::Private::LauncherApp hooks(argc, argv,
+                                                    JetEngine::Platform::PlatformKind::Windows);
     return platformApp->Run(hooks);
 }
 #endif

@@ -18,8 +18,8 @@ public:
     FilamentDiagnostics& operator=(const FilamentDiagnostics&) = delete;
 
     // IRenderDiagnostics
-    Core::RuntimeResult QueryResourceStats(
-        RenderBackend::RenderResourceStats& outStats) const override;
+    Core::RuntimeResult
+    QueryResourceStats(RenderBackend::RenderResourceStats& outStats) const override;
     Core::RuntimeResult RequestScreenshot(const char* captureName) override;
     Core::RuntimeResult ValidateResourceLifetime() override;
     Core::RuntimeResult ValidateUploads() override;
@@ -27,7 +27,9 @@ public:
     // Executed from FilamentSceneSync between renderer->render(view) and
     // renderer->endFrame() when a screenshot capture is pending.
     bool ExecutePendingCapture(std::uint32_t width, std::uint32_t height);
-    void ClearPendingCapture() noexcept { pendingCaptureName_.clear(); }
+    void ClearPendingCapture() noexcept {
+        pendingCaptureName_.clear();
+    }
 
 private:
     FilamentDevice& device_;

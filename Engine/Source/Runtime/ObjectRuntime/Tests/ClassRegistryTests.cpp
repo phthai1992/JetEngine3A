@@ -110,8 +110,7 @@ JET_TEST("A class whose factory is null cannot be constructed by name, and fails
 
 JET_TEST("A class with no name is rejected: it could never be found") {
     ClassRegistry registry;
-    static const ClassInfo nameless{nullptr, &BaseThing::StaticClass(), sizeof(BaseThing),
-                                    nullptr};
+    static const ClassInfo nameless{nullptr, &BaseThing::StaticClass(), sizeof(BaseThing), nullptr};
     static const ClassInfo empty{"", &BaseThing::StaticClass(), sizeof(BaseThing), nullptr};
     JET_CHECK(!registry.Register(nameless));
     JET_CHECK(!registry.Register(empty));

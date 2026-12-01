@@ -45,7 +45,8 @@ JetMeshData MakeValidMesh(std::uint32_t indexStride = 2) {
     return mesh;
 }
 
-JET_TEST("JetMeshCodec roundtrips 48B vertices, sourceMeshIndex, sorted slots, contiguous sections for u16 and u32") {
+JET_TEST(
+    "JetMeshCodec roundtrips 48B vertices, sourceMeshIndex, sorted slots, contiguous sections for u16 and u32") {
     for (std::uint32_t stride : {2u, 4u}) {
         JetMeshData input = MakeValidMesh(stride);
         if (stride == 4u) {
@@ -88,7 +89,8 @@ JET_TEST("JetMeshCodec roundtrips 48B vertices, sourceMeshIndex, sorted slots, c
     }
 }
 
-JET_TEST("JetMeshCodec rejects corrupt magic, version, truncation, trailing bytes, and preserves output") {
+JET_TEST(
+    "JetMeshCodec rejects corrupt magic, version, truncation, trailing bytes, and preserves output") {
     JetMeshData input = MakeValidMesh();
     std::vector<std::uint8_t> encoded;
     JET_CHECK(EncodeJetMesh(input, encoded));
@@ -256,11 +258,8 @@ JET_TEST("RewriteMeshMaterialSlotPath updates matching slots and rejects invalid
     std::vector<std::uint8_t> rewritten;
     std::uint32_t count = 99;
     JET_CHECK(RewriteMeshMaterialSlotPath(
-        {encoded.data(), encoded.size()},
-        "Content/Materials/Old/M_Shared.jetmat",
-        "Content/Materials/New/M_Shared.jetmat",
-        rewritten,
-        count));
+        {encoded.data(), encoded.size()}, "Content/Materials/Old/M_Shared.jetmat",
+        "Content/Materials/New/M_Shared.jetmat", rewritten, count));
     JET_CHECK(count == 2u);
 
     JetMeshData decoded{};
@@ -275,22 +274,16 @@ JET_TEST("RewriteMeshMaterialSlotPath updates matching slots and rejects invalid
     // No match returns 0 and identical bytes
     std::vector<std::uint8_t> unchanged;
     JET_CHECK(RewriteMeshMaterialSlotPath(
-        {encoded.data(), encoded.size()},
-        "Content/Materials/Missing.jetmat",
-        "Content/Materials/New/M_Shared.jetmat",
-        unchanged,
-        count));
+        {encoded.data(), encoded.size()}, "Content/Materials/Missing.jetmat",
+        "Content/Materials/New/M_Shared.jetmat", unchanged, count));
     JET_CHECK(count == 0u);
     JET_CHECK(unchanged == encoded);
 
     // Invalid paths rejected without mutating output
     count = 77;
-    JET_CHECK(!RewriteMeshMaterialSlotPath(
-        {encoded.data(), encoded.size()},
-        "BadPath/M_Shared.jetmat",
-        "Content/Materials/New/M_Shared.jetmat",
-        unchanged,
-        count));
+    JET_CHECK(
+        !RewriteMeshMaterialSlotPath({encoded.data(), encoded.size()}, "BadPath/M_Shared.jetmat",
+                                     "Content/Materials/New/M_Shared.jetmat", unchanged, count));
     JET_CHECK(count == 77u);
 }
 

@@ -15,10 +15,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-bool DetectImageEncoding(const std::vector<std::uint8_t>& bytes, HostAssetFormat::JetTexSourceEncoding& outEncoding) {
-    if (bytes.size() >= 8 &&
-        bytes[0] == 0x89u && bytes[1] == 0x50u && bytes[2] == 0x4Eu && bytes[3] == 0x47u &&
-        bytes[4] == 0x0Du && bytes[5] == 0x0Au && bytes[6] == 0x1Au && bytes[7] == 0x0Au) {
+bool DetectImageEncoding(const std::vector<std::uint8_t>& bytes,
+                         HostAssetFormat::JetTexSourceEncoding& outEncoding) {
+    if (bytes.size() >= 8 && bytes[0] == 0x89u && bytes[1] == 0x50u && bytes[2] == 0x4Eu &&
+        bytes[3] == 0x47u && bytes[4] == 0x0Du && bytes[5] == 0x0Au && bytes[6] == 0x1Au &&
+        bytes[7] == 0x0Au) {
         outEncoding = HostAssetFormat::JetTexSourceEncoding::Png;
         return true;
     }
@@ -36,27 +37,27 @@ bool IsSupportedImageExtension(const fs::path& path) {
     return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
 }
 
-Core::RuntimeResult ProbeAndValidateImageBytes(
-    const std::vector<std::uint8_t>& bytes,
-    std::uint32_t& outWidth,
-    std::uint32_t& outHeight,
-    HostAssetFormat::JetTexSourceEncoding& outEncoding) {
+Core::RuntimeResult ProbeAndValidateImageBytes(const std::vector<std::uint8_t>& bytes,
+                                               std::uint32_t& outWidth, std::uint32_t& outHeight,
+                                               HostAssetFormat::JetTexSourceEncoding& outEncoding) {
     if (bytes.empty() || bytes.size() > static_cast<std::size_t>(INT_MAX)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Image payload is empty or too large.");
     }
     HostAssetFormat::JetTexSourceEncoding encoding = HostAssetFormat::JetTexSourceEncoding::Png;
     if (!DetectImageEncoding(bytes, encoding)) {
-        return Fail(Core::RuntimeResultCode::Unsupported, "Image must be a valid PNG or JPEG stream.");
+        return Fail(Core::RuntimeResultCode::Unsupported,
+                    "Image must be a valid PNG or JPEG stream.");
     }
 
     int width = 0;
     int height = 0;
     int channels = 0;
-    if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &channels)) {
+    if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height,
+                               &channels)) {
         const char* reason = stbi_failure_reason();
-        return Fail(
-            Core::RuntimeResultCode::DataInvalid,
-            std::string("Failed to parse image header: ") + (reason ? reason : "unknown error"));
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    std::string("Failed to parse image header: ") +
+                        (reason ? reason : "unknown error"));
     }
     if (width < static_cast<int>(HostAssetFormat::kMinJetTexDimension) ||
         height < static_cast<int>(HostAssetFormat::kMinJetTexDimension)) {
@@ -64,21 +65,21 @@ Core::RuntimeResult ProbeAndValidateImageBytes(
     }
     if (static_cast<std::uint32_t>(width) > HostAssetFormat::kMaxJetTexDimension ||
         static_cast<std::uint32_t>(height) > HostAssetFormat::kMaxJetTexDimension) {
-        return Fail(
-            Core::RuntimeResultCode::CapacityExceeded,
-            "Image dimensions exceed maximum supported 16384x16384 limit.");
+        return Fail(Core::RuntimeResultCode::CapacityExceeded,
+                    "Image dimensions exceed maximum supported 16384x16384 limit.");
     }
 
     // Verify full decode succeeds to reject truncated or corrupt streams.
     int decW = 0;
     int decH = 0;
     int decC = 0;
-    stbi_uc* pixels = stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &decW, &decH, &decC, 4);
+    stbi_uc* pixels =
+        stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &decW, &decH, &decC, 4);
     if (!pixels) {
         const char* reason = stbi_failure_reason();
-        return Fail(
-            Core::RuntimeResultCode::DataInvalid,
-            std::string("Failed to decode image payload: ") + (reason ? reason : "unknown error"));
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    std::string("Failed to decode image payload: ") +
+                        (reason ? reason : "unknown error"));
     }
     stbi_image_free(pixels);
 
@@ -88,15 +89,15 @@ Core::RuntimeResult ProbeAndValidateImageBytes(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult BuildJetTexFromImageBytes(
-    const std::vector<std::uint8_t>& imageBytes,
-    const BuildJetTexParams& params,
-    HostAssetFormat::JetTexData& outTex,
-    std::vector<std::uint8_t>& outEncodedBytes) {
+Core::RuntimeResult BuildJetTexFromImageBytes(const std::vector<std::uint8_t>& imageBytes,
+                                              const BuildJetTexParams& params,
+                                              HostAssetFormat::JetTexData& outTex,
+                                              std::vector<std::uint8_t>& outEncodedBytes) {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     HostAssetFormat::JetTexSourceEncoding encoding = HostAssetFormat::JetTexSourceEncoding::Png;
-    const Core::RuntimeResult probe = ProbeAndValidateImageBytes(imageBytes, width, height, encoding);
+    const Core::RuntimeResult probe =
+        ProbeAndValidateImageBytes(imageBytes, width, height, encoding);
     if (!probe) {
         return probe;
     }
@@ -125,11 +126,10 @@ Core::RuntimeResult BuildJetTexFromImageBytes(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ImportStandaloneImage(
-    const ImportOptions& options,
-    ImportReport& outReport) {
+Core::RuntimeResult ImportStandaloneImage(const ImportOptions& options, ImportReport& outReport) {
     if (!IsSupportedImageExtension(options.sourcePath)) {
-        return Fail(Core::RuntimeResultCode::Unsupported, "Unsupported image extension (expected .png, .jpg, or .jpeg).");
+        return Fail(Core::RuntimeResultCode::Unsupported,
+                    "Unsupported image extension (expected .png, .jpg, or .jpeg).");
     }
 
     std::string destContentDir;
@@ -143,20 +143,24 @@ Core::RuntimeResult ImportStandaloneImage(
     }
 
     std::string importSource;
-    if (const auto r = MakeImportSourceString(options.sourcePath, options.projectRoot, importSource); !r) {
+    if (const auto r =
+            MakeImportSourceString(options.sourcePath, options.projectRoot, importSource);
+        !r) {
         return r;
     }
 
     const std::string stem = SanitizeAsciiName(options.sourcePath.stem().string(), "Texture", 64);
-    const std::string texDir = options.createSubfolders ? JoinContentPath(destContentDir, "Textures") : destContentDir;
+    const std::string texDir =
+        options.createSubfolders ? JoinContentPath(destContentDir, "Textures") : destContentDir;
     const std::string outContentPath = JoinContentPath(texDir, stem + ".jettex");
     if (!HostAssetFormat::IsValidContentTexturePath(outContentPath)) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Resulting .jettex path is invalid: " + outContentPath);
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Resulting .jettex path is invalid: " + outContentPath);
     }
 
     const fs::path fullOutPath = options.projectRoot.empty()
-        ? fs::path(outContentPath)
-        : (options.projectRoot / outContentPath);
+                                     ? fs::path(outContentPath)
+                                     : (options.projectRoot / outContentPath);
     if (const auto r = CheckOutputCollision(fullOutPath, outContentPath, options.overwrite); !r) {
         return r;
     }

@@ -22,7 +22,8 @@ std::uint64_t MonotonicNanoseconds() noexcept {
 
 } // namespace
 
-AndroidApplication::AndroidApplication(android_app* app) noexcept : app_(app) {}
+AndroidApplication::AndroidApplication(android_app* app) noexcept : app_(app) {
+}
 
 AndroidApplication::~AndroidApplication() {
     input_.Shutdown();
@@ -43,9 +44,7 @@ bool AndroidApplication::LoadSurface(Application::ReloadReason reason) {
     }
     const auto loadResult = hooks_->OnLoadSurface(reason, window_);
     if (!loadResult) {
-        JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                          "Platform.Android",
-                          "OnLoadSurface failed: %s",
+        JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Android", "OnLoadSurface failed: %s",
                           loadResult.Message().c_str());
         exitCode_ = 1;
         RequestQuit();
@@ -81,9 +80,8 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
         window_.BindWindow(app_ != nullptr ? app_->window : nullptr);
         window_.SetMinimized(false);
         if (initialized_ && window_.HasDrawableExtent() && !surfaceLoaded_) {
-            const auto reason = hasEverLoadedSurface_
-                                    ? Application::ReloadReason::SurfaceRecreated
-                                    : Application::ReloadReason::InitialLoad;
+            const auto reason = hasEverLoadedSurface_ ? Application::ReloadReason::SurfaceRecreated
+                                                      : Application::ReloadReason::InitialLoad;
             (void)LoadSurface(reason);
         }
         break;
@@ -108,9 +106,8 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
             (window_.ClientWidth() != loadedWidth_ || window_.ClientHeight() != loadedHeight_)) {
             RequestSurfaceReload(PlatformReloadKind::Resize);
         } else if (initialized_ && !surfaceLoaded_ && window_.HasDrawableExtent()) {
-            const auto reason = hasEverLoadedSurface_
-                                    ? Application::ReloadReason::SurfaceRecreated
-                                    : Application::ReloadReason::InitialLoad;
+            const auto reason = hasEverLoadedSurface_ ? Application::ReloadReason::SurfaceRecreated
+                                                      : Application::ReloadReason::InitialLoad;
             (void)LoadSurface(reason);
         }
         break;
@@ -163,8 +160,7 @@ void AndroidApplication::HandleAppCmd(std::int32_t command) {
 
 int AndroidApplication::Run(IPlatformAppHooks& hooks) {
     if (app_ == nullptr) {
-        JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                          "Platform.Android",
+        JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Android",
                           "Run called with null native Android app pointer.");
         return 1;
     }
@@ -191,8 +187,7 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
     app_->onInputEvent = nullptr;
 
     if (!input_.Attach(app_)) {
-        JET_PLATFORM_LOGF(PlatformLogLevel::Warning,
-                          "Platform.Android",
+        JET_PLATFORM_LOGF(PlatformLogLevel::Warning, "Platform.Android",
                           "Native input attachment failed; continuing with closed input state.");
     }
 
@@ -208,17 +203,16 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
     auto startSession = [&]() -> bool {
         const auto initResult = hooks.OnInitialize(*this);
         if (!initResult) {
-            JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                              "Platform.Android",
-                              "OnInitialize failed: %s",
-                              initResult.Message().c_str());
+            JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Android",
+                              "OnInitialize failed: %s", initResult.Message().c_str());
             return false;
         }
         initialized_ = true;
         if (app_->window != nullptr) {
             window_.BindWindow(app_->window);
             window_.SetMinimized(false);
-            if (window_.HasDrawableExtent() && !LoadSurface(Application::ReloadReason::InitialLoad)) {
+            if (window_.HasDrawableExtent() &&
+                !LoadSurface(Application::ReloadReason::InitialLoad)) {
                 TeardownSession();
                 return false;
             }
@@ -236,15 +230,12 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
     while (!quitRequested_ && !app_->destroyRequested) {
         int events = 0;
         android_poll_source* source = nullptr;
-        const bool hasImmediateWork =
-            resetRequested_ || hasPendingReload_ ||
-            (!surfaceLoaded_ && window_.HasDrawableExtent()) ||
-            (resumed_ && surfaceLoaded_ && window_.HasDrawableExtent());
+        const bool hasImmediateWork = resetRequested_ || hasPendingReload_ ||
+                                      (!surfaceLoaded_ && window_.HasDrawableExtent()) ||
+                                      (resumed_ && surfaceLoaded_ && window_.HasDrawableExtent());
         int pollTimeout = hasImmediateWork ? 0 : -1;
-        while (ALooper_pollOnce(pollTimeout,
-                                nullptr,
-                                &events,
-                                reinterpret_cast<void**>(&source)) >= 0) {
+        while (ALooper_pollOnce(pollTimeout, nullptr, &events, reinterpret_cast<void**>(&source)) >=
+               0) {
             pollTimeout = 0;
             if (source != nullptr) {
                 source->process(app_, source);
@@ -289,9 +280,8 @@ int AndroidApplication::Run(IPlatformAppHooks& hooks) {
                 break;
             }
         } else if (!surfaceLoaded_ && window_.HasDrawableExtent()) {
-            const auto reason = hasEverLoadedSurface_
-                                    ? Application::ReloadReason::SurfaceRecreated
-                                    : Application::ReloadReason::InitialLoad;
+            const auto reason = hasEverLoadedSurface_ ? Application::ReloadReason::SurfaceRecreated
+                                                      : Application::ReloadReason::InitialLoad;
             if (!LoadSurface(reason)) {
                 break;
             }
@@ -322,7 +312,9 @@ void AndroidApplication::RequestSurfaceReload(PlatformReloadKind kind) noexcept 
     pendingReload_ = kind;
 }
 
-void AndroidApplication::RequestReset() noexcept { resetRequested_ = true; }
+void AndroidApplication::RequestReset() noexcept {
+    resetRequested_ = true;
+}
 
 void AndroidApplication::RequestQuit() noexcept {
     quitRequested_ = true;
@@ -331,21 +323,29 @@ void AndroidApplication::RequestQuit() noexcept {
     }
 }
 
-DeviceEventBatch AndroidApplication::PollInput() noexcept { return input_.Poll(); }
+DeviceEventBatch AndroidApplication::PollInput() noexcept {
+    return input_.Poll();
+}
 
-void AndroidApplication::QueueInputRebaseline() noexcept { input_.QueueRebaseline(); }
+void AndroidApplication::QueueInputRebaseline() noexcept {
+    input_.QueueRebaseline();
+}
 
 void AndroidApplication::SetInputTrace(NativeInputBuffer::Trace trace) noexcept {
     input_.SetTrace(trace);
 }
 
-bool AndroidApplication::IsInputClosed() const noexcept { return input_.IsClosed(); }
+bool AndroidApplication::IsInputClosed() const noexcept {
+    return input_.IsClosed();
+}
 
 std::uint64_t AndroidApplication::LastNativeInputSequence() const noexcept {
     return input_.LastNativeSequence();
 }
 
-std::uint64_t AndroidApplication::InputLossCount() const noexcept { return input_.LossCount(); }
+std::uint64_t AndroidApplication::InputLossCount() const noexcept {
+    return input_.LossCount();
+}
 
 } // namespace JetEngine::Platform::Private
 
@@ -365,15 +365,13 @@ Core::Owned<IPlatformApplication> CreateAndroidApplication(void* nativeAndroidAp
 extern "C" void android_main(struct android_app* app) {
     auto hooks = JetEngine::Platform::CreateLauncherPlatformHooks();
     if (!hooks) {
-        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error,
-                          "Platform.Android",
+        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error, "Platform.Android",
                           "CreateLauncherPlatformHooks returned null; aborting android_main.");
         return;
     }
     auto platformApp = JetEngine::Platform::CreateAndroidApplication(app);
     if (!platformApp) {
-        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error,
-                          "Platform.Android",
+        JET_PLATFORM_LOGF(JetEngine::Platform::PlatformLogLevel::Error, "Platform.Android",
                           "CreateAndroidApplication returned null; aborting android_main.");
         return;
     }

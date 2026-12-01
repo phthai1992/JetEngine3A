@@ -30,10 +30,11 @@ struct EntityId final {
     }
 
     friend constexpr bool operator==(EntityId lhs, EntityId rhs) noexcept {
-        return lhs.world == rhs.world && lhs.index == rhs.index &&
-               lhs.generation == rhs.generation;
+        return lhs.world == rhs.world && lhs.index == rhs.index && lhs.generation == rhs.generation;
     }
-    friend constexpr bool operator!=(EntityId lhs, EntityId rhs) noexcept { return !(lhs == rhs); }
+    friend constexpr bool operator!=(EntityId lhs, EntityId rhs) noexcept {
+        return !(lhs == rhs);
+    }
 };
 
 } // namespace JetEngine::World

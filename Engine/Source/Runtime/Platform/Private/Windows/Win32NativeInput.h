@@ -18,7 +18,9 @@ inline constexpr std::size_t kWin32InputBindingCount =
 class Win32NativeInput final {
 public:
     Win32NativeInput() = default;
-    ~Win32NativeInput() { Shutdown(); }
+    ~Win32NativeInput() {
+        Shutdown();
+    }
 
     Win32NativeInput(const Win32NativeInput&) = delete;
     Win32NativeInput& operator=(const Win32NativeInput&) = delete;
@@ -27,24 +29,25 @@ public:
     void Shutdown() noexcept;
     void QueueRebaseline() noexcept;
     [[nodiscard]] DeviceEventBatch Poll() noexcept;
-    [[nodiscard]] bool IsClosed() const noexcept { return buffer_.IsClosed() || !attached_; }
-    void SetTrace(NativeInputBuffer::Trace trace) noexcept { buffer_.SetTrace(trace); }
+    [[nodiscard]] bool IsClosed() const noexcept {
+        return buffer_.IsClosed() || !attached_;
+    }
+    void SetTrace(NativeInputBuffer::Trace trace) noexcept {
+        buffer_.SetTrace(trace);
+    }
     [[nodiscard]] std::uint64_t LastNativeSequence() const noexcept {
         return buffer_.LastSequence();
     }
-    [[nodiscard]] std::uint64_t LossCount() const noexcept { return buffer_.LossCount(); }
+    [[nodiscard]] std::uint64_t LossCount() const noexcept {
+        return buffer_.LossCount();
+    }
 
-    [[nodiscard]] static Application::InputButton PhysicalKeyFromScanCode(
-        UINT scan,
-        bool extended) noexcept;
+    [[nodiscard]] static Application::InputButton PhysicalKeyFromScanCode(UINT scan,
+                                                                          bool extended) noexcept;
 
 private:
-    static LRESULT CALLBACK Message(HWND window,
-                                    UINT message,
-                                    WPARAM wParam,
-                                    LPARAM lParam,
-                                    UINT_PTR id,
-                                    DWORD_PTR data);
+    static LRESULT CALLBACK Message(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                    UINT_PTR id, DWORD_PTR data);
 
     void Rebaseline(bool focused) noexcept;
     bool RegisterKeyboard() noexcept;

@@ -22,15 +22,24 @@ enum class FramePhase : std::uint8_t {
 
 [[nodiscard]] inline const char* FramePhaseName(FramePhase phase) noexcept {
     switch (phase) {
-    case FramePhase::BeginFrame: return "BeginFrame";
-    case FramePhase::Input: return "Input";
-    case FramePhase::WorldTransition: return "WorldTransition";
-    case FramePhase::Tick: return "Tick";
-    case FramePhase::DeferredRelease: return "DeferredRelease";
-    case FramePhase::Extract: return "Extract";
-    case FramePhase::Render: return "Render";
-    case FramePhase::Present: return "Present";
-    case FramePhase::EndFrame: return "EndFrame";
+    case FramePhase::BeginFrame:
+        return "BeginFrame";
+    case FramePhase::Input:
+        return "Input";
+    case FramePhase::WorldTransition:
+        return "WorldTransition";
+    case FramePhase::Tick:
+        return "Tick";
+    case FramePhase::DeferredRelease:
+        return "DeferredRelease";
+    case FramePhase::Extract:
+        return "Extract";
+    case FramePhase::Render:
+        return "Render";
+    case FramePhase::Present:
+        return "Present";
+    case FramePhase::EndFrame:
+        return "EndFrame";
     }
     return "Unknown";
 }

@@ -17,9 +17,12 @@ namespace JetEngine::Launcher::Private {
 class CookedByteSourceAdapter final : public Asset::IAssetByteSource {
 public:
     explicit CookedByteSourceAdapter(Core::Owned<Platform::PlatformByteReadWorker> worker) noexcept
-        : worker_(std::move(worker)) {}
+        : worker_(std::move(worker)) {
+    }
 
-    ~CookedByteSourceAdapter() override { StopAndJoin(); }
+    ~CookedByteSourceAdapter() override {
+        StopAndJoin();
+    }
 
     CookedByteSourceAdapter(const CookedByteSourceAdapter&) = delete;
     CookedByteSourceAdapter& operator=(const CookedByteSourceAdapter&) = delete;

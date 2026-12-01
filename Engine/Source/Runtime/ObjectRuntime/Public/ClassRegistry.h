@@ -46,7 +46,9 @@ public:
     // invalid identity.
     [[nodiscard]] const ClassInfo* Find(std::string_view name) const noexcept;
 
-    [[nodiscard]] std::size_t Count() const noexcept { return entries_.size(); }
+    [[nodiscard]] std::size_t Count() const noexcept {
+        return entries_.size();
+    }
 
 private:
     // Linear: a registry holds the handful of classes a project names in

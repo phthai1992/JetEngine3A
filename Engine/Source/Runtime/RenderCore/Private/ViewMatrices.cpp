@@ -6,8 +6,9 @@
 namespace JetEngine::RenderCore {
 namespace {
 Core::RuntimeResult Invalid(const char* stage) {
-    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
-        stage, "Input or resulting matrix fails numerical validation (NV1).",
+    return Core::RuntimeResult::Failure(
+        Core::RuntimeResultCode::InvalidArgument, stage,
+        "Input or resulting matrix fails numerical validation (NV1).",
         Core::RuntimeResultSeverity::Recoverable);
 }
 
@@ -16,7 +17,9 @@ bool PublishFinite(const double (&values)[4][4], Math::Mat4& output) {
     for (int row = 0; row < 4; ++row) {
         for (int column = 0; column < 4; ++column) {
             const float value = static_cast<float>(values[row][column]);
-            if (!std::isfinite(value)) { return false; }
+            if (!std::isfinite(value)) {
+                return false;
+            }
             candidate.SetElem(column, row, value);
         }
     }
@@ -33,8 +36,10 @@ Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& ou
     for (int row = 0; row < 4; ++row) {
         double rowSum = 0.0;
         for (int column = 0; column < 4; ++column) {
-            const double value = static_cast<float>(world.Elem(column,row));
-            if (!std::isfinite(value)) { return Invalid(stage); }
+            const double value = static_cast<float>(world.Elem(column, row));
+            if (!std::isfinite(value)) {
+                return Invalid(stage);
+            }
             if (row == 3) {
                 if (std::fabs(value - (column == 3 ? 1.0 : 0.0)) > 1e-6) {
                     return Invalid(stage);
@@ -42,7 +47,9 @@ Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& ou
             } else if (column < 3) {
                 augmented[row][column] = value;
                 rowSum += std::fabs(value);
-            } else { translation[row] = value; }
+            } else {
+                translation[row] = value;
+            }
         }
         if (row < 3) {
             augmented[row][row + 3] = 1.0;
@@ -58,14 +65,20 @@ Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& ou
                 pivot = row;
             }
         }
-        if (augmented[pivot][column] == 0.0) { return Invalid(stage); }
+        if (augmented[pivot][column] == 0.0) {
+            return Invalid(stage);
+        }
         for (int index = 0; index < 6; ++index) {
             std::swap(augmented[column][index], augmented[pivot][index]);
         }
         const double divisor = augmented[column][column];
-        for (double& value : augmented[column]) { value /= divisor; }
+        for (double& value : augmented[column]) {
+            value /= divisor;
+        }
         for (int row = 0; row < 3; ++row) {
-            if (row == column) { continue; }
+            if (row == column) {
+                continue;
+            }
             const double factor = augmented[row][column];
             for (int index = 0; index < 6; ++index) {
                 augmented[row][index] -= factor * augmented[column][index];
@@ -92,8 +105,8 @@ Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& world, Math::Mat4& ou
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult TryMakePerspective(float fov, float aspect, float nearPlane,
-                                       float farPlane, Math::Mat4& output) {
+Core::RuntimeResult TryMakePerspective(float fov, float aspect, float nearPlane, float farPlane,
+                                       Math::Mat4& output) {
     constexpr const char* stage = "RenderCore.TryMakePerspective";
     constexpr double pi = 3.14159265358979323846264338327950288;
     if (!std::isfinite(fov) || fov <= 0.0f || static_cast<double>(fov) >= pi ||
@@ -111,7 +124,9 @@ Core::RuntimeResult TryMakePerspective(float fov, float aspect, float nearPlane,
     values[2][2] = -(f + n) / depthRange;
     values[2][3] = -(2.0 * f * n) / depthRange;
     values[3][2] = -1.0;
-    if (!PublishFinite(values, output)) { return Invalid(stage); }
+    if (!PublishFinite(values, output)) {
+        return Invalid(stage);
+    }
     return Core::RuntimeResult::Success();
 }
 } // namespace JetEngine::RenderCore

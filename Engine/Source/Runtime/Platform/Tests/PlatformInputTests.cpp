@@ -32,13 +32,9 @@ DeviceEventBatch EventBaseline(std::uint64_t epoch = 1) {
     return batch;
 }
 
-void AddDeviceEvent(DeviceEventBatch& batch,
-                    InputEventKind kind,
-                    std::uint64_t sequence,
-                    InputButton button = InputButton::Count,
-                    std::uint64_t contact = 0,
-                    float x = 0.0F,
-                    float y = 0.0F) {
+void AddDeviceEvent(DeviceEventBatch& batch, InputEventKind kind, std::uint64_t sequence,
+                    InputButton button = InputButton::Count, std::uint64_t contact = 0,
+                    float x = 0.0F, float y = 0.0F) {
     auto& event = batch.values[batch.count++];
     event.kind = kind;
     event.sequence = sequence;
@@ -66,17 +62,8 @@ struct Win32TestWindow final {
         kind.hInstance = GetModuleHandleW(nullptr);
         kind.lpszClassName = L"JetEngine.Platform.Win32Input.Test";
         RegisterClassW(&kind);
-        handle = CreateWindowW(kind.lpszClassName,
-                               L"Platform Win32 input test",
-                               WS_OVERLAPPED,
-                               0,
-                               0,
-                               10,
-                               10,
-                               nullptr,
-                               nullptr,
-                               kind.hInstance,
-                               nullptr);
+        handle = CreateWindowW(kind.lpszClassName, L"Platform Win32 input test", WS_OVERLAPPED, 0,
+                               0, 10, 10, nullptr, nullptr, kind.hInstance, nullptr);
     }
     ~Win32TestWindow() {
         if (handle != nullptr) {
@@ -86,7 +73,8 @@ struct Win32TestWindow final {
 };
 #endif
 
-JET_TEST("Platform NativeInputBuffer preserves short edges and enforces 10-contact / 256-event caps") {
+JET_TEST(
+    "Platform NativeInputBuffer preserves short edges and enforces 10-contact / 256-event caps") {
     NativeInputBuffer buffer;
     buffer.Begin(true, true);
     InputSampleAssembler assembler;
@@ -118,7 +106,8 @@ JET_TEST("Platform NativeInputBuffer preserves short edges and enforces 10-conta
     JET_CHECK(overflow.lost && overflow.count == 0);
 }
 
-JET_TEST("Platform OrderedInputAssembler handles interruption, regressive timestamps, and counter limits") {
+JET_TEST(
+    "Platform OrderedInputAssembler handles interruption, regressive timestamps, and counter limits") {
     InputSampleAssembler assembler;
     auto batch = EventBaseline();
     (void)assembler.Assemble(batch);
@@ -173,7 +162,8 @@ JET_TEST("Platform Win32NativeInput decodes physical scancodes including extende
     JET_CHECK(Win32NativeInput::PhysicalKeyFromScanCode(0x4b, false) == InputButton::Count);
 }
 
-JET_TEST("Platform Win32NativeInput subclass forwards legacy keys, enforces exclusive keyboard owner, and handles capture loss") {
+JET_TEST(
+    "Platform Win32NativeInput subclass forwards legacy keys, enforces exclusive keyboard owner, and handles capture loss") {
     Win32TestWindow first;
     Win32TestWindow second;
     JET_CHECK(first.handle != nullptr && second.handle != nullptr);
@@ -214,20 +204,30 @@ JET_TEST("Platform Win32NativeInput subclass forwards legacy keys, enforces excl
 }
 #elif defined(__ANDROID__)
 JET_TEST("Platform AndroidNativeInput decodes Android keycodes to InputButton") {
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ESCAPE) == InputButton::Escape);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_BACK) == InputButton::Escape);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ENTER) == InputButton::Enter);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_NUMPAD_ENTER) == InputButton::Enter);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_SPACE) == InputButton::Space);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_LEFT) == InputButton::Left);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_RIGHT) == InputButton::Right);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_UP) == InputButton::Up);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_DOWN) == InputButton::Down);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ESCAPE) ==
+              InputButton::Escape);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_BACK) ==
+              InputButton::Escape);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_ENTER) ==
+              InputButton::Enter);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_NUMPAD_ENTER) ==
+              InputButton::Enter);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_SPACE) ==
+              InputButton::Space);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_LEFT) ==
+              InputButton::Left);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_RIGHT) ==
+              InputButton::Right);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_UP) ==
+              InputButton::Up);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_DPAD_DOWN) ==
+              InputButton::Down);
     JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_W) == InputButton::W);
     JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_A) == InputButton::A);
     JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_S) == InputButton::S);
     JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_D) == InputButton::D);
-    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_UNKNOWN) == InputButton::Count);
+    JET_CHECK(AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(AKEYCODE_UNKNOWN) ==
+              InputButton::Count);
 }
 #endif
 

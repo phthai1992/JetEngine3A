@@ -51,8 +51,12 @@ public:
     [[nodiscard]] bool IsValid() const noexcept {
         return owner_ != nullptr && value_ != 0 && generation_ != 0;
     }
-    [[nodiscard]] std::uint64_t Value() const noexcept { return value_; }
-    [[nodiscard]] std::uint64_t Generation() const noexcept { return generation_; }
+    [[nodiscard]] std::uint64_t Value() const noexcept {
+        return value_;
+    }
+    [[nodiscard]] std::uint64_t Generation() const noexcept {
+        return generation_;
+    }
 
 private:
     friend class PlatformByteReadWorker;
@@ -69,10 +73,8 @@ struct PlatformByteReadCompletion final {
 };
 
 /// Request-local read-only range reader executed on the worker thread.
-using PlatformRangeReader = Core::RuntimeResult (*)(void* context,
-                                                    const char* relativePath,
-                                                    std::uint64_t offset,
-                                                    std::uint8_t* destination,
+using PlatformRangeReader = Core::RuntimeResult (*)(void* context, const char* relativePath,
+                                                    std::uint64_t offset, std::uint8_t* destination,
                                                     std::size_t count,
                                                     const std::atomic_bool& cancelled);
 
@@ -85,10 +87,8 @@ using PlatformRangeReader = Core::RuntimeResult (*)(void* context,
 /// BeginRead/Poll/Cancel/Release/Stats/StopAndJoin/Restart run on the owner thread.
 class PlatformByteReadWorker final {
 public:
-    PlatformByteReadWorker(PlatformByteSourceLimits limits,
-                           PlatformRangeReader reader,
-                           void* context = nullptr,
-                           void (*contextDeleter)(void*) = nullptr);
+    PlatformByteReadWorker(PlatformByteSourceLimits limits, PlatformRangeReader reader,
+                           void* context = nullptr, void (*contextDeleter)(void*) = nullptr);
     ~PlatformByteReadWorker();
 
     PlatformByteReadWorker(const PlatformByteReadWorker&) = delete;
@@ -123,9 +123,9 @@ private:
 };
 
 /// Creates the OS-native read-only packaged byte source anchored under Cooked/.
-[[nodiscard]] Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
-    PlatformByteSourceLimits limits = {},
-    const char* rootDirectory = nullptr,
-    void* platformContext = nullptr);
+[[nodiscard]] Core::Owned<PlatformByteReadWorker>
+CreatePlatformPackagedByteSource(PlatformByteSourceLimits limits = {},
+                                 const char* rootDirectory = nullptr,
+                                 void* platformContext = nullptr);
 
 } // namespace JetEngine::Platform

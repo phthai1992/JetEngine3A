@@ -9,7 +9,7 @@ namespace JetEngine::RenderCore {
 // scale; a transpose-based inverse is not, and the difference is invisible
 // until something is scaled.
 [[nodiscard]] Core::RuntimeResult TryMakeViewFromWorld(const Math::Mat4& viewpointWorld,
-                                                      Math::Mat4& output);
+                                                       Math::Mat4& output);
 
 // Right-handed OpenGL clip-space perspective (+X right, +Y up, -Z view
 // forward, NDC z in [-1, 1]): the near plane (z = -nearPlane) maps to NDC -1

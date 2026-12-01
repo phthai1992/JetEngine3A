@@ -39,8 +39,8 @@ struct TempCookedFixture final {
     std::filesystem::path cooked;
 
     TempCookedFixture() {
-        const auto unique = std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count());
+        const auto unique =
+            std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         root = std::filesystem::temp_directory_path() / ("JetEngine_Win32PackagedTest_" + unique);
         cooked = root / "Cooked";
         std::filesystem::create_directories(cooked / "Sub");
@@ -96,7 +96,8 @@ JET_TEST("Win32PackagedByteSource reads exact byte ranges including multi-chunk 
     JET_CHECK(source->Release(ticket));
 }
 
-JET_TEST("Win32PackagedByteSource rejects traversal, missing files, out-of-range offsets, and handles cancel") {
+JET_TEST(
+    "Win32PackagedByteSource rejects traversal, missing files, out-of-range offsets, and handles cancel") {
     TempCookedFixture fixture;
     const std::string rootUtf8 = fixture.root.u8string();
     auto source = CreatePlatformPackagedByteSource({8, 256 * 1024, 1024 * 1024, 16 * 1024 * 1024},

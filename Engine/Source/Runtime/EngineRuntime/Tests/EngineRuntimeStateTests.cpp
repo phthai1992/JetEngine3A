@@ -25,7 +25,9 @@ FakeGameConfig* gFakeGameConfig = nullptr;
 class FakeGame final : public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
-        if (gOrder) { gOrder->push_back("Game.Init"); }
+        if (gOrder) {
+            gOrder->push_back("Game.Init");
+        }
         if (gFakeGameConfig && gFakeGameConfig->failOnInit) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Game.Init",
                                                 "Configured to fail.");
@@ -38,11 +40,16 @@ public:
         return desc;
     }
     Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
-        if (gOrder) { gOrder->push_back("World.Opening"); }
+        if (gOrder) {
+            gOrder->push_back("World.Opening");
+        }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
-        if (gOrder) { gOrder->push_back("World.Closing"); }
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+        if (gOrder) {
+            gOrder->push_back("World.Closing");
+        }
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (gFakeGameConfig && gFakeGameConfig->failOnTick) {
@@ -53,7 +60,9 @@ public:
         return Core::RuntimeResult::Success();
     }
     void OnShutdown() noexcept override {
-        if (gOrder) { gOrder->push_back("Game.Shutdown"); }
+        if (gOrder) {
+            gOrder->push_back("Game.Shutdown");
+        }
     }
 };
 
@@ -64,29 +73,59 @@ EngineRuntime::GameInstancePtr CreateFakeGame() {
 class FakeGraphics final : public RenderBackend::IRenderBackend,
                            public RenderBackend::IRenderDevice {
 public:
-    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return inner_.Submitter(); }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return inner_.Submitter(); }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return inner_.Resources();
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return inner_.Resources();
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return inner_.Submitter();
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return inner_.Submitter();
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return inner_.Diagnostics();
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return inner_.Diagnostics();
+    }
 
-    Core::RuntimeResult Initialize() override { return inner_.Initialize(); }
+    Core::RuntimeResult Initialize() override {
+        return inner_.Initialize();
+    }
     Core::RuntimeResult WaitIdle() override {
-        if (gOrder) { gOrder->push_back("Graphics.WaitIdle"); }
+        if (gOrder) {
+            gOrder->push_back("Graphics.WaitIdle");
+        }
         return inner_.WaitIdle();
     }
     void Shutdown() noexcept override {
         ++shutdownCalls;
-        if (gOrder) { gOrder->push_back("Graphics.Shutdown"); }
+        if (gOrder) {
+            gOrder->push_back("Graphics.Shutdown");
+        }
         inner_.Shutdown();
     }
-    std::uint64_t DeviceEpoch() const noexcept override { return inner_.DeviceEpoch(); }
-    RenderBackend::DeviceHealth Health() const noexcept override { return inner_.Health(); }
-    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner_.AttachNativeSurface(h); }
-    void DetachNativeSurface() noexcept override { inner_.DetachNativeSurface(); }
+    std::uint64_t DeviceEpoch() const noexcept override {
+        return inner_.DeviceEpoch();
+    }
+    RenderBackend::DeviceHealth Health() const noexcept override {
+        return inner_.Health();
+    }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override {
+        return inner_.AttachNativeSurface(h);
+    }
+    void DetachNativeSurface() noexcept override {
+        inner_.DetachNativeSurface();
+    }
     Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         if (failOnLoadSurface) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::SurfaceUnavailable,
@@ -96,12 +135,15 @@ public:
         return inner_.LoadRenderSurface(surface);
     }
     void UnloadRenderSurface(std::uint64_t gen) noexcept override {
-        if (gOrder) { gOrder->push_back("Graphics.SurfaceUnload"); }
+        if (gOrder) {
+            gOrder->push_back("Graphics.SurfaceUnload");
+        }
         inner_.UnloadRenderSurface(gen);
     }
 
     std::uint32_t shutdownCalls = 0;
     bool failOnLoadSurface = false;
+
 private:
     Tests::NullRenderBackend inner_;
 };
@@ -113,8 +155,8 @@ RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation = 1) {
 // Hand-authored oracle mirroring data-model.md's transition table exactly, so
 // the exhaustive test below catches any drift between the table's
 // implementation and its documented specification.
-bool ExpectedAllowed(EngineRuntime::LifecycleOperation operation, EngineRuntime::SessionState session,
-                     EngineRuntime::SurfaceState surface) {
+bool ExpectedAllowed(EngineRuntime::LifecycleOperation operation,
+                     EngineRuntime::SessionState session, EngineRuntime::SurfaceState surface) {
     using EngineRuntime::LifecycleOperation;
     using EngineRuntime::SessionState;
     using EngineRuntime::SurfaceState;
@@ -157,7 +199,8 @@ JET_TEST("EngineRuntime accepts the basic initialize run shutdown path") {
 JET_TEST("EngineRuntime rejects a surface load before initialization") {
     FakeGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 1);
-    const auto result = runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
+    const auto result =
+        runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
     JET_CHECK(!result);
     JET_CHECK(result.Code() == Core::RuntimeResultCode::InvalidTransition);
 }
@@ -191,10 +234,8 @@ JET_TEST("EngineRuntime stops the game before releasing the surface on full shut
 
 JET_TEST("The lifecycle transition table matches the documented allow-list exhaustively") {
     constexpr EngineRuntime::SessionState sessions[] = {
-        EngineRuntime::SessionState::Constructed,
-        EngineRuntime::SessionState::Initialized,
-        EngineRuntime::SessionState::Running,
-        EngineRuntime::SessionState::ShuttingDown,
+        EngineRuntime::SessionState::Constructed, EngineRuntime::SessionState::Initialized,
+        EngineRuntime::SessionState::Running,     EngineRuntime::SessionState::ShuttingDown,
         EngineRuntime::SessionState::Terminated,
     };
     constexpr EngineRuntime::SurfaceState surfaces[] = {
@@ -223,7 +264,8 @@ JET_TEST("The lifecycle transition table matches the documented allow-list exhau
     }
 }
 
-JET_TEST("Operations attempted before Initialize return InvalidTransition and mutate nothing observable") {
+JET_TEST(
+    "Operations attempted before Initialize return InvalidTransition and mutate nothing observable") {
     FakeGraphics graphics;
     EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 99);
     const auto sessionBefore = runtime.Session();
@@ -240,7 +282,8 @@ JET_TEST("Operations attempted before Initialize return InvalidTransition and mu
     JET_CHECK(!requestResult);
     JET_CHECK(requestResult.Code() == Core::RuntimeResultCode::InvalidTransition);
 
-    auto surfaceResult = runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
+    auto surfaceResult =
+        runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
     JET_CHECK(!surfaceResult);
     JET_CHECK(surfaceResult.Code() == Core::RuntimeResultCode::InvalidTransition);
 
@@ -257,7 +300,7 @@ JET_TEST("Operations attempted before Initialize return InvalidTransition and mu
 }
 
 JET_TEST("A failed startup releases only the stages that succeeded, in reverse order, and does "
-        "not finalize itself") {
+         "not finalize itself") {
     FakeGameConfig config;
     config.failOnInit = true;
     gFakeGameConfig = &config;
@@ -304,7 +347,8 @@ JET_TEST("A recoverable Tick failure does not begin shutdown, and the next Tick 
     gFakeGameConfig = nullptr;
 }
 
-JET_TEST("Final teardown completes exactly once, including after failure at each injectable stage") {
+JET_TEST(
+    "Final teardown completes exactly once, including after failure at each injectable stage") {
     // "Injectable stage" here means the stages this test double can be
     // configured to fail at (Game.Init and Graphics.LoadRenderSurface), not
     // literally EngineRuntime::RuntimeFailureInjection: that mechanism is

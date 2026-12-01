@@ -11,17 +11,14 @@ namespace {
 class FilamentRenderBackendImpl final : public RenderBackend::IRenderBackend {
 public:
     FilamentRenderBackendImpl(std::uint64_t deviceEpoch, bool headlessNoop)
-        : device_(deviceEpoch, headlessNoop),
-          resources_(device_),
-          sceneSync_(device_, resources_),
+        : device_(deviceEpoch, headlessNoop), resources_(device_), sceneSync_(device_, resources_),
           diagnostics_(device_, resources_) {
-        device_.SetDrainCallbacks(
-            [this]() { resources_.DrainAllRetired(); },
-            [this]() {
-                diagnostics_.ClearPendingCapture();
-                sceneSync_.ClearAllEntities();
-                resources_.DestroyAllForShutdown();
-            });
+        device_.SetDrainCallbacks([this]() { resources_.DrainAllRetired(); },
+                                  [this]() {
+                                      diagnostics_.ClearPendingCapture();
+                                      sceneSync_.ClearAllEntities();
+                                      resources_.DestroyAllForShutdown();
+                                  });
         resources_.SetInvalidationCallbacks(
             [this](RenderBackend::MeshHandle h) { sceneSync_.InvalidateMesh(h); },
             [this](RenderBackend::MaterialInstanceHandle h) {
@@ -32,20 +29,34 @@ public:
         });
     }
 
-    ~FilamentRenderBackendImpl() override { device_.Shutdown(); }
+    ~FilamentRenderBackendImpl() override {
+        device_.Shutdown();
+    }
 
-    RenderBackend::IRenderDevice& Device() noexcept override { return device_; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return device_; }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return device_;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return device_;
+    }
 
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return resources_; }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return resources_;
+    }
     const RenderBackend::IRenderResourceService& Resources() const noexcept override {
         return resources_;
     }
 
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return sceneSync_; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return sceneSync_; }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return sceneSync_;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return sceneSync_;
+    }
 
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return diagnostics_; }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return diagnostics_;
+    }
     const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
         return diagnostics_;
     }
@@ -59,8 +70,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<RenderBackend::IRenderBackend> CreateFilamentRenderBackend(
-    std::uint64_t deviceEpoch, bool headlessNoop) {
+std::unique_ptr<RenderBackend::IRenderBackend>
+CreateFilamentRenderBackend(std::uint64_t deviceEpoch, bool headlessNoop) {
     return std::make_unique<FilamentRenderBackendImpl>(deviceEpoch, headlessNoop);
 }
 

@@ -11,7 +11,9 @@ struct WorldDesc final {
     std::string name;
     std::uint64_t userTag = 0;
 
-    [[nodiscard]] bool IsUsable() const noexcept { return !name.empty(); }
+    [[nodiscard]] bool IsUsable() const noexcept {
+        return !name.empty();
+    }
 };
 
 } // namespace JetEngine::World

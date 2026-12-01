@@ -16,7 +16,7 @@ using JetEngine::ObjectRuntime::ObjectId;
 using JetEngine::ObjectRuntime::ObjectTable;
 using JetEngine::ObjectRuntime::Tests::CountedObject;
 using JetEngine::ObjectRuntime::Tests::SpawnerObject;
-int gAdmissionFactoryCalls=0;
+int gAdmissionFactoryCalls = 0;
 JetEngine::ObjectRuntime::Object* AdmissionFactory() {
     ++gAdmissionFactoryCalls;
     return new CountedObject;
@@ -34,7 +34,9 @@ JET_TEST("Foreign table registration rejects without changing instance identity 
     const bool rejected = !duplicate.IsValid();
     // Restore the old implementation's accidental registration before assertions,
     // so failing-before evidence never leaves a dangling external registration.
-    if (duplicate.IsValid()) { foreign.Control().Unregister(duplicate); }
+    if (duplicate.IsValid()) {
+        foreign.Control().Unregister(duplicate);
+    }
     JET_CHECK(rejected);
     JET_CHECK(external.Id() == id);
     JET_CHECK(owner.Resolve(id) == &external);
@@ -50,7 +52,9 @@ JET_TEST("Register rejects an instance owned by another table") {
     auto* instance = owner.Resolve(id);
     const auto duplicate = foreign.Control().Register(*instance);
     const bool rejected = !duplicate.IsValid();
-    if (duplicate.IsValid()) { foreign.Control().Unregister(duplicate); }
+    if (duplicate.IsValid()) {
+        foreign.Control().Unregister(duplicate);
+    }
     JET_CHECK(rejected);
     JET_CHECK(instance->Id() == id);
     JET_CHECK(foreign.AliveCount() == 0);
@@ -319,80 +323,84 @@ JET_TEST("Teardown rejects destructor creation before constructing a replacement
     CountedObject::Tally tally;
     {
         ObjectTable table;
-        const auto id=table.Create<SpawnerObject>();
-        auto* spawner=Cast<SpawnerObject>(table.Resolve(id));
-        spawner->Attach(tally,1);
-        spawner->SpawnFrom(table,4);
+        const auto id = table.Create<SpawnerObject>();
+        auto* spawner = Cast<SpawnerObject>(table.Resolve(id));
+        spawner->Attach(tally, 1);
+        spawner->SpawnFrom(table, 4);
     }
-    JET_CHECK(tally.constructed==1);
-    JET_CHECK(tally.destroyed==1);
-    JET_CHECK(tally.live==0);
+    JET_CHECK(tally.constructed == 1);
+    JET_CHECK(tally.destroyed == 1);
+    JET_CHECK(tally.live == 0);
 }
 
 JET_TEST("Apply and close scopes reject admission before constructor and factory side effects") {
     struct Effect final : JetEngine::ObjectRuntime::Object {
-        explicit Effect(int& calls) { ++calls; }
+        explicit Effect(int& calls) {
+            ++calls;
+        }
     };
     ObjectTable table;
-    int calls=0;
+    int calls = 0;
     JetEngine::ObjectRuntime::ClassRegistry registry;
-    const JetEngine::ObjectRuntime::ClassInfo info{"AdmissionProbe",nullptr,sizeof(CountedObject),&AdmissionFactory};
+    const JetEngine::ObjectRuntime::ClassInfo info{"AdmissionProbe", nullptr, sizeof(CountedObject),
+                                                   &AdmissionFactory};
     JET_CHECK(registry.Register(info));
-    gAdmissionFactoryCalls=0;
+    gAdmissionFactoryCalls = 0;
     {
-        auto scope=table.Control().OpenApplyScope();
+        auto scope = table.Control().OpenApplyScope();
         JET_CHECK(scope.IsActive());
         JET_CHECK(!table.Access().Create<Effect>(calls).IsValid());
-        JET_CHECK(calls==0);
-        JET_CHECK(!table.Access().CreateByName(registry,"AdmissionProbe").IsValid());
-        JET_CHECK(gAdmissionFactoryCalls==0);
+        JET_CHECK(calls == 0);
+        JET_CHECK(!table.Access().CreateByName(registry, "AdmissionProbe").IsValid());
+        JET_CHECK(gAdmissionFactoryCalls == 0);
         CountedObject external;
         JET_CHECK(!table.Control().Register(external).IsValid());
-        auto nested=table.Control().OpenCloseScope();
+        auto nested = table.Control().OpenCloseScope();
         JET_CHECK(!nested.IsActive());
     }
     JET_CHECK(table.Access().Create<Effect>(calls).IsValid());
-    JET_CHECK(calls==1);
+    JET_CHECK(calls == 1);
     table.Control().BeginShutdown();
     JET_CHECK(!table.Access().Create<Effect>(calls).IsValid());
-    JET_CHECK(calls==1);
+    JET_CHECK(calls == 1);
     table.Control().DestroyAll();
-    JET_CHECK(table.AliveCount()==0);
+    JET_CHECK(table.AliveCount() == 0);
 }
 
 JET_TEST("A close capability cannot release a foreign-store identity or survive expiry") {
     ObjectTable first;
     ObjectTable second;
-    const auto a=first.Create<CountedObject>();
-    const auto b=second.Create<CountedObject>();
+    const auto a = first.Create<CountedObject>();
+    const auto b = second.Create<CountedObject>();
     JetEngine::ObjectRuntime::ObjectCloseAccess copy;
     {
-        auto scope=first.Control().OpenCloseScope();
-        copy=scope.CloseAccess();
+        auto scope = first.Control().OpenCloseScope();
+        copy = scope.CloseAccess();
         JET_CHECK(copy.IsActive());
         JET_CHECK(!copy.DestroyImmediate(b));
         scope.ExpireCloseAccess();
         JET_CHECK(!copy.DestroyImmediate(a));
     }
-    auto later=first.Control().OpenCloseScope();
+    auto later = first.Control().OpenCloseScope();
     JET_CHECK(!copy.IsActive());
     JET_CHECK(!copy.DestroyImmediate(a));
     JET_CHECK(later.CloseAccess().DestroyImmediate(a));
-    JET_CHECK(second.Resolve(b)!=nullptr);
+    JET_CHECK(second.Resolve(b) != nullptr);
 }
 
-JET_TEST("Owner shutdown clears leftover registration bindings without destroying external memory") {
+JET_TEST(
+    "Owner shutdown clears leftover registration bindings without destroying external memory") {
     CountedObject external;
     ObjectTable table;
-    const auto id=table.Control().Register(external);
+    const auto id = table.Control().Register(external);
     JET_CHECK(id.IsValid());
-    JET_CHECK(table.Control().RegisteredCount()==1);
+    JET_CHECK(table.Control().RegisteredCount() == 1);
     table.Control().BeginShutdown();
     table.Control().CloseRegistrations();
-    JET_CHECK(table.Control().RegisteredCount()==0);
-    JET_CHECK(table.AliveCount()==0);
+    JET_CHECK(table.Control().RegisteredCount() == 0);
+    JET_CHECK(table.AliveCount() == 0);
     JET_CHECK(!external.Id().IsValid());
-    JET_CHECK(table.Resolve(id)==nullptr);
+    JET_CHECK(table.Resolve(id) == nullptr);
     table.Control().CloseRegistrations();
-    JET_CHECK(table.Control().RegisteredCount()==0);
+    JET_CHECK(table.Control().RegisteredCount() == 0);
 }

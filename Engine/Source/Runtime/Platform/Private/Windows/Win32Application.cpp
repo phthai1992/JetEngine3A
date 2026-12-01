@@ -6,16 +6,15 @@
 
 namespace JetEngine::Platform::Private {
 
-Win32Application::Win32Application(PlatformWindowDesc desc) : desc_(std::move(desc)) {}
+Win32Application::Win32Application(PlatformWindowDesc desc) : desc_(std::move(desc)) {
+}
 
 Win32Application::~Win32Application() {
     input_.Shutdown();
     window_.Destroy();
 }
 
-LRESULT CALLBACK Win32Application::WindowProc(HWND hwnd,
-                                              UINT message,
-                                              WPARAM wParam,
+LRESULT CALLBACK Win32Application::WindowProc(HWND hwnd, UINT message, WPARAM wParam,
                                               LPARAM lParam) {
     if (message == WM_NCCREATE) {
         const auto* createStruct = reinterpret_cast<const CREATESTRUCTW*>(lParam);
@@ -104,17 +103,14 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
 
     const auto createResult = window_.Create(desc_, &WindowProc, this);
     if (!createResult) {
-        JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                          "Platform.Win32",
-                          "Window creation failed: %s",
+        JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Win32", "Window creation failed: %s",
                           createResult.Message().c_str());
         hooks_ = nullptr;
         return 1;
     }
 
     if (!input_.Attach(window_.Hwnd())) {
-        JET_PLATFORM_LOGF(PlatformLogLevel::Warning,
-                          "Platform.Win32",
+        JET_PLATFORM_LOGF(PlatformLogLevel::Warning, "Platform.Win32",
                           "Native input attachment failed; continuing with closed input state.");
     }
 
@@ -153,9 +149,7 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
     auto startSession = [&]() -> bool {
         const auto initResult = hooks.OnInitialize(*this);
         if (!initResult) {
-            JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                              "Platform.Win32",
-                              "OnInitialize failed: %s",
+            JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Win32", "OnInitialize failed: %s",
                               initResult.Message().c_str());
             return false;
         }
@@ -165,8 +159,7 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
             const auto loadResult =
                 hooks.OnLoadSurface(Application::ReloadReason::InitialLoad, window_);
             if (!loadResult) {
-                JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                                  "Platform.Win32",
+                JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Win32",
                                   "OnLoadSurface(InitialLoad) failed: %s",
                                   loadResult.Message().c_str());
                 teardownSession();
@@ -237,10 +230,8 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
             if (window_.HasDrawableExtent()) {
                 const auto reloadResult = hooks.OnLoadSurface(deferredLoadReason_, window_);
                 if (!reloadResult) {
-                    JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                                      "Platform.Win32",
-                                      "Surface reload failed: %s",
-                                      reloadResult.Message().c_str());
+                    JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Win32",
+                                      "Surface reload failed: %s", reloadResult.Message().c_str());
                     exitCode = 1;
                     break;
                 }
@@ -250,13 +241,12 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                 loadedHeight_ = window_.ClientHeight();
             }
         } else if (!surfaceLoaded_ && window_.HasDrawableExtent()) {
-            const Application::ReloadReason reason =
-                hasEverLoadedSurface_ ? deferredLoadReason_
-                                      : Application::ReloadReason::InitialLoad;
+            const Application::ReloadReason reason = hasEverLoadedSurface_
+                                                         ? deferredLoadReason_
+                                                         : Application::ReloadReason::InitialLoad;
             const auto loadResult = hooks.OnLoadSurface(reason, window_);
             if (!loadResult) {
-                JET_PLATFORM_LOGF(PlatformLogLevel::Error,
-                                  "Platform.Win32",
+                JET_PLATFORM_LOGF(PlatformLogLevel::Error, "Platform.Win32",
                                   "Deferred OnLoadSurface failed: %s",
                                   loadResult.Message().c_str());
                 exitCode = 1;
@@ -274,7 +264,8 @@ int Win32Application::Run(IPlatformAppHooks& hooks) {
                                           ? (currentCounter.QuadPart - previousCounter.QuadPart)
                                           : 0;
         previousCounter = currentCounter;
-        const float deltaSeconds = static_cast<float>(static_cast<double>(elapsedTicks) * invFrequency);
+        const float deltaSeconds =
+            static_cast<float>(static_cast<double>(elapsedTicks) * invFrequency);
 
         hooks.OnUpdate(deltaSeconds);
         if (!quitRequested_ && surfaceLoaded_ && window_.HasDrawableExtent()) {
@@ -294,25 +285,37 @@ void Win32Application::RequestSurfaceReload(PlatformReloadKind kind) noexcept {
     pendingReload_ = kind;
 }
 
-void Win32Application::RequestReset() noexcept { resetRequested_ = true; }
+void Win32Application::RequestReset() noexcept {
+    resetRequested_ = true;
+}
 
-void Win32Application::RequestQuit() noexcept { quitRequested_ = true; }
+void Win32Application::RequestQuit() noexcept {
+    quitRequested_ = true;
+}
 
-DeviceEventBatch Win32Application::PollInput() noexcept { return input_.Poll(); }
+DeviceEventBatch Win32Application::PollInput() noexcept {
+    return input_.Poll();
+}
 
-void Win32Application::QueueInputRebaseline() noexcept { input_.QueueRebaseline(); }
+void Win32Application::QueueInputRebaseline() noexcept {
+    input_.QueueRebaseline();
+}
 
 void Win32Application::SetInputTrace(NativeInputBuffer::Trace trace) noexcept {
     input_.SetTrace(trace);
 }
 
-bool Win32Application::IsInputClosed() const noexcept { return input_.IsClosed(); }
+bool Win32Application::IsInputClosed() const noexcept {
+    return input_.IsClosed();
+}
 
 std::uint64_t Win32Application::LastNativeInputSequence() const noexcept {
     return input_.LastNativeSequence();
 }
 
-std::uint64_t Win32Application::InputLossCount() const noexcept { return input_.LossCount(); }
+std::uint64_t Win32Application::InputLossCount() const noexcept {
+    return input_.LossCount();
+}
 
 } // namespace JetEngine::Platform::Private
 

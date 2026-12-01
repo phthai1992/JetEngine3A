@@ -17,7 +17,8 @@ namespace JetEngine::HostAssetFormat {
 
 inline constexpr char kJetMeshMagic[8] = {'J', 'E', 'T', 'M', 'E', 'S', 'H', '1'};
 inline constexpr std::uint32_t kJetMeshVersion = 1;
-inline constexpr std::uint32_t kJetMeshFlagLegacyCook1 = 1u << 0; // Cook 1-slot/1-section mesh as legacy JETCOOK1 for PlayVisual consumers
+inline constexpr std::uint32_t kJetMeshFlagLegacyCook1 =
+    1u << 0; // Cook 1-slot/1-section mesh as legacy JETCOOK1 for PlayVisual consumers
 inline constexpr std::uint32_t kSingleMeshBakedSourceIndex = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kJetMeshVertexStride = 48;
 inline constexpr std::uint32_t kMaxJetMeshSlots = Asset::kMaxMeshSlots;
@@ -64,16 +65,16 @@ struct JetMeshData final {
 [[nodiscard]] bool IsValidJetMeshSlotKey(std::string_view slotKey) noexcept;
 
 [[nodiscard]] Core::RuntimeResult ValidateJetMesh(const JetMeshData& mesh);
-[[nodiscard]] Core::RuntimeResult EncodeJetMesh(const JetMeshData& mesh, std::vector<std::uint8_t>& outBytes);
+[[nodiscard]] Core::RuntimeResult EncodeJetMesh(const JetMeshData& mesh,
+                                                std::vector<std::uint8_t>& outBytes);
 [[nodiscard]] Core::RuntimeResult DecodeJetMesh(Asset::ByteView bytes, JetMeshData& outMesh);
 
 // Rewrites all slot defaultMaterialPath entries equal to oldMaterialPath to newMaterialPath.
 // Leaves outBytes and outRewrittenCount unchanged on failure.
-[[nodiscard]] Core::RuntimeResult RewriteMeshMaterialSlotPath(
-    Asset::ByteView inputBytes,
-    std::string_view oldMaterialPath,
-    std::string_view newMaterialPath,
-    std::vector<std::uint8_t>& outBytes,
-    std::uint32_t& outRewrittenCount);
+[[nodiscard]] Core::RuntimeResult RewriteMeshMaterialSlotPath(Asset::ByteView inputBytes,
+                                                              std::string_view oldMaterialPath,
+                                                              std::string_view newMaterialPath,
+                                                              std::vector<std::uint8_t>& outBytes,
+                                                              std::uint32_t& outRewrittenCount);
 
 } // namespace JetEngine::HostAssetFormat

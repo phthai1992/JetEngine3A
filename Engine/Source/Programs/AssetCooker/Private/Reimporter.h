@@ -5,8 +5,7 @@
 
 namespace JetEngine::AssetCooker {
 
-[[nodiscard]] Core::RuntimeResult ReimportAsset(
-    const ReimportOptions& options,
-    ReimportReport& outReport);
+[[nodiscard]] Core::RuntimeResult ReimportAsset(const ReimportOptions& options,
+                                                ReimportReport& outReport);
 
 } // namespace JetEngine::AssetCooker

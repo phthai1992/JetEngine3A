@@ -35,14 +35,17 @@ public:
         gObservation->events.emplace_back("OnWorldOpening:" + desc.name);
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         gObservation->events.emplace_back("OnWorldClosing");
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         gObservation->events.emplace_back("OnTick");
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override { gObservation->events.emplace_back("OnShutdown"); }
+    void OnShutdown() noexcept override {
+        gObservation->events.emplace_back("OnShutdown");
+    }
 };
 
 EngineRuntime::GameInstancePtr CreateScriptedGameInstance() {
@@ -50,7 +53,7 @@ EngineRuntime::GameInstancePtr CreateScriptedGameInstance() {
 }
 
 RenderBackend::RenderSurfaceDesc Surface(std::uint32_t width, std::uint32_t height,
-                                       std::uint64_t generation) {
+                                         std::uint64_t generation) {
     return {width, height, RenderBackend::SurfaceFormat::Unknown, 0, generation};
 }
 
@@ -100,7 +103,9 @@ JET_TEST("HeadlessHost drives a full session: startup world, surface gap, second
     JET_CHECK(observation.events[1] == "OnWorldOpening:Alpha");
     bool sawSecondWorldOpening = false;
     for (const auto& event : observation.events) {
-        if (event == "OnWorldOpening:Beta") { sawSecondWorldOpening = true; }
+        if (event == "OnWorldOpening:Beta") {
+            sawSecondWorldOpening = true;
+        }
     }
     JET_CHECK(sawSecondWorldOpening);
 
@@ -108,7 +113,7 @@ JET_TEST("HeadlessHost drives a full session: startup world, surface gap, second
 }
 
 JET_TEST("A scripted session produces the same outcome whether driven through HeadlessHost "
-        "or directly against EngineRuntime with an equivalent graphics device") {
+         "or directly against EngineRuntime with an equivalent graphics device") {
     // This is the parity claim User Story 3 exists to prove: EngineRuntime's
     // observable behavior does not depend on which host drives it. A literal
     // comparison against the production foundation host (JetEngineApp.cpp)
@@ -133,8 +138,7 @@ JET_TEST("A scripted session produces the same outcome whether driven through He
         runScript(
             [&](const auto& launch) { return host.Initialize(launch); },
             [&](auto reason, auto surface) { return host.LoadRenderSurface(reason, surface); },
-            [&](double delta) { return host.Tick(delta); },
-            [&]() { return host.RenderFrame(); },
+            [&](double delta) { return host.Tick(delta); }, [&]() { return host.RenderFrame(); },
             [&](auto reason) { return host.UnloadRenderSurface(reason); });
         JET_CHECK(host.Shutdown());
     }

@@ -10,9 +10,13 @@ class IGameInstanceSource {
 public:
     virtual ~IGameInstanceSource() = default;
     virtual Core::RuntimeResult Create(GameInstancePtr& out) = 0;
-    virtual SourceResourceRequirements ResourceRequirements()const noexcept{return {};}
+    virtual SourceResourceRequirements ResourceRequirements() const noexcept {
+        return {};
+    }
     // Copied tagged selection; World/eager defaults preserve existing callers.
     // Level-root opt-in uses .level and an invalid .world, not a retyped World ID.
-    virtual SourceBootOptions BootOptions()const noexcept{return {};}
+    virtual SourceBootOptions BootOptions() const noexcept {
+        return {};
+    }
 };
 } // namespace JetEngine::EngineRuntime

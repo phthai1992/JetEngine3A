@@ -44,7 +44,7 @@ struct RenderScene final {
 
 // Upload batch size, never a scene population cap. The renderer splits a full
 // snapshot into independent constants/bindings within common uniform limits.
-inline constexpr std::size_t kUploadBatchItems=128;
-inline constexpr std::size_t kMaxItems=kUploadBatchItems; // predecessor source spelling
+inline constexpr std::size_t kUploadBatchItems = 128;
+inline constexpr std::size_t kMaxItems = kUploadBatchItems; // predecessor source spelling
 
 } // namespace JetEngine::RenderCore

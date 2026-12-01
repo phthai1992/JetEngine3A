@@ -74,15 +74,15 @@ public:
         }
     }
 
-    void SetTrace(Trace trace) noexcept { trace_ = trace; }
-    void Capabilities(Application::InputCapabilities value) noexcept { capabilities_ = value; }
+    void SetTrace(Trace trace) noexcept {
+        trace_ = trace;
+    }
+    void Capabilities(Application::InputCapabilities value) noexcept {
+        capabilities_ = value;
+    }
 
-    bool Begin(bool focused,
-               bool trustworthy = false,
-               Application::InputButtonMask held = 0,
-               bool pointer = false,
-               float x = 0.0F,
-               float y = 0.0F) noexcept {
+    bool Begin(bool focused, bool trustworthy = false, Application::InputButtonMask held = 0,
+               bool pointer = false, float x = 0.0F, float y = 0.0F) noexcept {
         if (epoch_ == UINT64_MAX) {
             closed_ = true;
             return false;
@@ -103,13 +103,27 @@ public:
         return !closed_;
     }
 
-    [[nodiscard]] bool IsClosed() const noexcept { return closed_; }
-    [[nodiscard]] bool Focused() const noexcept { return batch_.focused; }
-    [[nodiscard]] bool MouseButtonsDown() const noexcept { return (held_ & MouseMask()) != 0; }
-    void DropPointerCapture() noexcept { Begin(batch_.focused, true, held_ & ~MouseMask()); }
-    [[nodiscard]] bool Lost() const noexcept { return batch_.lost; }
-    [[nodiscard]] std::uint64_t LastSequence() const noexcept { return sequence_; }
-    [[nodiscard]] std::uint64_t LossCount() const noexcept { return losses_; }
+    [[nodiscard]] bool IsClosed() const noexcept {
+        return closed_;
+    }
+    [[nodiscard]] bool Focused() const noexcept {
+        return batch_.focused;
+    }
+    [[nodiscard]] bool MouseButtonsDown() const noexcept {
+        return (held_ & MouseMask()) != 0;
+    }
+    void DropPointerCapture() noexcept {
+        Begin(batch_.focused, true, held_ & ~MouseMask());
+    }
+    [[nodiscard]] bool Lost() const noexcept {
+        return batch_.lost;
+    }
+    [[nodiscard]] std::uint64_t LastSequence() const noexcept {
+        return sequence_;
+    }
+    [[nodiscard]] std::uint64_t LossCount() const noexcept {
+        return losses_;
+    }
 
     void Lose() noexcept {
         batch_.count = 0;
@@ -134,8 +148,8 @@ public:
             held_ &= ~mask;
         }
         DeviceInputEvent event{};
-        event.kind = down ? Application::InputEventKind::ButtonDown
-                          : Application::InputEventKind::ButtonUp;
+        event.kind =
+            down ? Application::InputEventKind::ButtonDown : Application::InputEventKind::ButtonUp;
         event.button = button;
         Push(event, time);
     }
@@ -155,10 +169,7 @@ public:
         Push(event, time);
     }
 
-    void Contact(Application::InputEventKind kind,
-                 std::int32_t nativeId,
-                 float x,
-                 float y,
+    void Contact(Application::InputEventKind kind, std::int32_t nativeId, float x, float y,
                  std::uint64_t time) noexcept {
         if (!CanCollect(time)) {
             return;
@@ -204,10 +215,7 @@ public:
     void CancelContacts(std::uint64_t time) noexcept {
         for (auto& slot : contacts_) {
             if (slot.active) {
-                Contact(Application::InputEventKind::ContactCancel,
-                        slot.native,
-                        slot.x,
-                        slot.y,
+                Contact(Application::InputEventKind::ContactCancel, slot.native, slot.x, slot.y,
                         time);
             }
         }
@@ -284,9 +292,12 @@ private:
 
 class OrderedInputAssembler final {
 public:
-    explicit OrderedInputAssembler(InputAssemblyLimits limits = {}) : limits_(limits) {}
+    explicit OrderedInputAssembler(InputAssemblyLimits limits = {}) : limits_(limits) {
+    }
 
-    void QueueInterruption() noexcept { interruption_ = true; }
+    void QueueInterruption() noexcept {
+        interruption_ = true;
+    }
 
     void CloseEpoch() noexcept {
         contacts_ = {};
@@ -298,7 +309,9 @@ public:
         mousePresent_ = false;
     }
 
-    [[nodiscard]] bool IsClosed() const noexcept { return closed_; }
+    [[nodiscard]] bool IsClosed() const noexcept {
+        return closed_;
+    }
 
     [[nodiscard]] Application::InputSnapshot Assemble(const DeviceEventBatch& input,
                                                       std::uint64_t& sampleSequence) noexcept {
@@ -313,7 +326,8 @@ public:
             return output;
         }
         auto candidate = *this;
-        const bool malformed = !input.sourceEpoch || input.count > input.values.size() || input.lost;
+        const bool malformed =
+            !input.sourceEpoch || input.count > input.values.size() || input.lost;
         if (!malformed && candidate.Apply(input, output)) {
             *this = candidate;
             return output;
@@ -364,7 +378,8 @@ private:
         }
         ++epoch_;
         out.released |= held_;
-        for (std::uint8_t i = 0; i < static_cast<std::uint8_t>(Application::InputButton::Count); ++i) {
+        for (std::uint8_t i = 0; i < static_cast<std::uint8_t>(Application::InputButton::Count);
+             ++i) {
             const auto button = static_cast<Application::InputButton>(i);
             if (!(held_ & Application::ToInputButtonMask(button))) {
                 continue;
@@ -478,8 +493,7 @@ private:
             if (!raw.sequence || raw.sequence <= lastSequence_ ||
                 raw.observedMicroseconds < lastObserved_ ||
                 (raw.sourceMicroseconds && raw.sourceMicroseconds < lastSourceTime_) ||
-                !std::isfinite(raw.x) || !std::isfinite(raw.y) ||
-                !std::isfinite(raw.scrollDelta)) {
+                !std::isfinite(raw.x) || !std::isfinite(raw.y) || !std::isfinite(raw.scrollDelta)) {
                 return false;
             }
             lastSequence_ = raw.sequence;
@@ -658,7 +672,8 @@ struct DeviceReading final {
 class InputSampleAssembler final {
 public:
     InputSampleAssembler() = default;
-    explicit InputSampleAssembler(InputAssemblyLimits limits) : ordered_(limits) {}
+    explicit InputSampleAssembler(InputAssemblyLimits limits) : ordered_(limits) {
+    }
 
     InputSampleAssembler(const InputSampleAssembler&) = delete;
     InputSampleAssembler& operator=(const InputSampleAssembler&) = delete;
@@ -667,7 +682,9 @@ public:
         return ordered_.Assemble(reading, sequence_);
     }
 
-    void QueueInterruption() noexcept { ordered_.QueueInterruption(); }
+    void QueueInterruption() noexcept {
+        ordered_.QueueInterruption();
+    }
 
     void CloseInputEpoch() noexcept {
         ordered_.CloseEpoch();
@@ -676,11 +693,17 @@ public:
         phase_ = Phase::Baseline;
     }
 
-    [[nodiscard]] bool IsClosed() const noexcept { return ordered_.IsClosed(); }
+    [[nodiscard]] bool IsClosed() const noexcept {
+        return ordered_.IsClosed();
+    }
     [[nodiscard]] Application::InputSnapshot Assemble(const DeviceReading& reading) noexcept;
     [[nodiscard]] Application::InputSnapshot Interrupt() noexcept;
-    [[nodiscard]] std::uint64_t NextSequence() const noexcept { return sequence_; }
-    [[nodiscard]] bool IsBaselinePending() const noexcept { return phase_ == Phase::Baseline; }
+    [[nodiscard]] std::uint64_t NextSequence() const noexcept {
+        return sequence_;
+    }
+    [[nodiscard]] bool IsBaselinePending() const noexcept {
+        return phase_ == Phase::Baseline;
+    }
 
 private:
     enum class Phase : std::uint8_t { Baseline, Normal };
@@ -693,8 +716,8 @@ private:
     OrderedInputAssembler ordered_{};
 };
 
-inline Application::InputSnapshot InputSampleAssembler::Assemble(
-    const DeviceReading& reading) noexcept {
+inline Application::InputSnapshot
+InputSampleAssembler::Assemble(const DeviceReading& reading) noexcept {
     Application::InputSnapshot sample{};
     sample.down = reading.held;
     if (phase_ == Phase::Baseline) {
@@ -761,7 +784,9 @@ public:
         return focused ? Transition::Regained : Transition::Lost;
     }
 
-    [[nodiscard]] bool IsFocused() const noexcept { return focused_; }
+    [[nodiscard]] bool IsFocused() const noexcept {
+        return focused_;
+    }
 
 private:
     bool focused_ = true;

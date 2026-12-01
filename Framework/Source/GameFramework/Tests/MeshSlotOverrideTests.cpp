@@ -71,15 +71,16 @@ struct OverrideFixtureCatalog final {
                         std::ifstream in(root + "/" + rel, std::ios::binary);
                         std::vector<std::uint8_t> raw{std::istreambuf_iterator<char>(in), {}};
                         Asset::CookedPayloadView view{};
-                        JET_CHECK(Asset::ValidateCookedPayload(
-                            {raw.data(), raw.size()}, files[i].payload, {}, view));
+                        JET_CHECK(Asset::ValidateCookedPayload({raw.data(), raw.size()},
+                                                               files[i].payload, {}, view));
                         if (i == 6) {
                             JET_CHECK(Asset::DecodeMeshSections(view, validView));
                         } else if (i == 7) {
                             JET_CHECK(Asset::DecodeMeshSections(view, mesh32View));
                         } else {
                             Asset::ContentKey sk{};
-                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32,
+                                        sk.bytes.begin());
                             bool seen = false;
                             for (std::size_t s = 0; s < shaderCount; ++s) {
                                 if (shaders[s].key == sk) {
@@ -91,8 +92,10 @@ struct OverrideFixtureCatalog final {
                                 sh.key = sk;
                                 sh.variant = raw[view.chunks[0].offset + 8];
                                 sh.layoutKey = sh.variant;
-                                sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
-                                sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                                sh.vertex =
+                                    sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                                sh.fragment =
+                                    sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
                             }
                         }
                     }
@@ -104,26 +107,48 @@ struct OverrideFixtureCatalog final {
         for (const auto& f : files) {
             JET_CHECK(f.payload.id.IsValid());
         }
-        JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), shaders.data(), shaderCount, descriptor));
+        JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), shaders.data(), shaderCount,
+                                           descriptor));
     }
 
-    Asset::AssetId TexA() const noexcept { return files[0].payload.id; }
-    Asset::AssetId TexB() const noexcept { return files[1].payload.id; }
-    Asset::AssetId MatA() const noexcept { return files[2].payload.id; }
-    Asset::AssetId MatB() const noexcept { return files[3].payload.id; }
-    Asset::AssetId MatC() const noexcept { return files[4].payload.id; }
-    Asset::AssetId MatUnused() const noexcept { return files[5].payload.id; }
-    Asset::AssetId MeshValid() const noexcept { return files[6].payload.id; }
-    Asset::AssetId Mesh32() const noexcept { return files[7].payload.id; }
-    Asset::AssetId LegacyMesh() const noexcept { return files[8].payload.id; }
-    Asset::AssetId LegacyMat() const noexcept { return files[9].payload.id; }
-    const char* MatBPath() const noexcept { return files[3].path; }
+    Asset::AssetId TexA() const noexcept {
+        return files[0].payload.id;
+    }
+    Asset::AssetId TexB() const noexcept {
+        return files[1].payload.id;
+    }
+    Asset::AssetId MatA() const noexcept {
+        return files[2].payload.id;
+    }
+    Asset::AssetId MatB() const noexcept {
+        return files[3].payload.id;
+    }
+    Asset::AssetId MatC() const noexcept {
+        return files[4].payload.id;
+    }
+    Asset::AssetId MatUnused() const noexcept {
+        return files[5].payload.id;
+    }
+    Asset::AssetId MeshValid() const noexcept {
+        return files[6].payload.id;
+    }
+    Asset::AssetId Mesh32() const noexcept {
+        return files[7].payload.id;
+    }
+    Asset::AssetId LegacyMesh() const noexcept {
+        return files[8].payload.id;
+    }
+    Asset::AssetId LegacyMat() const noexcept {
+        return files[9].payload.id;
+    }
+    const char* MatBPath() const noexcept {
+        return files[3].path;
+    }
 };
 
 PlayMeshSectionsSettings BuildSettings(const Asset::CookedFileDesc& meshFile,
                                        const Asset::MeshSectionsView& view,
-                                       bool setModelNode = false,
-                                       Asset::AssetId modelMat = {}) {
+                                       bool setModelNode = false, Asset::AssetId modelMat = {}) {
     PlayMeshSectionsSettings s{};
     s.mesh = meshFile.payload.id;
     s.meshKey = meshFile.payload.key;
@@ -144,8 +169,10 @@ PlayMeshSectionsSettings BuildSettings(const Asset::CookedFileDesc& meshFile,
 class FaultyByteSource final : public Asset::IAssetByteSource {
 public:
     std::string failRelativePath;
-    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc, Asset::ByteReadTicket& output) override {
-        if (!failRelativePath.empty() && desc.relativePath && failRelativePath == desc.relativePath) {
+    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc,
+                                  Asset::ByteReadTicket& output) override {
+        if (!failRelativePath.empty() && desc.relativePath &&
+            failRelativePath == desc.relativePath) {
             failTicket_ = nextTicket_++;
             output = MakeTicket(failTicket_, 1);
             return Core::RuntimeResult::Success();
@@ -158,11 +185,13 @@ public:
         output = inner;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult Poll(Asset::ByteReadTicket ticket, Asset::ByteReadCompletion& output) override {
+    Core::RuntimeResult Poll(Asset::ByteReadTicket ticket,
+                             Asset::ByteReadCompletion& output) override {
         if (failTicket_ && ticket.Value() == failTicket_) {
             output.state = Asset::ByteReadState::Failed;
-            output.result = Core::RuntimeResult::Failure(
-                Core::RuntimeResultCode::IoFailure, "Fixture.FaultySource", "Injected read failure.");
+            output.result =
+                Core::RuntimeResult::Failure(Core::RuntimeResultCode::IoFailure,
+                                             "Fixture.FaultySource", "Injected read failure.");
             output.bytes = {};
             return Core::RuntimeResult::Success();
         }
@@ -190,8 +219,12 @@ private:
 
 struct IndexedTestDevice final {
     JetEngine::Tests::ResidencyTestBackend backend;
-    IndexedTestDevice() { backend.submitReady = true; }
-    operator RenderBackend::IRenderBackend&() noexcept { return backend; }
+    IndexedTestDevice() {
+        backend.submitReady = true;
+    }
+    operator RenderBackend::IRenderBackend&() noexcept {
+        return backend;
+    }
 };
 
 struct IndexedHarness final {
@@ -208,16 +241,18 @@ struct IndexedHarness final {
 
     Core::RuntimeResult Open(Asset::IAssetByteSource& bytes,
                              const Asset::ProjectContentDesc& content,
-                             const PlayLimits& limits = {},
-                             std::uint64_t session = 9200) {
+                             const PlayLimits& limits = {}, std::uint64_t session = 9200) {
         componentSeed = &s;
-        s.configure = +[](PlayTypeRegistry& t) { return t.RegisterComponent<StaticMeshComponent>(); };
+        s.configure = +[](PlayTypeRegistry& t) {
+            return t.RegisterComponent<StaticMeshComponent>();
+        };
         auto r = CreatePlayApplication(&MakeComponentGame, limits, appSource);
         if (!r) {
             return r;
         }
         runtime = std::make_unique<EngineRuntime::EngineRuntime>(
-            device, *appSource, session, EngineRuntime::RuntimeFailureInjection{}, &bytes, &content);
+            device, *appSource, session, EngineRuntime::RuntimeFailureInjection{}, &bytes,
+            &content);
         r = runtime->Initialize({});
         if (!r) {
             return r;
@@ -244,8 +279,7 @@ struct IndexedHarness final {
     }
 };
 
-template <class Fn>
-void WithMesh(PlayObject& owner, PlayComponentRef ref, Fn&& fn) {
+template <class Fn> void WithMesh(PlayObject& owner, PlayComponentRef ref, Fn&& fn) {
     auto found = owner.FindComponent<StaticMeshComponent>(ref);
     JET_CHECK(found && found.borrow);
     JET_CHECK(found.borrow.Use([&](StaticMeshComponent& mesh) -> Core::RuntimeResult {
@@ -287,7 +321,8 @@ std::uint32_t FindFirstSectionForSlot(const Asset::MeshSectionsView& v, std::uin
 
 } // namespace
 
-JET_TEST("US2 GetSlotStates enforces bounded copy semantics and leaves rejected buffers untouched") {
+JET_TEST(
+    "US2 GetSlotStates enforces bounded copy semantics and leaves rejected buffers untouched") {
     JetEngine::Tests::CookedFixtureSource bytes;
     OverrideFixtureCatalog cat;
     IndexedHarness h;
@@ -346,8 +381,7 @@ JET_TEST("US2 GetSlotStates enforces bounded copy semantics and leaves rejected 
                 JET_CHECK(full[i].key == single.key &&
                           full[i].baseMaterial == single.baseMaterial &&
                           full[i].effectiveMaterial == single.effectiveMaterial &&
-                          full[i].origin == single.origin &&
-                          full[i].used == single.used);
+                          full[i].origin == single.origin && full[i].used == single.used);
             }
             JET_CHECK(full[0].origin == PlayMaterialOverrideOrigin::ModelNode &&
                       full[0].effectiveMaterial == c->cat->MatC());
@@ -476,7 +510,8 @@ JET_TEST("US2 Slot override, batch atomicity, reset origin, and clear restore ex
     JET_CHECK(h.Close());
 }
 
-JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignores identical tuples") {
+JET_TEST(
+    "US2 64-tuple logical cap includes prepared, hidden, Ending, and ignores identical tuples") {
     JetEngine::Tests::CookedFixtureSource bytes;
     OverrideFixtureCatalog cat;
     // Part A: Initial prepared 65th distinct tuple at startup rejects CapacityExceeded in PrepareAdapter.
@@ -484,7 +519,8 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
         struct PreparedCapGame final : PlayGame {
             const OverrideFixtureCatalog* cat = nullptr;
             unsigned* ownerIdx = nullptr;
-            PreparedCapGame(const OverrideFixtureCatalog* c, unsigned* o) : cat(c), ownerIdx(o) {}
+            PreparedCapGame(const OverrideFixtureCatalog* c, unsigned* o) : cat(c), ownerIdx(o) {
+            }
             Core::RuntimeResult OnConfigure(PlayTypeRegistry& t) override {
                 auto r = t.Register<ComponentOwner>();
                 return r ? t.RegisterComponent<StaticMeshComponent>() : r;
@@ -492,7 +528,8 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
             Core::RuntimeResult OnLevelSetup(PlayWorld w) override {
                 for (int o = 0; o < 3; ++o) {
                     auto made = w.Create<ComponentOwner>({}, *componentSeed);
-                    if (!made) return made.result;
+                    if (!made)
+                        return made.result;
                 }
                 return Core::RuntimeResult::Success();
             }
@@ -526,8 +563,10 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
                 if (tupleId >= 64) {
                     sec.baseMaterials[probeSlot] = altSlot;
                 }
-                auto made = b.AddComponent<StaticMeshComponent>({"p_" + std::to_string(tupleId)}, sec);
-                if (!made) return made.result;
+                auto made =
+                    b.AddComponent<StaticMeshComponent>({"p_" + std::to_string(tupleId)}, sec);
+                if (!made)
+                    return made.result;
             }
             return Core::RuntimeResult::Success();
         };
@@ -538,8 +577,8 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
         };
         JET_CHECK(CreatePlayApplication(makePrepGame, {}, src));
         IndexedTestDevice dev;
-        EngineRuntime::EngineRuntime rt(
-            dev, *src, 9299, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
+        EngineRuntime::EngineRuntime rt(dev, *src, 9299, EngineRuntime::RuntimeFailureInjection{},
+                                        &bytes, &cat.descriptor);
         const auto initRes = rt.Initialize({});
         JET_CHECK(!initRes && initRes.Code() == Core::RuntimeResultCode::CapacityExceeded);
         JET_CHECK(rt.FinalizeShutdown());
@@ -562,8 +601,21 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
         bool shownOk = false;
         bool afterRetireOk = false;
         bool verified = false;
-    } ctx{&cat, 0, {}, {}, {}, {}, {}, false, false, false,
-          Core::RuntimeResultCode::Success, false, false, false, false};
+    } ctx{&cat,
+          0,
+          {},
+          {},
+          {},
+          {},
+          {},
+          false,
+          false,
+          false,
+          Core::RuntimeResultCode::Success,
+          false,
+          false,
+          false,
+          false};
     h.s.context = &ctx;
     h.s.compose = +[](ComponentBuilder& b, ComponentScenario& sc) {
         auto* c = static_cast<CapCtx*>(sc.context);
@@ -590,9 +642,8 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
             if (tupleId >= 64) {
                 sec.baseMaterials[probeSlot] = altSlot;
             }
-            const std::string key = (idx == 0 && k == 32)
-                                        ? std::string("c_dup0")
-                                        : ("c_" + std::to_string(tupleId));
+            const std::string key =
+                (idx == 0 && k == 32) ? std::string("c_dup0") : ("c_" + std::to_string(tupleId));
             auto made = b.AddComponent<StaticMeshComponent>({key}, sec);
             if (!made) {
                 return made.result;
@@ -626,45 +677,59 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
             c->owner3Rejected = (!f3 || !f3.borrow);
 
             auto borrow1 = sc.world.Find<ComponentOwner>(c->owner1);
-            if (!borrow1 || !borrow1.borrow) return borrow1.result;
+            if (!borrow1 || !borrow1.borrow)
+                return borrow1.result;
             auto br = borrow1.borrow.Use([&](ComponentOwner& o1) -> Core::RuntimeResult {
                 auto bh = o1.FindComponent<StaticMeshComponent>(c->hiddenComp);
-                if (!bh || !bh.borrow) return bh.result;
-                if (auto r = bh.borrow.Use([&](StaticMeshComponent& m) { return m.SetVisible(false); }); !r) return r;
+                if (!bh || !bh.borrow)
+                    return bh.result;
+                if (auto r =
+                        bh.borrow.Use([&](StaticMeshComponent& m) { return m.SetVisible(false); });
+                    !r)
+                    return r;
 
                 auto bf = o1.FindComponent<StaticMeshComponent>(c->firstComp);
-                if (!bf || !bf.borrow) return bf.result;
+                if (!bf || !bf.borrow)
+                    return bf.result;
                 if (auto r = bf.borrow.Use([&](StaticMeshComponent& m) -> Core::RuntimeResult {
-                    std::uint32_t probeSlot = 6;
-                    while (probeSlot < c->cat->mesh32View.slotCount &&
-                           (c->cat->mesh32View.usedSlotMask & (1u << probeSlot)) == 0u) {
-                        ++probeSlot;
-                    }
-                    const Asset::AssetId altSlot =
-                        (c->cat->mesh32View.slots[probeSlot].defaultMaterial == c->cat->MatC())
-                            ? c->cat->MatB()
-                            : c->cat->MatC();
-                    const auto fail65 = m.SetMaterialOverride(
-                        c->cat->mesh32View.slots[probeSlot].key.View(), altSlot);
-                    c->fail65Code = fail65.Code();
-                    c->fail65RejectedCap = !fail65 && fail65.Code() == Core::RuntimeResultCode::CapacityExceeded;
-                    const auto matchRes = m.SetMaterialOverride(
-                        c->cat->mesh32View.slots[0].key.View(), c->cat->MatB());
-                    c->matchedExistingOk = static_cast<bool>(matchRes);
-                    return Core::RuntimeResult::Success();
-                }); !r) return r;
+                        std::uint32_t probeSlot = 6;
+                        while (probeSlot < c->cat->mesh32View.slotCount &&
+                               (c->cat->mesh32View.usedSlotMask & (1u << probeSlot)) == 0u) {
+                            ++probeSlot;
+                        }
+                        const Asset::AssetId altSlot =
+                            (c->cat->mesh32View.slots[probeSlot].defaultMaterial == c->cat->MatC())
+                                ? c->cat->MatB()
+                                : c->cat->MatC();
+                        const auto fail65 = m.SetMaterialOverride(
+                            c->cat->mesh32View.slots[probeSlot].key.View(), altSlot);
+                        c->fail65Code = fail65.Code();
+                        c->fail65RejectedCap =
+                            !fail65 && fail65.Code() == Core::RuntimeResultCode::CapacityExceeded;
+                        const auto matchRes = m.SetMaterialOverride(
+                            c->cat->mesh32View.slots[0].key.View(), c->cat->MatB());
+                        c->matchedExistingOk = static_cast<bool>(matchRes);
+                        return Core::RuntimeResult::Success();
+                    });
+                    !r)
+                    return r;
 
                 if (auto r = bh.borrow.Use([&](StaticMeshComponent& m) -> Core::RuntimeResult {
-                    auto sr = m.SetVisible(true);
-                    PlayMeshSectionsStatus st{};
-                    auto gr = m.GetSectionedMeshStatus(st);
-                    c->shownOk = static_cast<bool>(sr) && static_cast<bool>(gr) && st.selection.IsValid();
-                    return Core::RuntimeResult::Success();
-                }); !r) return r;
+                        auto sr = m.SetVisible(true);
+                        PlayMeshSectionsStatus st{};
+                        auto gr = m.GetSectionedMeshStatus(st);
+                        c->shownOk = static_cast<bool>(sr) && static_cast<bool>(gr) &&
+                                     st.selection.IsValid();
+                        return Core::RuntimeResult::Success();
+                    });
+                    !r)
+                    return r;
                 // Removing c_dup0 frees tuple #0 only after c_dup0 retires!
                 auto bDup = o1.FindComponentByKey<StaticMeshComponent>("c_dup0");
-                if (!bDup || !bDup.borrow) return bDup.result;
-                if (auto r = o1.RequestRemoveComponent(bDup.component); !r) return r.result;
+                if (!bDup || !bDup.borrow)
+                    return bDup.result;
+                if (auto r = o1.RequestRemoveComponent(bDup.component); !r)
+                    return r.result;
                 return Core::RuntimeResult::Success();
             });
             c->verified = br.Succeeded();
@@ -673,10 +738,12 @@ JET_TEST("US2 64-tuple logical cap includes prepared, hidden, Ending, and ignore
         if (sc.frames == 4) {
             // c_dup0 retired at boundary 3 -> restore firstComp from #1 back to #0 (leaving 64), or test Ending component tuple release!
             auto borrow1 = sc.world.Find<ComponentOwner>(c->owner1);
-            if (!borrow1 || !borrow1.borrow) return borrow1.result;
+            if (!borrow1 || !borrow1.borrow)
+                return borrow1.result;
             auto br = borrow1.borrow.Use([&](ComponentOwner& o1) -> Core::RuntimeResult {
                 auto bf = o1.FindComponent<StaticMeshComponent>(c->firstComp);
-                if (!bf || !bf.borrow) return bf.result;
+                if (!bf || !bf.borrow)
+                    return bf.result;
                 return bf.borrow.Use([&](StaticMeshComponent& m) {
                     // Since #0 now has NO other holder (c_dup0 retired!), mutating firstComp to altSlot frees #0 -> 63 + 1 = 64 -> SUCCEEDS!
                     std::uint32_t probeSlot = 6;
@@ -737,12 +804,13 @@ JET_TEST("US2 Unused slot override shares logical tuple and does not allocate ne
     };
     h.s.start = +[](PlayObject& owner, ComponentScenario& sc) {
         auto* c = static_cast<Ctx*>(sc.context);
-        if (auto r = sc.world.SetViewpoint({sc.owner}); !r) return r;
+        if (auto r = sc.world.SetViewpoint({sc.owner}); !r)
+            return r;
         WithMesh(owner, sc.a, [&](StaticMeshComponent& sec) {
             PlayMeshSectionsStatus before{};
             JET_CHECK(sec.GetSectionedMeshStatus(before) && before.selection.IsValid());
-            JET_CHECK(sec.SetMaterialOverride(
-                c->cat->validView.slots[c->unusedSlot].key.View(), c->cat->MatUnused()));
+            JET_CHECK(sec.SetMaterialOverride(c->cat->validView.slots[c->unusedSlot].key.View(),
+                                              c->cat->MatUnused()));
             PlayMeshSectionsStatus after{};
             JET_CHECK(sec.GetSectionedMeshStatus(after) && after.selection == before.selection);
             PlayMaterialSlotState st{};
@@ -785,10 +853,12 @@ JET_TEST("US2 Legacy and sectioned lanes remain isolated and reject cross-mode m
     };
     h.s.start = +[](PlayObject& owner, ComponentScenario& sc) {
         auto* c = static_cast<Ctx*>(sc.context);
-        if (auto r = sc.world.SetViewpoint({sc.owner}); !r) return r;
+        if (auto r = sc.world.SetViewpoint({sc.owner}); !r)
+            return r;
         WithMesh(owner, sc.a, [&](StaticMeshComponent& sec) {
             PlayMeshSectionsStatus st0{};
-            JET_CHECK(sec.GetSectionedMeshStatus(st0) && st0.mode == PlayMeshVisualMode::SectionedMesh);
+            JET_CHECK(sec.GetSectionedMeshStatus(st0) &&
+                      st0.mode == PlayMeshVisualMode::SectionedMesh);
             JET_CHECK(!sec.SetVisual({c->cat->LegacyMesh(), c->cat->LegacyMat()}));
             JET_CHECK(!sec.SetMesh(c->cat->LegacyMesh()));
             JET_CHECK(!sec.SetMaterial(c->cat->LegacyMat()));
@@ -831,10 +901,12 @@ JET_TEST("US2 Legacy and sectioned lanes remain isolated and reject cross-mode m
     JET_CHECK(h.Close());
 }
 
-JET_TEST("US2 Failing used slot material propagates failingSlot, failingSection, failingMaterial, and failingOrigin end-to-end") {
+JET_TEST(
+    "US2 Failing used slot material propagates failingSlot, failingSection, failingMaterial, and failingOrigin end-to-end") {
     OverrideFixtureCatalog cat;
     FaultyByteSource bytes;
-    bytes.failRelativePath = cat.files[5].path; // mat_unused is referenced ONLY via slot s1 InstanceOverride!
+    bytes.failRelativePath =
+        cat.files[5].path; // mat_unused is referenced ONLY via slot s1 InstanceOverride!
 
     const std::uint32_t s1 = FindFirstUsedSlot(cat.validView, 1);
     JET_CHECK(s1 != Asset::kMaxMeshSlots);
@@ -858,10 +930,11 @@ JET_TEST("US2 Failing used slot material propagates failingSlot, failingSection,
     };
     h.s.start = +[](PlayObject& owner, ComponentScenario& sc) {
         auto* c = static_cast<FailCtx*>(sc.context);
-        if (auto r = sc.world.SetViewpoint({sc.owner}); !r) return r;
+        if (auto r = sc.world.SetViewpoint({sc.owner}); !r)
+            return r;
         WithMesh(owner, sc.a, [&](StaticMeshComponent& sec) {
-            JET_CHECK(sec.SetMaterialOverride(
-                c->cat->validView.slots[c->s1].key.View(), c->cat->MatUnused()));
+            JET_CHECK(sec.SetMaterialOverride(c->cat->validView.slots[c->s1].key.View(),
+                                              c->cat->MatUnused()));
         });
         return Core::RuntimeResult::Success();
     };
@@ -886,15 +959,15 @@ JET_TEST("US2 Failing used slot material propagates failingSlot, failingSection,
     JET_CHECK(ctx.vs.failingSection == sec1);
     JET_CHECK(ctx.vs.failingMaterial == cat.MatUnused());
     JET_CHECK(ctx.vs.failingOrigin == PlayMaterialOverrideOrigin::InstanceOverride);
-    JET_CHECK(ctx.ss.visual.state == PlayVisualState::Failed &&
-              ctx.ss.visual.failingSlot == s1 &&
+    JET_CHECK(ctx.ss.visual.state == PlayVisualState::Failed && ctx.ss.visual.failingSlot == s1 &&
               ctx.ss.visual.failingSection == sec1 &&
               ctx.ss.visual.failingMaterial == cat.MatUnused() &&
               ctx.ss.visual.failingOrigin == PlayMaterialOverrideOrigin::InstanceOverride);
     JET_CHECK(h.Close());
 }
 
-JET_TEST("US2 Three-instance oracle leaves sibling A/C and untargeted slots unchanged with shared mesh geometry") {
+JET_TEST(
+    "US2 Three-instance oracle leaves sibling A/C and untargeted slots unchanged with shared mesh geometry") {
     JetEngine::Tests::CookedFixtureSource bytes;
     OverrideFixtureCatalog cat;
     IndexedHarness h;
@@ -905,35 +978,45 @@ JET_TEST("US2 Three-instance oracle leaves sibling A/C and untargeted slots unch
         PlayComponentRef c{};
         std::uint32_t s0 = 0, s1 = 0;
         bool verified = false;
-    } ctx{settings, &cat, {}, FindFirstUsedSlot(cat.validView, 0), FindFirstUsedSlot(cat.validView, 1), false};
+    } ctx{settings,
+          &cat,
+          {},
+          FindFirstUsedSlot(cat.validView, 0),
+          FindFirstUsedSlot(cat.validView, 1),
+          false};
     JET_CHECK(ctx.s0 != Asset::kMaxMeshSlots && ctx.s1 != Asset::kMaxMeshSlots);
     h.s.context = &ctx;
     h.s.compose = +[](ComponentBuilder& b, ComponentScenario& sc) {
         auto* c = static_cast<ThreeCtx*>(sc.context);
         auto ma = b.AddComponent<StaticMeshComponent>({"comp_a"}, c->settings);
-        if (!ma) return ma.result;
+        if (!ma)
+            return ma.result;
         sc.a = ma.component;
         auto mb = b.AddComponent<StaticMeshComponent>({"comp_b"}, c->settings);
-        if (!mb) return mb.result;
+        if (!mb)
+            return mb.result;
         sc.b = mb.component;
         auto mc = b.AddComponent<StaticMeshComponent>({"comp_c"}, c->settings);
-        if (!mc) return mc.result;
+        if (!mc)
+            return mc.result;
         c->c = mc.component;
         return Core::RuntimeResult::Success();
     };
     h.s.start = +[](PlayObject& owner, ComponentScenario& sc) {
         auto* c = static_cast<ThreeCtx*>(sc.context);
-        if (auto r = sc.world.SetViewpoint({sc.owner}); !r) return r;
+        if (auto r = sc.world.SetViewpoint({sc.owner}); !r)
+            return r;
         WithMesh(owner, sc.b, [&](StaticMeshComponent& b) {
-            JET_CHECK(b.SetMaterialOverride(
-                c->cat->validView.slots[c->s1].key.View(), c->cat->MatUnused()));
+            JET_CHECK(b.SetMaterialOverride(c->cat->validView.slots[c->s1].key.View(),
+                                            c->cat->MatUnused()));
         });
         WithMesh(owner, sc.a, [&](StaticMeshComponent& a) {
             std::array<PlayMaterialSlotState, Asset::kMaxMeshSlots> sa{};
             const auto la = a.GetSlotStates(sa.data(), sa.size());
             JET_CHECK(la && sa[c->s0].origin == PlayMaterialOverrideOrigin::ModelNode &&
                       sa[c->s1].origin == PlayMaterialOverrideOrigin::MeshDefault &&
-                      sa[c->s1].effectiveMaterial == c->cat->validView.slots[c->s1].defaultMaterial);
+                      sa[c->s1].effectiveMaterial ==
+                          c->cat->validView.slots[c->s1].defaultMaterial);
         });
         WithMesh(owner, sc.b, [&](StaticMeshComponent& b) {
             std::array<PlayMaterialSlotState, Asset::kMaxMeshSlots> sb{};
@@ -948,7 +1031,8 @@ JET_TEST("US2 Three-instance oracle leaves sibling A/C and untargeted slots unch
             const auto lc = compC.GetSlotStates(scStates.data(), scStates.size());
             JET_CHECK(lc && scStates[c->s0].origin == PlayMaterialOverrideOrigin::ModelNode &&
                       scStates[c->s1].origin == PlayMaterialOverrideOrigin::MeshDefault &&
-                      scStates[c->s1].effectiveMaterial == c->cat->validView.slots[c->s1].defaultMaterial);
+                      scStates[c->s1].effectiveMaterial ==
+                          c->cat->validView.slots[c->s1].defaultMaterial);
         });
         c->verified = true;
         return Core::RuntimeResult::Success();
@@ -958,7 +1042,8 @@ JET_TEST("US2 Three-instance oracle leaves sibling A/C and untargeted slots unch
     for (int i = 0; i < 20; ++i) {
         JET_CHECK(h.StepAndRender());
         const auto stats = h.runtime->ContentResources();
-        if (stats.meshes == 1 && stats.tuples == 2) break;
+        if (stats.meshes == 1 && stats.tuples == 2)
+            break;
     }
     const auto finalStats = h.runtime->ContentResources();
     JET_CHECK(ctx.verified && finalStats.meshes == 1 && finalStats.tuples == 2);

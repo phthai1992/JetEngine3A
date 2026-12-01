@@ -97,11 +97,21 @@ JET_TEST("MakePerspective matches the hand-computed right-handed OpenGL NDC matr
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
             float expected = 0.0f;
-            if (column == 0 && row == 0) { expected = expectedColumn0Row0; }
-            if (column == 1 && row == 1) { expected = expectedColumn1Row1; }
-            if (column == 2 && row == 2) { expected = expectedColumn2Row2; }
-            if (column == 2 && row == 3) { expected = -1.0f; }
-            if (column == 3 && row == 2) { expected = expectedColumn3Row2; }
+            if (column == 0 && row == 0) {
+                expected = expectedColumn0Row0;
+            }
+            if (column == 1 && row == 1) {
+                expected = expectedColumn1Row1;
+            }
+            if (column == 2 && row == 2) {
+                expected = expectedColumn2Row2;
+            }
+            if (column == 2 && row == 3) {
+                expected = -1.0f;
+            }
+            if (column == 3 && row == 2) {
+                expected = expectedColumn3Row2;
+            }
             CheckScalar(actual.Elem(column, row), expected);
         }
     }
@@ -136,14 +146,13 @@ JET_TEST("The near plane projects to NDC depth -1 and the far plane to +1") {
 JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
-    const float cases[][4] = {
-        {0,1,0.1f,100}, {-1,1,0.1f,100}, {3.14159274f,1,0.1f,100},
-        {4,1,0.1f,100}, {nan,1,0.1f,100}, {inf,1,0.1f,100},
-        {1,0,0.1f,100}, {1,-1,0.1f,100}, {1,nan,0.1f,100}, {1,inf,0.1f,100},
-        {1,1,0,100}, {1,1,-1,100}, {1,1,1,1}, {1,1,100,1},
-        {1,1,nan,100}, {1,1,inf,100}, {1,1,0.1f,nan}, {1,1,0.1f,inf}
-    };
-    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7,8,9));
+    const float cases[][4] = {{0, 1, 0.1f, 100},   {-1, 1, 0.1f, 100},  {3.14159274f, 1, 0.1f, 100},
+                              {4, 1, 0.1f, 100},   {nan, 1, 0.1f, 100}, {inf, 1, 0.1f, 100},
+                              {1, 0, 0.1f, 100},   {1, -1, 0.1f, 100},  {1, nan, 0.1f, 100},
+                              {1, inf, 0.1f, 100}, {1, 1, 0, 100},      {1, 1, -1, 100},
+                              {1, 1, 1, 1},        {1, 1, 100, 1},      {1, 1, nan, 100},
+                              {1, 1, inf, 100},    {1, 1, 0.1f, nan},   {1, 1, 0.1f, inf}};
+    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7, 8, 9));
     for (const auto& values : cases) {
         auto output = sentinel;
         const auto result = TryMakePerspective(values[0], values[1], values[2], values[3], output);
@@ -154,16 +163,24 @@ JET_TEST("NV1 projection rejects invalid domains with unchanged output") {
 }
 
 JET_TEST("NV1 affine view rejects singular non-affine and non-finite inputs unchanged") {
-    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7,8,9));
+    const auto sentinel = Math::Mat4::Translation(Math::Vec3(7, 8, 9));
     for (int kind = 0; kind < 5; ++kind) {
         auto input = Math::Mat4::Identity();
-        if (kind == 0) { input.SetElem(0,0,0.0f); }
-        if (kind == 1) { input.SetElem(0,3,2e-6f); }
-        if (kind == 2) { input.SetElem(3,1,std::numeric_limits<float>::quiet_NaN()); }
-        if (kind == 3) { input.SetElem(1,1,std::numeric_limits<float>::infinity()); }
+        if (kind == 0) {
+            input.SetElem(0, 0, 0.0f);
+        }
+        if (kind == 1) {
+            input.SetElem(0, 3, 2e-6f);
+        }
+        if (kind == 2) {
+            input.SetElem(3, 1, std::numeric_limits<float>::quiet_NaN());
+        }
+        if (kind == 3) {
+            input.SetElem(1, 1, std::numeric_limits<float>::infinity());
+        }
         if (kind == 4) {
-            input = Math::Mat4::Scale(Math::Vec3(1e-20f,1e-20f,1e-20f));
-            input.SetElem(3,0,1e30f); // inverse translation overflows float32
+            input = Math::Mat4::Scale(Math::Vec3(1e-20f, 1e-20f, 1e-20f));
+            input.SetElem(3, 0, 1e30f); // inverse translation overflows float32
         }
         auto output = sentinel;
         JET_CHECK(!TryMakeViewFromWorld(input, output));
@@ -174,26 +191,26 @@ JET_TEST("NV1 affine view rejects singular non-affine and non-finite inputs unch
 JET_TEST("NV1 rcond exact boundary and uniform scales follow the binary64 oracle") {
     for (int exponent : {-20, 20}) {
         const float scale = std::ldexp(1.0f, exponent);
-        const auto view = MakeViewFromWorld(Math::Mat4::Scale(Math::Vec3(scale,scale,scale)));
+        const auto view = MakeViewFromWorld(Math::Mat4::Scale(Math::Vec3(scale, scale, scale)));
         for (int axis = 0; axis < 3; ++axis) {
             const float expected = std::ldexp(1.0f, -exponent);
-            JET_CHECK(std::fabs(static_cast<float>(view.Elem(axis,axis)) - expected) <=
+            JET_CHECK(std::fabs(static_cast<float>(view.Elem(axis, axis)) - expected) <=
                       1e-6f + 2e-5f * std::fabs(expected));
         }
     }
-    for (int exponent : {-16,-17,-18}) {
+    for (int exponent : {-16, -17, -18}) {
         auto output = Math::Mat4::Identity();
-        const auto input = Math::Mat4::Scale(Math::Vec3(1,1,std::ldexp(1.0f,exponent)));
+        const auto input = Math::Mat4::Scale(Math::Vec3(1, 1, std::ldexp(1.0f, exponent)));
         const auto result = TryMakeViewFromWorld(input, output);
         JET_CHECK(result.Succeeded() == (exponent == -16));
     }
-    const auto large = Math::Mat4::Translation(Math::Vec3(1e30f,-1e30f,1e30f));
+    const auto large = Math::Mat4::Translation(Math::Vec3(1e30f, -1e30f, 1e30f));
     const auto view = MakeViewFromWorld(large);
-    JET_CHECK(static_cast<float>(view.Elem(3,0)) == -1e30f);
+    JET_CHECK(static_cast<float>(view.Elem(3, 0)) == -1e30f);
 }
 
 JET_TEST("NV1 projection avoids intermediate overflow for finite representable output") {
     const auto projection = MakePerspective(1.0f, 1.0f, 1e20f, 2e20f);
-    JET_CHECK(std::isfinite(static_cast<float>(projection.Elem(3,2))));
-    JET_CHECK(std::fabs(static_cast<float>(projection.Elem(3,2)) / (-4e20f) - 1.0f) < 2e-5f);
+    JET_CHECK(std::isfinite(static_cast<float>(projection.Elem(3, 2))));
+    JET_CHECK(std::fabs(static_cast<float>(projection.Elem(3, 2)) / (-4e20f) - 1.0f) < 2e-5f);
 }

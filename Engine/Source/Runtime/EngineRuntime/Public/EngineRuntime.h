@@ -35,17 +35,21 @@ public:
     EngineRuntime(RenderBackend::IRenderBackend& renderBackend, GameInstanceFactory gameFactory,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
-                  Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
-                  Asset::ProjectContentLimits contentLimits={},IGameDiagnosticSink* diagnosticObserver=nullptr,
-                  std::uint32_t preparationWorkers=0);
+                  Asset::IAssetByteSource* bytes = nullptr,
+                  const Asset::ProjectContentDesc* content = nullptr,
+                  Asset::ProjectContentLimits contentLimits = {},
+                  IGameDiagnosticSink* diagnosticObserver = nullptr,
+                  std::uint32_t preparationWorkers = 0);
     // Borrowed application source must outlive this Runtime and supported
     // source-owned view uses. Exactly one creation path is selected.
     EngineRuntime(RenderBackend::IRenderBackend& renderBackend, IGameInstanceSource& source,
                   RuntimeSessionGeneration sessionGeneration,
                   RuntimeFailureInjection failureInjection = RuntimeFailureInjection{},
-                  Asset::IAssetByteSource* bytes=nullptr,const Asset::ProjectContentDesc* content=nullptr,
-                  Asset::ProjectContentLimits contentLimits={},IGameDiagnosticSink* diagnosticObserver=nullptr,
-                  std::uint32_t preparationWorkers=0);
+                  Asset::IAssetByteSource* bytes = nullptr,
+                  const Asset::ProjectContentDesc* content = nullptr,
+                  Asset::ProjectContentLimits contentLimits = {},
+                  IGameDiagnosticSink* diagnosticObserver = nullptr,
+                  std::uint32_t preparationWorkers = 0);
     ~EngineRuntime();
 
     EngineRuntime(const EngineRuntime&) = delete;
@@ -65,31 +69,32 @@ public:
     // applied at the start of the next frame's WorldTransition phase. A second
     // request recorded before the pending one is applied replaces it.
     [[nodiscard]] Core::RuntimeResult RequestOpenWorld(World::WorldDesc desc);
-    Core::RuntimeResult RequestOpenWorld(Asset::AssetId,LevelRequestReceipt&);
+    Core::RuntimeResult RequestOpenWorld(Asset::AssetId, LevelRequestReceipt&);
     // Explicit deferred Level-root opt-in; restarts even the current main asset.
     // Only the sequencer creates/closes Worlds. No Framework schema is decoded.
-    Core::RuntimeResult RequestOpenLevel(Asset::AssetId,LevelRequestReceipt&);
+    Core::RuntimeResult RequestOpenLevel(Asset::AssetId, LevelRequestReceipt&);
     // Explicit owner-thread drain after uncertified content cleanup. Ordinary
     // Tick/Render remain blocked until this certifies all retained ownership.
     Core::RuntimeResult RetryContentCleanup();
-    ContentResourceStatistics ContentResources()const noexcept;
-    Core::RuntimeResult ContentRetention(GameContentRetentionObservation&)const;
-    Core::RuntimeResult DrainContent(std::uint64_t targetSubmission=0,bool waitIdle=true);
+    ContentResourceStatistics ContentResources() const noexcept;
+    Core::RuntimeResult ContentRetention(GameContentRetentionObservation&) const;
+    Core::RuntimeResult DrainContent(std::uint64_t targetSubmission = 0, bool waitIdle = true);
     Core::RuntimeResult TrimContentCache();
     // Owner-thread value requests; effects occur only at WorldTransition.
-    Core::RuntimeResult RequestLevel(std::uint32_t,LevelTarget,LevelRequestReceipt&);
-    Core::RuntimeResult LevelStatus(std::uint32_t,LevelOperationStatus&)const;
-    Core::RuntimeResult LevelStatus(ContentOperationId,LevelOperationStatus&)const;
+    Core::RuntimeResult RequestLevel(std::uint32_t, LevelTarget, LevelRequestReceipt&);
+    Core::RuntimeResult LevelStatus(std::uint32_t, LevelOperationStatus&) const;
+    Core::RuntimeResult LevelStatus(ContentOperationId, LevelOperationStatus&) const;
     // Owner-thread Level-root seats. AssetIds admit bounded slots; descriptors
     // and ranks are copied observations without native apply authority.
-    Core::RuntimeResult RequestStreamLevel(Asset::AssetId,LevelTarget,LevelRequestReceipt&);
-    Core::RuntimeResult StreamLevelStatus(Asset::AssetId,LevelOperationStatus&)const;
-    Core::RuntimeResult LevelDescriptor(std::uint32_t,InitialLevelDesc&,std::uint64_t& rank)const;
+    Core::RuntimeResult RequestStreamLevel(Asset::AssetId, LevelTarget, LevelRequestReceipt&);
+    Core::RuntimeResult StreamLevelStatus(Asset::AssetId, LevelOperationStatus&) const;
+    Core::RuntimeResult LevelDescriptor(std::uint32_t, InitialLevelDesc&,
+                                        std::uint64_t& rank) const;
     // Null between worlds and before the first successful open.
     [[nodiscard]] World::World* CurrentWorld() noexcept;
     // Copied owner-thread startup observation. Initialize success in Deferred
     // mode means session services initialized; Ready requires published data.
-    [[nodiscard]] StartupStatus GetStartupStatus()const noexcept;
+    [[nodiscard]] StartupStatus GetStartupStatus() const noexcept;
 
     // Restricted session-bound object access (ADR0012). The sequencer alone
     // retains ownership/control. Creation, resolution, requests and counts are
@@ -138,10 +143,10 @@ public:
     [[nodiscard]] std::uint64_t GameWorldId() const noexcept;
     // Last same-frame extraction count, retained as a scalar diagnostic only.
     // Loading assets remain counted even when they cannot yet be rendered.
-    [[nodiscard]] std::size_t LastExtractedItemCount()const noexcept;
-    [[nodiscard]] std::size_t LastRenderedItemCount()const noexcept;
-    [[nodiscard]] Asset::AssetServiceStats AssetStats()const noexcept;
-    [[nodiscard]] std::size_t RenderContentMetadataBytes()const noexcept;
+    [[nodiscard]] std::size_t LastExtractedItemCount() const noexcept;
+    [[nodiscard]] std::size_t LastRenderedItemCount() const noexcept;
+    [[nodiscard]] Asset::AssetServiceStats AssetStats() const noexcept;
+    [[nodiscard]] std::size_t RenderContentMetadataBytes() const noexcept;
     [[nodiscard]] const Core::DiagnosticRecorder& Diagnostics() const noexcept;
 
 private:

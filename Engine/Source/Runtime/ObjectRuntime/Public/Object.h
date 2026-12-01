@@ -43,20 +43,28 @@ public:
 
     // The identity the table assigned. Invalid until creation returns, and
     // invalid again from the moment a registered instance is unregistered.
-    [[nodiscard]] ObjectId Id() const noexcept { return id_; }
+    [[nodiscard]] ObjectId Id() const noexcept {
+        return id_;
+    }
 
     // The root of every parent chain: null parent, null factory.
     static const ClassInfo& StaticClass() noexcept;
-    [[nodiscard]] virtual const ClassInfo& GetClass() const noexcept { return StaticClass(); }
+    [[nodiscard]] virtual const ClassInfo& GetClass() const noexcept {
+        return StaticClass();
+    }
 
 protected:
     Object() = default;
     // Native admission only; no author lifecycle or allocation. Candidate is
     // unpublished and Id() is invalid. Legacy objects accept both modes.
-    virtual bool AcceptAdmission(ObjectAdmissionMode, ObjectId) const noexcept { return true; }
+    virtual bool AcceptAdmission(ObjectAdmissionMode, ObjectId) const noexcept {
+        return true;
+    }
     // Called after request bookkeeping is reserved, before pending publication.
     // Override must not allocate or dispatch user callbacks.
-    virtual bool AcceptDestroyRequest() noexcept { return true; }
+    virtual bool AcceptDestroyRequest() noexcept {
+        return true;
+    }
 
 private:
     // The table is the only thing permitted to stamp an identity: it is the

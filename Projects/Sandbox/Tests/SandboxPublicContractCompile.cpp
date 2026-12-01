@@ -64,8 +64,8 @@ using ClearParentResult = decltype(std::declval<World&>().ClearParent(EntityId{}
 using GetParentResult =
     decltype(std::declval<const World&>().GetParent(EntityId{}, std::declval<EntityId&>()));
 using UpdateTransformsResult = decltype(std::declval<World&>().UpdateTransforms());
-using GetWorldMatrixResult = decltype(std::declval<const World&>().GetWorldMatrix(
-    EntityId{}, std::declval<Math::Mat4&>()));
+using GetWorldMatrixResult =
+    decltype(std::declval<const World&>().GetWorldMatrix(EntityId{}, std::declval<Math::Mat4&>()));
 using AliveEntityCountResult = decltype(std::declval<const World&>().AliveEntityCount());
 using PendingDestroyCountResult = decltype(std::declval<const World&>().PendingDestroyCount());
 
@@ -109,9 +109,9 @@ static_assert(EntityId{} == EntityId{});
 static_assert(!EntityId{}.IsValid());
 
 // The transform helper composes values; it never reaches into World storage.
-static_assert(std::is_same_v<decltype(JetEngine::World::ToWorldMatrix(
-                                 std::declval<const Math::Transform&>())),
-                             Math::Mat4>);
+static_assert(std::is_same_v<
+              decltype(JetEngine::World::ToWorldMatrix(std::declval<const Math::Transform&>())),
+              Math::Mat4>);
 
 // ---------------------------------------------------------------------------
 // ObjectRuntime public contract (ADR-0011, FR-021, FR-025).
@@ -174,7 +174,8 @@ static_assert(!std::is_move_constructible_v<ObjectTable>);
 using CreateResult = decltype(std::declval<ObjectTable&>().Create<Object>());
 using ResolveResult = decltype(std::declval<ObjectTable&>().Resolve(ObjectId{}));
 using ConstResolveResult = decltype(std::declval<const ObjectTable&>().Resolve(ObjectId{}));
-using RegisterResult = decltype(std::declval<ObjectRuntime::ObjectControl>().Register(std::declval<Object&>()));
+using RegisterResult =
+    decltype(std::declval<ObjectRuntime::ObjectControl>().Register(std::declval<Object&>()));
 using DestroyResult = decltype(std::declval<ObjectTable&>().Destroy(ObjectId{}));
 using AliveCountResult = decltype(std::declval<const ObjectTable&>().AliveCount());
 static_assert(std::is_same_v<CreateResult, ObjectId>);
@@ -184,7 +185,6 @@ static_assert(std::is_same_v<ConstResolveResult, const Object*>);
 static_assert(std::is_same_v<DestroyResult, bool>);
 static_assert(std::is_same_v<AliveCountResult, std::size_t>);
 static_assert(std::is_same_v<JetEngine::Core::Owned<Object>, std::unique_ptr<Object>>);
-
 
 // ---------------------------------------------------------------------------
 // Application input contract (feature 009, FR-021, contract C14).
@@ -235,15 +235,12 @@ static_assert(static_cast<std::uint8_t>(InputButton::Count) <= 64);
 
 // The three readers are const, value-returning, and constexpr -- the snapshot
 // lends nothing and computes nothing that could observe outside itself.
-static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().IsDown(
-                                 InputButton::W)),
-                             bool>);
-static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().WasPressed(
-                                 InputButton::W)),
-                             bool>);
-static_assert(std::is_same_v<decltype(std::declval<const InputSnapshot&>().WasReleased(
-                                 InputButton::W)),
-                             bool>);
+static_assert(
+    std::is_same_v<decltype(std::declval<const InputSnapshot&>().IsDown(InputButton::W)), bool>);
+static_assert(std::is_same_v<
+              decltype(std::declval<const InputSnapshot&>().WasPressed(InputButton::W)), bool>);
+static_assert(std::is_same_v<
+              decltype(std::declval<const InputSnapshot&>().WasReleased(InputButton::W)), bool>);
 
 // A default-constructed snapshot is the defined "nothing happened" value that
 // contract C12 requires a session to report before its first tick.

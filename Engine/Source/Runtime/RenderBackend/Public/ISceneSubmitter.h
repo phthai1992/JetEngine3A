@@ -18,10 +18,8 @@ public:
     // outSubmissionSerial), Skipped (minimized, zero-extent, or temporarily
     // unavailable surface; outSubmissionSerial is set to 0), or Failed (with
     // typed RuntimeResult; outSubmissionSerial is set to 0).
-    virtual SubmitResult SubmitScene(const RenderFrameView& view,
-                                     const RenderDrawItem* items,
-                                     std::size_t itemCount,
-                                     std::uint64_t& outSubmissionSerial) = 0;
+    virtual SubmitResult SubmitScene(const RenderFrameView& view, const RenderDrawItem* items,
+                                     std::size_t itemCount, std::uint64_t& outSubmissionSerial) = 0;
 
 protected:
     ISceneSubmitter() = default;

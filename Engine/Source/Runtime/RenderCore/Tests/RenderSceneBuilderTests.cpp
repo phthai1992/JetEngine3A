@@ -20,8 +20,7 @@ void CheckMatrixIsIdentity(const Math::Mat4& actual) {
     const Math::Mat4 expected = Math::Mat4::Identity();
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <=
-                      kEpsilon);
+            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <= kEpsilon);
         }
     }
 }
@@ -72,11 +71,11 @@ JET_TEST("The 129th item remains in snapshot order without an upload population 
     JET_CHECK(builder.DroppedCount() == 0);
 
     JET_CHECK(builder.AddItem(999, MakeTranslation(9.0f, 9.0f, 9.0f)));
-    JET_CHECK(builder.ItemCount() == kMaxItems+1);
+    JET_CHECK(builder.ItemCount() == kMaxItems + 1);
     JET_CHECK(builder.DroppedCount() == 0);
 
     // The accepted items are intact and in insertion order.
-    JET_CHECK(scene.items.size() == kMaxItems+1);
+    JET_CHECK(scene.items.size() == kMaxItems + 1);
     JET_CHECK(scene.items.front().objectId == 0);
     JET_CHECK(scene.items.back().objectId == 999);
 
@@ -107,19 +106,25 @@ JET_TEST("A frame with no SetView leaves the identity view, and Begin resets a p
     CheckMatrixIsIdentity(scene.view.projection);
 }
 
-JET_TEST("RenderContent enforces mutually exclusive legacy pair, selection token and None variants") {
-    JetEngine::Asset::AssetId meshId{}; meshId.bytes[0] = 1;
-    JetEngine::Asset::AssetId matId{}; matId.bytes[0] = 2;
+JET_TEST(
+    "RenderContent enforces mutually exclusive legacy pair, selection token and None variants") {
+    JetEngine::Asset::AssetId meshId{};
+    meshId.bytes[0] = 1;
+    JetEngine::Asset::AssetId matId{};
+    matId.bytes[0] = 2;
 
     JetEngine::RenderCore::RenderContent legacy{meshId, matId};
-    JET_CHECK(legacy.IsValid() && legacy.IsLegacyPair() && !legacy.IsSelection() && !legacy.IsNone() && !legacy.IsMixedOrPartial());
+    JET_CHECK(legacy.IsValid() && legacy.IsLegacyPair() && !legacy.IsSelection() &&
+              !legacy.IsNone() && !legacy.IsMixedOrPartial());
 
     JetEngine::RenderCore::RenderContent selected{};
     selected.selection = JetEngine::RenderCore::RenderSelectionId{1u, 0u, 1u};
-    JET_CHECK(selected.IsValid() && selected.IsSelection() && !selected.IsLegacyPair() && !selected.IsNone() && !selected.IsMixedOrPartial());
+    JET_CHECK(selected.IsValid() && selected.IsSelection() && !selected.IsLegacyPair() &&
+              !selected.IsNone() && !selected.IsMixedOrPartial());
 
     JetEngine::RenderCore::RenderContent none{};
-    JET_CHECK(!none.IsValid() && none.IsNone() && !none.IsLegacyPair() && !none.IsSelection() && !none.IsMixedOrPartial());
+    JET_CHECK(!none.IsValid() && none.IsNone() && !none.IsLegacyPair() && !none.IsSelection() &&
+              !none.IsMixedOrPartial());
 
     JetEngine::RenderCore::RenderContent partialMesh{meshId, {}};
     JET_CHECK(!partialMesh.IsValid() && partialMesh.IsMixedOrPartial());
@@ -127,7 +132,8 @@ JET_TEST("RenderContent enforces mutually exclusive legacy pair, selection token
     JetEngine::RenderCore::RenderContent partialMat{{}, matId};
     JET_CHECK(!partialMat.IsValid() && partialMat.IsMixedOrPartial());
 
-    JetEngine::RenderCore::RenderContent mixedBoth{meshId, matId, JetEngine::RenderCore::RenderSelectionId{1u, 0u, 1u}};
+    JetEngine::RenderCore::RenderContent mixedBoth{
+        meshId, matId, JetEngine::RenderCore::RenderSelectionId{1u, 0u, 1u}};
     JET_CHECK(!mixedBoth.IsValid() && mixedBoth.IsMixedOrPartial());
 
     JetEngine::RenderCore::RenderContent badGen{};

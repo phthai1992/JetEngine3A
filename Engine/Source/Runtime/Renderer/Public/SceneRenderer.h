@@ -59,7 +59,8 @@ public:
     Core::RuntimeResult Submitted(const RenderCore::ContentPin&, std::uint64_t serial);
     void TrimContent() noexcept;
     void CollectContent() noexcept {
-        if (auto* store = ActiveStore()) store->Collect();
+        if (auto* store = ActiveStore())
+            store->Collect();
     }
     RenderCore::GpuContentStats ResidencyStats() const noexcept {
         auto* store = ActiveStore();
@@ -73,15 +74,21 @@ public:
         }
         return store->ObserveRetention(out);
     }
-    bool HasPins() const noexcept { return contentStores_ && contentStores_->HasPins(); }
+    bool HasPins() const noexcept {
+        return contentStores_ && contentStores_->HasPins();
+    }
     bool Shutdown() noexcept;
     void BindBackend(RenderBackend::IRenderBackend& backend) noexcept;
-    void SetAssetService(Asset::AssetSessionService* service) noexcept { assets_ = service; }
+    void SetAssetService(Asset::AssetSessionService* service) noexcept {
+        assets_ = service;
+    }
 
     struct ContentStats final {
         std::uint64_t items = 0, rendered = 0, loading = 0, batches = 0;
     };
-    ContentStats LastContentStats() const noexcept { return contentStats_; }
+    ContentStats LastContentStats() const noexcept {
+        return contentStats_;
+    }
     std::size_t ContentMetadataBytes() const noexcept {
         std::size_t bytes = contentStores_ ? contentStores_->MetadataBytes() : 0;
         bytes += drawItems_.capacity() * sizeof(RenderBackend::RenderDrawItem);

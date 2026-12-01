@@ -19,11 +19,9 @@ using namespace GameFramework;
         sections.visual.failingSlot != 0xFFFFFFFFu &&
         sections.visual.failingOrigin == PlayMaterialOverrideOrigin::InstanceOverride &&
         sections.visual.failingMaterial.IsValid()) {
-        return Core::RuntimeResult::Failure(
-            sections.visual.code,
-            "Author.SlotDiagnostic",
-            "Observed failing used slot diagnostic.",
-            Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(sections.visual.code, "Author.SlotDiagnostic",
+                                            "Observed failing used slot diagnostic.",
+                                            Core::RuntimeResultSeverity::Recoverable);
     }
 
     std::array<PlayMaterialSlotState, Asset::kMaxMeshSlots> states{};
@@ -60,4 +58,6 @@ using namespace GameFramework;
 
 } // namespace
 
-int main() { return 0; }
+int main() {
+    return 0;
+}

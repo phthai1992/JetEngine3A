@@ -35,7 +35,9 @@ void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
 bool MatricesAreBitIdentical(const Math::Mat4& lhs, const Math::Mat4& rhs) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            if (lhs.Elem(column, row) != rhs.Elem(column, row)) { return false; }
+            if (lhs.Elem(column, row) != rhs.Elem(column, row)) {
+                return false;
+            }
         }
     }
     return true;
@@ -127,8 +129,8 @@ JET_TEST("Parenting rejects self, invalid, stale, and foreign participants uncha
 
     // Any rejected participant leaves the existing relationship intact.
     for (const EntityId bad : {invalid, stale, foreign}) {
-        JET_CHECK(!world.SetParent(child, bad));   // bad parent
-        JET_CHECK(!world.SetParent(bad, parent));  // bad child
+        JET_CHECK(!world.SetParent(child, bad));  // bad parent
+        JET_CHECK(!world.SetParent(bad, parent)); // bad child
         JET_CHECK(!world.ClearParent(bad));
 
         EntityId out = parent;
@@ -181,9 +183,8 @@ JET_TEST("A three-level chain composes each level's world placement from its par
         MakeTrs(Math::Vec3(5.0f, 0.0f, 0.0f), Math::Quaternion::RotationZ(kHalfPiRadians),
                 Math::Vec3(1.0f, 1.0f, 1.0f));
     const Math::Transform middleLocal = MakeTranslation(2.0f, 0.0f, 0.0f);
-    const Math::Transform leafLocal =
-        MakeTrs(Math::Vec3(0.0f, 1.0f, 0.0f), Math::Quaternion::Identity(),
-                Math::Vec3(2.0f, 2.0f, 2.0f));
+    const Math::Transform leafLocal = MakeTrs(
+        Math::Vec3(0.0f, 1.0f, 0.0f), Math::Quaternion::Identity(), Math::Vec3(2.0f, 2.0f, 2.0f));
 
     JET_CHECK(world.SetLocalTransform(root, rootLocal));
     JET_CHECK(world.SetLocalTransform(middle, middleLocal));
@@ -204,8 +205,8 @@ JET_TEST("A three-level chain composes each level's world placement from its par
     // The pinned parent-child expectation from ForgeMathConventionTests: a
     // child translated (2,0,0) under a parent at (5,0,0) rotated 90 degrees
     // about Z lands at (5,2,0).
-    CheckVector(WorldMatrixOf(world, middle) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 5.0f, 2.0f,
-                0.0f, 1.0f);
+    CheckVector(WorldMatrixOf(world, middle) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 5.0f, 2.0f, 0.0f,
+                1.0f);
 }
 
 JET_TEST("A parent's placement change recomputes descendants and spares independent entities") {
@@ -272,8 +273,8 @@ JET_TEST("Reparenting dirties the moved subtree") {
 
     CheckVector(WorldMatrixOf(world, moved) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 102.0f, 0.0f,
                 0.0f, 1.0f);
-    CheckVector(WorldMatrixOf(world, movedChild) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 106.0f,
-                0.0f, 0.0f, 1.0f);
+    CheckVector(WorldMatrixOf(world, movedChild) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 106.0f, 0.0f,
+                0.0f, 1.0f);
 
     // Detaching to a root also dirties the subtree.
     JET_CHECK(world.ClearParent(moved));
@@ -353,8 +354,8 @@ JET_TEST("A child may attach to a parent whose destruction is already pending") 
 
     // While the parent lives, the child is still composed against it.
     world.UpdateTransforms();
-    CheckVector(WorldMatrixOf(world, child) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 11.0f, 0.0f,
-                0.0f, 1.0f);
+    CheckVector(WorldMatrixOf(world, child) * Math::Vec4(0.0f, 0.0f, 0.0f, 1.0f), 11.0f, 0.0f, 0.0f,
+                1.0f);
 
     WorldTestAccess::FlushPendingRelease(world);
     JET_CHECK(!world.IsAlive(parent));
@@ -397,22 +398,26 @@ JET_TEST("Updating transforms on an empty or already-clean world is a no-op") {
 JET_TEST("Deep reverse-slot hierarchy settles iteratively and batch release detaches survivors") {
     JetEngine::World::World world(JetEngine::World::WorldId{45}, 1);
     std::vector<JetEngine::World::EntityId> ids;
-    for (unsigned i=0;i<4096;++i) ids.push_back(world.CreateEntity());
-    auto local=Math::Transform::Identity(); local.translation=Math::Vec3(1,0,0);
-    for (unsigned i=0;i<ids.size();++i) {
-        JET_CHECK(world.SetLocalTransform(ids[i],local));
-        if (i+1<ids.size()) JET_CHECK(world.SetParent(ids[i],ids[i+1]));
+    for (unsigned i = 0; i < 4096; ++i)
+        ids.push_back(world.CreateEntity());
+    auto local = Math::Transform::Identity();
+    local.translation = Math::Vec3(1, 0, 0);
+    for (unsigned i = 0; i < ids.size(); ++i) {
+        JET_CHECK(world.SetLocalTransform(ids[i], local));
+        if (i + 1 < ids.size())
+            JET_CHECK(world.SetParent(ids[i], ids[i + 1]));
     }
     world.UpdateTransforms();
-    auto matrix=Math::Mat4::Identity();
-    JET_CHECK(world.GetWorldMatrix(ids[0],matrix));
-    JET_CHECK(std::abs(float(matrix.Col(3).x)-4096.f)<0.01f);
-    for (unsigned i=1;i<ids.size();i+=2) JET_CHECK(world.DestroyEntity(ids[i]));
+    auto matrix = Math::Mat4::Identity();
+    JET_CHECK(world.GetWorldMatrix(ids[0], matrix));
+    JET_CHECK(std::abs(float(matrix.Col(3).x) - 4096.f) < 0.01f);
+    for (unsigned i = 1; i < ids.size(); i += 2)
+        JET_CHECK(world.DestroyEntity(ids[i]));
     JetEngine::World::WorldTestAccess::FlushPendingRelease(world);
     world.UpdateTransforms();
-    JET_CHECK(world.AliveEntityCount()==2048);
-    for (unsigned i=0;i<ids.size();i+=2) {
-        JET_CHECK(world.GetWorldMatrix(ids[i],matrix));
-        JET_CHECK(std::abs(float(matrix.Col(3).x)-1.f)<0.01f);
+    JET_CHECK(world.AliveEntityCount() == 2048);
+    for (unsigned i = 0; i < ids.size(); i += 2) {
+        JET_CHECK(world.GetWorldMatrix(ids[i], matrix));
+        JET_CHECK(std::abs(float(matrix.Col(3).x) - 1.f) < 0.01f);
     }
 }

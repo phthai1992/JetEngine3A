@@ -16,9 +16,13 @@ enum class RuntimeFailureStage : std::uint8_t {
 class RuntimeFailureInjection final {
 public:
     explicit constexpr RuntimeFailureInjection(
-        RuntimeFailureStage stage = RuntimeFailureStage::None) noexcept : stage_(stage) {}
+        RuntimeFailureStage stage = RuntimeFailureStage::None) noexcept
+        : stage_(stage) {
+    }
 
-    [[nodiscard]] constexpr RuntimeFailureStage Stage() const noexcept { return stage_; }
+    [[nodiscard]] constexpr RuntimeFailureStage Stage() const noexcept {
+        return stage_;
+    }
 
 private:
     RuntimeFailureStage stage_;

@@ -18,9 +18,9 @@ struct TestVertex final {
 };
 static_assert(sizeof(TestVertex) == 32);
 
-RenderBackend::MeshUploadDesc MakeTriangleDesc(
-    const std::array<TestVertex, 3>& verts, const std::array<std::uint16_t, 3>& indices,
-    const RenderBackend::MeshSectionRange& section) {
+RenderBackend::MeshUploadDesc MakeTriangleDesc(const std::array<TestVertex, 3>& verts,
+                                               const std::array<std::uint16_t, 3>& indices,
+                                               const RenderBackend::MeshSectionRange& section) {
     RenderBackend::MeshUploadDesc desc{};
     desc.vertexData = verts.data();
     desc.vertexBytes = verts.size() * sizeof(TestVertex);
@@ -39,7 +39,8 @@ RenderBackend::MeshUploadDesc MakeTriangleDesc(
 
 } // namespace
 
-JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellation, epoch checks, and budget ledger") {
+JET_TEST(
+    "FilamentResourceManager handles async mesh/texture uploads, cancellation, epoch checks, and budget ledger") {
     auto backend = FilamentBackend::CreateFilamentRenderBackend(7, true);
     JET_CHECK(backend->Device().Initialize());
 
@@ -72,15 +73,16 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     RenderBackend::UploadStatus meshStatus{};
     for (int i = 0; i < 16; ++i) {
         JET_CHECK(backend->Resources().PollUpload(meshTicket, meshStatus));
-        if (meshStatus.state == RenderBackend::UploadState::Completed) break;
+        if (meshStatus.state == RenderBackend::UploadState::Completed)
+            break;
         JET_CHECK(backend->Device().WaitIdle());
     }
     JET_CHECK(meshStatus.state == RenderBackend::UploadState::Completed);
     JET_CHECK(backend->Resources().ReleaseUpload(meshTicket));
 
     // Create RGBA8 2D texture and verify upload completion.
-    const std::array<std::uint8_t, 16> pixels{
-        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    const std::array<std::uint8_t, 16> pixels{255, 0, 0,   255, 0,   255, 0,   255,
+                                              0,   0, 255, 255, 255, 255, 255, 255};
     const RenderBackend::TextureMipData mip{pixels.data(), pixels.size(), 8};
     RenderBackend::Texture2DDesc texDesc{};
     texDesc.width = 2;
@@ -97,7 +99,8 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     RenderBackend::UploadStatus texStatus{};
     for (int i = 0; i < 16; ++i) {
         JET_CHECK(backend->Resources().PollUpload(texTicket, texStatus));
-        if (texStatus.state == RenderBackend::UploadState::Completed) break;
+        if (texStatus.state == RenderBackend::UploadState::Completed)
+            break;
         JET_CHECK(backend->Device().WaitIdle());
     }
     JET_CHECK(texStatus.state == RenderBackend::UploadState::Completed);
@@ -106,8 +109,7 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     // Budget ledger invariant: residentBytes > 0, retiringBytes <= allocatedBytes.
     RenderBackend::RenderResourceStats stats{};
     JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
-    const std::uint64_t expectedBytes =
-        meshDesc.vertexBytes + meshDesc.indexBytes + pixels.size();
+    const std::uint64_t expectedBytes = meshDesc.vertexBytes + meshDesc.indexBytes + pixels.size();
     JET_CHECK(stats.residentBytes == expectedBytes);
     JET_CHECK(stats.allocatedBytes == expectedBytes);
     JET_CHECK(stats.retiringBytes == 0);
@@ -115,7 +117,8 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     // Invalid .filamat bytes must reject cleanly without leaking slots.
     const std::array<std::uint8_t, 4> garbage{1, 2, 3, 4};
     RenderBackend::MaterialTemplateHandle badTmpl{};
-    JET_CHECK(!backend->Resources().CreateMaterialTemplate(garbage.data(), garbage.size(), badTmpl));
+    JET_CHECK(
+        !backend->Resources().CreateMaterialTemplate(garbage.data(), garbage.size(), badTmpl));
     JET_CHECK(!badTmpl.IsValid());
 
     // Destroy mesh and texture, then drain via WaitIdle -> allocatedBytes returns to 0.
@@ -145,7 +148,8 @@ JET_TEST("FilamentResourceManager handles async mesh/texture uploads, cancellati
     backend->Device().Shutdown();
 }
 
-JET_TEST("FilamentResourceManager handles pending-upload destroy, early ReleaseUpload, template-before-instance retirement, and active-resource Shutdown") {
+JET_TEST(
+    "FilamentResourceManager handles pending-upload destroy, early ReleaseUpload, template-before-instance retirement, and active-resource Shutdown") {
     auto backend = FilamentBackend::CreateFilamentRenderBackend(19, true);
     JET_CHECK(backend->Device().Initialize());
 
@@ -194,8 +198,8 @@ JET_TEST("FilamentResourceManager handles pending-upload destroy, early ReleaseU
     }
     if (!filamatBytes.empty()) {
         RenderBackend::MaterialTemplateHandle tmpl{};
-        JET_CHECK(backend->Resources().CreateMaterialTemplate(
-            filamatBytes.data(), filamatBytes.size(), tmpl));
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(filamatBytes.data(),
+                                                              filamatBytes.size(), tmpl));
         RenderBackend::MaterialInstanceHandle inst{};
         JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
 
@@ -210,8 +214,8 @@ JET_TEST("FilamentResourceManager handles pending-upload destroy, early ReleaseU
         RenderBackend::MeshHandle activeMesh{};
         RenderBackend::UploadTicket activeTicket{};
         JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, activeMesh, activeTicket));
-        JET_CHECK(backend->Resources().CreateMaterialTemplate(
-            filamatBytes.data(), filamatBytes.size(), tmpl));
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(filamatBytes.data(),
+                                                              filamatBytes.size(), tmpl));
         JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
     }
 

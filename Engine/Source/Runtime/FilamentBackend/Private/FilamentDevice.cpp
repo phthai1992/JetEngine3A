@@ -6,9 +6,12 @@
 namespace JetEngine::FilamentBackend::Private {
 
 FilamentDevice::FilamentDevice(std::uint64_t deviceEpoch, bool headlessNoop) noexcept
-    : deviceEpoch_(deviceEpoch == 0 ? 1 : deviceEpoch), headlessNoop_(headlessNoop) {}
+    : deviceEpoch_(deviceEpoch == 0 ? 1 : deviceEpoch), headlessNoop_(headlessNoop) {
+}
 
-FilamentDevice::~FilamentDevice() { Shutdown(); }
+FilamentDevice::~FilamentDevice() {
+    Shutdown();
+}
 
 void FilamentDevice::SetDrainCallbacks(std::function<void()> onFlushComplete,
                                        std::function<void()> onBeforeShutdown) noexcept {
@@ -63,8 +66,7 @@ Core::RuntimeResult FilamentDevice::Initialize() {
 Core::RuntimeResult FilamentDevice::WaitIdle() {
     if (health_ == RenderBackend::DeviceHealth::Lost) {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                             "FilamentDevice.WaitIdle",
-                                             "Device is lost.");
+                                             "FilamentDevice.WaitIdle", "Device is lost.");
     }
     if (!engine_) {
         return Core::RuntimeResult::Success();
@@ -138,13 +140,14 @@ Core::RuntimeResult FilamentDevice::AttachNativeSurface(std::uintptr_t nativeWin
     return Core::RuntimeResult::Success();
 }
 
-void FilamentDevice::DetachNativeSurface() noexcept { nativeWindowHandle_ = 0; }
+void FilamentDevice::DetachNativeSurface() noexcept {
+    nativeWindowHandle_ = 0;
+}
 
 Core::RuntimeResult FilamentDevice::LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) {
     if (health_ == RenderBackend::DeviceHealth::Lost) {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                             "FilamentDevice.LoadRenderSurface",
-                                             "Device is lost.");
+                                             "FilamentDevice.LoadRenderSurface", "Device is lost.");
     }
     if (!engine_ || !view_) {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidTransition,
@@ -224,11 +227,14 @@ public:
     MaterialKey addMaterial(const utils::CString&, const void*, size_t, void*);
     void removeMaterial(MaterialKey);
 };
-DebugServer::DebugServer(backend::Backend, backend::ShaderLanguage, DbgShaderModel, int) {}
-DebugServer::~DebugServer() {}
+DebugServer::DebugServer(backend::Backend, backend::ShaderLanguage, DbgShaderModel, int) {
+}
+DebugServer::~DebugServer() {
+}
 MaterialKey DebugServer::addMaterial(const utils::CString&, const void*, size_t, void*) {
     return 0;
 }
-void DebugServer::removeMaterial(MaterialKey) {}
+void DebugServer::removeMaterial(MaterialKey) {
+}
 } // namespace filament::matdbg
 #endif

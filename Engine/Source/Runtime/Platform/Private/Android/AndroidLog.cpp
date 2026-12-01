@@ -28,16 +28,11 @@ int ToAndroidPriority(PlatformLogLevel level) noexcept {
 void PlatformLogWrite(PlatformLogLevel level, const char* category, const char* message) noexcept {
     const char* safeCategory = (category != nullptr && *category != '\0') ? category : "Platform";
     const char* safeMessage = message != nullptr ? message : "";
-    (void)__android_log_print(ToAndroidPriority(level),
-                              kAndroidLogTag,
-                              "[%s] %s",
-                              safeCategory,
+    (void)__android_log_print(ToAndroidPriority(level), kAndroidLogTag, "[%s] %s", safeCategory,
                               safeMessage);
 }
 
-void PlatformLogFormat(PlatformLogLevel level,
-                       const char* category,
-                       const char* format,
+void PlatformLogFormat(PlatformLogLevel level, const char* category, const char* format,
                        ...) noexcept {
     if (format == nullptr) {
         PlatformLogWrite(level, category, "");
@@ -51,10 +46,8 @@ void PlatformLogFormat(PlatformLogLevel level,
     PlatformLogWrite(level, category, body);
 }
 
-bool ReadPlatformDiagnosticSetting(const char* desktopEnvName,
-                                   const char* androidPropertyName,
-                                   char* outBuffer,
-                                   std::size_t outBufferBytes) noexcept {
+bool ReadPlatformDiagnosticSetting(const char* desktopEnvName, const char* androidPropertyName,
+                                   char* outBuffer, std::size_t outBufferBytes) noexcept {
     (void)desktopEnvName;
     if (outBuffer == nullptr || outBufferBytes == 0) {
         return false;

@@ -19,14 +19,12 @@ struct ApplicationLaunchDesc final {
     bool resizable{true};
     bool startFullscreen{false};
 
-    [[nodiscard]] constexpr bool HasUsableClientArea() const noexcept
-    {
+    [[nodiscard]] constexpr bool HasUsableClientArea() const noexcept {
         return clientWidth > 0 && clientHeight > 0;
     }
 
     /// A launch needs a non-empty title and a drawable initial client area.
-    [[nodiscard]] bool IsUsable() const noexcept
-    {
+    [[nodiscard]] bool IsUsable() const noexcept {
         return !windowTitle.empty() && HasUsableClientArea();
     }
 };

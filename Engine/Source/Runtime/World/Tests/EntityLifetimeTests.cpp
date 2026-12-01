@@ -234,7 +234,8 @@ JET_TEST("World teardown releases every remaining entity without individual requ
     JET_CHECK(replacement.IsAlive(reissued));
 }
 
-JET_TEST("The drawable record defaults off, follows the identity rules, and never survives a slot") {
+JET_TEST(
+    "The drawable record defaults off, follows the identity rules, and never survives a slot") {
     World world(WorldId{11}, 1);
     JET_CHECK(WorldTestAccess::BeginPlay(world));
 
@@ -301,24 +302,27 @@ JET_TEST("A placement write and a destruction request in one update both take ef
 } // namespace
 
 JET_TEST("A saturated entity generation retires its slot permanently") {
-    JetEngine::World::World world(JetEngine::World::WorldId{78},1);
-    const auto first=world.CreateEntity();
-    const auto last=JetEngine::World::WorldTestAccess::SaturateGeneration(world,first);
+    JetEngine::World::World world(JetEngine::World::WorldId{78}, 1);
+    const auto first = world.CreateEntity();
+    const auto last = JetEngine::World::WorldTestAccess::SaturateGeneration(world, first);
     JET_CHECK(world.IsAlive(last));
     JET_CHECK(world.DestroyEntity(last));
     JetEngine::World::WorldTestAccess::FlushPendingRelease(world);
-    const auto next=world.CreateEntity();
+    const auto next = world.CreateEntity();
     JET_CHECK(next.IsValid());
-    JET_CHECK(next.index!=last.index);
+    JET_CHECK(next.index != last.index);
     JET_CHECK(!world.IsAlive(first));
     JET_CHECK(!world.IsAlive(last));
 }
 
 JET_TEST("Captured settlement independently revalidates each entity generation") {
-    JetEngine::World::World world(JetEngine::World::WorldId{79},1);const auto id=world.CreateEntity();
-    JetEngine::World::World::SettlementWork captured;JET_CHECK(world.CaptureSettlement(captured));
-    const auto saturated=JetEngine::World::WorldTestAccess::SaturateGeneration(world,id);
+    JetEngine::World::World world(JetEngine::World::WorldId{79}, 1);
+    const auto id = world.CreateEntity();
+    JetEngine::World::World::SettlementWork captured;
+    JET_CHECK(world.CaptureSettlement(captured));
+    const auto saturated = JetEngine::World::WorldTestAccess::SaturateGeneration(world, id);
     JetEngine::World::World::Prepare(captured);
-    JET_CHECK(world.ApplySettlement(captured).Code()==JetEngine::Core::RuntimeResultCode::Cancelled);
+    JET_CHECK(world.ApplySettlement(captured).Code() ==
+              JetEngine::Core::RuntimeResultCode::Cancelled);
     JET_CHECK(world.IsAlive(saturated));
 }

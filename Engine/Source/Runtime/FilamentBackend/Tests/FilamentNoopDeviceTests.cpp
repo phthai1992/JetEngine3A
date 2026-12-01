@@ -3,7 +3,8 @@
 
 using namespace JetEngine;
 
-JET_TEST("FilamentBackend NOOP initializes, loads/reloads surface, submits frames, and shuts down cleanly") {
+JET_TEST(
+    "FilamentBackend NOOP initializes, loads/reloads surface, submits frames, and shuts down cleanly") {
     auto backend = FilamentBackend::CreateFilamentRenderBackend(42, true);
     JET_CHECK(backend != nullptr);
     JET_CHECK(backend->Device().DeviceEpoch() == 42);
@@ -13,8 +14,8 @@ JET_TEST("FilamentBackend NOOP initializes, loads/reloads surface, submits frame
     JET_CHECK(backend->Device().Health() == RenderBackend::DeviceHealth::Ready);
 
     const auto caps = backend->Resources().Capabilities();
-    JET_CHECK(caps.indexedDraws && caps.texturesRGBA8 && caps.samplers &&
-              caps.materialTemplates && caps.trackedUploads);
+    JET_CHECK(caps.indexedDraws && caps.texturesRGBA8 && caps.samplers && caps.materialTemplates &&
+              caps.trackedUploads);
 
     // Zero-extent surface rejects cleanly.
     RenderBackend::RenderSurfaceDesc zeroSurface{};
@@ -85,7 +86,8 @@ JET_TEST("FilamentBackend NOOP initializes, loads/reloads surface, submits frame
     frameView.frameNumber = 2;
     std::uint64_t serial2 = 0;
     const auto sub2 = backend->Submitter().SubmitScene(frameView, nullptr, 0, serial2);
-    JET_CHECK(sub2.status == RenderBackend::SubmitStatus::Submitted && serial2 > serialAfterBadLoad);
+    JET_CHECK(sub2.status == RenderBackend::SubmitStatus::Submitted &&
+              serial2 > serialAfterBadLoad);
 
     JET_CHECK(backend->Device().WaitIdle());
     JET_CHECK(backend->Resources().CompletedSubmissionSerial() >= serial2);

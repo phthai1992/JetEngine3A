@@ -47,74 +47,69 @@ struct TempDir final {
 
 // Valid 1x1 red PNG (68 bytes)
 std::vector<std::uint8_t> Make1x1Png() {
-    return {
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-        0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
-        0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
-        0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
-        0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
-        0x44, 0xAE, 0x42, 0x60, 0x82
-    };
+    return {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41, 0x54, 0x08,
+            0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D,
+            0xB0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82};
 }
 
 // Valid 2x2 PNG (75 bytes)
 std::vector<std::uint8_t> Make2x2Png() {
-    return {
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
-        0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02, 0x00, 0x00, 0x00, 0xFD, 0xD4, 0x9A,
-        0x73, 0x00, 0x00, 0x00, 0x13, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0,
-        0x9F, 0x01, 0x8C, 0xFF, 0x33, 0x30, 0x00, 0x00, 0x1F, 0xEE, 0x03, 0xFD, 0x35, 0x1B, 0x00, 0x33,
-        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82
-    };
+    return {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49,
+            0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x02,
+            0x00, 0x00, 0x00, 0xFD, 0xD4, 0x9A, 0x73, 0x00, 0x00, 0x00, 0x13, 0x49, 0x44,
+            0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x9F, 0x01, 0x8C, 0xFF,
+            0x33, 0x30, 0x00, 0x00, 0x1F, 0xEE, 0x03, 0xFD, 0x35, 0x1B, 0x00, 0x33, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82};
 }
 
 // Valid 1x1 baseline JPEG (634 bytes)
 std::vector<std::uint8_t> Make1x1Jpeg() {
     return {
-        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x60,
-        0x00, 0x60, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x03, 0x02, 0x02, 0x03, 0x02, 0x02, 0x03,
-        0x03, 0x03, 0x03, 0x04, 0x03, 0x03, 0x04, 0x05, 0x08, 0x05, 0x05, 0x04, 0x04, 0x05, 0x0A, 0x07,
-        0x07, 0x06, 0x08, 0x0C, 0x0A, 0x0C, 0x0C, 0x0B, 0x0A, 0x0B, 0x0B, 0x0D, 0x0E, 0x12, 0x10, 0x0D,
-        0x0E, 0x11, 0x0E, 0x0B, 0x0B, 0x10, 0x16, 0x10, 0x11, 0x13, 0x14, 0x15, 0x15, 0x15, 0x0C, 0x0F,
-        0x17, 0x18, 0x16, 0x14, 0x18, 0x12, 0x14, 0x15, 0x14, 0xFF, 0xDB, 0x00, 0x43, 0x01, 0x03, 0x04,
-        0x04, 0x05, 0x04, 0x05, 0x09, 0x05, 0x05, 0x09, 0x14, 0x0D, 0x0B, 0x0D, 0x14, 0x14, 0x14, 0x14,
-        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
-        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
-        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0xFF, 0xC0,
-        0x00, 0x11, 0x08, 0x00, 0x01, 0x00, 0x01, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11,
-        0x01, 0xFF, 0xC4, 0x00, 0x1F, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
-        0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05,
-        0x05, 0x04, 0x04, 0x00, 0x00, 0x01, 0x7D, 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21,
-        0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08, 0x23,
-        0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A, 0x16, 0x17,
-        0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A,
-        0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A,
-        0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A,
-        0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99,
-        0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7,
-        0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5,
-        0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1,
-        0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF, 0xC4, 0x00, 0x1F, 0x01, 0x00, 0x03,
-        0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x11, 0x00,
-        0x02, 0x01, 0x02, 0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77, 0x00,
-        0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13,
-        0x22, 0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0, 0x15,
-        0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26, 0x27,
-        0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
-        0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69,
-        0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88,
-        0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6,
-        0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4,
-        0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE2,
-        0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9,
-        0xFA, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xF9,
-        0xD2, 0x8A, 0x28, 0xAF, 0xC3, 0x0F, 0xF5, 0x4C, 0xFF, 0xD9
-    };
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00,
+        0x60, 0x00, 0x60, 0x00, 0x00, 0xFF, 0xDB, 0x00, 0x43, 0x00, 0x03, 0x02, 0x02, 0x03, 0x02,
+        0x02, 0x03, 0x03, 0x03, 0x03, 0x04, 0x03, 0x03, 0x04, 0x05, 0x08, 0x05, 0x05, 0x04, 0x04,
+        0x05, 0x0A, 0x07, 0x07, 0x06, 0x08, 0x0C, 0x0A, 0x0C, 0x0C, 0x0B, 0x0A, 0x0B, 0x0B, 0x0D,
+        0x0E, 0x12, 0x10, 0x0D, 0x0E, 0x11, 0x0E, 0x0B, 0x0B, 0x10, 0x16, 0x10, 0x11, 0x13, 0x14,
+        0x15, 0x15, 0x15, 0x0C, 0x0F, 0x17, 0x18, 0x16, 0x14, 0x18, 0x12, 0x14, 0x15, 0x14, 0xFF,
+        0xDB, 0x00, 0x43, 0x01, 0x03, 0x04, 0x04, 0x05, 0x04, 0x05, 0x09, 0x05, 0x05, 0x09, 0x14,
+        0x0D, 0x0B, 0x0D, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14,
+        0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0x14, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x01,
+        0x00, 0x01, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xC4, 0x00,
+        0x1F, 0x00, 0x00, 0x01, 0x05, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B,
+        0xFF, 0xC4, 0x00, 0xB5, 0x10, 0x00, 0x02, 0x01, 0x03, 0x03, 0x02, 0x04, 0x03, 0x05, 0x05,
+        0x04, 0x04, 0x00, 0x00, 0x01, 0x7D, 0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21,
+        0x31, 0x41, 0x06, 0x13, 0x51, 0x61, 0x07, 0x22, 0x71, 0x14, 0x32, 0x81, 0x91, 0xA1, 0x08,
+        0x23, 0x42, 0xB1, 0xC1, 0x15, 0x52, 0xD1, 0xF0, 0x24, 0x33, 0x62, 0x72, 0x82, 0x09, 0x0A,
+        0x16, 0x17, 0x18, 0x19, 0x1A, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x34, 0x35, 0x36, 0x37,
+        0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x53, 0x54, 0x55, 0x56,
+        0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75,
+        0x76, 0x77, 0x78, 0x79, 0x7A, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93,
+        0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9,
+        0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6,
+        0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4, 0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE1, 0xE2,
+        0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0xF1, 0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7,
+        0xF8, 0xF9, 0xFA, 0xFF, 0xC4, 0x00, 0x1F, 0x01, 0x00, 0x03, 0x01, 0x01, 0x01, 0x01, 0x01,
+        0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05,
+        0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0xFF, 0xC4, 0x00, 0xB5, 0x11, 0x00, 0x02, 0x01, 0x02,
+        0x04, 0x04, 0x03, 0x04, 0x07, 0x05, 0x04, 0x04, 0x00, 0x01, 0x02, 0x77, 0x00, 0x01, 0x02,
+        0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61, 0x71, 0x13, 0x22,
+        0x32, 0x81, 0x08, 0x14, 0x42, 0x91, 0xA1, 0xB1, 0xC1, 0x09, 0x23, 0x33, 0x52, 0xF0, 0x15,
+        0x62, 0x72, 0xD1, 0x0A, 0x16, 0x24, 0x34, 0xE1, 0x25, 0xF1, 0x17, 0x18, 0x19, 0x1A, 0x26,
+        0x27, 0x28, 0x29, 0x2A, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x43, 0x44, 0x45, 0x46, 0x47,
+        0x48, 0x49, 0x4A, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5A, 0x63, 0x64, 0x65, 0x66,
+        0x67, 0x68, 0x69, 0x6A, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x82, 0x83, 0x84,
+        0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A,
+        0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8, 0xA9, 0xAA, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7,
+        0xB8, 0xB9, 0xBA, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6, 0xC7, 0xC8, 0xC9, 0xCA, 0xD2, 0xD3, 0xD4,
+        0xD5, 0xD6, 0xD7, 0xD8, 0xD9, 0xDA, 0xE2, 0xE3, 0xE4, 0xE5, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA,
+        0xF2, 0xF3, 0xF4, 0xF5, 0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01,
+        0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xF9, 0xD2, 0x8A, 0x28, 0xAF, 0xC3, 0x0F,
+        0xF5, 0x4C, 0xFF, 0xD9};
 }
 
 // PNG header claiming 16385x1 (for >16384px hard-reject test)
@@ -137,7 +132,8 @@ void AppendU32LE(std::vector<std::uint8_t>& out, std::uint32_t v) {
 
 template <typename T>
 std::size_t AppendAligned(std::vector<std::uint8_t>& bin, const std::vector<T>& data) {
-    while (bin.size() % 4 != 0) bin.push_back(0);
+    while (bin.size() % 4 != 0)
+        bin.push_back(0);
     const std::size_t offset = bin.size();
     const std::size_t byteLen = data.size() * sizeof(T);
     bin.resize(offset + byteLen);
@@ -147,13 +143,17 @@ std::size_t AppendAligned(std::vector<std::uint8_t>& bin, const std::vector<T>& 
     return offset;
 }
 
-std::vector<std::uint8_t> PackGlb(const std::string& jsonIn, const std::vector<std::uint8_t>& binIn) {
+std::vector<std::uint8_t> PackGlb(const std::string& jsonIn,
+                                  const std::vector<std::uint8_t>& binIn) {
     std::string json = jsonIn;
-    while (json.size() % 4 != 0) json.push_back(' ');
+    while (json.size() % 4 != 0)
+        json.push_back(' ');
     std::vector<std::uint8_t> bin = binIn;
-    while (bin.size() % 4 != 0) bin.push_back(0);
+    while (bin.size() % 4 != 0)
+        bin.push_back(0);
 
-    const std::uint32_t totalLen = static_cast<std::uint32_t>(12 + 8 + json.size() + (bin.empty() ? 0 : (8 + bin.size())));
+    const std::uint32_t totalLen =
+        static_cast<std::uint32_t>(12 + 8 + json.size() + (bin.empty() ? 0 : (8 + bin.size())));
     std::vector<std::uint8_t> glb;
     glb.reserve(totalLen);
     AppendU32LE(glb, 0x46546C67u); // "glTF"
@@ -172,7 +172,8 @@ std::vector<std::uint8_t> PackGlb(const std::string& jsonIn, const std::vector<s
 
 bool HasWarningContaining(const std::vector<std::string>& warnings, std::string_view needle) {
     for (const auto& w : warnings) {
-        if (w.find(needle) != std::string::npos) return true;
+        if (w.find(needle) != std::string::npos)
+            return true;
     }
     return false;
 }
@@ -189,31 +190,30 @@ struct SimpleTriBuffer final {
 SimpleTriBuffer BuildSimpleTriBuffer(float zOffset = 0.0f) {
     SimpleTriBuffer b{};
     const std::vector<float> pos = {
-        0.0f, 0.0f, zOffset,
-        1.0f, 0.0f, zOffset,
-        0.0f, 1.0f, zOffset,
+        0.0f, 0.0f, zOffset, 1.0f, 0.0f, zOffset, 0.0f, 1.0f, zOffset,
     };
     const std::vector<float> nrm = {
-        0.0f, 0.0f, 1.0f,
-        0.0f, 0.0f, 1.0f,
-        0.0f, 0.0f, 1.0f,
+        0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
     };
     const std::vector<float> uv = {
-        0.0f, 0.0f,
-        1.0f, 0.0f,
-        0.0f, 1.0f,
+        0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
     };
     const std::vector<std::uint16_t> idx = {0, 1, 2};
-    b.posOff = AppendAligned(b.bin, pos); b.posLen = pos.size() * sizeof(float);
-    b.normOff = AppendAligned(b.bin, nrm); b.normLen = nrm.size() * sizeof(float);
-    b.uvOff = AppendAligned(b.bin, uv); b.uvLen = uv.size() * sizeof(float);
-    b.idxOff = AppendAligned(b.bin, idx); b.idxLen = idx.size() * sizeof(std::uint16_t);
+    b.posOff = AppendAligned(b.bin, pos);
+    b.posLen = pos.size() * sizeof(float);
+    b.normOff = AppendAligned(b.bin, nrm);
+    b.normLen = nrm.size() * sizeof(float);
+    b.uvOff = AppendAligned(b.bin, uv);
+    b.uvLen = uv.size() * sizeof(float);
+    b.idxOff = AppendAligned(b.bin, idx);
+    b.idxLen = idx.size() * sizeof(std::uint16_t);
     return b;
 }
 
 } // namespace
 
-JET_TEST("T01 Single-mesh GLB with linear parent chain and negative scale bakes transform and flips winding") {
+JET_TEST(
+    "T01 Single-mesh GLB with linear parent chain and negative scale bakes transform and flips winding") {
     TempDir tmp;
     auto tri = BuildSimpleTriBuffer();
     const auto png = Make1x1Png();
@@ -227,10 +227,13 @@ JET_TEST("T01 Single-mesh GLB with linear parent chain and negative scale bakes 
        << R"("textures":[{"source":0}],"images":[{"name":"BrickAlbedo","bufferView":4,"mimeType":"image/png"}],)"
        << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
        << R"("bufferViews":[)"
-       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen
+       << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << tri.uvOff << R"(,"byteLength":)" << tri.uvLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+       << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << imgOff << R"(,"byteLength":)" << png.size() << R"(}],)"
        << R"("accessors":[)"
        << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
@@ -282,7 +285,8 @@ JET_TEST("T01 Single-mesh GLB with linear parent chain and negative scale bakes 
     JET_CHECK(mesh.vertices[0].normal[2] > 0.99f);
 }
 
-JET_TEST("T02 Multi-node GLB emits .jetmodel, .jetmesh with sourceMeshIndex, .jetmat, and sRGB/Linear .jettex") {
+JET_TEST(
+    "T02 Multi-node GLB emits .jetmodel, .jetmesh with sourceMeshIndex, .jetmat, and sRGB/Linear .jettex") {
     TempDir tmp;
     auto tri = BuildSimpleTriBuffer();
     const auto png = Make1x1Png();
@@ -301,10 +305,13 @@ JET_TEST("T02 Multi-node GLB emits .jetmodel, .jetmesh with sourceMeshIndex, .je
        << R"("images":[{"name":"Albedo","bufferView":4,"mimeType":"image/png"},{"name":"RoughMetal","bufferView":5,"mimeType":"image/png"},{"name":"Normal","bufferView":6,"mimeType":"image/png"}],)"
        << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
        << R"("bufferViews":[)"
-       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen
+       << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << tri.uvOff << R"(,"byteLength":)" << tri.uvLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+       << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << img0Off << R"(,"byteLength":)" << png.size() << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << img1Off << R"(,"byteLength":)" << png.size() << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << img2Off << R"(,"byteLength":)" << png.size() << R"(}],)"
@@ -408,7 +415,8 @@ JET_TEST("T03 Standalone PNG and JPEG import and >16384px hard-reject") {
     JET_CHECK(!AC::ImportStandaloneImage(opts, rHuge));
 }
 
-JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRIP/FAN, default material, and KHR_materials_unlit") {
+JET_TEST(
+    "T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRIP/FAN, default material, and KHR_materials_unlit") {
     TempDir tmp;
 
     // 4a: Non-indexed POSITION+UV0 (missing NORMAL & TANGENT) + material-less primitive -> MikkTSpace + M_<Stem>_Default.jetmat
@@ -422,8 +430,10 @@ JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRI
         js << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1}}]}],)"
            << R"("buffers":[{"byteLength":)" << bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)" << pos.size() * 4 << R"(},)"
-           << R"({"buffer":0,"byteOffset":)" << uOff << R"(,"byteLength":)" << uv.size() * 4 << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)"
+           << pos.size() * 4 << R"(},)"
+           << R"({"buffer":0,"byteOffset":)" << uOff << R"(,"byteLength":)" << uv.size() * 4
+           << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
            << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"}]})";
         const fs::path p = tmp.path / "Raw/NoNorm.glb";
@@ -438,7 +448,8 @@ JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRI
         JET_CHECK(AC::ReadFileBytes(tmp.path / "Content/Synth/NoNorm.jetmesh", mb));
         HAF::JetMeshData mesh{};
         JET_CHECK(HAF::DecodeJetMesh({mb.data(), mb.size()}, mesh));
-        JET_CHECK(mesh.indices.size() == 3 && mesh.indices[0] == 0 && mesh.indices[1] == 1 && mesh.indices[2] == 2);
+        JET_CHECK(mesh.indices.size() == 3 && mesh.indices[0] == 0 && mesh.indices[1] == 1 &&
+                  mesh.indices[2] == 2);
         JET_CHECK(mesh.vertices[0].normal[2] > 0.99f);
         const auto& t = mesh.vertices[0].tangent;
         const float tLen = std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
@@ -456,7 +467,8 @@ JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRI
            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":5,"material":0}]}],)"
            << R"("materials":[{"name":"Glow","extensions":{"KHR_materials_unlit":{}}}],)"
            << R"("buffers":[{"byteLength":)" << bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)" << pos.size() * 4 << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)"
+           << pos.size() * 4 << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
         const fs::path p = tmp.path / "Raw/Strip.glb";
         JET_CHECK(AC::WriteFileBytes(p, PackGlb(js.str(), bin)));
@@ -490,7 +502,8 @@ JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRI
         js << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":6}]}],)"
            << R"("buffers":[{"byteLength":)" << bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)" << pos.size() * 4 << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << pOff << R"(,"byteLength":)"
+           << pos.size() * 4 << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
         const fs::path p = tmp.path / "Raw/Fan.glb";
         JET_CHECK(AC::WriteFileBytes(p, PackGlb(js.str(), bin)));
@@ -507,7 +520,8 @@ JET_TEST("T04 Missing normal/UV, MikkTSpace tangent synthesis, non-indexed, STRI
     }
 }
 
-JET_TEST("T05 Collision guard rejects duplicate import without --overwrite and succeeds with --overwrite") {
+JET_TEST(
+    "T05 Collision guard rejects duplicate import without --overwrite and succeeds with --overwrite") {
     TempDir tmp;
     const fs::path pngPath = tmp.path / "Raw/Tile.png";
     JET_CHECK(AC::WriteFileBytes(pngPath, Make1x1Png()));
@@ -526,7 +540,8 @@ JET_TEST("T05 Collision guard rejects duplicate import without --overwrite and s
     JET_CHECK(AC::ImportStandaloneImage(opts, r3));
 }
 
-JET_TEST("T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings, .jettex settings, and .jetmodel unless --update-model") {
+JET_TEST(
+    "T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings, .jettex settings, and .jetmodel unless --update-model") {
     TempDir tmp;
 
     // 6a: .jettex reimport preserves assetId, colorSpace, generateMipmaps, wrapS
@@ -572,23 +587,28 @@ JET_TEST("T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings,
     {
         auto triV1 = BuildSimpleTriBuffer(0.0f);
         std::ostringstream jsV1;
-        jsV1 << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],)"
-             << R"("nodes":[{"name":"A","mesh":0},{"name":"B","mesh":1}],)"
-             << R"("meshes":[)"
-             << R"({"name":"MeshA","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},)"
-             << R"({"name":"MeshB","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
-             << R"("materials":[{"name":"BaseMat","pbrMetallicRoughness":{"metallicFactor":0.5,"roughnessFactor":0.5}}],)"
-             << R"("buffers":[{"byteLength":)" << triV1.bin.size() << R"(}],)"
-             << R"("bufferViews":[)"
-             << R"({"buffer":0,"byteOffset":)" << triV1.posOff << R"(,"byteLength":)" << triV1.posLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV1.normOff << R"(,"byteLength":)" << triV1.normLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV1.uvOff << R"(,"byteLength":)" << triV1.uvLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV1.idxOff << R"(,"byteLength":)" << triV1.idxLen << R"(}],)"
-             << R"("accessors":[)"
-             << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
-             << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
-             << R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
-             << R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+        jsV1
+            << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],)"
+            << R"("nodes":[{"name":"A","mesh":0},{"name":"B","mesh":1}],)"
+            << R"("meshes":[)"
+            << R"({"name":"MeshA","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},)"
+            << R"({"name":"MeshB","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
+            << R"("materials":[{"name":"BaseMat","pbrMetallicRoughness":{"metallicFactor":0.5,"roughnessFactor":0.5}}],)"
+            << R"("buffers":[{"byteLength":)" << triV1.bin.size() << R"(}],)"
+            << R"("bufferViews":[)"
+            << R"({"buffer":0,"byteOffset":)" << triV1.posOff << R"(,"byteLength":)" << triV1.posLen
+            << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV1.normOff << R"(,"byteLength":)"
+            << triV1.normLen << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV1.uvOff << R"(,"byteLength":)" << triV1.uvLen
+            << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV1.idxOff << R"(,"byteLength":)" << triV1.idxLen
+            << R"(}],)"
+            << R"("accessors":[)"
+            << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
+            << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+            << R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
+            << R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
 
         const fs::path glbPath = tmp.path / "Raw/Assembly.glb";
         JET_CHECK(AC::WriteFileBytes(glbPath, PackGlb(jsV1.str(), triV1.bin)));
@@ -621,23 +641,28 @@ JET_TEST("T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings,
         // Update GLB: move vertices to z=5.0, add a second primitive with new material "AccentMat" on MeshA, and add a 3rd node
         auto triV2 = BuildSimpleTriBuffer(5.0f);
         std::ostringstream jsV2;
-        jsV2 << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2]}],)"
-             << R"("nodes":[{"name":"A","mesh":0},{"name":"B","mesh":1},{"name":"C","mesh":1,"translation":[2,0,0]}],)"
-             << R"("meshes":[)"
-             << R"({"name":"MeshA","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0},{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":1}]},)"
-             << R"({"name":"MeshB","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
-             << R"("materials":[{"name":"BaseMat","pbrMetallicRoughness":{"metallicFactor":0.1}},{"name":"AccentMat","pbrMetallicRoughness":{"metallicFactor":0.8}}],)"
-             << R"("buffers":[{"byteLength":)" << triV2.bin.size() << R"(}],)"
-             << R"("bufferViews":[)"
-             << R"({"buffer":0,"byteOffset":)" << triV2.posOff << R"(,"byteLength":)" << triV2.posLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV2.normOff << R"(,"byteLength":)" << triV2.normLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV2.uvOff << R"(,"byteLength":)" << triV2.uvLen << R"(},)"
-             << R"({"buffer":0,"byteOffset":)" << triV2.idxOff << R"(,"byteLength":)" << triV2.idxLen << R"(}],)"
-             << R"("accessors":[)"
-             << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,5],"max":[1,1,5]},)"
-             << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
-             << R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
-             << R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+        jsV2
+            << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1,2]}],)"
+            << R"("nodes":[{"name":"A","mesh":0},{"name":"B","mesh":1},{"name":"C","mesh":1,"translation":[2,0,0]}],)"
+            << R"("meshes":[)"
+            << R"({"name":"MeshA","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0},{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":1}]},)"
+            << R"({"name":"MeshB","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
+            << R"("materials":[{"name":"BaseMat","pbrMetallicRoughness":{"metallicFactor":0.1}},{"name":"AccentMat","pbrMetallicRoughness":{"metallicFactor":0.8}}],)"
+            << R"("buffers":[{"byteLength":)" << triV2.bin.size() << R"(}],)"
+            << R"("bufferViews":[)"
+            << R"({"buffer":0,"byteOffset":)" << triV2.posOff << R"(,"byteLength":)" << triV2.posLen
+            << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV2.normOff << R"(,"byteLength":)"
+            << triV2.normLen << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV2.uvOff << R"(,"byteLength":)" << triV2.uvLen
+            << R"(},)"
+            << R"({"buffer":0,"byteOffset":)" << triV2.idxOff << R"(,"byteLength":)" << triV2.idxLen
+            << R"(}],)"
+            << R"("accessors":[)"
+            << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,5],"max":[1,1,5]},)"
+            << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+            << R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
+            << R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
         JET_CHECK(AC::WriteFileBytes(glbPath, PackGlb(jsV2.str(), triV2.bin)));
 
         // Reimport individual multi-node .jetmesh via sourceMeshIndex
@@ -646,7 +671,8 @@ JET_TEST("T06 Reimport preserves assetId, .jetmat edits, .jetmesh slot bindings,
         JET_CHECK(AC::ReimportAsset(rMeshOpts, rMeshRep));
 
         std::vector<std::uint8_t> meshAAfterBytes;
-        JET_CHECK(AC::ReadFileBytes(tmp.path / "Content/Asm/Assembly_MeshA.jetmesh", meshAAfterBytes));
+        JET_CHECK(
+            AC::ReadFileBytes(tmp.path / "Content/Asm/Assembly_MeshA.jetmesh", meshAAfterBytes));
         HAF::JetMeshData meshAAfter{};
         JET_CHECK(HAF::DecodeJetMesh({meshAAfterBytes.data(), meshAAfterBytes.size()}, meshAAfter));
         JET_CHECK(meshAAfter.assetId == meshAOrig.assetId);
@@ -705,13 +731,19 @@ JET_TEST("T07 Warn and ignore unsupported optional features; reject empty points
        << R"({"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2,"TEXCOORD_1":5,"COLOR_0":4},"indices":3,"targets":[{"POSITION":6}]}]}],)"
        << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
        << R"("bufferViews":[)"
-       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen
+       << R"(},)"
        << R"({"buffer":0,"byteOffset":)" << tri.uvOff << R"(,"byteLength":)" << tri.uvLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << colOff << R"(,"byteLength":)" << col.size() * 4 << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << uv1Off << R"(,"byteLength":)" << uv1.size() * 4 << R"(},)"
-       << R"({"buffer":0,"byteOffset":)" << delOff << R"(,"byteLength":)" << delta.size() * 4 << R"(}],)"
+       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << colOff << R"(,"byteLength":)" << col.size() * 4
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << uv1Off << R"(,"byteLength":)" << uv1.size() * 4
+       << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << delOff << R"(,"byteLength":)" << delta.size() * 4
+       << R"(}],)"
        << R"("accessors":[)"
        << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
        << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
@@ -737,30 +769,40 @@ JET_TEST("T07 Warn and ignore unsupported optional features; reject empty points
 
     // Mesh with ONLY POINTS primitive -> hard error
     std::ostringstream jsPts;
-    jsPts << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
-          << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":0}]}],)"
-          << R"("buffers":[{"byteLength":)" << tri.posLen << R"(}],)"
-          << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":)" << tri.posLen << R"(}],)"
-          << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
+    jsPts
+        << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+        << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"mode":0}]}],)"
+        << R"("buffers":[{"byteLength":)" << tri.posLen << R"(}],)"
+        << R"("bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":)" << tri.posLen << R"(}],)"
+        << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}]})";
     const fs::path ptsPath = tmp.path / "Raw/PointsOnly.glb";
-    JET_CHECK(AC::WriteFileBytes(ptsPath, PackGlb(jsPts.str(), std::vector<std::uint8_t>(tri.bin.begin(), tri.bin.begin() + static_cast<std::ptrdiff_t>(tri.posLen)))));
+    JET_CHECK(AC::WriteFileBytes(
+        ptsPath,
+        PackGlb(jsPts.str(),
+                std::vector<std::uint8_t>(
+                    tri.bin.begin(), tri.bin.begin() + static_cast<std::ptrdiff_t>(tri.posLen)))));
     AC::ImportOptions optsPts{ptsPath, "Content/Pts", tmp.path, false, false};
     AC::ImportReport repPts{};
     JET_CHECK(!AC::ImportGltf(optsPts, repPts));
 }
 
-JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >32 slots, >63 nodes, >64 direct deps") {
+JET_TEST(
+    "T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >32 slots, >63 nodes, >64 direct deps") {
     TempDir tmp;
     auto tri = BuildSimpleTriBuffer();
 
     // 8a: Unsupported extensions
-    for (const char* ext : {"KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_meshopt_compression"}) {
+    for (const char* ext :
+         {"KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_meshopt_compression"}) {
         std::ostringstream js;
-        js << R"({"asset":{"version":"2.0"},"extensionsUsed":[")" << ext << R"("],"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+        js << R"({"asset":{"version":"2.0"},"extensionsUsed":[")" << ext
+           << R"("],"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
            << R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],)"
            << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)"
+           << tri.posLen << R"(},)"
+           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+           << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
            << R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
         const fs::path p = tmp.path / (std::string("Raw/Ext_") + ext + ".glb");
@@ -792,17 +834,21 @@ JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >3
         std::ostringstream js;
         js << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[)";
         for (int i = 0; i < 33; ++i) {
-            if (i) js << ",";
+            if (i)
+                js << ",";
             js << R"({"attributes":{"POSITION":0},"indices":1,"material":)" << i << "}";
         }
         js << R"(]}],"materials":[)";
         for (int i = 0; i < 33; ++i) {
-            if (i) js << ",";
+            if (i)
+                js << ",";
             js << R"({"name":"Mat)" << i << R"("})";
         }
         js << R"(],"buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)"
+           << tri.posLen << R"(},)"
+           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+           << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
            << R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
         const fs::path p = tmp.path / "Raw/TooManySlots.glb";
@@ -817,18 +863,22 @@ JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >3
         std::ostringstream js;
         js << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[)";
         for (int i = 0; i < 64; ++i) {
-            if (i) js << ",";
+            if (i)
+                js << ",";
             js << i;
         }
         js << R"(]}],"nodes":[)";
         for (int i = 0; i < 64; ++i) {
-            if (i) js << ",";
+            if (i)
+                js << ",";
             js << R"({"name":"N)" << i << R"(","mesh":0})";
         }
         js << R"(],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],)"
            << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)"
+           << tri.posLen << R"(},)"
+           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+           << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
            << R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
         const fs::path p = tmp.path / "Raw/TooManyNodes.glb";
@@ -845,22 +895,28 @@ JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >3
            << R"("nodes":[{"name":"N0","mesh":0},{"name":"N1","mesh":1},{"name":"N2","mesh":2}],)"
            << R"("meshes":[)";
         for (int m = 0; m < 3; ++m) {
-            if (m) js << ",";
+            if (m)
+                js << ",";
             js << R"({"name":"M)" << m << R"(","primitives":[)";
             for (int k = 0; k < 22; ++k) {
-                if (k) js << ",";
-                js << R"({"attributes":{"POSITION":0},"indices":1,"material":)" << (m * 22 + k) << "}";
+                if (k)
+                    js << ",";
+                js << R"({"attributes":{"POSITION":0},"indices":1,"material":)" << (m * 22 + k)
+                   << "}";
             }
             js << "]}";
         }
         js << R"(],"materials":[)";
         for (int i = 0; i < 66; ++i) {
-            if (i) js << ",";
+            if (i)
+                js << ",";
             js << R"({"name":"DMat)" << i << R"("})";
         }
         js << R"(],"buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
-           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
-           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(}],)"
+           << R"("bufferViews":[{"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)"
+           << tri.posLen << R"(},)"
+           << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen
+           << R"(}],)"
            << R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
            << R"({"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}]})";
         const fs::path p = tmp.path / "Raw/TooManyDeps.glb";
@@ -874,14 +930,13 @@ JET_TEST("T08 Hard-reject Draco/BasisU/Meshopt, path traversal & remote URIs, >3
 // ============================================================================
 // 9. Slice 3: MipmapGen (sRGB-aware vs Linear, generateMipmaps=0/1)
 // ============================================================================
-JET_TEST("AssetCooker MipmapGen produces sRGB-aware box filter chain and respects generateMipmaps flag") {
+JET_TEST(
+    "AssetCooker MipmapGen produces sRGB-aware box filter chain and respects generateMipmaps flag") {
     // 2x2 checkerboard: two black (0,0,0,255) and two white (255,255,255,255).
     // In linear space, average is 0.5 -> linear byte ~128.
     // In sRGB space, linear average is 0.5 -> sRGB byte ~188 (significantly brighter than 128!).
-    const std::vector<std::uint8_t> checker = {
-        0, 0, 0, 255,     255, 255, 255, 255,
-        255, 255, 255, 255, 0, 0, 0, 255
-    };
+    const std::vector<std::uint8_t> checker = {0,   0,   0,   255, 255, 255, 255, 255,
+                                               255, 255, 255, 255, 0,   0,   0,   255};
 
     std::vector<AC::MipLevel> srgbMips;
     JET_CHECK(AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Srgb, true, srgbMips));
@@ -893,7 +948,8 @@ JET_TEST("AssetCooker MipmapGen produces sRGB-aware box filter chain and respect
     JET_CHECK(srgbMips[1].rgba8[3] == 255);
 
     std::vector<AC::MipLevel> linearMips;
-    JET_CHECK(AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Linear, true, linearMips));
+    JET_CHECK(
+        AC::GenerateMipmapChain(checker, 2, 2, HAF::JetTexColorSpace::Linear, true, linearMips));
     JET_CHECK(linearMips.size() == 2);
     JET_CHECK(linearMips[1].rgba8[0] >= 127 && linearMips[1].rgba8[0] <= 128);
     JET_CHECK(srgbMips[1].rgba8[0] > linearMips[1].rgba8[0] + 50);
@@ -907,14 +963,16 @@ JET_TEST("AssetCooker MipmapGen produces sRGB-aware box filter chain and respect
 // ============================================================================
 // 10. Slice 3: cook-content auto-discovery, 48B->32B JETCOOK3, PBR->Unlit, raw ignore
 // ============================================================================
-JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JETCOOK3, packs only baseColorMap, ignores raw files") {
+JET_TEST(
+    "AssetCooker cook-content auto-discovers Content/, projects 48B->32B JETCOOK3, packs only baseColorMap, ignores raw files") {
     TempDir tmp;
     const fs::path matRoot = tmp.path / "CompiledMats";
     const fs::path outDir = tmp.path / "TechnicalOut";
 
     // Stub compiled .filamat files (no materials-manifest.json required when absent)
     JET_CHECK(AC::WriteFileBytes(matRoot / "UnlitColor.filamat", {'F', 'I', 'L', 'A', 1, 2, 3, 4}));
-    JET_CHECK(AC::WriteFileBytes(matRoot / "UnlitTextured.filamat", {'F', 'I', 'L', 'A', 5, 6, 7, 8}));
+    JET_CHECK(
+        AC::WriteFileBytes(matRoot / "UnlitTextured.filamat", {'F', 'I', 'L', 'A', 5, 6, 7, 8}));
 
     // 1. Three .jettex assets: PNG 2x2 sRGB with mipmaps=true (baseColor), JPEG 1x1 sRGB, RGBA8 2x2 Linear with mipmaps=false (normal)
     const std::vector<std::uint8_t> png2x2 = Make2x2Png();
@@ -998,7 +1056,8 @@ JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JE
     // 4. Stray raw files and authoring documents under Content/ that cook-content MUST ignore
     JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Raw/Ignored.png", png2x2));
     JET_CHECK(AC::WriteFileBytes(tmp.path / "Content/Raw/Ignored.glb", {'g', 'l', 'T', 'F'}));
-    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Levels/Ignored.jetlevel", "format='jetlevel'\n"));
+    JET_CHECK(
+        AC::WriteFileText(tmp.path / "Content/Levels/Ignored.jetlevel", "format='jetlevel'\n"));
 
     AC::CookContentOptions opts{};
     opts.projectRoot = tmp.path;
@@ -1017,7 +1076,8 @@ JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JE
 
     // Verify cooked base texture has 2 mip levels (2x2, 1x1) and sRGB=1
     std::vector<std::uint8_t> cookedBaseTex;
-    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texBase.assetId) + ".jec"), cookedBaseTex));
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texBase.assetId) + ".jec"),
+                                cookedBaseTex));
     JET_CHECK(cookedBaseTex.size() >= 96 + 32 * 3);
     JET_CHECK(std::memcmp(cookedBaseTex.data(), "JETCOOK1", 8) == 0);
     // Chunk count at header offset 80 should be 3 (1 info + 2 mips)
@@ -1027,14 +1087,16 @@ JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JE
 
     // Verify cooked normal texture has 1 mip level (chunkCount = 2) and colorSpace = 0
     std::vector<std::uint8_t> cookedNormalTex;
-    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texNormal.assetId) + ".jec"), cookedNormalTex));
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Textures/" + A::ToString(texNormal.assetId) + ".jec"),
+                                cookedNormalTex));
     std::uint32_t normalChunkCount = 0;
     std::memcpy(&normalChunkCount, cookedNormalTex.data() + 80, 4);
     JET_CHECK(normalChunkCount == 2);
 
     // Verify cooked mesh is JETCOOK3 with 32B vertex stride and UV preserved
     std::vector<std::uint8_t> cookedMeshBytes;
-    JET_CHECK(AC::ReadFileBytes(outDir / ("Meshes/" + A::ToString(mesh.assetId) + ".jec"), cookedMeshBytes));
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Meshes/" + A::ToString(mesh.assetId) + ".jec"),
+                                cookedMeshBytes));
     JET_CHECK(std::memcmp(cookedMeshBytes.data(), "JETCOOK3", 8) == 0);
     std::uint32_t vStride = 0;
     std::uint64_t vOffset = 0;
@@ -1061,29 +1123,31 @@ JET_TEST("AssetCooker cook-content auto-discovers Content/, projects 48B->32B JE
     JET_CHECK(depsSlice.find(texNormalIdStr) == std::string::npos);
 
     // Invalid .jetmat range must fail cook-content
-    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_Bad.jetmat",
+    JET_CHECK(AC::WriteFileText(
+        tmp.path / "Content/Materials/M_Bad.jetmat",
         "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
-        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
-        "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 5.0\n"
-        "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n[textures]\n"));
+            "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
+            "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 5.0\n"
+            "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n[textures]\n"));
     AC::CookContentReport badReport{};
     JET_CHECK(!AC::CookProjectContent(opts, badReport));
 
     // Non-string alphaMode must fail ParseJetMaterialToml
     HAF::JetMaterialDesc badAlpha{};
-    JET_CHECK(!AC::ParseJetMaterialToml(
-        "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
-        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 123\n",
-        badAlpha));
+    JET_CHECK(!AC::ParseJetMaterialToml("format = 'jetmat'\nversion = 1\nassetId = '" +
+                                            A::ToString(AC::GenerateAssetId()) +
+                                            "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 123\n",
+                                        badAlpha));
 
     // Dangling secondary PBR texture map (normalMap missing on disk) must fail cook-content
     fs::remove(tmp.path / "Content/Materials/M_Bad.jetmat");
-    JET_CHECK(AC::WriteFileText(tmp.path / "Content/Materials/M_DanglingNormal.jetmat",
+    JET_CHECK(AC::WriteFileText(
+        tmp.path / "Content/Materials/M_DanglingNormal.jetmat",
         "format = 'jetmat'\nversion = 1\nassetId = '" + A::ToString(AC::GenerateAssetId()) +
-        "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
-        "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 0.5\n"
-        "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n"
-        "[textures]\nnormalMap = 'Content/Textures/T_DoesNotExist.jettex'\n"));
+            "'\nmasterMaterial = 'StandardPbr'\nalphaMode = 'OPAQUE'\nalphaCutoff = 0.5\ndoubleSided = false\n"
+            "[parameters]\nbaseColorFactor = [1.0, 1.0, 1.0, 1.0]\nmetallicFactor = 0.0\nroughnessFactor = 0.5\n"
+            "normalScale = 1.0\nocclusionStrength = 1.0\nemissiveFactor = [0.0, 0.0, 0.0]\n"
+            "[textures]\nnormalMap = 'Content/Textures/T_DoesNotExist.jettex'\n"));
     AC::CookContentReport danglingReport{};
     JET_CHECK(!AC::CookProjectContent(opts, danglingReport));
 }

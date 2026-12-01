@@ -85,13 +85,15 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         ++gObservation->closings;
         auto objects = engine_->Objects();
         gObservation->retainedClose = closeAccess;
         gObservation->creationRejected = !objects.Create<TrackedObject>().IsValid();
         bool rejected = false;
-        std::thread worker([&] { rejected = !closeAccess.DestroyImmediate(gObservation->immediate); });
+        std::thread worker(
+            [&] { rejected = !closeAccess.DestroyImmediate(gObservation->immediate); });
         worker.join();
         gObservation->wrongThreadRejected = rejected;
         // ADR-0011 names the world-closing path as DestroyImmediate's one
@@ -104,7 +106,8 @@ public:
         gObservation->deferred = ObjectRuntime::ObjectId{};
     }
 
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
 
 private:
     EngineRuntime::EngineRuntime* engine_ = nullptr;
@@ -117,23 +120,28 @@ EngineRuntime::GameInstancePtr CreateObjectOwningGame() {
 } // namespace
 
 JET_TEST("Copied closing access expires after transition failed open and shutdown in every build") {
-    for(int mode=0;mode<3;++mode){
+    for (int mode = 0; mode < 3; ++mode) {
         ShutdownObservation observation;
-        gObservation=&observation;
+        gObservation = &observation;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime engine(graphics,&CreateObjectOwningGame,201+mode);
-        if(mode==1){observation.failNextOpening=true;JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));}
-        else{
+        EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 201 + mode);
+        if (mode == 1) {
+            observation.failNextOpening = true;
+            JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));
+        } else {
             JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
-            if(mode==0){
-                World::WorldDesc next;next.name="Replacement";
+            if (mode == 0) {
+                World::WorldDesc next;
+                next.name = "Replacement";
                 JET_CHECK(engine.RequestOpenWorld(next));
-                JET_CHECK(engine.Tick(0.01,Application::InputSnapshot{}));
+                JET_CHECK(engine.Tick(0.01, Application::InputSnapshot{}));
                 JET_CHECK(!observation.retainedClose.DestroyImmediate(observation.immediate));
-                JET_CHECK(engine.Objects().AliveCount()==2);
-            }else{JET_CHECK(engine.BeginShutdown());}
+                JET_CHECK(engine.Objects().AliveCount() == 2);
+            } else {
+                JET_CHECK(engine.BeginShutdown());
+            }
         }
-        JET_CHECK(observation.closings>0);
+        JET_CHECK(observation.closings > 0);
         JET_CHECK(observation.wrongThreadRejected);
         JET_CHECK(observation.creationRejected);
         JET_CHECK(!observation.retainedClose.IsActive());

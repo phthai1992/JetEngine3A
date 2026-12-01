@@ -58,7 +58,8 @@ struct Fixture final {
             std::uint64_t serial = 0;
             const auto res = renderer.Render(scene, frameNumber++, serial);
             JET_CHECK(res.status == RenderBackend::SubmitStatus::Submitted && res.result);
-            if (renderer.LastContentStats().rendered == scene.items.size()) return;
+            if (renderer.LastContentStats().rendered == scene.items.size())
+                return;
         }
         JET_CHECK(false);
     }
@@ -66,7 +67,8 @@ struct Fixture final {
 
 } // namespace
 
-JET_TEST("Typed resident mesh rendering submits RenderDrawItem records with view and world matrices") {
+JET_TEST(
+    "Typed resident mesh rendering submits RenderDrawItem records with view and world matrices") {
     Fixture f;
     f.Items(2);
     f.scene.view.view = Math::Mat4::Translation(Math::Vec3(1, 2, 3));
@@ -89,7 +91,8 @@ JET_TEST("Typed resident mesh rendering submits RenderDrawItem records with view
     JET_CHECK(f.backend.released == 2); // 1 mesh + 1 texture upload ticket
 }
 
-JET_TEST("Complete 129 item scenes submit in one SubmitScene call without 128-instance UBO truncation") {
+JET_TEST(
+    "Complete 129 item scenes submit in one SubmitScene call without 128-instance UBO truncation") {
     Fixture f;
     f.Items(129);
     f.Render();
@@ -100,7 +103,8 @@ JET_TEST("Complete 129 item scenes submit in one SubmitScene call without 128-in
               f.renderer.LastContentStats().batches == 1);
 }
 
-JET_TEST("Empty and unresolved content submits zero draw items without substituting built-in geometry") {
+JET_TEST(
+    "Empty and unresolved content submits zero draw items without substituting built-in geometry") {
     Fixture f;
     std::uint64_t serial = 0;
     auto res = f.renderer.Render(f.scene, f.frameNumber++, serial);
@@ -157,7 +161,8 @@ JET_TEST("Unloaded surface rejects Render and all owned resources retire once on
     JET_CHECK(f.backend.instanceDestroys == f.backend.instanceCreates);
 }
 
-JET_TEST("Packet residency pins survive World scope close and release only after their last owner") {
+JET_TEST(
+    "Packet residency pins survive World scope close and release only after their last owner") {
     Fixture f;
     f.Items(1);
     f.Render();
@@ -183,7 +188,8 @@ JET_TEST("Packet residency pins survive World scope close and release only after
     JET_CHECK(f.assets.Stats().scopes == 0);
 }
 
-JET_TEST("Content observation is read-only unrequested scope qualified and unchanged on invalid input") {
+JET_TEST(
+    "Content observation is read-only unrequested scope qualified and unchanged on invalid input") {
     Fixture f;
     f.Items(1);
     const auto content = f.scene.items[0].content;
@@ -245,7 +251,8 @@ JET_TEST("Display Ready requires completed uploads and current compatible surfac
               out.state == RenderCore::RenderContentState::Unavailable);
 }
 
-JET_TEST("Material template and upload failures are per-content observations before renderer early return") {
+JET_TEST(
+    "Material template and upload failures are per-content observations before renderer early return") {
     for (bool upload : {false, true}) {
         Fixture f;
         f.Items(1);
@@ -284,15 +291,14 @@ JET_TEST("Observation capacity retains one explicit rejected tuple without query
     JET_CHECK(f.backend.nextTicket == 1 && f.backend.uploadPolls == 0);
 }
 
-JET_TEST("Sectioned mesh selection submits 130 multi-section draw items without UBO splitting and suppresses incomplete loads") {
+JET_TEST(
+    "Sectioned mesh selection submits 130 multi-section draw items without UBO splitting and suppresses incomplete loads") {
     const char* env = std::getenv("JETENGINE_COOKED_FIXTURES");
     const std::string root = env ? env : "DerivedData/CookedFixtures";
-    const char* targets[] = {
-        "MeshSections/tex_a.jec", "MeshSections/tex_b.jec",
-        "MeshSections/mat_a.jec", "MeshSections/mat_b.jec",
-        "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
-        "MeshSections/mesh_valid.jec"
-    };
+    const char* targets[] = {"MeshSections/tex_a.jec",     "MeshSections/tex_b.jec",
+                             "MeshSections/mat_a.jec",     "MeshSections/mat_b.jec",
+                             "MeshSections/mat_c.jec",     "MeshSections/mat_unused.jec",
+                             "MeshSections/mesh_valid.jec"};
     std::array<std::string, 7> paths{};
     std::array<Asset::CookedFileDesc, 7> files{};
     std::array<Asset::CookedShaderVariant, 2> shaders{};
@@ -304,7 +310,8 @@ JET_TEST("Sectioned mesh selection submits 130 multi-section draw items without 
     std::uint64_t sz = 0;
     while (idx >> p >> kind >> id >> k >> d >> sz) {
         for (std::size_t i = 0; i < 7; ++i) {
-            if (p != targets[i]) continue;
+            if (p != targets[i])
+                continue;
             paths[i] = "Cooked/" + p;
             files[i].path = paths[i].c_str();
             JET_CHECK(Asset::TryParseAssetId(id, files[i].payload.id));
@@ -316,12 +323,14 @@ JET_TEST("Sectioned mesh selection submits 130 multi-section draw items without 
                 std::ifstream f(root + "/" + p, std::ios::binary);
                 std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(f), {}};
                 Asset::CookedPayloadView view;
-                JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, files[i].payload, {}, view));
+                JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()},
+                                                       files[i].payload, {}, view));
                 Asset::ContentKey sk;
                 std::copy_n(bytes.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
                 bool seen = false;
                 for (std::size_t s = 0; s < shaderCount; ++s) {
-                    if (shaders[s].key == sk) seen = true;
+                    if (shaders[s].key == sk)
+                        seen = true;
                 }
                 if (!seen) {
                     auto& sh = shaders[shaderCount++];
@@ -394,7 +403,8 @@ JET_TEST("Sectioned mesh selection submits 130 multi-section draw items without 
         std::uint64_t serial = 0;
         JET_CHECK(renderer.Render(scene, static_cast<std::uint64_t>(pStep + 20), serial).status ==
                   RenderBackend::SubmitStatus::Submitted);
-        if (renderer.LastContentStats().rendered == 130) drawn = true;
+        if (renderer.LastContentStats().rendered == 130)
+            drawn = true;
     }
     JET_CHECK(drawn);
     JET_CHECK(backend.lastDraws.size() == 130);

@@ -15,8 +15,12 @@ namespace {
 
 using namespace JetEngine;
 
-EngineRuntime::GameInstancePtr NoopGameFactory() { return nullptr; }
-EngineRuntime::GameInstancePtr CreateSandbox() { return Sandbox::CreateSandboxGameInstance(); }
+EngineRuntime::GameInstancePtr NoopGameFactory() {
+    return nullptr;
+}
+EngineRuntime::GameInstancePtr CreateSandbox() {
+    return Sandbox::CreateSandboxGameInstance();
+}
 
 } // namespace
 
@@ -29,12 +33,12 @@ JET_TEST("The project-owned object is released by the runtime close sequencer") 
     Tests::NullRenderBackend graphics;
     EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 9);
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
-    auto objects=engine.Objects();
-    JET_CHECK(objects.AliveCount()==1);
-    JET_CHECK(engine.Classes().Count()==1);
+    auto objects = engine.Objects();
+    JET_CHECK(objects.AliveCount() == 1);
+    JET_CHECK(engine.Classes().Count() == 1);
     JET_CHECK(engine.BeginShutdown());
-    JET_CHECK(objects.AliveCount()==0);
-    JET_CHECK(objects.PendingDestroyCount()==0);
+    JET_CHECK(objects.AliveCount() == 0);
+    JET_CHECK(objects.PendingDestroyCount() == 0);
     JET_CHECK(engine.FinalizeShutdown());
 }
 JET_TEST("An unregistered type name is a reported rejection, not a crash or a half-built "

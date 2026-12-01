@@ -13,7 +13,7 @@ namespace JetEngine::FilamentBackend {
 // tests pass headlessNoop = true to create filament::Engine::Backend::NOOP.
 // The returned IRenderBackend is owned by the caller and must outlive
 // EngineRuntime and SceneRenderer.
-[[nodiscard]] std::unique_ptr<RenderBackend::IRenderBackend> CreateFilamentRenderBackend(
-    std::uint64_t deviceEpoch, bool headlessNoop = false);
+[[nodiscard]] std::unique_ptr<RenderBackend::IRenderBackend>
+CreateFilamentRenderBackend(std::uint64_t deviceEpoch, bool headlessNoop = false);
 
 } // namespace JetEngine::FilamentBackend

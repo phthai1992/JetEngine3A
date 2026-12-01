@@ -34,10 +34,10 @@ constexpr std::array<ExpectedScalars, 6> kExpected = {{
     {"Translation", {3.0f, -1.0f, 7.0f, 1.0f}, 4},
     {"Quaternion Rotation", {0.0f, 1.0f, 0.0f, 0.0f}, 4},
     {"TRS", {10.0f, 2.0f, 0.0f, 1.0f}, 4},
-    {"Inverse", {1.0f, 0.0f, 0.0f, 0.0f,
-                  0.0f, 1.0f, 0.0f, 0.0f,
-                  0.0f, 0.0f, 1.0f, 0.0f,
-                  0.0f, 0.0f, 0.0f, 1.0f}, 16},
+    {"Inverse",
+     {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+      1.0f},
+     16},
     {"Parent Child", {5.0f, 2.0f, 0.0f, 1.0f}, 4},
 }};
 
@@ -150,7 +150,8 @@ JET_TEST("Core Math Convention - Right Handed Rotations") {
     CheckVec3(Quaternion::Rotate(rotY, Vec3(0.0f, 0.0f, 1.0f)), 1.0f, 0.0f, 0.0f);
     CheckVec3(Quaternion::Rotate(rotY, Vec3(1.0f, 0.0f, 0.0f)), 0.0f, 0.0f, -1.0f);
 
-    const Quaternion rotAxis = Quaternion::RotationAxisAngle(Vec3(0.0f, 0.0f, 2.0f), kHalfPiRadians);
+    const Quaternion rotAxis =
+        Quaternion::RotationAxisAngle(Vec3(0.0f, 0.0f, 2.0f), kHalfPiRadians);
     CheckVec3(Quaternion::Rotate(rotAxis, Vec3(1.0f, 0.0f, 0.0f)), 0.0f, 1.0f, 0.0f);
 }
 

@@ -52,8 +52,7 @@ void AppendFloat(Bytes& b, float value) {
     AppendU32(b, bits);
 }
 
-template <class T>
-void AppendRaw(Bytes& out, const T& bytes) {
+template <class T> void AppendRaw(Bytes& out, const T& bytes) {
     out.insert(out.end(), bytes.begin(), bytes.end());
 }
 
@@ -98,15 +97,10 @@ struct CookedMaterialPackageRecord final {
     std::uint32_t layoutVersion = 1;
 };
 
-Core::RuntimeResult EncodeEnvelope(
-    const char* toolTag,
-    const char* magic,
-    std::uint32_t version,
-    A::AssetId id,
-    std::uint32_t kind,
-    const std::vector<Chunk>& chunks,
-    const Bytes& dependency,
-    CookedAssetRecord& outRecord) {
+Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::uint32_t version,
+                                   A::AssetId id, std::uint32_t kind,
+                                   const std::vector<Chunk>& chunks, const Bytes& dependency,
+                                   CookedAssetRecord& outRecord) {
     Bytes canonical;
     const std::string tool = toolTag;
     AppendRaw(canonical, tool);
@@ -161,10 +155,12 @@ Core::RuntimeResult EncodeEnvelope(
     out.digest = HashBytes(out.bytes);
     out.byteSize = out.bytes.size();
 
-    const A::CookedPayloadDesc expected{
-        out.id, out.key, out.digest, static_cast<A::AssetKind>(kind), out.byteSize};
+    const A::CookedPayloadDesc expected{out.id, out.key, out.digest,
+                                        static_cast<A::AssetKind>(kind), out.byteSize};
     A::CookedPayloadView view{};
-    if (const auto r = A::ValidateCookedPayload({out.bytes.data(), out.bytes.size()}, expected, {}, view); !r) {
+    if (const auto r =
+            A::ValidateCookedPayload({out.bytes.data(), out.bytes.size()}, expected, {}, view);
+        !r) {
         return Fail(r.Code(), "Generated cooked payload failed validation: " + r.Message());
     }
 
@@ -187,7 +183,8 @@ struct JsonParser final {
     std::size_t pos = 0;
 
     void Skip() {
-        while (pos < src.size() && (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\r' || src[pos] == '\n')) {
+        while (pos < src.size() &&
+               (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\r' || src[pos] == '\n')) {
             ++pos;
         }
     }
@@ -209,9 +206,11 @@ struct JsonParser final {
         std::string out;
         while (pos < src.size()) {
             char c = src[pos++];
-            if (c == '"') return out;
+            if (c == '"')
+                return out;
             if (c == '\\') {
-                if (pos >= src.size()) throw std::runtime_error("unterminated escape");
+                if (pos >= src.size())
+                    throw std::runtime_error("unterminated escape");
                 out.push_back(src[pos++]);
             } else {
                 out.push_back(c);
@@ -266,7 +265,8 @@ struct JsonParser final {
             }
         }
         if (c == 't') {
-            if (src.compare(pos, 4, "true") != 0) throw std::runtime_error("invalid JSON token");
+            if (src.compare(pos, 4, "true") != 0)
+                throw std::runtime_error("invalid JSON token");
             pos += 4;
             JsonVal v;
             v.type = JsonVal::Type::Bool;
@@ -274,7 +274,8 @@ struct JsonParser final {
             return v;
         }
         if (c == 'f') {
-            if (src.compare(pos, 5, "false") != 0) throw std::runtime_error("invalid JSON token");
+            if (src.compare(pos, 5, "false") != 0)
+                throw std::runtime_error("invalid JSON token");
             pos += 5;
             JsonVal v;
             v.type = JsonVal::Type::Bool;
@@ -282,7 +283,8 @@ struct JsonParser final {
             return v;
         }
         if (c == 'n') {
-            if (src.compare(pos, 4, "null") != 0) throw std::runtime_error("invalid JSON token");
+            if (src.compare(pos, 4, "null") != 0)
+                throw std::runtime_error("invalid JSON token");
             pos += 4;
             return {};
         }
@@ -304,12 +306,11 @@ struct JsonParser final {
     }
 };
 
-Core::RuntimeResult LoadCompiledMaterialPackage(
-    const fs::path& materialRoot,
-    const std::string& platform,
-    std::uint32_t variantId,
-    CookedMaterialPackageRecord& outPkg,
-    Bytes& outBytes) {
+Core::RuntimeResult LoadCompiledMaterialPackage(const fs::path& materialRoot,
+                                                const std::string& platform,
+                                                std::uint32_t variantId,
+                                                CookedMaterialPackageRecord& outPkg,
+                                                Bytes& outBytes) {
     if (variantId != 1 && variantId != 2) {
         return Fail(Core::RuntimeResultCode::InvalidArgument, "Unsupported material variant.");
     }
@@ -336,20 +337,24 @@ Core::RuntimeResult LoadCompiledMaterialPackage(
             const JsonVal root = parser.ReadVal();
             parser.Skip();
             if (parser.pos != mText.size() || root.type != JsonVal::Type::Object) {
-                return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid materials-manifest.json.");
+                return Fail(Core::RuntimeResultCode::DataInvalid,
+                            "Invalid materials-manifest.json.");
             }
             const auto itPlat = root.objVal.find("platform");
             if (itPlat != root.objVal.end() && itPlat->second.type == JsonVal::Type::String &&
                 itPlat->second.strVal != platform) {
-                return Fail(Core::RuntimeResultCode::DataInvalid, "Compiled materials platform mismatch.");
+                return Fail(Core::RuntimeResultCode::DataInvalid,
+                            "Compiled materials platform mismatch.");
             }
             const auto itMats = root.objVal.find("materials");
             if (itMats == root.objVal.end() || itMats->second.type != JsonVal::Type::Array) {
-                return Fail(Core::RuntimeResultCode::DataInvalid, "Missing materials array in materials-manifest.json.");
+                return Fail(Core::RuntimeResultCode::DataInvalid,
+                            "Missing materials array in materials-manifest.json.");
             }
             bool matched = false;
             for (const auto& item : itMats->second.arrVal) {
-                if (item.type != JsonVal::Type::Object) continue;
+                if (item.type != JsonVal::Type::Object)
+                    continue;
                 const auto itName = item.objVal.find("name");
                 if (itName == item.objVal.end() || itName->second.type != JsonVal::Type::String ||
                     itName->second.strVal != variant) {
@@ -359,21 +364,26 @@ Core::RuntimeResult LoadCompiledMaterialPackage(
                 const auto itSha = item.objVal.find("sha256");
                 if (itSize == item.objVal.end() || itSize->second.type != JsonVal::Type::Number ||
                     itSize->second.numVal != byteSize) {
-                    return Fail(Core::RuntimeResultCode::DataInvalid, "filamat manifest byteSize mismatch.");
+                    return Fail(Core::RuntimeResultCode::DataInvalid,
+                                "filamat manifest byteSize mismatch.");
                 }
                 A::ContentKey expectedDigest{};
                 if (itSha == item.objVal.end() || itSha->second.type != JsonVal::Type::String ||
-                    !A::TryParseContentKey(itSha->second.strVal, expectedDigest) || expectedDigest != digest) {
-                    return Fail(Core::RuntimeResultCode::DataInvalid, "filamat manifest sha256 mismatch.");
+                    !A::TryParseContentKey(itSha->second.strVal, expectedDigest) ||
+                    expectedDigest != digest) {
+                    return Fail(Core::RuntimeResultCode::DataInvalid,
+                                "filamat manifest sha256 mismatch.");
                 }
                 matched = true;
                 break;
             }
             if (!matched) {
-                return Fail(Core::RuntimeResultCode::DataInvalid, "Material missing from materials-manifest.json.");
+                return Fail(Core::RuntimeResultCode::DataInvalid,
+                            "Material missing from materials-manifest.json.");
             }
         } catch (const std::exception& ex) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, std::string("materials-manifest.json parse error: ") + ex.what());
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        std::string("materials-manifest.json parse error: ") + ex.what());
         }
     }
 
@@ -385,20 +395,20 @@ Core::RuntimeResult LoadCompiledMaterialPackage(
     AppendRaw(pkgCanonical, std::string("/"));
     AppendRaw(pkgCanonical, digest.bytes);
 
-    outPkg = CookedMaterialPackageRecord{HashBytes(pkgCanonical), relPath, byteSize, digest, variantId, 1};
+    outPkg = CookedMaterialPackageRecord{
+        HashBytes(pkgCanonical), relPath, byteSize, digest, variantId, 1};
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ComputeShaderMaterialKey(
-    const fs::path& shaderRoot,
-    const std::string& platform,
-    std::uint32_t variantId,
-    A::ContentKey& outKey) {
+Core::RuntimeResult ComputeShaderMaterialKey(const fs::path& shaderRoot,
+                                             const std::string& platform, std::uint32_t variantId,
+                                             A::ContentKey& outKey) {
     const std::string variant = (variantId == 1) ? "UnlitColor" : "UnlitTextured";
     Bytes shaderInput;
     AppendRaw(shaderInput, std::string("JetEngineShaderABI/1/"));
     AppendRaw(shaderInput, platform);
-    for (const std::string& file : {variant + ".vert.fsl", variant + ".frag.fsl", std::string("Unlit.srt.h"), std::string("shaders.list")}) {
+    for (const std::string& file : {variant + ".vert.fsl", variant + ".frag.fsl",
+                                    std::string("Unlit.srt.h"), std::string("shaders.list")}) {
         Bytes fileBytes;
         if (const auto r = ReadFileBytes(shaderRoot / file, fileBytes); !r) {
             return Fail(r.Code(), "Missing shader source file: " + file);
@@ -412,17 +422,19 @@ Core::RuntimeResult ComputeShaderMaterialKey(
 
 } // namespace
 
-Core::RuntimeResult CookProjectContent(
-    const CookContentOptions& options,
-    CookContentReport& outReport) {
+Core::RuntimeResult CookProjectContent(const CookContentOptions& options,
+                                       CookContentReport& outReport) {
     if (options.platform != "Windows" && options.platform != "Android") {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Unsupported target platform (expected Windows or Android).");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Unsupported target platform (expected Windows or Android).");
     }
     if (options.projectRoot.empty() || options.outputDir.empty()) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "projectRoot and outputDir are required.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "projectRoot and outputDir are required.");
     }
     if (options.materialRoot.empty() && options.shaderRoot.empty()) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Either --material-root or --shader-root is required.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Either --material-root or --shader-root is required.");
     }
 
     std::error_code ec;
@@ -432,7 +444,8 @@ Core::RuntimeResult CookProjectContent(
     }
     const fs::path contentDir = projectRoot / "Content";
     if (!fs::is_directory(contentDir)) {
-        return Fail(Core::RuntimeResultCode::NotFound, "Project Content/ directory does not exist.");
+        return Fail(Core::RuntimeResultCode::NotFound,
+                    "Project Content/ directory does not exist.");
     }
 
     // 1. Discover .jettex, .jetmat, .jetmesh under Content/
@@ -443,10 +456,12 @@ Core::RuntimeResult CookProjectContent(
 
     for (const auto& entry : fs::recursive_directory_iterator(contentDir, ec)) {
         if (ec) {
-            return Fail(Core::RuntimeResultCode::IoFailure, "Failed to traverse Content/ directory.");
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed to traverse Content/ directory.");
         }
         if (entry.is_symlink(ec)) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "Symlinks under Content/ are forbidden.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "Symlinks under Content/ are forbidden.");
         }
         if (!entry.is_regular_file(ec)) {
             continue;
@@ -456,9 +471,11 @@ Core::RuntimeResult CookProjectContent(
             // Ignore .jetlevel, .jetmodel, .jetworld, raw .glb/.gltf/.png/.jpg, etc.
             continue;
         }
-        const std::string relPath = NormalizeSlashes(entry.path().lexically_relative(projectRoot).generic_u8string());
+        const std::string relPath =
+            NormalizeSlashes(entry.path().lexically_relative(projectRoot).generic_u8string());
         if (!seenFoldedPaths.insert(ToLowerAscii(relPath)).second) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "Case-folding path collision under Content/: " + relPath);
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "Case-folding path collision under Content/: " + relPath);
         }
         if (ext == ".jettex") {
             texPaths.push_back(relPath);
@@ -475,9 +492,8 @@ Core::RuntimeResult CookProjectContent(
 
     const std::size_t totalAssets = texPaths.size() + matPaths.size() + meshPaths.size();
     if (totalAssets > A::kMaxProjectCatalogAssets) {
-        return Fail(
-            Core::RuntimeResultCode::CapacityExceeded,
-            "Technical content catalog exceeds Asset::kMaxProjectCatalogAssets (16384).");
+        return Fail(Core::RuntimeResultCode::CapacityExceeded,
+                    "Technical content catalog exceeds Asset::kMaxProjectCatalogAssets (16384).");
     }
 
     std::set<std::array<std::uint8_t, 16>> seenAssetIds;
@@ -505,23 +521,19 @@ Core::RuntimeResult CookProjectContent(
         }
 
         std::vector<MipLevel> mips;
-        if (const auto r = GenerateMipmapChain(
-                baseRgba8, tex.width, tex.height, tex.colorSpace, tex.generateMipmaps, mips);
+        if (const auto r = GenerateMipmapChain(baseRgba8, tex.width, tex.height, tex.colorSpace,
+                                               tex.generateMipmaps, mips);
             !r) {
             return Fail(r.Code(), relPath + ": " + r.Message());
         }
 
-        const std::uint32_t colorSpaceVal = (tex.colorSpace == HAF::JetTexColorSpace::Srgb) ? 1u : 0u;
+        const std::uint32_t colorSpaceVal =
+            (tex.colorSpace == HAF::JetTexColorSpace::Srgb) ? 1u : 0u;
         Bytes texInfo;
-        for (const std::uint32_t v : {
-                 tex.width,
-                 tex.height,
-                 static_cast<std::uint32_t>(mips.size()),
-                 1u, // RGBA8
-                 colorSpaceVal,
-                 0u,
-                 0u,
-                 0u}) {
+        for (const std::uint32_t v :
+             {tex.width, tex.height, static_cast<std::uint32_t>(mips.size()),
+              1u, // RGBA8
+              colorSpaceVal, 0u, 0u, 0u}) {
             AppendU32(texInfo, v);
         }
 
@@ -534,9 +546,9 @@ Core::RuntimeResult CookProjectContent(
         }
 
         CookedAssetRecord rec{};
-        if (const auto r = EncodeEnvelope(
-                "JetEngineAssetCooker/1/", "JETCOOK1", 1u, tex.assetId,
-                static_cast<std::uint32_t>(A::AssetKind::Texture), chunks, {}, rec);
+        if (const auto r =
+                EncodeEnvelope("JetEngineAssetCooker/1/", "JETCOOK1", 1u, tex.assetId,
+                               static_cast<std::uint32_t>(A::AssetKind::Texture), chunks, {}, rec);
             !r) {
             return Fail(r.Code(), relPath + ": " + r.Message());
         }
@@ -552,7 +564,8 @@ Core::RuntimeResult CookProjectContent(
     std::map<std::uint32_t, Bytes> emittedPackageBytes;
     std::map<std::uint32_t, CookedShaderRecord> emittedShaders;
 
-    auto ensureVariantKey = [&](std::uint32_t variantId, A::ContentKey& outKey) -> Core::RuntimeResult {
+    auto ensureVariantKey = [&](std::uint32_t variantId,
+                                A::ContentKey& outKey) -> Core::RuntimeResult {
         const auto it = variantMaterialKey.find(variantId);
         if (it != variantMaterialKey.end()) {
             outKey = it->second;
@@ -563,22 +576,25 @@ Core::RuntimeResult CookProjectContent(
         if (!options.materialRoot.empty()) {
             CookedMaterialPackageRecord pkg{};
             Bytes filamatBytes;
-            if (const auto r = LoadCompiledMaterialPackage(options.materialRoot, options.platform, variantId, pkg, filamatBytes); !r) {
+            if (const auto r = LoadCompiledMaterialPackage(options.materialRoot, options.platform,
+                                                           variantId, pkg, filamatBytes);
+                !r) {
                 return r;
             }
             key = pkg.key;
             emittedPackages.emplace(variantId, std::move(pkg));
             emittedPackageBytes.emplace(variantId, std::move(filamatBytes));
         } else {
-            if (const auto r = ComputeShaderMaterialKey(options.shaderRoot, options.platform, variantId, key); !r) {
+            if (const auto r =
+                    ComputeShaderMaterialKey(options.shaderRoot, options.platform, variantId, key);
+                !r) {
                 return r;
             }
         }
         if (!options.shaderRoot.empty()) {
-            emittedShaders.emplace(
-                variantId,
-                CookedShaderRecord{
-                    key, variantId, 1u, variantId, variantName + ".vert", variantName + ".frag"});
+            emittedShaders.emplace(variantId, CookedShaderRecord{key, variantId, 1u, variantId,
+                                                                 variantName + ".vert",
+                                                                 variantName + ".frag"});
         }
         variantMaterialKey.emplace(variantId, key);
         outKey = key;
@@ -601,7 +617,8 @@ Core::RuntimeResult CookProjectContent(
         }
 
         // Validate that every declared texture map exists under Content/ (even though M7 only packs baseColorMap)
-        for (const auto& [fieldName, texPath] : std::array<std::pair<const char*, const std::string*>, 5>{{
+        for (const auto& [fieldName, texPath] :
+             std::array<std::pair<const char*, const std::string*>, 5>{{
                  {"baseColorMap", &mat.textures.baseColorMap},
                  {"metallicRoughnessMap", &mat.textures.metallicRoughnessMap},
                  {"normalMap", &mat.textures.normalMap},
@@ -609,9 +626,9 @@ Core::RuntimeResult CookProjectContent(
                  {"emissiveMap", &mat.textures.emissiveMap},
              }}) {
             if (!texPath->empty() && cookedTexByPath.find(*texPath) == cookedTexByPath.end()) {
-                return Fail(
-                    Core::RuntimeResultCode::NotFound,
-                    relPath + ": " + fieldName + " texture not found in Content/: " + *texPath);
+                return Fail(Core::RuntimeResultCode::NotFound,
+                            relPath + ": " + fieldName +
+                                " texture not found in Content/: " + *texPath);
             }
         }
 
@@ -636,9 +653,9 @@ Core::RuntimeResult CookProjectContent(
         if (hasBaseColorMap) {
             const auto itTex = cookedTexByPath.find(mat.textures.baseColorMap);
             if (itTex == cookedTexByPath.end()) {
-                return Fail(
-                    Core::RuntimeResultCode::NotFound,
-                    relPath + ": baseColorMap texture not found in Content/: " + mat.textures.baseColorMap);
+                return Fail(Core::RuntimeResultCode::NotFound,
+                            relPath + ": baseColorMap texture not found in Content/: " +
+                                mat.textures.baseColorMap);
             }
             const auto& texRec = cookedAssets[itTex->second];
             AppendRaw(matBytes, texRec.id.bytes);
@@ -647,10 +664,10 @@ Core::RuntimeResult CookProjectContent(
         }
 
         CookedAssetRecord rec{};
-        if (const auto r = EncodeEnvelope(
-                "JetEngineAssetCooker/1/", "JETCOOK1", 1u, mat.assetId,
-                static_cast<std::uint32_t>(A::AssetKind::Material),
-                {Chunk{5u, 1u, 0u, 0u, std::move(matBytes)}}, depBytes, rec);
+        if (const auto r =
+                EncodeEnvelope("JetEngineAssetCooker/1/", "JETCOOK1", 1u, mat.assetId,
+                               static_cast<std::uint32_t>(A::AssetKind::Material),
+                               {Chunk{5u, 1u, 0u, 0u, std::move(matBytes)}}, depBytes, rec);
             !r) {
             return Fail(r.Code(), relPath + ": " + r.Message());
         }
@@ -703,20 +720,20 @@ Core::RuntimeResult CookProjectContent(
             }
         }
 
-        const bool cookLegacyV1 =
-            ((mesh.flags & HAF::kJetMeshFlagLegacyCook1) != 0u) &&
-            mesh.slots.size() == 1u &&
-            mesh.sections.size() == 1u;
+        const bool cookLegacyV1 = ((mesh.flags & HAF::kJetMeshFlagLegacyCook1) != 0u) &&
+                                  mesh.slots.size() == 1u && mesh.sections.size() == 1u;
         if (cookLegacyV1) {
             CookedAssetRecord rec{};
-            if (const auto r = EncodeEnvelope(
-                    "JetEngineAssetCooker/1/", "JETCOOK1", 1u, mesh.assetId,
-                    static_cast<std::uint32_t>(A::AssetKind::Mesh),
-                    {
-                        Chunk{1u, static_cast<std::uint32_t>(mesh.vertices.size()), 32u, 0u, std::move(vertices32)},
-                        Chunk{2u, static_cast<std::uint32_t>(mesh.indices.size()), indexStride, 0u, std::move(indexBytes)},
-                    },
-                    {}, rec);
+            if (const auto r =
+                    EncodeEnvelope("JetEngineAssetCooker/1/", "JETCOOK1", 1u, mesh.assetId,
+                                   static_cast<std::uint32_t>(A::AssetKind::Mesh),
+                                   {
+                                       Chunk{1u, static_cast<std::uint32_t>(mesh.vertices.size()),
+                                             32u, 0u, std::move(vertices32)},
+                                       Chunk{2u, static_cast<std::uint32_t>(mesh.indices.size()),
+                                             indexStride, 0u, std::move(indexBytes)},
+                                   },
+                                   {}, rec);
                 !r) {
                 return Fail(r.Code(), relPath + ": " + r.Message());
             }
@@ -735,7 +752,8 @@ Core::RuntimeResult CookProjectContent(
             if (itMat == cookedMatByPath.end()) {
                 return Fail(
                     Core::RuntimeResultCode::NotFound,
-                    relPath + ": slot '" + slot.slotKey + "' defaultMaterialPath not found in Content/: " + slot.defaultMaterialPath);
+                    relPath + ": slot '" + slot.slotKey +
+                        "' defaultMaterialPath not found in Content/: " + slot.defaultMaterialPath);
             }
             const auto& matRec = cookedAssets[itMat->second];
             std::array<char, 64> paddedKey{};
@@ -745,13 +763,11 @@ Core::RuntimeResult CookProjectContent(
             defaultMats.emplace_back(matRec.id, matRec.key);
         }
 
-        std::sort(defaultMats.begin(), defaultMats.end(), [](const auto& a, const auto& b) {
-            return a.first.bytes < b.first.bytes;
-        });
+        std::sort(defaultMats.begin(), defaultMats.end(),
+                  [](const auto& a, const auto& b) { return a.first.bytes < b.first.bytes; });
         defaultMats.erase(
-            std::unique(defaultMats.begin(), defaultMats.end(), [](const auto& a, const auto& b) {
-                return a.first == b.first;
-            }),
+            std::unique(defaultMats.begin(), defaultMats.end(),
+                        [](const auto& a, const auto& b) { return a.first == b.first; }),
             defaultMats.end());
 
         Bytes sectionBytes;
@@ -781,11 +797,17 @@ Core::RuntimeResult CookProjectContent(
                 "JetMeshSectionsCook/1/", "JETCOOK3", A::kCookedEnvelopeVersion3, mesh.assetId,
                 static_cast<std::uint32_t>(A::AssetKind::Mesh),
                 {
-                    Chunk{1u, static_cast<std::uint32_t>(mesh.vertices.size()), 32u, 0u, std::move(vertices32)},
-                    Chunk{2u, static_cast<std::uint32_t>(mesh.indices.size()), indexStride, 0u, std::move(indexBytes)},
-                    Chunk{A::kChunkTagMeshSlots, static_cast<std::uint32_t>(mesh.slots.size()), 80u, 0u, std::move(slotBytes)},
-                    Chunk{A::kChunkTagMeshSections, static_cast<std::uint32_t>(mesh.sections.size()), 16u, 0u, std::move(sectionBytes)},
-                    Chunk{A::kChunkTagDeps, static_cast<std::uint32_t>(defaultMats.size()), 48u, 0u, std::move(depsBytes)},
+                    Chunk{1u, static_cast<std::uint32_t>(mesh.vertices.size()), 32u, 0u,
+                          std::move(vertices32)},
+                    Chunk{2u, static_cast<std::uint32_t>(mesh.indices.size()), indexStride, 0u,
+                          std::move(indexBytes)},
+                    Chunk{A::kChunkTagMeshSlots, static_cast<std::uint32_t>(mesh.slots.size()), 80u,
+                          0u, std::move(slotBytes)},
+                    Chunk{A::kChunkTagMeshSections,
+                          static_cast<std::uint32_t>(mesh.sections.size()), 16u, 0u,
+                          std::move(sectionBytes)},
+                    Chunk{A::kChunkTagDeps, static_cast<std::uint32_t>(defaultMats.size()), 48u, 0u,
+                          std::move(depsBytes)},
                 },
                 keyDeps, rec);
             !r) {
@@ -793,10 +815,12 @@ Core::RuntimeResult CookProjectContent(
         }
 
         // Extra verification with DecodeMeshSections
-        const A::CookedPayloadDesc expected{
-            rec.id, rec.key, rec.digest, A::AssetKind::Mesh, rec.byteSize};
+        const A::CookedPayloadDesc expected{rec.id, rec.key, rec.digest, A::AssetKind::Mesh,
+                                            rec.byteSize};
         A::CookedPayloadView view{};
-        if (const auto r = A::ValidateCookedPayload({rec.bytes.data(), rec.bytes.size()}, expected, {}, view); !r) {
+        if (const auto r =
+                A::ValidateCookedPayload({rec.bytes.data(), rec.bytes.size()}, expected, {}, view);
+            !r) {
             return Fail(r.Code(), relPath + ": cooked mesh failed validation.");
         }
         A::MeshSectionsView secView{};
@@ -810,25 +834,28 @@ Core::RuntimeResult CookProjectContent(
     }
 
     // Sort outputs deterministically
-    std::sort(cookedAssets.begin(), cookedAssets.end(), [](const CookedAssetRecord& a, const CookedAssetRecord& b) {
-        return a.relPath < b.relPath;
-    });
+    std::sort(cookedAssets.begin(), cookedAssets.end(),
+              [](const CookedAssetRecord& a, const CookedAssetRecord& b) {
+                  return a.relPath < b.relPath;
+              });
 
     std::vector<CookedShaderRecord> shadersList;
     for (const auto& [_, sh] : emittedShaders) {
         shadersList.push_back(sh);
     }
-    std::sort(shadersList.begin(), shadersList.end(), [](const CookedShaderRecord& a, const CookedShaderRecord& b) {
-        return a.key.bytes < b.key.bytes;
-    });
+    std::sort(shadersList.begin(), shadersList.end(),
+              [](const CookedShaderRecord& a, const CookedShaderRecord& b) {
+                  return a.key.bytes < b.key.bytes;
+              });
 
     std::vector<CookedMaterialPackageRecord> packagesList;
     for (const auto& [_, pkg] : emittedPackages) {
         packagesList.push_back(pkg);
     }
-    std::sort(packagesList.begin(), packagesList.end(), [](const CookedMaterialPackageRecord& a, const CookedMaterialPackageRecord& b) {
-        return a.key.bytes < b.key.bytes;
-    });
+    std::sort(packagesList.begin(), packagesList.end(),
+              [](const CookedMaterialPackageRecord& a, const CookedMaterialPackageRecord& b) {
+                  return a.key.bytes < b.key.bytes;
+              });
 
     // Write cooked .jec files and Materials/*.filamat
     const fs::path outDir = options.outputDir;
@@ -843,25 +870,31 @@ Core::RuntimeResult CookProjectContent(
         }
     }
     for (const auto& [variantId, pkg] : emittedPackages) {
-        if (const auto r = WriteFileBytes(outDir / fs::u8path(pkg.path), emittedPackageBytes.at(variantId)); !r) {
+        if (const auto r =
+                WriteFileBytes(outDir / fs::u8path(pkg.path), emittedPackageBytes.at(variantId));
+            !r) {
             return r;
         }
     }
 
     // Emit manifest.json and index.txt
     std::string indexText;
-    std::string manifestText = "{\"SchemaVersion\":1,\"Profile\":\"cooker-v1-" + options.platform + "\",\"Assets\":[";
+    std::string manifestText =
+        "{\"SchemaVersion\":1,\"Profile\":\"cooker-v1-" + options.platform + "\",\"Assets\":[";
     for (std::size_t i = 0; i < cookedAssets.size(); ++i) {
         const auto& a = cookedAssets[i];
         indexText += a.relPath + " " + std::to_string(a.kind) + " " + A::ToString(a.id) + " " +
-                     A::ToString(a.key) + " " + A::ToString(a.digest) + " " + std::to_string(a.byteSize) + "\n";
-        if (i != 0) manifestText += ",";
+                     A::ToString(a.key) + " " + A::ToString(a.digest) + " " +
+                     std::to_string(a.byteSize) + "\n";
+        if (i != 0)
+            manifestText += ",";
         manifestText += "{\"Id\":\"" + A::ToString(a.id) + "\",\"Kind\":" + std::to_string(a.kind) +
-                        ",\"Key\":\"" + A::ToString(a.key) + "\",\"Digest\":\"" + A::ToString(a.digest) +
-                        "\",\"Path\":\"" + a.relPath + "\",\"ByteSize\":" + std::to_string(a.byteSize) +
-                        ",\"Dependencies\":[";
+                        ",\"Key\":\"" + A::ToString(a.key) + "\",\"Digest\":\"" +
+                        A::ToString(a.digest) + "\",\"Path\":\"" + a.relPath +
+                        "\",\"ByteSize\":" + std::to_string(a.byteSize) + ",\"Dependencies\":[";
         for (std::size_t d = 0; d < a.dependencies.size(); ++d) {
-            if (d != 0) manifestText += ",";
+            if (d != 0)
+                manifestText += ",";
             manifestText += "\"" + A::ToString(a.dependencies[d]) + "\"";
         }
         manifestText += "]}";
@@ -869,17 +902,22 @@ Core::RuntimeResult CookProjectContent(
     manifestText += "],\"Shaders\":[";
     for (std::size_t s = 0; s < shadersList.size(); ++s) {
         const auto& sh = shadersList[s];
-        if (s != 0) manifestText += ",";
-        manifestText += "{\"Key\":\"" + A::ToString(sh.key) + "\",\"LayoutKey\":" + std::to_string(sh.layoutKey) +
-                        ",\"LayoutVersion\":" + std::to_string(sh.layoutVersion) + ",\"Variant\":" + std::to_string(sh.variant) +
-                        ",\"Vertex\":\"" + sh.vertex + "\",\"Fragment\":\"" + sh.fragment + "\"}";
+        if (s != 0)
+            manifestText += ",";
+        manifestText += "{\"Key\":\"" + A::ToString(sh.key) +
+                        "\",\"LayoutKey\":" + std::to_string(sh.layoutKey) +
+                        ",\"LayoutVersion\":" + std::to_string(sh.layoutVersion) +
+                        ",\"Variant\":" + std::to_string(sh.variant) + ",\"Vertex\":\"" +
+                        sh.vertex + "\",\"Fragment\":\"" + sh.fragment + "\"}";
     }
     manifestText += "],\"materialPackages\":[";
     for (std::size_t p = 0; p < packagesList.size(); ++p) {
         const auto& pkg = packagesList[p];
-        if (p != 0) manifestText += ",";
+        if (p != 0)
+            manifestText += ",";
         manifestText += "{\"key\":\"" + A::ToString(pkg.key) + "\",\"path\":\"" + pkg.path +
-                        "\",\"byteSize\":" + std::to_string(pkg.byteSize) + ",\"digest\":\"" + A::ToString(pkg.digest) +
+                        "\",\"byteSize\":" + std::to_string(pkg.byteSize) + ",\"digest\":\"" +
+                        A::ToString(pkg.digest) +
                         "\",\"materialVariant\":" + std::to_string(pkg.materialVariant) +
                         ",\"layoutVersion\":" + std::to_string(pkg.layoutVersion) + "}";
     }

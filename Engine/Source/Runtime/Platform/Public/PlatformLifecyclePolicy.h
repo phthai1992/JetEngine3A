@@ -22,14 +22,15 @@ enum class PlatformReloadKind : std::uint8_t {
 /// surface, and World generations across Windows and Android lifecycles.
 class PlatformLifecyclePolicy final {
 public:
-    explicit PlatformLifecyclePolicy(PlatformKind platform) noexcept
-        : platform_(platform) {}
+    explicit PlatformLifecyclePolicy(PlatformKind platform) noexcept : platform_(platform) {
+    }
 
     [[nodiscard]] Core::RuntimeResult CommitSessionInitialized(std::uint64_t worldId,
                                                                bool deferred = false) {
         if (initialized_ || (!deferred && worldId == 0)) {
-            return Invalid("Platform.SessionInit",
-                           "A new session requires no active session; eager startup requires a World id.");
+            return Invalid(
+                "Platform.SessionInit",
+                "A new session requires no active session; eager startup requires a World id.");
         }
         initialized_ = true;
         hasEverLoadedSurface_ = false;
@@ -50,9 +51,8 @@ public:
         case PlatformReloadKind::RenderTarget:
             return Application::ReloadReason::RenderTargetChange;
         case PlatformReloadKind::All:
-            return platform_ == PlatformKind::Android
-                       ? Application::ReloadReason::SurfaceRecreated
-                       : Application::ReloadReason::InitialLoad;
+            return platform_ == PlatformKind::Android ? Application::ReloadReason::SurfaceRecreated
+                                                      : Application::ReloadReason::InitialLoad;
         }
         return Application::ReloadReason::InitialLoad;
     }
@@ -64,9 +64,8 @@ public:
         case PlatformReloadKind::RenderTarget:
             return Application::ReloadReason::RenderTargetChange;
         case PlatformReloadKind::All:
-            return platform_ == PlatformKind::Android
-                       ? Application::ReloadReason::SurfaceRecreated
-                       : Application::ReloadReason::Shutdown;
+            return platform_ == PlatformKind::Android ? Application::ReloadReason::SurfaceRecreated
+                                                      : Application::ReloadReason::Shutdown;
         }
         return Application::ReloadReason::Shutdown;
     }
@@ -110,18 +109,32 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    [[nodiscard]] PlatformKind Platform() const noexcept { return platform_; }
-    [[nodiscard]] bool CanDraw() const noexcept { return initialized_ && drawable_; }
-    [[nodiscard]] bool HasEverLoadedSurface() const noexcept { return hasEverLoadedSurface_; }
-    [[nodiscard]] bool FinalExitCommitted() const noexcept { return finalExitCommitted_; }
-    [[nodiscard]] std::uint64_t SessionGeneration() const noexcept { return sessionGeneration_; }
-    [[nodiscard]] std::uint64_t SurfaceGeneration() const noexcept { return surfaceGeneration_; }
-    [[nodiscard]] std::uint64_t WorldId() const noexcept { return worldId_; }
+    [[nodiscard]] PlatformKind Platform() const noexcept {
+        return platform_;
+    }
+    [[nodiscard]] bool CanDraw() const noexcept {
+        return initialized_ && drawable_;
+    }
+    [[nodiscard]] bool HasEverLoadedSurface() const noexcept {
+        return hasEverLoadedSurface_;
+    }
+    [[nodiscard]] bool FinalExitCommitted() const noexcept {
+        return finalExitCommitted_;
+    }
+    [[nodiscard]] std::uint64_t SessionGeneration() const noexcept {
+        return sessionGeneration_;
+    }
+    [[nodiscard]] std::uint64_t SurfaceGeneration() const noexcept {
+        return surfaceGeneration_;
+    }
+    [[nodiscard]] std::uint64_t WorldId() const noexcept {
+        return worldId_;
+    }
 
 private:
     static Core::RuntimeResult Invalid(const char* stage, const char* message) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
-                                            stage, message);
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition, stage,
+                                            message);
     }
 
     PlatformKind platform_ = PlatformKind::Windows;

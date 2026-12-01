@@ -42,13 +42,17 @@ enum class GameContentRetentionReason : std::uint32_t {
     Retiring = 1u << 6,
     PendingUpload = 1u << 7,
 };
-inline constexpr GameContentRetentionReason operator|(GameContentRetentionReason a, GameContentRetentionReason b) noexcept {
-    return static_cast<GameContentRetentionReason>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
+inline constexpr GameContentRetentionReason operator|(GameContentRetentionReason a,
+                                                      GameContentRetentionReason b) noexcept {
+    return static_cast<GameContentRetentionReason>(static_cast<std::uint32_t>(a) |
+                                                   static_cast<std::uint32_t>(b));
 }
-inline constexpr GameContentRetentionReason& operator|=(GameContentRetentionReason& a, GameContentRetentionReason b) noexcept {
+inline constexpr GameContentRetentionReason& operator|=(GameContentRetentionReason& a,
+                                                        GameContentRetentionReason b) noexcept {
     return a = (a | b);
 }
-inline constexpr bool HasRetentionReason(std::uint32_t mask, GameContentRetentionReason bit) noexcept {
+inline constexpr bool HasRetentionReason(std::uint32_t mask,
+                                         GameContentRetentionReason bit) noexcept {
     return (mask & static_cast<std::uint32_t>(bit)) != 0u;
 }
 struct GameContentRetentionEntry final {
@@ -87,7 +91,9 @@ struct GameMeshSelectionTicket final {
     std::uint64_t domain = 0;
     std::uint32_t slot = UINT32_MAX;
     std::uint32_t generation = 0;
-    [[nodiscard]] constexpr bool IsValid() const noexcept { return domain != 0 && slot != UINT32_MAX && generation != 0; }
+    [[nodiscard]] constexpr bool IsValid() const noexcept {
+        return domain != 0 && slot != UINT32_MAX && generation != 0;
+    }
 };
 
 struct GameMeshSelectionRequest final {
@@ -106,24 +112,43 @@ struct GameMeshSelectionRequest final {
 class IGameMeshSelectionAccess {
 public:
     virtual ~IGameMeshSelectionAccess() = default;
-    virtual Core::RuntimeResult ReserveSelection(const GameMeshSelectionRequest&, RenderCore::RenderSelectionId&, GameMeshSelectionTicket&) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Reserve", "Selection reservation is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+    virtual Core::RuntimeResult ReserveSelection(const GameMeshSelectionRequest&,
+                                                 RenderCore::RenderSelectionId&,
+                                                 GameMeshSelectionTicket&) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "Engine.Selection.Reserve",
+                                            "Selection reservation is unsupported until US1.",
+                                            Core::RuntimeResultSeverity::Recoverable);
     }
     virtual Core::RuntimeResult CommitSelection(GameMeshSelectionTicket) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Commit", "Selection commit is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::Unsupported, "Engine.Selection.Commit",
+            "Selection commit is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
     }
     virtual Core::RuntimeResult CancelSelection(GameMeshSelectionTicket) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Cancel", "Selection cancel is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::Unsupported, "Engine.Selection.Cancel",
+            "Selection cancel is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
     }
     virtual Core::RuntimeResult ReleaseSelection(Asset::AssetScope, RenderCore::RenderSelectionId) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Release", "Selection release is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "Engine.Selection.Release",
+                                            "Selection release is unsupported until US1.",
+                                            Core::RuntimeResultSeverity::Recoverable);
     }
-    virtual Core::RuntimeResult ReacquireSelection(Asset::AssetScope, RenderCore::RenderSelectionId, GameMeshSelectionTicket&) {
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Reacquire", "Selection reacquire is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+    virtual Core::RuntimeResult ReacquireSelection(Asset::AssetScope, RenderCore::RenderSelectionId,
+                                                   GameMeshSelectionTicket&) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "Engine.Selection.Reacquire",
+                                            "Selection reacquire is unsupported until US1.",
+                                            Core::RuntimeResultSeverity::Recoverable);
     }
-    virtual Core::RuntimeResult QuerySelection(const GameVisualQuery&, GameVisualObservation& out) const {
+    virtual Core::RuntimeResult QuerySelection(const GameVisualQuery&,
+                                               GameVisualObservation& out) const {
         out = {};
-        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported, "Engine.Selection.Query", "Selection query is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(
+            Core::RuntimeResultCode::Unsupported, "Engine.Selection.Query",
+            "Selection query is unsupported until US1.", Core::RuntimeResultSeverity::Recoverable);
     }
 };
 } // namespace JetEngine::EngineRuntime

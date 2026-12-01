@@ -7,31 +7,35 @@ namespace JetEngine::GameFramework {
 class PlayLevelManager final {
     friend class Detail::PlaySessionAdapter;
     friend class Detail::PlayWorldState;
+
 public:
-    PlayLevelManager()=default;
-    PlayContentResult OpenLevel(Asset::AssetId)const;
-    PlayContentResult LoadStreamLevel(Asset::AssetId)const;
-    PlayContentResult PreloadStreamLevel(Asset::AssetId)const;
-    PlayContentResult UnloadStreamLevel(Asset::AssetId)const;
-    Core::RuntimeResult LevelStatus(Asset::AssetId,PlayLevelStatus&)const;
-    Core::RuntimeResult RequestStatus(PlayContentRequestId,PlayLevelStatus&)const;
-    Core::RuntimeResult StartupStatus(PlayStartupStatus&)const;
-    Core::RuntimeResult GetLevel(Asset::AssetId,PlayLevel&)const;
-    Core::RuntimeResult GetPersistentLevel(PlayLevel&)const;
-    Core::RuntimeResult SetLevelVisible(Asset::AssetId,bool)const;
-    Core::RuntimeResult ContentStatistics(PlayContentStatistics&)const;
-    Core::RuntimeResult ContentRetention(PlayContentRetention&)const;
-    Core::RuntimeResult TrimContentCache()const;
+    PlayLevelManager() = default;
+    PlayContentResult OpenLevel(Asset::AssetId) const;
+    PlayContentResult LoadStreamLevel(Asset::AssetId) const;
+    PlayContentResult PreloadStreamLevel(Asset::AssetId) const;
+    PlayContentResult UnloadStreamLevel(Asset::AssetId) const;
+    Core::RuntimeResult LevelStatus(Asset::AssetId, PlayLevelStatus&) const;
+    Core::RuntimeResult RequestStatus(PlayContentRequestId, PlayLevelStatus&) const;
+    Core::RuntimeResult StartupStatus(PlayStartupStatus&) const;
+    Core::RuntimeResult GetLevel(Asset::AssetId, PlayLevel&) const;
+    Core::RuntimeResult GetPersistentLevel(PlayLevel&) const;
+    Core::RuntimeResult SetLevelVisible(Asset::AssetId, bool) const;
+    Core::RuntimeResult ContentStatistics(PlayContentStatistics&) const;
+    Core::RuntimeResult ContentRetention(PlayContentRetention&) const;
+    Core::RuntimeResult TrimContentCache() const;
+
 private:
-    Detail::PlaySessionAdapter* Resolve(Core::RuntimeResult&,bool requireWorld=false,bool denyCandidate=false)const;
-    Core::RuntimeResult ValidateAsset(const Detail::PlaySessionAdapter&,Asset::AssetId)const;
-    Core::RuntimeResult FindSlot(const Detail::PlaySessionAdapter&,Asset::AssetId,std::uint32_t&)const;
-    PlayLevelRef CurrentCeiling(const Detail::PlaySessionAdapter&)const noexcept;
-    bool AllowsTarget(const Detail::PlaySessionAdapter&,Asset::AssetId)const noexcept;
-    PlayContentResult RequestStream(Asset::AssetId,PlayLevelState)const;
+    Detail::PlaySessionAdapter* Resolve(Core::RuntimeResult&, bool requireWorld = false,
+                                        bool denyCandidate = false) const;
+    Core::RuntimeResult ValidateAsset(const Detail::PlaySessionAdapter&, Asset::AssetId) const;
+    Core::RuntimeResult FindSlot(const Detail::PlaySessionAdapter&, Asset::AssetId,
+                                 std::uint32_t&) const;
+    PlayLevelRef CurrentCeiling(const Detail::PlaySessionAdapter&) const noexcept;
+    bool AllowsTarget(const Detail::PlaySessionAdapter&, Asset::AssetId) const noexcept;
+    PlayContentResult RequestStream(Asset::AssetId, PlayLevelState) const;
     Detail::AccessKey key_{};
-    ObjectRuntime::ObjectId issuer_{},getter_{};
+    ObjectRuntime::ObjectId issuer_{}, getter_{};
     PlayLevelRef ceiling_{};
-    bool denied_=true;
+    bool denied_ = true;
 };
 }

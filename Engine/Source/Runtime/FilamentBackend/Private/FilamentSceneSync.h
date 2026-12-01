@@ -38,9 +38,15 @@ public:
     void InvalidateMaterialInstance(RenderBackend::MaterialInstanceHandle handle) noexcept;
 
     // Telemetry accessors for FilamentSceneSyncTests.
-    [[nodiscard]] std::size_t RetainedEntityCount() const noexcept { return entities_.size(); }
-    [[nodiscard]] std::uint64_t TransformUpdateCount() const noexcept { return transformUpdates_; }
-    [[nodiscard]] std::uint64_t RenderableBuildCount() const noexcept { return renderableBuilds_; }
+    [[nodiscard]] std::size_t RetainedEntityCount() const noexcept {
+        return entities_.size();
+    }
+    [[nodiscard]] std::uint64_t TransformUpdateCount() const noexcept {
+        return transformUpdates_;
+    }
+    [[nodiscard]] std::uint64_t RenderableBuildCount() const noexcept {
+        return renderableBuilds_;
+    }
 
 private:
     struct RetainedEntity final {

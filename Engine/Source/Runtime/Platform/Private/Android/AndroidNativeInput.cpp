@@ -18,8 +18,8 @@ std::uint64_t Microseconds(std::int64_t nanos) noexcept {
 
 AndroidNativeInput* AndroidNativeInput::owner_ = nullptr;
 
-Application::InputButton AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(
-    std::int32_t keyCode) noexcept {
+Application::InputButton
+AndroidNativeInput::PhysicalKeyFromAndroidKeyCode(std::int32_t keyCode) noexcept {
     switch (keyCode) {
     case AKEYCODE_ESCAPE:
     case AKEYCODE_BACK:
@@ -166,9 +166,9 @@ void AndroidNativeInput::Collect(AInputEvent* event) noexcept {
 
     if ((source & AINPUT_SOURCE_TOUCHSCREEN) == AINPUT_SOURCE_TOUCHSCREEN ||
         (source & AINPUT_SOURCE_STYLUS) == AINPUT_SOURCE_STYLUS) {
-        const auto index = static_cast<std::size_t>(
-            (packed & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
-            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+        const auto index =
+            static_cast<std::size_t>((packed & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                                     AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
         if (count > Application::kInputContactCapacity || (count > 0 && index >= count)) {
             buffer_.Lose();
             return;
@@ -181,45 +181,35 @@ void AndroidNativeInput::Collect(AInputEvent* event) noexcept {
         // a pointer-up/down transition and uses native pointer IDs, not indices.
         const std::size_t historySize = AMotionEvent_getHistorySize(event);
         for (std::size_t h = 0; h < historySize; ++h) {
-            const std::uint64_t histTime = Microseconds(AMotionEvent_getHistoricalEventTime(event, h));
+            const std::uint64_t histTime =
+                Microseconds(AMotionEvent_getHistoricalEventTime(event, h));
             for (std::size_t p = 0; p < count; ++p) {
-                buffer_.Contact(Kind::ContactMove,
-                                AMotionEvent_getPointerId(event, p),
+                buffer_.Contact(Kind::ContactMove, AMotionEvent_getPointerId(event, p),
                                 AMotionEvent_getHistoricalX(event, p, h),
-                                AMotionEvent_getHistoricalY(event, p, h),
-                                histTime);
+                                AMotionEvent_getHistoricalY(event, p, h), histTime);
             }
         }
         if (action == AMOTION_EVENT_ACTION_MOVE) {
             for (std::size_t p = 0; p < count; ++p) {
-                buffer_.Contact(Kind::ContactMove,
-                                AMotionEvent_getPointerId(event, p),
-                                AMotionEvent_getX(event, p),
-                                AMotionEvent_getY(event, p),
-                                time);
+                buffer_.Contact(Kind::ContactMove, AMotionEvent_getPointerId(event, p),
+                                AMotionEvent_getX(event, p), AMotionEvent_getY(event, p), time);
             }
-        } else if (count > 0 &&
-                   (action == AMOTION_EVENT_ACTION_DOWN ||
-                    action == AMOTION_EVENT_ACTION_POINTER_DOWN ||
-                    action == AMOTION_EVENT_ACTION_UP ||
-                    action == AMOTION_EVENT_ACTION_POINTER_UP)) {
+        } else if (count > 0 && (action == AMOTION_EVENT_ACTION_DOWN ||
+                                 action == AMOTION_EVENT_ACTION_POINTER_DOWN ||
+                                 action == AMOTION_EVENT_ACTION_UP ||
+                                 action == AMOTION_EVENT_ACTION_POINTER_UP)) {
             const bool down = (action == AMOTION_EVENT_ACTION_DOWN ||
                                action == AMOTION_EVENT_ACTION_POINTER_DOWN);
             // Preserve final coordinates of the other contacts in this packet.
             for (std::size_t p = 0; p < count; ++p) {
                 if (p != index) {
-                    buffer_.Contact(Kind::ContactMove,
-                                    AMotionEvent_getPointerId(event, p),
-                                    AMotionEvent_getX(event, p),
-                                    AMotionEvent_getY(event, p),
-                                    time);
+                    buffer_.Contact(Kind::ContactMove, AMotionEvent_getPointerId(event, p),
+                                    AMotionEvent_getX(event, p), AMotionEvent_getY(event, p), time);
                 }
             }
             buffer_.Contact(down ? Kind::ContactDown : Kind::ContactUp,
                             AMotionEvent_getPointerId(event, index),
-                            AMotionEvent_getX(event, index),
-                            AMotionEvent_getY(event, index),
-                            time);
+                            AMotionEvent_getX(event, index), AMotionEvent_getY(event, index), time);
         }
     } else if ((source & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE && count > 0) {
         buffer_.Pointer(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0), time);

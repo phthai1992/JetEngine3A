@@ -12,7 +12,9 @@ namespace {
 
 using namespace JetEngine;
 
-EngineRuntime::GameInstancePtr NoopGameFactory() { return nullptr; }
+EngineRuntime::GameInstancePtr NoopGameFactory() {
+    return nullptr;
+}
 
 JET_TEST("SandboxGameInstance's World identity survives population and closing") {
     // EngineRuntime requires a graphics device to construct even though the

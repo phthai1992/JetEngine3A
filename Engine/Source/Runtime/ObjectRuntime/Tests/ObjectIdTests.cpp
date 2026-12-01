@@ -21,25 +21,25 @@ struct DomainProbeObject final : JetEngine::ObjectRuntime::Object {};
 JET_TEST("Foreign identities never resolve matching live index and generation") {
     JetEngine::ObjectRuntime::ObjectTable first;
     JetEngine::ObjectRuntime::ObjectTable second;
-    const auto a=first.Create<DomainProbeObject>();
-    const auto b=second.Create<DomainProbeObject>();
-    JET_CHECK(a.index==b.index && a.generation==b.generation);
-    JET_CHECK(first.Resolve(b)==nullptr);
-    JET_CHECK(second.Resolve(a)==nullptr);
+    const auto a = first.Create<DomainProbeObject>();
+    const auto b = second.Create<DomainProbeObject>();
+    JET_CHECK(a.index == b.index && a.generation == b.generation);
+    JET_CHECK(first.Resolve(b) == nullptr);
+    JET_CHECK(second.Resolve(a) == nullptr);
     JET_CHECK(!second.Destroy(a));
 }
 
 JET_TEST("Same-address table reconstruction never revives an earlier identity") {
-    using Table=JetEngine::ObjectRuntime::ObjectTable;
+    using Table = JetEngine::ObjectRuntime::ObjectTable;
     alignas(Table) unsigned char storage[sizeof(Table)];
-    auto* first=new(storage) Table;
-    const auto old=first->Create<DomainProbeObject>();
+    auto* first = new (storage) Table;
+    const auto old = first->Create<DomainProbeObject>();
     first->~Table();
-    auto* replacement=new(storage) Table;
-    const auto fresh=replacement->Create<DomainProbeObject>();
-    const bool rejected=replacement->Resolve(old)==nullptr;
+    auto* replacement = new (storage) Table;
+    const auto fresh = replacement->Create<DomainProbeObject>();
+    const bool rejected = replacement->Resolve(old) == nullptr;
     replacement->~Table();
-    JET_CHECK(old.index==fresh.index && old.generation==fresh.generation);
+    JET_CHECK(old.index == fresh.index && old.generation == fresh.generation);
     JET_CHECK(rejected);
 }
 
@@ -110,32 +110,37 @@ JET_TEST("Equality compares both halves and copying an identity changes nothing"
     copy = original;
     ++copy.domain;
     JET_CHECK(copy != original);
-    std::unordered_set<ObjectId> ids{original,copy};
-    JET_CHECK(ids.size()==2);
+    std::unordered_set<ObjectId> ids{original, copy};
+    JET_CHECK(ids.size() == 2);
 }
 
 JET_TEST("Domain issuance saturates in an isolated model without resetting real issuance") {
-    std::atomic<std::uint64_t> isolated{UINT64_MAX-1};
-    using Access=JetEngine::ObjectRuntime::ObjectTableTestAccess;
-    JET_CHECK(Access::IssueIsolatedDomain(isolated)==UINT64_MAX-1);
-    JET_CHECK(Access::IssueIsolatedDomain(isolated)==UINT64_MAX);
-    JET_CHECK(Access::IssueIsolatedDomain(isolated)==0);
-    JET_CHECK(Access::IssueIsolatedDomain(isolated)==0);
+    std::atomic<std::uint64_t> isolated{UINT64_MAX - 1};
+    using Access = JetEngine::ObjectRuntime::ObjectTableTestAccess;
+    JET_CHECK(Access::IssueIsolatedDomain(isolated) == UINT64_MAX - 1);
+    JET_CHECK(Access::IssueIsolatedDomain(isolated) == UINT64_MAX);
+    JET_CHECK(Access::IssueIsolatedDomain(isolated) == 0);
+    JET_CHECK(Access::IssueIsolatedDomain(isolated) == 0);
     JetEngine::ObjectRuntime::ObjectTable normal;
     JET_CHECK(normal.IsUsable());
 }
 
 JET_TEST("Concurrent independent tables receive unique domains") {
-    constexpr int count=32;
+    constexpr int count = 32;
     std::uint64_t domains[count]{};
     std::vector<std::thread> workers;
-    for(int index=0;index<count;++index){
-        workers.emplace_back([&,index]{JetEngine::ObjectRuntime::ObjectTable table;domains[index]=table.Domain();});
+    for (int index = 0; index < count; ++index) {
+        workers.emplace_back([&, index] {
+            JetEngine::ObjectRuntime::ObjectTable table;
+            domains[index] = table.Domain();
+        });
     }
-    for(auto& worker:workers){worker.join();}
-    std::unordered_set<std::uint64_t> unique(domains,domains+count);
-    JET_CHECK(unique.size()==count);
-    JET_CHECK(unique.count(0)==0);
+    for (auto& worker : workers) {
+        worker.join();
+    }
+    std::unordered_set<std::uint64_t> unique(domains, domains + count);
+    JET_CHECK(unique.size() == count);
+    JET_CHECK(unique.count(0) == 0);
 }
 
 } // namespace

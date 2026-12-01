@@ -29,8 +29,8 @@ LifecycleObservation* gObservation = nullptr;
 std::size_t EventIndex(const LifecycleObservation& observation, const char* event) {
     const auto iterator = std::find(observation.events.begin(), observation.events.end(), event);
     return iterator == observation.events.end()
-        ? observation.events.size()
-        : static_cast<std::size_t>(iterator - observation.events.begin());
+               ? observation.events.size()
+               : static_cast<std::size_t>(iterator - observation.events.begin());
 }
 
 std::size_t EventCount(const LifecycleObservation& observation, const char* event) {
@@ -41,12 +41,10 @@ std::size_t EventCount(const LifecycleObservation& observation, const char* even
 #if JETENGINE_ENABLE_RUNTIME_DIAGNOSTICS
 std::size_t DiagnosticIndex(const Core::DiagnosticRecorder& diagnostics, const char* stage) {
     const auto& events = diagnostics.Events();
-    const auto iterator = std::find_if(events.begin(), events.end(), [stage](const auto& event) {
-        return event.stage == stage;
-    });
-    return iterator == events.end()
-        ? events.size()
-        : static_cast<std::size_t>(iterator - events.begin());
+    const auto iterator = std::find_if(events.begin(), events.end(),
+                                       [stage](const auto& event) { return event.stage == stage; });
+    return iterator == events.end() ? events.size()
+                                    : static_cast<std::size_t>(iterator - events.begin());
 }
 #endif
 
@@ -54,17 +52,33 @@ class ObserverGraphicsDevice final : public RenderBackend::IRenderBackend,
                                      public RenderBackend::IRenderDevice,
                                      public RenderBackend::ISceneSubmitter {
 public:
-    explicit ObserverGraphicsDevice(LifecycleObservation& observation)
-        : observation_(observation) {}
+    explicit ObserverGraphicsDevice(LifecycleObservation& observation) : observation_(observation) {
+    }
 
-    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return inner_.Resources();
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return inner_.Resources();
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return *this;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return inner_.Diagnostics();
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return inner_.Diagnostics();
+    }
 
     Core::RuntimeResult Initialize() override {
         observation_.events.emplace_back("Graphics.Initialize");
@@ -81,10 +95,18 @@ public:
         inner_.Shutdown();
     }
 
-    std::uint64_t DeviceEpoch() const noexcept override { return inner_.DeviceEpoch(); }
-    RenderBackend::DeviceHealth Health() const noexcept override { return inner_.Health(); }
-    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner_.AttachNativeSurface(h); }
-    void DetachNativeSurface() noexcept override { inner_.DetachNativeSurface(); }
+    std::uint64_t DeviceEpoch() const noexcept override {
+        return inner_.DeviceEpoch();
+    }
+    RenderBackend::DeviceHealth Health() const noexcept override {
+        return inner_.Health();
+    }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override {
+        return inner_.AttachNativeSurface(h);
+    }
+    void DetachNativeSurface() noexcept override {
+        inner_.DetachNativeSurface();
+    }
 
     Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         observation_.events.emplace_back("Graphics.SurfaceLoad");
@@ -94,13 +116,14 @@ public:
 
     void UnloadRenderSurface(std::uint64_t surfaceGeneration) noexcept override {
         observation_.events.emplace_back("Graphics.SurfaceUnload");
-        if (surfaceGeneration == surfaceGeneration_) { surfaceGeneration_ = 0; }
+        if (surfaceGeneration == surfaceGeneration_) {
+            surfaceGeneration_ = 0;
+        }
         inner_.UnloadRenderSurface(surfaceGeneration);
     }
 
     RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
-                                            const RenderBackend::RenderDrawItem*,
-                                            std::size_t,
+                                            const RenderBackend::RenderDrawItem*, std::size_t,
                                             std::uint64_t& outSerial) override {
         observation_.events.emplace_back("Graphics.SubmitScene");
         outSerial = ++serial_;
@@ -116,7 +139,8 @@ private:
 
 class LifecycleObserverInstance final : public EngineRuntime::IGameInstance {
 public:
-    explicit LifecycleObserverInstance() : observation_(*gObservation) {}
+    explicit LifecycleObserverInstance() : observation_(*gObservation) {
+    }
 
     ~LifecycleObserverInstance() override {
         observation_.events.emplace_back("Game.InstanceDestroyed");
@@ -140,7 +164,8 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
         observation_.events.emplace_back("World.Closing");
     }
 
@@ -150,7 +175,9 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnShutdown() noexcept override { observation_.events.emplace_back("Game.Shutdown"); }
+    void OnShutdown() noexcept override {
+        observation_.events.emplace_back("Game.Shutdown");
+    }
 
 private:
     LifecycleObservation& observation_;

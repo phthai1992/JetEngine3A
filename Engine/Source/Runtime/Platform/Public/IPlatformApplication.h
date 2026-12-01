@@ -25,8 +25,11 @@ public:
     virtual void OnUpdate(float deltaSeconds) = 0;
     virtual void OnDraw() = 0;
     virtual void OnExit() = 0;
-    virtual void OnFocusChanged(bool focused) noexcept { (void)focused; }
-    virtual void OnInterrupted() noexcept {}
+    virtual void OnFocusChanged(bool focused) noexcept {
+        (void)focused;
+    }
+    virtual void OnInterrupted() noexcept {
+    }
 };
 
 /// OS-owned native application loop and host control surface.
@@ -36,7 +39,9 @@ public:
 
     [[nodiscard]] virtual int Run(IPlatformAppHooks& hooks) = 0;
     [[nodiscard]] virtual PlatformKind Kind() const noexcept = 0;
-    [[nodiscard]] virtual void* NativeAssetContext() const noexcept { return nullptr; }
+    [[nodiscard]] virtual void* NativeAssetContext() const noexcept {
+        return nullptr;
+    }
     virtual void RequestSurfaceReload(PlatformReloadKind kind) noexcept = 0;
     virtual void RequestReset() noexcept = 0;
     virtual void RequestQuit() noexcept = 0;
@@ -54,12 +59,11 @@ public:
 [[nodiscard]] Core::Owned<IPlatformAppHooks> CreateLauncherPlatformHooks();
 
 /// Creates the Win32 native application host. Available on Windows builds.
-[[nodiscard]] Core::Owned<IPlatformApplication> CreateWin32Application(
-    const PlatformWindowDesc& desc);
+[[nodiscard]] Core::Owned<IPlatformApplication>
+CreateWin32Application(const PlatformWindowDesc& desc);
 
 /// Creates the Android NDK native application host. Available on Android builds.
 /// `nativeAndroidApp` is an opaque borrowed native application state pointer.
-[[nodiscard]] Core::Owned<IPlatformApplication> CreateAndroidApplication(
-    void* nativeAndroidApp);
+[[nodiscard]] Core::Owned<IPlatformApplication> CreateAndroidApplication(void* nativeAndroidApp);
 
 } // namespace JetEngine::Platform

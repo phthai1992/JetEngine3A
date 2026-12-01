@@ -41,9 +41,8 @@ std::uint8_t LinearToUnormByte(float l) noexcept {
 
 } // namespace
 
-Core::RuntimeResult DecodeJetTexToRgba8(
-    const HostAssetFormat::JetTexData& tex,
-    std::vector<std::uint8_t>& outRgba8) {
+Core::RuntimeResult DecodeJetTexToRgba8(const HostAssetFormat::JetTexData& tex,
+                                        std::vector<std::uint8_t>& outRgba8) {
     if (const auto r = HostAssetFormat::ValidateJetTex(tex); !r) {
         return r;
     }
@@ -51,42 +50,42 @@ Core::RuntimeResult DecodeJetTexToRgba8(
     const std::uint64_t expectedBytes =
         static_cast<std::uint64_t>(tex.width) * static_cast<std::uint64_t>(tex.height) * 4ULL;
     if (expectedBytes == 0 || expectedBytes > HostAssetFormat::kMaxJetTexPayloadBytes) {
-        return Fail(Core::RuntimeResultCode::CapacityExceeded, "Decoded texture RGBA8 size exceeds limit.");
+        return Fail(Core::RuntimeResultCode::CapacityExceeded,
+                    "Decoded texture RGBA8 size exceeds limit.");
     }
 
     if (tex.sourceEncoding == HostAssetFormat::JetTexSourceEncoding::Rgba8) {
         if (tex.payload.size() != expectedBytes) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "RGBA8 .jettex payload byte count mismatch.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "RGBA8 .jettex payload byte count mismatch.");
         }
         outRgba8 = tex.payload;
         return Core::RuntimeResult::Success();
     }
 
     if (tex.payload.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-        return Fail(Core::RuntimeResultCode::CapacityExceeded, "Encoded image payload exceeds decoder limit.");
+        return Fail(Core::RuntimeResultCode::CapacityExceeded,
+                    "Encoded image payload exceeds decoder limit.");
     }
 
     int decodedW = 0;
     int decodedH = 0;
     int decodedComp = 0;
-    unsigned char* pixels = stbi_load_from_memory(
-        tex.payload.data(),
-        static_cast<int>(tex.payload.size()),
-        &decodedW,
-        &decodedH,
-        &decodedComp,
-        4);
+    unsigned char* pixels =
+        stbi_load_from_memory(tex.payload.data(), static_cast<int>(tex.payload.size()), &decodedW,
+                              &decodedH, &decodedComp, 4);
     if (!pixels) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Failed to decode PNG/JPEG payload in .jettex.");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "Failed to decode PNG/JPEG payload in .jettex.");
     }
 
-    const bool dimsMatch =
-        decodedW > 0 && decodedH > 0 &&
-        static_cast<std::uint32_t>(decodedW) == tex.width &&
-        static_cast<std::uint32_t>(decodedH) == tex.height;
+    const bool dimsMatch = decodedW > 0 && decodedH > 0 &&
+                           static_cast<std::uint32_t>(decodedW) == tex.width &&
+                           static_cast<std::uint32_t>(decodedH) == tex.height;
     if (!dimsMatch) {
         stbi_image_free(pixels);
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Decoded .jettex image dimensions do not match header.");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "Decoded .jettex image dimensions do not match header.");
     }
 
     outRgba8.assign(pixels, pixels + static_cast<std::size_t>(expectedBytes));
@@ -94,22 +93,23 @@ Core::RuntimeResult DecodeJetTexToRgba8(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult GenerateMipmapChain(
-    const std::vector<std::uint8_t>& baseRgba8,
-    std::uint32_t width,
-    std::uint32_t height,
-    HostAssetFormat::JetTexColorSpace colorSpace,
-    bool generateMipmaps,
-    std::vector<MipLevel>& outMips) {
-    if (width < HostAssetFormat::kMinJetTexDimension || width > HostAssetFormat::kMaxJetTexDimension ||
-        height < HostAssetFormat::kMinJetTexDimension || height > HostAssetFormat::kMaxJetTexDimension) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Texture dimensions out of supported range.");
+Core::RuntimeResult GenerateMipmapChain(const std::vector<std::uint8_t>& baseRgba8,
+                                        std::uint32_t width, std::uint32_t height,
+                                        HostAssetFormat::JetTexColorSpace colorSpace,
+                                        bool generateMipmaps, std::vector<MipLevel>& outMips) {
+    if (width < HostAssetFormat::kMinJetTexDimension ||
+        width > HostAssetFormat::kMaxJetTexDimension ||
+        height < HostAssetFormat::kMinJetTexDimension ||
+        height > HostAssetFormat::kMaxJetTexDimension) {
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Texture dimensions out of supported range.");
     }
 
     const std::uint64_t expectedBase =
         static_cast<std::uint64_t>(width) * static_cast<std::uint64_t>(height) * 4ULL;
     if (baseRgba8.size() != expectedBase) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Base RGBA8 buffer size does not match dimensions.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Base RGBA8 buffer size does not match dimensions.");
     }
 
     std::vector<MipLevel> mips;
@@ -166,9 +166,8 @@ Core::RuntimeResult GenerateMipmapChain(
 
                 const std::size_t dst = (static_cast<std::size_t>(y) * nextW + x) * 4;
                 for (std::size_t c = 0; c < 4; ++c) {
-                    nextLinear[dst + c] = 0.25f * (
-                        curLinear[i00 + c] + curLinear[i10 + c] +
-                        curLinear[i01 + c] + curLinear[i11 + c]);
+                    nextLinear[dst + c] = 0.25f * (curLinear[i00 + c] + curLinear[i10 + c] +
+                                                   curLinear[i01 + c] + curLinear[i11 + c]);
                 }
 
                 if (isSrgb) {

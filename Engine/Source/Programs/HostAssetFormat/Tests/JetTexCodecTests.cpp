@@ -97,7 +97,8 @@ JET_TEST("JetTexCodec roundtrips PNG, JPEG, and RGBA8 metadata and payloads") {
     }
 }
 
-JET_TEST("JetTexCodec rejects corrupt headers, bounds, enums, and mismatched payloads without mutating output") {
+JET_TEST(
+    "JetTexCodec rejects corrupt headers, bounds, enums, and mismatched payloads without mutating output") {
     std::vector<std::uint8_t> encoded;
     JET_CHECK(EncodeJetTex(MakeValidPngTex(), encoded));
 
@@ -177,18 +178,21 @@ JET_TEST("JetTexCodec rejects corrupt headers, bounds, enums, and mismatched pay
     }
 }
 
-JET_TEST("DecodeJetTexHeaderIdentity validates header and large totalFileSize without reading payload") {
+JET_TEST(
+    "DecodeJetTexHeaderIdentity validates header and large totalFileSize without reading payload") {
     const auto tex = MakeValidPngTex();
     std::vector<std::uint8_t> encoded;
     JET_CHECK(EncodeJetTex(tex, encoded));
 
     Asset::AssetId parsedId{};
-    JET_CHECK(DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size(), parsedId));
+    JET_CHECK(
+        DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size(), parsedId));
     JET_CHECK(parsedId == tex.assetId);
 
     // Mismatched totalFileSize must fail without touching outAssetId
     Asset::AssetId untouched = tex.assetId;
-    JET_CHECK(!DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size() + 1, untouched));
+    JET_CHECK(!DecodeJetTexHeaderIdentity({encoded.data(), encoded.size()}, encoded.size() + 1,
+                                          untouched));
     JET_CHECK(untouched == tex.assetId);
 
     // Simulated 16384x16384 RGBA8 header (1 GiB payload) validated using only header bytes
@@ -215,8 +219,7 @@ JET_TEST("DecodeJetTexHeaderIdentity validates header and large totalFileSize wi
     Asset::AssetId hugeId{};
     JET_CHECK(DecodeJetTexHeaderIdentity(
         {hugeHeader.data(), hugeHeader.size()},
-        hugeHeader.size() + static_cast<std::uint64_t>(kMaxJetTexPayloadBytes),
-        hugeId));
+        hugeHeader.size() + static_cast<std::uint64_t>(kMaxJetTexPayloadBytes), hugeId));
     JET_CHECK(hugeId == tex.assetId);
 }
 

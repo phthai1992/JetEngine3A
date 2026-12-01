@@ -25,7 +25,8 @@ struct MeshModelProbeWitness final : EngineRuntime::IGameDiagnosticSink {
     std::string lastLine;
 
     void Record(const char* stage, const char* text) noexcept override {
-        if (!stage || !text) return;
+        if (!stage || !text)
+            return;
         if (!std::strcmp(stage, "Probe.ContextLoss")) {
             contextLoss = true;
             return;
@@ -34,13 +35,20 @@ struct MeshModelProbeWitness final : EngineRuntime::IGameDiagnosticSink {
             ++contextParts;
             return;
         }
-        if (std::strcmp(stage, "Sandbox.MeshModelProbe") != 0) return;
+        if (std::strcmp(stage, "Sandbox.MeshModelProbe") != 0)
+            return;
         lastLine = text;
-        if (std::strstr(text, "event=main_setup;authored=4;runtime=2;total=6;nodes=4")) mainSetup = true;
-        if (std::strstr(text, "event=baseline;")) baseline = true;
-        if (std::strstr(text, "event=visual_ready;cycle=0;instances=12;") && std::strstr(text, "unused=0")) visualReady = true;
-        if (std::strstr(text, "event=need_surface;")) needSurface = true;
-        if (std::strstr(text, "event=surface_ok;")) surfaceOk = true;
+        if (std::strstr(text, "event=main_setup;authored=4;runtime=2;total=6;nodes=4"))
+            mainSetup = true;
+        if (std::strstr(text, "event=baseline;"))
+            baseline = true;
+        if (std::strstr(text, "event=visual_ready;cycle=0;instances=12;") &&
+            std::strstr(text, "unused=0"))
+            visualReady = true;
+        if (std::strstr(text, "event=need_surface;"))
+            needSurface = true;
+        if (std::strstr(text, "event=surface_ok;"))
+            surfaceOk = true;
         if (std::strstr(text, "event=cycle;")) {
             int n = -1;
             if (std::sscanf(text, "event=cycle;n=%d;", &n) == 1 && n == lastCycle + 1) {
@@ -48,7 +56,8 @@ struct MeshModelProbeWitness final : EngineRuntime::IGameDiagnosticSink {
                 ++cycleCount;
             }
         }
-        if (std::strstr(text, "event=final;cycles=100;instances=12;") && std::strstr(text, "plan=0;ret=0;unused=0")) {
+        if (std::strstr(text, "event=final;cycles=100;instances=12;") &&
+            std::strstr(text, "plan=0;ret=0;unused=0")) {
             finalEvent = true;
         }
         if (std::strstr(text, "event=done;cycles=100;") && std::strstr(text, "replays=0")) {
@@ -59,7 +68,8 @@ struct MeshModelProbeWitness final : EngineRuntime::IGameDiagnosticSink {
 
 } // namespace
 
-JET_TEST("T091 Sandbox mesh-model probe completes 12-instance 100-cycle workflow in Debug and rejects conflicts/Release") {
+JET_TEST(
+    "T091 Sandbox mesh-model probe completes 12-instance 100-cycle workflow in Debug and rejects conflicts/Release") {
     // Reject mixed probes before app construction
     {
         EngineRuntime::SourceBootOptions conflict{};
@@ -94,7 +104,8 @@ JET_TEST("T091 Sandbox mesh-model probe completes 12-instance 100-cycle workflow
     graphics.completionLag = 1;
     MeshModelProbeWitness witness;
 
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 16100u, EngineRuntime::RuntimeFailureInjection{}, &bytes,
+    EngineRuntime::EngineRuntime runtime(graphics, *source, 16100u,
+                                         EngineRuntime::RuntimeFailureInjection{}, &bytes,
                                          &content.descriptor, {}, &witness);
     JET_CHECK(runtime.Initialize({}));
 
@@ -110,8 +121,8 @@ JET_TEST("T091 Sandbox mesh-model probe completes 12-instance 100-cycle workflow
     for (unsigned step = 0; step < 30000 && !witness.done; ++step) {
         auto tr = runtime.Tick(0.016, {});
         if (!tr) {
-            std::printf("[T091.Sandbox.Fail] Tick error: %s: %s (last=%s)\n",
-                        tr.Stage().c_str(), tr.Message().c_str(), witness.lastLine.c_str());
+            std::printf("[T091.Sandbox.Fail] Tick error: %s: %s (last=%s)\n", tr.Stage().c_str(),
+                        tr.Message().c_str(), witness.lastLine.c_str());
         }
         JET_CHECK(tr);
         JET_CHECK(runtime.RenderFrame());
@@ -126,9 +137,10 @@ JET_TEST("T091 Sandbox mesh-model probe completes 12-instance 100-cycle workflow
 
     if (!witness.done) {
         const auto st = runtime.GetStartupStatus();
-        std::printf("[T091.Sandbox.Incomplete] cycles=%u startupState=%u code=%u world=%d last=%s\n",
-                    witness.cycleCount, unsigned(st.state), unsigned(st.code), runtime.CurrentWorld() != nullptr,
-                    witness.lastLine.c_str());
+        std::printf(
+            "[T091.Sandbox.Incomplete] cycles=%u startupState=%u code=%u world=%d last=%s\n",
+            witness.cycleCount, unsigned(st.state), unsigned(st.code),
+            runtime.CurrentWorld() != nullptr, witness.lastLine.c_str());
         for (const auto& ev : runtime.Diagnostics().Events()) {
             std::printf("[T091.Diag] stage=%s msg=%s\n", ev.stage.c_str(), ev.message.c_str());
         }

@@ -18,7 +18,10 @@ struct InputSnapshot;
 namespace JetEngine::World {
 class World;
 } // namespace JetEngine::World
-namespace JetEngine::Asset {class ProjectContentLoader;struct ProjectContentDesc;}
+namespace JetEngine::Asset {
+class ProjectContentLoader;
+struct ProjectContentDesc;
+}
 
 namespace JetEngine::ObjectRuntime {
 class ClassRegistry;
@@ -71,8 +74,8 @@ struct GameCleanupResult final {
 struct GameInstanceContext final {
     RuntimeSessionGeneration sessionGeneration = 0;
     EngineRuntime& engine;
-    Asset::ProjectContentLoader* content=nullptr;
-    const Asset::ProjectContentDesc* startupContent=nullptr;
+    Asset::ProjectContentLoader* content = nullptr;
+    const Asset::ProjectContentDesc* startupContent = nullptr;
     Asset::AssetAccess assets{};
     // Read-only context values; sinks are session borrows and never owned.
     std::uint64_t objectDomain = 0;
@@ -100,7 +103,9 @@ public:
 
     virtual void Record(const char* stage, const char* message) noexcept = 0;
     // Required bounded witness groups bypass automatic Release sampling.
-    virtual void RecordCritical(const char* stage, const char* message) noexcept { Record(stage,message); }
+    virtual void RecordCritical(const char* stage, const char* message) noexcept {
+        Record(stage, message);
+    }
 
 protected:
     IGameDiagnosticSink() = default;
@@ -150,40 +155,101 @@ public:
     // Optional owner-thread technical sequencing seats. Eager compatibility is
     // the default. Deferred Initialize admits preparation, without a World;
     // the owner calls these at WorldTransition and publishes after readiness.
-    virtual WorldStartupPolicy StartupPolicy()const noexcept{return WorldStartupPolicy::Eager;}
-    virtual SourceBootOptions StartupContent()const noexcept{return {};}
-    virtual InitialLevelSet InitialLevels()const noexcept{return {};}
-    virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,Asset::AssetAccess,LevelOperationStatus&){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelPrepare","No Level preparation adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual WorldStartupPolicy StartupPolicy() const noexcept {
+        return WorldStartupPolicy::Eager;
+    }
+    virtual SourceBootOptions StartupContent() const noexcept {
+        return {};
+    }
+    virtual InitialLevelSet InitialLevels() const noexcept {
+        return {};
+    }
+    virtual Core::RuntimeResult AdvanceLevelPreparation(const LevelPreparationRequest&,
+                                                        Asset::AssetAccess, LevelOperationStatus&) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "Game.LevelPrepare", "No Level preparation adapter.",
+                                            Core::RuntimeResultSeverity::Recoverable);
+    }
     // Opening borrows are owner-thread calls at WorldTransition, before old close.
     // World-root defaults delegate legacy seats; Level roots explicitly opt in.
-    virtual Core::RuntimeResult AdvanceOpeningPreparation(const ContentOpeningRequest& request,Asset::AssetAccess access,LevelOperationStatus& status){
-        if(request.rootKind!=ContentRootKind::WorldDocument)return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.RootPrepare","No Level-root opening adapter.",Core::RuntimeResultSeverity::Recoverable);
-        return AdvanceLevelPreparation({request.operation,request.world,{},LevelTarget::Active},access,status);
+    virtual Core::RuntimeResult AdvanceOpeningPreparation(const ContentOpeningRequest& request,
+                                                          Asset::AssetAccess access,
+                                                          LevelOperationStatus& status) {
+        if (request.rootKind != ContentRootKind::WorldDocument)
+            return Core::RuntimeResult::Failure(
+                Core::RuntimeResultCode::Unsupported, "Game.RootPrepare",
+                "No Level-root opening adapter.", Core::RuntimeResultSeverity::Recoverable);
+        return AdvanceLevelPreparation({request.operation, request.world, {}, LevelTarget::Active},
+                                       access, status);
     }
-    virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,LevelOperationStatus&)const{return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,"Game.LevelStatus","No matching operation.",Core::RuntimeResultSeverity::Recoverable);}
-    virtual Core::RuntimeResult OnLevelOpening(World::World&,World::LevelId){return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelOpening","No Level adapter.",Core::RuntimeResultSeverity::Recoverable);}
+    virtual Core::RuntimeResult QueryLevelOperation(ContentOperationId,
+                                                    LevelOperationStatus&) const {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "Game.LevelStatus",
+                                            "No matching operation.",
+                                            Core::RuntimeResultSeverity::Recoverable);
+    }
+    virtual Core::RuntimeResult OnLevelOpening(World::World&, World::LevelId) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "Game.LevelOpening", "No Level adapter.",
+                                            Core::RuntimeResultSeverity::Recoverable);
+    }
     // Additive seats are call borrows at WorldTransition. No BeginPlay/World
     // ready notification is repeated. Release is polled after native apply.
-    virtual Core::RuntimeResult OnAdditiveLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}
-    virtual Core::RuntimeResult OnAdditiveLevelReady(World::World&,World::LevelId){return Core::RuntimeResult::Success();}
-    virtual GameCleanupResult CancelLevelPreparation(ContentOperationId){return {};}
-    virtual ContentMemoryStatistics ContentMemory()const noexcept{return {};}
+    virtual Core::RuntimeResult OnAdditiveLevelOpening(World::World& w, World::LevelId id,
+                                                       std::uint32_t) {
+        return OnLevelOpening(w, id);
+    }
+    virtual Core::RuntimeResult OnAdditiveLevelReady(World::World&, World::LevelId) {
+        return Core::RuntimeResult::Success();
+    }
+    virtual GameCleanupResult CancelLevelPreparation(ContentOperationId) {
+        return {};
+    }
+    virtual ContentMemoryStatistics ContentMemory() const noexcept {
+        return {};
+    }
     // World preflight owns no simulation. Cancellation/commit drains its plan
     // storage separately from the active World's population and declarations.
-    virtual GameCleanupResult FinishWorldPreparation(ContentOperationId id,bool committed){return committed?GameCleanupResult{}:CancelLevelPreparation(id);}
+    virtual GameCleanupResult FinishWorldPreparation(ContentOperationId id, bool committed) {
+        return committed ? GameCleanupResult{} : CancelLevelPreparation(id);
+    }
     // Preserve the exact root/attempt through commit, cancellation and cleanup retry.
     // False releaseReady retains provider storage and blocks reuse/native progress.
-    virtual GameCleanupResult FinishOpeningPreparation(const ContentOpeningRequest& request,bool committed){return request.rootKind==ContentRootKind::WorldDocument?FinishWorldPreparation(request.operation,committed):CancelLevelPreparation(request.operation);}
-    virtual GameCleanupResult OnLevelReleaseChecked(World::World&,World::LevelId){return {};}
-    virtual GameCleanupResult OnLevelClosingChecked(World::World& w,World::LevelId id,bool){return OnLevelClosingChecked(w,id);}
-    virtual Core::RuntimeResult OnInitialLevelOpening(World::World& w,World::LevelId id,std::uint32_t){return OnLevelOpening(w,id);}
+    virtual GameCleanupResult FinishOpeningPreparation(const ContentOpeningRequest& request,
+                                                       bool committed) {
+        return request.rootKind == ContentRootKind::WorldDocument
+                   ? FinishWorldPreparation(request.operation, committed)
+                   : CancelLevelPreparation(request.operation);
+    }
+    virtual GameCleanupResult OnLevelReleaseChecked(World::World&, World::LevelId) {
+        return {};
+    }
+    virtual GameCleanupResult OnLevelClosingChecked(World::World& w, World::LevelId id, bool) {
+        return OnLevelClosingChecked(w, id);
+    }
+    virtual Core::RuntimeResult OnInitialLevelOpening(World::World& w, World::LevelId id,
+                                                      std::uint32_t) {
+        return OnLevelOpening(w, id);
+    }
     // Reserve every managed binding/scope before any initial constructor.
-    virtual Core::RuntimeResult OnInitialLevelGroups(World::World&,const std::array<World::LevelId,16>&){return Core::RuntimeResult::Success();}
-    virtual Core::RuntimeResult OnInitialPopulationPrepared(World::World&){return Core::RuntimeResult::Success();}
+    virtual Core::RuntimeResult OnInitialLevelGroups(World::World&,
+                                                     const std::array<World::LevelId, 16>&) {
+        return Core::RuntimeResult::Success();
+    }
+    virtual Core::RuntimeResult OnInitialPopulationPrepared(World::World&) {
+        return Core::RuntimeResult::Success();
+    }
     // After all Start callbacks and the owner's placement settlement, still
     // before atomic publication. Eager consumers keep their existing seat.
-    virtual Core::RuntimeResult OnInitialPopulationReady(World::World&){return Core::RuntimeResult::Success();}
-    virtual GameCleanupResult OnLevelClosingChecked(World::World&,World::LevelId){return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,"Game.LevelClosing","No Level cleanup adapter.",Core::RuntimeResultSeverity::Recoverable),false};}
+    virtual Core::RuntimeResult OnInitialPopulationReady(World::World&) {
+        return Core::RuntimeResult::Success();
+    }
+    virtual GameCleanupResult OnLevelClosingChecked(World::World&, World::LevelId) {
+        return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                             "Game.LevelClosing", "No Level cleanup adapter.",
+                                             Core::RuntimeResultSeverity::Recoverable),
+                false};
+    }
 
     // Once, after required engine services are available and before any World
     // exists. A failure prevents World opening and is followed by reverse-order
@@ -195,8 +261,10 @@ public:
     [[nodiscard]] virtual World::WorldDesc StartupWorld() const = 0;
     // Called immediately before OnWorldOpening with the newly opened scope.
     // The seat stays session-borrowed, but this scope expires on World close.
-    virtual void OnWorldAssetScope(Asset::AssetAccess) {}
-    virtual void OnLevelAssetScope(World::LevelId,Asset::AssetAccess) {}
+    virtual void OnWorldAssetScope(Asset::AssetAccess) {
+    }
+    virtual void OnLevelAssetScope(World::LevelId, Asset::AssetAccess) {
+    }
 
     // Once per World, while it is in phase Created. Everything the World needs
     // at open must exist before begin-play; nothing is populated after
@@ -208,7 +276,8 @@ public:
     // Once per World, after end-play and before destruction. Must be
     // idempotent and safe after a partial open. `world` is borrowed for this
     // callback only.
-    virtual void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept {}
+    virtual void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept {
+    }
 
     // After native BeginPlay/settlement, before publication. World is a
     // callback borrow. Failure takes checked startup rollback.
@@ -218,8 +287,9 @@ public:
     // Close capability expires on return. An exception cannot certify safety.
     // Defaults delegate legacy hooks exactly once; managed adapters latch their
     // own author attempts and retry only unfinished internal cleanup.
-    [[nodiscard]] virtual GameCleanupResult OnWorldClosingChecked(
-        World::World& world, ObjectRuntime::ObjectCloseAccess access, WorldCloseReason) {
+    [[nodiscard]] virtual GameCleanupResult
+    OnWorldClosingChecked(World::World& world, ObjectRuntime::ObjectCloseAccess access,
+                          WorldCloseReason) {
         OnWorldClosing(world, access);
         return {};
     }
@@ -235,11 +305,14 @@ public:
     // draws nothing and a headless host both remain valid. When Framework
     // gains its object layer, this is the question its viewpoint-owning
     // object answers -- the seam does not move.
-    [[nodiscard]] virtual ViewpointDesc CurrentViewpoint() const { return {}; }
+    [[nodiscard]] virtual ViewpointDesc CurrentViewpoint() const {
+        return {};
+    }
 
     // Once, during final teardown, after the last World is destroyed. Must be
     // idempotent.
-    virtual void OnShutdown() noexcept {}
+    virtual void OnShutdown() noexcept {
+    }
     [[nodiscard]] virtual GameCleanupResult OnShutdownChecked() {
         OnShutdown();
         return {};

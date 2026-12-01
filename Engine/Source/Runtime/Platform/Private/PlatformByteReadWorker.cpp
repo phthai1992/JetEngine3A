@@ -13,9 +13,7 @@ namespace JetEngine::Platform {
 namespace {
 
 Core::RuntimeResult Error(Core::RuntimeResultCode code, const char* stage) {
-    return Core::RuntimeResult::Failure(code,
-                                        stage,
-                                        "Rejected.",
+    return Core::RuntimeResult::Failure(code, stage, "Rejected.",
                                         Core::RuntimeResultSeverity::Recoverable);
 }
 
@@ -79,9 +77,7 @@ struct PlatformByteReadWorker::Impl {
     bool stopping = false;
     bool valid = false;
 
-    Impl(PlatformByteSourceLimits cfg,
-         PlatformRangeReader function,
-         void* value,
+    Impl(PlatformByteSourceLimits cfg, PlatformRangeReader function, void* value,
          void (*deleter)(void*))
         : limits(cfg), read(function), context(value), contextDeleter(deleter) {
         stats.metadataBytes = sizeof(Impl) + sizeof(PlatformByteReadWorker) +
@@ -107,7 +103,9 @@ struct PlatformByteReadWorker::Impl {
         }
     }
 
-    [[nodiscard]] bool OnOwner() const noexcept { return std::this_thread::get_id() == owner; }
+    [[nodiscard]] bool OnOwner() const noexcept {
+        return std::this_thread::get_id() == owner;
+    }
 
     Job* Find(PlatformByteReadTicket ticket) {
         if (!ticket.IsValid() || ticket.Value() > limits.maxRequests) {
@@ -141,11 +139,8 @@ struct PlatformByteReadWorker::Impl {
             lock.unlock();
             auto result = Core::RuntimeResult::Success();
             try {
-                result = read(context,
-                              job->path.data(),
-                              job->offset,
-                              reinterpret_cast<std::uint8_t*>(job->buffer.get()),
-                              job->count,
+                result = read(context, job->path.data(), job->offset,
+                              reinterpret_cast<std::uint8_t*>(job->buffer.get()), job->count,
                               job->cancel);
             } catch (const std::exception&) {
                 result = Error(Core::RuntimeResultCode::IoFailure, "Platform.Byte.Read");
@@ -179,7 +174,8 @@ struct PlatformByteReadWorker::Impl {
                     job.cancel.store(true, std::memory_order_release);
                     if (job.state != State::Reading) {
                         job.state = State::Cancelled;
-                        job.result = Error(Core::RuntimeResultCode::Cancelled, "Platform.Byte.Stop");
+                        job.result =
+                            Error(Core::RuntimeResultCode::Cancelled, "Platform.Byte.Stop");
                     }
                 }
             }
@@ -192,10 +188,10 @@ struct PlatformByteReadWorker::Impl {
 };
 
 PlatformByteReadWorker::PlatformByteReadWorker(PlatformByteSourceLimits limits,
-                                               PlatformRangeReader reader,
-                                               void* context,
+                                               PlatformRangeReader reader, void* context,
                                                void (*contextDeleter)(void*))
-    : impl_(std::make_unique<Impl>(limits, reader, context, contextDeleter)) {}
+    : impl_(std::make_unique<Impl>(limits, reader, context, contextDeleter)) {
+}
 
 PlatformByteReadWorker::~PlatformByteReadWorker() = default;
 
@@ -342,7 +338,9 @@ PlatformByteSourceStats PlatformByteReadWorker::Stats() const {
     return impl_->stats;
 }
 
-void PlatformByteReadWorker::StopAndJoin() { impl_->Stop(); }
+void PlatformByteReadWorker::StopAndJoin() {
+    impl_->Stop();
+}
 
 Core::RuntimeResult PlatformByteReadWorker::Restart() {
     auto& self = *impl_;

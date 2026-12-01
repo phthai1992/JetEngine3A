@@ -53,15 +53,16 @@ public:
                                              RenderBackend::UploadTicket& outTicket) override;
     void DestroyTexture2D(RenderBackend::TextureHandle texture) noexcept override;
 
-    Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t* filamatBytes,
-                                               std::size_t byteSize,
-                                               RenderBackend::MaterialTemplateHandle& outTemplate) override;
-    void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle matTemplate) noexcept override;
+    Core::RuntimeResult
+    CreateMaterialTemplate(const std::uint8_t* filamatBytes, std::size_t byteSize,
+                           RenderBackend::MaterialTemplateHandle& outTemplate) override;
+    void
+    DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle matTemplate) noexcept override;
 
-    Core::RuntimeResult CreateMaterialInstance(RenderBackend::MaterialTemplateHandle matTemplate,
-                                               const RenderBackend::MaterialParamValue* params,
-                                               std::size_t paramCount,
-                                               RenderBackend::MaterialInstanceHandle& outInstance) override;
+    Core::RuntimeResult
+    CreateMaterialInstance(RenderBackend::MaterialTemplateHandle matTemplate,
+                           const RenderBackend::MaterialParamValue* params, std::size_t paramCount,
+                           RenderBackend::MaterialInstanceHandle& outInstance) override;
     void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle instance) noexcept override;
 
     Core::RuntimeResult PollUpload(RenderBackend::UploadTicket ticket,
@@ -76,10 +77,12 @@ public:
     // Internal hooks for FilamentSceneSync, FilamentDevice, FilamentDiagnostics.
     [[nodiscard]] bool ResolveMesh(RenderBackend::MeshHandle handle,
                                    ResolvedMeshRecord& outRecord) const noexcept;
-    [[nodiscard]] filament::MaterialInstance* ResolveMaterialInstance(
-        RenderBackend::MaterialInstanceHandle handle) const noexcept;
+    [[nodiscard]] filament::MaterialInstance*
+    ResolveMaterialInstance(RenderBackend::MaterialInstanceHandle handle) const noexcept;
 
-    void BeginFrameBudget() noexcept { uploadBytesThisFrame_ = 0; }
+    void BeginFrameBudget() noexcept {
+        uploadBytesThisFrame_ = 0;
+    }
     void TrackSubmissionFence(std::uint64_t submissionSerial, filament::Fence* fence);
     void PollFences() noexcept;
     void DrainAllRetired() noexcept;

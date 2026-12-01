@@ -15,11 +15,15 @@ public:
     Win32Application& operator=(const Win32Application&) = delete;
 
     [[nodiscard]] int Run(IPlatformAppHooks& hooks) override;
-    [[nodiscard]] PlatformKind Kind() const noexcept override { return PlatformKind::Windows; }
+    [[nodiscard]] PlatformKind Kind() const noexcept override {
+        return PlatformKind::Windows;
+    }
     void RequestSurfaceReload(PlatformReloadKind kind) noexcept override;
     void RequestReset() noexcept override;
     void RequestQuit() noexcept override;
-    [[nodiscard]] const IPlatformWindow& Window() const noexcept override { return window_; }
+    [[nodiscard]] const IPlatformWindow& Window() const noexcept override {
+        return window_;
+    }
     [[nodiscard]] DeviceEventBatch PollInput() noexcept override;
     void QueueInputRebaseline() noexcept override;
     void SetInputTrace(NativeInputBuffer::Trace trace) noexcept override;

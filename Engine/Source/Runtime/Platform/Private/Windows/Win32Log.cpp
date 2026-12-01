@@ -32,12 +32,8 @@ void PlatformLogWrite(PlatformLogLevel level, const char* category, const char* 
     const char* safeMessage = message != nullptr ? message : "";
 
     char line[1024]{};
-    const int written = std::snprintf(line,
-                                      sizeof(line),
-                                      "[%s][%s] %s\n",
-                                      LevelTag(level),
-                                      safeCategory,
-                                      safeMessage);
+    const int written = std::snprintf(line, sizeof(line), "[%s][%s] %s\n", LevelTag(level),
+                                      safeCategory, safeMessage);
     if (written <= 0) {
         return;
     }
@@ -52,9 +48,7 @@ void PlatformLogWrite(PlatformLogLevel level, const char* category, const char* 
     std::fflush(stream);
 }
 
-void PlatformLogFormat(PlatformLogLevel level,
-                       const char* category,
-                       const char* format,
+void PlatformLogFormat(PlatformLogLevel level, const char* category, const char* format,
                        ...) noexcept {
     if (format == nullptr) {
         PlatformLogWrite(level, category, "");
@@ -68,10 +62,8 @@ void PlatformLogFormat(PlatformLogLevel level,
     PlatformLogWrite(level, category, body);
 }
 
-bool ReadPlatformDiagnosticSetting(const char* desktopEnvName,
-                                   const char* androidPropertyName,
-                                   char* outBuffer,
-                                   std::size_t outBufferBytes) noexcept {
+bool ReadPlatformDiagnosticSetting(const char* desktopEnvName, const char* androidPropertyName,
+                                   char* outBuffer, std::size_t outBufferBytes) noexcept {
     (void)androidPropertyName;
     if (outBuffer == nullptr || outBufferBytes == 0) {
         return false;
@@ -80,9 +72,8 @@ bool ReadPlatformDiagnosticSetting(const char* desktopEnvName,
     if (desktopEnvName == nullptr || *desktopEnvName == '\0') {
         return false;
     }
-    const DWORD written = GetEnvironmentVariableA(desktopEnvName,
-                                                  outBuffer,
-                                                  static_cast<DWORD>(outBufferBytes));
+    const DWORD written =
+        GetEnvironmentVariableA(desktopEnvName, outBuffer, static_cast<DWORD>(outBufferBytes));
     if (written == 0 || written >= static_cast<DWORD>(outBufferBytes)) {
         outBuffer[0] = '\0';
         return false;

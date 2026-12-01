@@ -25,20 +25,24 @@ Core::RuntimeResult ResolveTestAsset(std::string_view path, Asset::AssetId& id) 
     id.bytes[13] = static_cast<std::uint8_t>((h >> 16) & 0xFFu);
     id.bytes[14] = static_cast<std::uint8_t>((h >> 8) & 0xFFu);
     id.bytes[15] = static_cast<std::uint8_t>(h & 0xFFu);
-    if (!id.IsValid()) id.bytes[15] = 1;
+    if (!id.IsValid())
+        id.bytes[15] = 1;
     return Core::RuntimeResult::Success();
 }
 } // namespace
 
 JET_TEST("T057 Host parses .jetmodel v1 with embedded assetId and 100% Content/... paths") {
     Asset::AssetId modelId{};
-    const std::string header = "format='jetmodel'\nversion=1\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90101'\nname='House'\n";
+    const std::string header =
+        "format='jetmodel'\nversion=1\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90101'\nname='House'\n";
     JET_CHECK(Host::ParseEmbeddedAssetId(header, Asset::AssetKind::ModelDocument, modelId));
     JET_CHECK(modelId.IsValid());
     const auto saved = modelId;
-    JET_CHECK(!Host::ParseEmbeddedAssetId(header, Asset::AssetKind::LevelDocument, modelId) && modelId == saved);
-    JET_CHECK(!Host::ParseEmbeddedAssetId("format='jetworld'\nversion=1\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90101'\nname='W'\n",
-                                          Asset::AssetKind::ModelDocument, modelId));
+    JET_CHECK(!Host::ParseEmbeddedAssetId(header, Asset::AssetKind::LevelDocument, modelId) &&
+              modelId == saved);
+    JET_CHECK(!Host::ParseEmbeddedAssetId(
+        "format='jetworld'\nversion=1\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90101'\nname='W'\n",
+        Asset::AssetKind::ModelDocument, modelId));
 
     const std::string modelSrc = R"(
 format = 'jetmodel'
@@ -88,48 +92,52 @@ scale = [1.0, 1.0, 1.0]
     JET_CHECK(!doc.body.empty());
 }
 
-JET_TEST("T057 Host rejects scene visibility/materials, mixed material+materials, raw UUIDs, cyclic parents, unknown fields, and bad TRS") {
+JET_TEST(
+    "T057 Host rejects scene visibility/materials, mixed material+materials, raw UUIDs, cyclic parents, unknown fields, and bad TRS") {
     Host::SourceDocument doc{};
     const auto reject = [&](const std::string& src) {
         doc.canonical = "KEEP";
         JET_CHECK(!Host::ParseSource(src, Asset::AssetKind::ModelDocument, ResolveTestAsset, doc));
         JET_CHECK(doc.canonical == "KEEP");
     };
-    const std::string hdr = std::string("format='jetmodel'\nversion=1\nassetId='") + kModelId + "'\nname='Bad'\n";
+    const std::string hdr =
+        std::string("format='jetmodel'\nversion=1\nassetId='") + kModelId + "'\nname='Bad'\n";
 
     // Scene node with forbidden visible or material field
     reject(hdr + "[[nodes]]\nkey='p'\nkind='scene'\nparent='@root'\nvisible=true\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
     reject(hdr + "[[nodes]]\nkey='p'\nkind='scene'\nparent='@root'\n"
-           "material='Content/Materials/M_Door.jetmat'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
+                 "material='Content/Materials/M_Door.jetmat'\n"
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
 
     // Mesh node mixing legacy material + sectioned materials
     reject(hdr + "[[nodes]]\nkey='m'\nkind='mesh'\nparent='@root'\n"
-           "mesh='Content/Meshes/Shell.jetmesh'\nmaterial='Content/Materials/M_Door.jetmat'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n"
-           "[nodes.materials]\nwall='Content/Materials/M_Wall.jetmat'\n");
+                 "mesh='Content/Meshes/Shell.jetmesh'\nmaterial='Content/Materials/M_Door.jetmat'\n"
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n"
+                 "[nodes.materials]\nwall='Content/Materials/M_Wall.jetmat'\n");
 
     // Raw UUID instead of Content/... path must be rejected
     reject(hdr + "[[nodes]]\nkey='m'\nkind='mesh'\nparent='@root'\n"
-           "mesh='71b70d5a-30b8-49dc-bb48-97cc3c310401'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
+                 "mesh='71b70d5a-30b8-49dc-bb48-97cc3c310401'\n"
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
 
     // Child before parent (non-topological / cycle)
-    reject(hdr +
-           "[[nodes]]\nkey='child'\nkind='scene'\nparent='parent'\n[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n"
-           "[[nodes]]\nkey='parent'\nkind='scene'\nparent='@root'\n[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
+    reject(
+        hdr +
+        "[[nodes]]\nkey='child'\nkind='scene'\nparent='parent'\n[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n"
+        "[[nodes]]\nkey='parent'\nkind='scene'\nparent='@root'\n[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
 
     // Non-unit quaternion / zero scale / unknown field
     reject(hdr + "extra=1\n[[nodes]]\nkey='p'\nkind='scene'\nparent='@root'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n");
     reject(hdr + "[[nodes]]\nkey='p'\nkind='scene'\nparent='@root'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,2]\nscale=[1,1,1]\n");
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,2]\nscale=[1,1,1]\n");
     reject(hdr + "[[nodes]]\nkey='p'\nkind='scene'\nparent='@root'\n"
-           "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[0,1,1]\n");
+                 "[nodes.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[0,1,1]\n");
 }
 
-JET_TEST("T057 Level v4 auto-infers preparedModels, resolves runtimeMaterials and nodeOverrides Content paths") {
+JET_TEST(
+    "T057 Level v4 auto-infers preparedModels, resolves runtimeMaterials and nodeOverrides Content paths") {
     const std::string lvl4 = R"(
 format = 'jetlevel'
 version = 4
@@ -172,7 +180,9 @@ material = 'Content/Materials/M_Alt.jetmat'
     JET_CHECK(ld.runtimeMaterialCount == 1);
 
     // Legacy v1 Level bytes remain bit-exact.
-    const std::string lvl1 = std::string("assetId = '") + kLevelId + "'\ndependencies = []\nformat = 'jetlevel'\nname = 'Legacy'\nobjects = []\nversion = 1\n";
+    const std::string lvl1 =
+        std::string("assetId = '") + kLevelId +
+        "'\ndependencies = []\nformat = 'jetlevel'\nname = 'Legacy'\nobjects = []\nversion = 1\n";
     Host::SourceDocument a{}, b{};
     JET_CHECK(Host::ParseSource(lvl1, Asset::AssetKind::LevelDocument, ResolveTestAsset, a));
     JET_CHECK(Host::ParseSource(lvl1, Asset::AssetKind::LevelDocument, ResolveTestAsset, b));

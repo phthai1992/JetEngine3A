@@ -31,8 +31,12 @@ public:
     Core::RuntimeResult WaitIdle() override;
     void Shutdown() noexcept override;
 
-    [[nodiscard]] std::uint64_t DeviceEpoch() const noexcept override { return deviceEpoch_; }
-    [[nodiscard]] RenderBackend::DeviceHealth Health() const noexcept override { return health_; }
+    [[nodiscard]] std::uint64_t DeviceEpoch() const noexcept override {
+        return deviceEpoch_;
+    }
+    [[nodiscard]] RenderBackend::DeviceHealth Health() const noexcept override {
+        return health_;
+    }
 
     Core::RuntimeResult AttachNativeSurface(std::uintptr_t nativeWindowHandle) override;
     void DetachNativeSurface() noexcept override;
@@ -41,17 +45,33 @@ public:
     void UnloadRenderSurface(std::uint64_t surfaceGeneration) noexcept override;
 
     // Internal accessors for FilamentResourceManager, FilamentSceneSync, FilamentDiagnostics.
-    [[nodiscard]] filament::Engine* Engine() const noexcept { return engine_; }
-    [[nodiscard]] filament::Renderer* Renderer() const noexcept { return renderer_; }
-    [[nodiscard]] filament::Scene* Scene() const noexcept { return scene_; }
-    [[nodiscard]] filament::View* View() const noexcept { return view_; }
-    [[nodiscard]] filament::Camera* Camera() const noexcept { return camera_; }
-    [[nodiscard]] filament::SwapChain* SwapChain() const noexcept { return swapChain_; }
+    [[nodiscard]] filament::Engine* Engine() const noexcept {
+        return engine_;
+    }
+    [[nodiscard]] filament::Renderer* Renderer() const noexcept {
+        return renderer_;
+    }
+    [[nodiscard]] filament::Scene* Scene() const noexcept {
+        return scene_;
+    }
+    [[nodiscard]] filament::View* View() const noexcept {
+        return view_;
+    }
+    [[nodiscard]] filament::Camera* Camera() const noexcept {
+        return camera_;
+    }
+    [[nodiscard]] filament::SwapChain* SwapChain() const noexcept {
+        return swapChain_;
+    }
     [[nodiscard]] std::uint64_t LoadedSurfaceGeneration() const noexcept {
         return loadedSurfaceGeneration_;
     }
-    [[nodiscard]] bool IsHeadlessNoop() const noexcept { return headlessNoop_; }
-    void MarkDeviceLost() noexcept { health_ = RenderBackend::DeviceHealth::Lost; }
+    [[nodiscard]] bool IsHeadlessNoop() const noexcept {
+        return headlessNoop_;
+    }
+    void MarkDeviceLost() noexcept {
+        health_ = RenderBackend::DeviceHealth::Lost;
+    }
 
 private:
     std::uint64_t deviceEpoch_ = 1;

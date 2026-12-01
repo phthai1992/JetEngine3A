@@ -9,7 +9,7 @@ namespace {
 using Button = Application::InputButton;
 
 constexpr int kVirtualKeys[] = {
-    VK_ESCAPE, VK_RETURN, VK_SPACE, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN,
+    VK_ESCAPE, VK_RETURN, VK_SPACE, VK_LEFT, VK_RIGHT,   VK_UP,      VK_DOWN,
     'W',       'A',       'S',      'D',     VK_LBUTTON, VK_RBUTTON, VK_MBUTTON,
 };
 constexpr UINT kScanCodes[] = {
@@ -31,8 +31,8 @@ bool KeyboardOwner(HWND& owner) noexcept {
         if (devices[i].usUsagePage == 1 && devices[i].usUsage == 6) {
             // Null also denotes an existing foreground registration, so use an
             // invalid sentinel to distinguish it from no registered collection.
-            owner = devices[i].hwndTarget ? devices[i].hwndTarget
-                                          : reinterpret_cast<HWND>(UINT_PTR{1});
+            owner =
+                devices[i].hwndTarget ? devices[i].hwndTarget : reinterpret_cast<HWND>(UINT_PTR{1});
             return true;
         }
     }
@@ -71,9 +71,7 @@ bool Win32NativeInput::Attach(HWND window) noexcept {
         return false;
     }
     Rebaseline(GetFocus() == window);
-    attached_ = SetWindowSubclass(window,
-                                  &Message,
-                                  reinterpret_cast<UINT_PTR>(this),
+    attached_ = SetWindowSubclass(window, &Message, reinterpret_cast<UINT_PTR>(this),
                                   reinterpret_cast<DWORD_PTR>(this)) != FALSE;
     if (!attached_) {
         RemoveKeyboard();
@@ -122,21 +120,16 @@ void Win32NativeInput::Rebaseline(bool focused) noexcept {
     const bool pointer = focused && GetCursorPos(&position) && ScreenToClient(window_, &position);
     if (focused) {
         for (std::size_t i = 0; i < kWin32InputBindingCount; ++i) {
-            const UINT code = i < sizeof(kScanCodes) / sizeof(kScanCodes[0])
-                                  ? MapVirtualKeyExW(kScanCodes[i],
-                                                     MAPVK_VSC_TO_VK_EX,
-                                                     GetKeyboardLayout(0))
-                                  : static_cast<UINT>(kVirtualKeys[i]);
+            const UINT code =
+                i < sizeof(kScanCodes) / sizeof(kScanCodes[0])
+                    ? MapVirtualKeyExW(kScanCodes[i], MAPVK_VSC_TO_VK_EX, GetKeyboardLayout(0))
+                    : static_cast<UINT>(kVirtualKeys[i]);
             if (code && (GetAsyncKeyState(static_cast<int>(code)) & 0x8000)) {
                 held |= Application::InputButtonMask{1} << i;
             }
         }
     }
-    buffer_.Begin(focused,
-                  true,
-                  held,
-                  pointer,
-                  static_cast<float>(position.x),
+    buffer_.Begin(focused, true, held, pointer, static_cast<float>(position.x),
                   static_cast<float>(position.y));
 }
 
@@ -149,12 +142,8 @@ void Win32NativeInput::ReleasePointerCapture() noexcept {
     ownsCapture_ = false;
 }
 
-LRESULT CALLBACK Win32NativeInput::Message(HWND window,
-                                           UINT message,
-                                           WPARAM wParam,
-                                           LPARAM lParam,
-                                           UINT_PTR id,
-                                           DWORD_PTR data) {
+LRESULT CALLBACK Win32NativeInput::Message(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                           UINT_PTR id, DWORD_PTR data) {
     auto* self = reinterpret_cast<Win32NativeInput*>(data);
     switch (message) {
     case WM_SETFOCUS:
@@ -179,10 +168,7 @@ LRESULT CALLBACK Win32NativeInput::Message(HWND window,
     case WM_INPUT: {
         RAWINPUTHEADER header{};
         UINT headerSize = sizeof(header);
-        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam),
-                            RID_HEADER,
-                            &header,
-                            &headerSize,
+        if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_HEADER, &header, &headerSize,
                             sizeof(header)) == UINT(-1)) {
             self->buffer_.Lose();
             break;
@@ -192,11 +178,8 @@ LRESULT CALLBACK Win32NativeInput::Message(HWND window,
         }
         RAWINPUT raw{};
         UINT size = sizeof(raw);
-        const UINT copied = GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam),
-                                            RID_INPUT,
-                                            &raw,
-                                            &size,
-                                            sizeof(RAWINPUTHEADER));
+        const UINT copied = GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw,
+                                            &size, sizeof(RAWINPUTHEADER));
         if (copied == UINT(-1)) {
             self->buffer_.Lose();
             break;
@@ -225,13 +208,12 @@ LRESULT CALLBACK Win32NativeInput::Message(HWND window,
     case WM_MBUTTONUP: {
         self->buffer_.Pointer(static_cast<float>(GET_X_LPARAM(lParam)),
                               static_cast<float>(GET_Y_LPARAM(lParam)));
-        const auto button = (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP)
-                                ? Button::MouseLeft
-                                : (message == WM_RBUTTONDOWN || message == WM_RBUTTONUP)
-                                      ? Button::MouseRight
-                                      : Button::MouseMiddle;
-        const bool down = message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
-                          message == WM_MBUTTONDOWN;
+        const auto button =
+            (message == WM_LBUTTONDOWN || message == WM_LBUTTONUP)   ? Button::MouseLeft
+            : (message == WM_RBUTTONDOWN || message == WM_RBUTTONUP) ? Button::MouseRight
+                                                                     : Button::MouseMiddle;
+        const bool down =
+            message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN || message == WM_MBUTTONDOWN;
         self->buffer_.Button(button, down);
         if (down && self->buffer_.Focused() && !GetCapture()) {
             (void)SetCapture(window);

@@ -25,6 +25,7 @@ int main(int argc, const char* const* argv) {
             std::cerr << "[FAIL] " << test.name << ": " << error.what() << '\n';
         }
     }
-    std::cout << (JetEngine::Tests::Registry().size() - failed) << '/' << JetEngine::Tests::Registry().size() << " tests passed\n";
+    std::cout << (JetEngine::Tests::Registry().size() - failed) << '/'
+              << JetEngine::Tests::Registry().size() << " tests passed\n";
     return failed == 0 ? 0 : 1;
 }

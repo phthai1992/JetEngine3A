@@ -15,7 +15,9 @@ namespace JetEngine::Platform::Private {
 class AndroidNativeInput final {
 public:
     AndroidNativeInput() = default;
-    ~AndroidNativeInput() { Shutdown(); }
+    ~AndroidNativeInput() {
+        Shutdown();
+    }
 
     AndroidNativeInput(const AndroidNativeInput&) = delete;
     AndroidNativeInput& operator=(const AndroidNativeInput&) = delete;
@@ -24,15 +26,21 @@ public:
     void Shutdown() noexcept;
     void QueueRebaseline() noexcept;
     [[nodiscard]] DeviceEventBatch Poll() noexcept;
-    [[nodiscard]] bool IsClosed() const noexcept { return buffer_.IsClosed() || !attached_; }
-    void SetTrace(NativeInputBuffer::Trace trace) noexcept { buffer_.SetTrace(trace); }
+    [[nodiscard]] bool IsClosed() const noexcept {
+        return buffer_.IsClosed() || !attached_;
+    }
+    void SetTrace(NativeInputBuffer::Trace trace) noexcept {
+        buffer_.SetTrace(trace);
+    }
     [[nodiscard]] std::uint64_t LastNativeSequence() const noexcept {
         return buffer_.LastSequence();
     }
-    [[nodiscard]] std::uint64_t LossCount() const noexcept { return buffer_.LossCount(); }
+    [[nodiscard]] std::uint64_t LossCount() const noexcept {
+        return buffer_.LossCount();
+    }
 
-    [[nodiscard]] static Application::InputButton PhysicalKeyFromAndroidKeyCode(
-        std::int32_t keyCode) noexcept;
+    [[nodiscard]] static Application::InputButton
+    PhysicalKeyFromAndroidKeyCode(std::int32_t keyCode) noexcept;
 
 private:
     static std::int32_t InputCallback(android_app* app, AInputEvent* event);

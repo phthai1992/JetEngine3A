@@ -11,29 +11,20 @@ std::wstring Utf8ToWide(const std::string& input) {
     if (input.empty()) {
         return {};
     }
-    const int required = MultiByteToWideChar(CP_UTF8,
-                                             0,
-                                             input.data(),
-                                             static_cast<int>(input.size()),
-                                             nullptr,
-                                             0);
+    const int required =
+        MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), nullptr, 0);
     if (required <= 0) {
         return L"JetEngine";
     }
     std::wstring output(static_cast<std::size_t>(required), L'\0');
-    MultiByteToWideChar(CP_UTF8,
-                        0,
-                        input.data(),
-                        static_cast<int>(input.size()),
-                        output.data(),
+    MultiByteToWideChar(CP_UTF8, 0, input.data(), static_cast<int>(input.size()), output.data(),
                         required);
     return output;
 }
 
 } // namespace
 
-Core::RuntimeResult Win32Window::Create(const PlatformWindowDesc& desc,
-                                        WNDPROC wndProc,
+Core::RuntimeResult Win32Window::Create(const PlatformWindowDesc& desc, WNDPROC wndProc,
                                         void* userData) {
     if (hwnd_ != nullptr) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
@@ -90,18 +81,8 @@ Core::RuntimeResult Win32Window::Create(const PlatformWindowDesc& desc,
     }
 
     const std::wstring wideTitle = Utf8ToWide(desc.title);
-    hwnd_ = CreateWindowExW(exStyle,
-                            kWindowClassName,
-                            wideTitle.c_str(),
-                            style,
-                            windowX,
-                            windowY,
-                            windowWidth,
-                            windowHeight,
-                            nullptr,
-                            nullptr,
-                            instance,
-                            userData);
+    hwnd_ = CreateWindowExW(exStyle, kWindowClassName, wideTitle.c_str(), style, windowX, windowY,
+                            windowWidth, windowHeight, nullptr, nullptr, instance, userData);
     if (hwnd_ == nullptr) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InitializationFailed,
                                             "Platform.Win32Window.CreateWindow",
@@ -150,8 +131,10 @@ void Win32Window::RefreshExtent() noexcept {
     minimized_ = IsIconic(hwnd_) != FALSE;
     RECT client{};
     if (GetClientRect(hwnd_, &client)) {
-        width_ = client.right > client.left ? static_cast<std::uint32_t>(client.right - client.left) : 0;
-        height_ = client.bottom > client.top ? static_cast<std::uint32_t>(client.bottom - client.top) : 0;
+        width_ =
+            client.right > client.left ? static_cast<std::uint32_t>(client.right - client.left) : 0;
+        height_ =
+            client.bottom > client.top ? static_cast<std::uint32_t>(client.bottom - client.top) : 0;
     } else {
         width_ = 0;
         height_ = 0;

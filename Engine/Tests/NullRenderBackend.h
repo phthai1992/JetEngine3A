@@ -27,29 +27,43 @@ public:
     std::uint64_t completedSerial = 0;
 
     // IRenderBackend facade
-    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return *this; }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return *this; }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return *this; }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return *this; }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return *this;
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return *this;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return *this;
+    }
 
     // IRenderDevice
     Core::RuntimeResult Initialize() override {
         if (health == RenderBackend::DeviceHealth::Lost) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                                 "NullRenderBackend.Initialize",
-                                                 "Device is lost.");
+                                                 "NullRenderBackend.Initialize", "Device is lost.");
         }
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult WaitIdle() override {
         if (health == RenderBackend::DeviceHealth::Lost) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                                 "NullRenderBackend.WaitIdle",
-                                                 "Device is lost.");
+                                                 "NullRenderBackend.WaitIdle", "Device is lost.");
         }
         completedSerial = submittedSerial;
         return Core::RuntimeResult::Success();
@@ -58,13 +72,19 @@ public:
         loadedGeneration_ = 0;
         nativeSurface_ = 0;
     }
-    std::uint64_t DeviceEpoch() const noexcept override { return deviceEpoch; }
-    RenderBackend::DeviceHealth Health() const noexcept override { return health; }
+    std::uint64_t DeviceEpoch() const noexcept override {
+        return deviceEpoch;
+    }
+    RenderBackend::DeviceHealth Health() const noexcept override {
+        return health;
+    }
     Core::RuntimeResult AttachNativeSurface(std::uintptr_t nativeWindowHandle) override {
         nativeSurface_ = nativeWindowHandle;
         return Core::RuntimeResult::Success();
     }
-    void DetachNativeSurface() noexcept override { nativeSurface_ = 0; }
+    void DetachNativeSurface() noexcept override {
+        nativeSurface_ = 0;
+    }
 
     Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         if (health == RenderBackend::DeviceHealth::Lost) {
@@ -93,27 +113,32 @@ public:
     }
 
     // IRenderResourceService (non-rendering stand-in reports content unsupported)
-    RenderBackend::RenderCapabilities Capabilities() const noexcept override { return {}; }
+    RenderBackend::RenderCapabilities Capabilities() const noexcept override {
+        return {};
+    }
     Core::RuntimeResult CreateMeshAsync(const RenderBackend::MeshUploadDesc&,
                                         RenderBackend::MeshHandle&,
                                         RenderBackend::UploadTicket&) override {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "NullRenderBackend.CreateMeshAsync");
     }
-    void DestroyMesh(RenderBackend::MeshHandle) noexcept override {}
+    void DestroyMesh(RenderBackend::MeshHandle) noexcept override {
+    }
     Core::RuntimeResult CreateTexture2DAsync(const RenderBackend::Texture2DDesc&,
                                              RenderBackend::TextureHandle&,
                                              RenderBackend::UploadTicket&) override {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "NullRenderBackend.CreateTexture2DAsync");
     }
-    void DestroyTexture2D(RenderBackend::TextureHandle) noexcept override {}
+    void DestroyTexture2D(RenderBackend::TextureHandle) noexcept override {
+    }
     Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t*, std::size_t,
                                                RenderBackend::MaterialTemplateHandle&) override {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "NullRenderBackend.CreateMaterialTemplate");
     }
-    void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle) noexcept override {}
+    void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle) noexcept override {
+    }
     Core::RuntimeResult CreateMaterialInstance(RenderBackend::MaterialTemplateHandle,
                                                const RenderBackend::MaterialParamValue*,
                                                std::size_t,
@@ -121,7 +146,8 @@ public:
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "NullRenderBackend.CreateMaterialInstance");
     }
-    void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle) noexcept override {}
+    void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle) noexcept override {
+    }
     Core::RuntimeResult PollUpload(RenderBackend::UploadTicket,
                                    RenderBackend::UploadStatus&) override {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
@@ -135,12 +161,13 @@ public:
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,
                                              "NullRenderBackend.ReleaseUpload");
     }
-    std::uint64_t CompletedSubmissionSerial() const noexcept override { return completedSerial; }
+    std::uint64_t CompletedSubmissionSerial() const noexcept override {
+        return completedSerial;
+    }
 
     // ISceneSubmitter
     RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
-                                            const RenderBackend::RenderDrawItem*,
-                                            std::size_t,
+                                            const RenderBackend::RenderDrawItem*, std::size_t,
                                             std::uint64_t& outSubmissionSerial) override {
         outSubmissionSerial = 0;
         if (health == RenderBackend::DeviceHealth::Lost) {
@@ -188,7 +215,9 @@ public:
     Core::RuntimeResult ValidateResourceLifetime() override {
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult ValidateUploads() override { return Core::RuntimeResult::Success(); }
+    Core::RuntimeResult ValidateUploads() override {
+        return Core::RuntimeResult::Success();
+    }
 
 private:
     std::uintptr_t nativeSurface_ = 0;

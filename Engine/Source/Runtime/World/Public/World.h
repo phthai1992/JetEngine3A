@@ -49,24 +49,40 @@ public:
     // ADR0021: move-only captured placement data; no reference to the live World.
     class SettlementWork final {
     public:
-        SettlementWork();~SettlementWork();
-        SettlementWork(SettlementWork&&)noexcept;
-        SettlementWork& operator=(SettlementWork&&)noexcept;
-        struct MemoryRange {std::uintptr_t begin=0;std::size_t size=0;bool write=false;};
-        std::array<MemoryRange,8> Access()const noexcept;
-        SettlementWork(const SettlementWork&)=delete;
-        SettlementWork& operator=(const SettlementWork&)=delete;
-    private:friend class World;struct Data;std::unique_ptr<Data> data_;
+        SettlementWork();
+        ~SettlementWork();
+        SettlementWork(SettlementWork&&) noexcept;
+        SettlementWork& operator=(SettlementWork&&) noexcept;
+        struct MemoryRange {
+            std::uintptr_t begin = 0;
+            std::size_t size = 0;
+            bool write = false;
+        };
+        std::array<MemoryRange, 8> Access() const noexcept;
+        SettlementWork(const SettlementWork&) = delete;
+        SettlementWork& operator=(const SettlementWork&) = delete;
+
+    private:
+        friend class World;
+        struct Data;
+        std::unique_ptr<Data> data_;
     };
     Core::RuntimeResult CaptureSettlement(SettlementWork&);
     static void Prepare(SettlementWork&);
     Core::RuntimeResult ApplySettlement(SettlementWork&);
 
-
-    [[nodiscard]] WorldId Id() const noexcept { return id_; }
-    [[nodiscard]] WorldGeneration Generation() const noexcept { return generation_; }
-    [[nodiscard]] WorldPhase Phase() const noexcept { return phase_; }
-    [[nodiscard]] double TimeSeconds() const noexcept { return timeSeconds_; }
+    [[nodiscard]] WorldId Id() const noexcept {
+        return id_;
+    }
+    [[nodiscard]] WorldGeneration Generation() const noexcept {
+        return generation_;
+    }
+    [[nodiscard]] WorldPhase Phase() const noexcept {
+        return phase_;
+    }
+    [[nodiscard]] double TimeSeconds() const noexcept {
+        return timeSeconds_;
+    }
 
     // Entity lifetime -----------------------------------------------------
     // Creation is accepted while the World is open for population (Created) or
@@ -76,13 +92,15 @@ public:
     [[nodiscard]] EntityId CreateEntity();
     [[nodiscard]] EntityId CreateEntity(LevelId);
     // Owner-thread intent. Applied by WorldTransition after author calls unwind.
-    Core::RuntimeResult QueueLevelVisible(LevelId,bool);
-    LevelId PersistentLevel()const noexcept{return {id_,generation_,0,1};}
-    LevelId EntityLevel(EntityId)const noexcept;
-    bool IsLevelAlive(LevelId)const noexcept;
-    bool IsLevelPublished(LevelId)const noexcept;
-    bool IsLevelOpen(LevelId)const noexcept;
-    bool CanAdmitToLevel(LevelId)const noexcept;
+    Core::RuntimeResult QueueLevelVisible(LevelId, bool);
+    LevelId PersistentLevel() const noexcept {
+        return {id_, generation_, 0, 1};
+    }
+    LevelId EntityLevel(EntityId) const noexcept;
+    bool IsLevelAlive(LevelId) const noexcept;
+    bool IsLevelPublished(LevelId) const noexcept;
+    bool IsLevelOpen(LevelId) const noexcept;
+    bool CanAdmitToLevel(LevelId) const noexcept;
 
     // Checks world tag, then index range, then the slot's alive flag, then the
     // generation -- in that order. Never observes or mutates storage for an
@@ -135,7 +153,7 @@ public:
     // foreign identity on the same terms as every other operation, mutating
     // and observing nothing for a rejected identity.
     bool SetDrawable(EntityId id, bool drawable);
-    bool SetRenderContent(EntityId id,RenderCore::RenderContent content);
+    bool SetRenderContent(EntityId id, RenderCore::RenderContent content);
     [[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
 
     // World placement -----------------------------------------------------
@@ -173,15 +191,21 @@ private:
     // must go through WorldContext.
     friend struct WorldTestAccess;
 
-    Core::RuntimeResult CreateLevel(LevelDesc,LevelId&);
+    Core::RuntimeResult CreateLevel(LevelDesc, LevelId&);
     Core::RuntimeResult PublishLevel(LevelId);
-    void DeferInitialPublication()noexcept{levels_[0].published=false;}
+    void DeferInitialPublication() noexcept {
+        levels_[0].published = false;
+    }
     Core::RuntimeResult BeginLevelClose(LevelId);
     Core::RuntimeResult ReleaseLevel(LevelId);
-    void CommitLevelVisibility()noexcept;
-    struct LevelSlot {std::uint32_t generation=1;bool active=false,closing=false,published=false,visible=true,retired=false,visibilityPending=false,desiredVisible=true;};
-    const LevelSlot* FindLevel(LevelId)const noexcept;
-    std::array<LevelSlot,16> levels_{};
+    void CommitLevelVisibility() noexcept;
+    struct LevelSlot {
+        std::uint32_t generation = 1;
+        bool active = false, closing = false, published = false, visible = true, retired = false,
+             visibilityPending = false, desiredVisible = true;
+    };
+    const LevelSlot* FindLevel(LevelId) const noexcept;
+    std::array<LevelSlot, 16> levels_{};
     [[nodiscard]] Core::RuntimeResult BeginPlay();
     void Tick(const Application::FrameTime& time);
     void FlushPendingRelease();
@@ -221,9 +245,12 @@ private:
     std::vector<DirtyState> transformState_;
     std::vector<std::uint32_t> transformPath_;
 
-    void Touch()noexcept{if(revision_!=UINT64_MAX)++revision_;}
-    std::uint64_t revision_=1;
-    bool settlementInFlight_=false;
+    void Touch() noexcept {
+        if (revision_ != UINT64_MAX)
+            ++revision_;
+    }
+    std::uint64_t revision_ = 1;
+    bool settlementInFlight_ = false;
     WorldId id_;
     WorldGeneration generation_;
     WorldPhase phase_ = WorldPhase::Created;
@@ -236,7 +263,10 @@ private:
     std::vector<std::uint32_t> drawableIndices_;
     std::vector<std::uint32_t> freeList_;
     std::vector<std::uint32_t> pendingDestroy_;
-    struct DrawContentRecord final {std::uint32_t generation=0;RenderCore::RenderContent content{};};
+    struct DrawContentRecord final {
+        std::uint32_t generation = 0;
+        RenderCore::RenderContent content{};
+    };
     std::vector<DrawContentRecord> renderContent_;
 };
 

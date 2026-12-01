@@ -20,7 +20,8 @@ namespace JetEngine::AssetCooker {
 struct ExtractedTexture final {
     std::string suggestedName; // sanitized stem without prefix/extension
     HostAssetFormat::JetTexColorSpace colorSpace = HostAssetFormat::JetTexColorSpace::Srgb;
-    HostAssetFormat::JetTexFilterMode filterMode = HostAssetFormat::JetTexFilterMode::LinearMipmapLinear;
+    HostAssetFormat::JetTexFilterMode filterMode =
+        HostAssetFormat::JetTexFilterMode::LinearMipmapLinear;
     HostAssetFormat::JetTexWrapMode wrapS = HostAssetFormat::JetTexWrapMode::Repeat;
     HostAssetFormat::JetTexWrapMode wrapT = HostAssetFormat::JetTexWrapMode::Repeat;
     std::vector<std::uint8_t> imageBytes;
@@ -30,7 +31,8 @@ struct ExtractedMaterial final {
     std::string suggestedName; // sanitized name without M_ / .jetmat
     std::string slotKey;       // sanitized ASCII slot key
     bool isDefaultFallback = false;
-    HostAssetFormat::JetMasterMaterial masterMaterial = HostAssetFormat::JetMasterMaterial::StandardPbr;
+    HostAssetFormat::JetMasterMaterial masterMaterial =
+        HostAssetFormat::JetMasterMaterial::StandardPbr;
     HostAssetFormat::JetAlphaMode alphaMode = HostAssetFormat::JetAlphaMode::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
@@ -62,7 +64,7 @@ struct ExtractedMesh final {
 struct ExtractedModelNode final {
     std::string key;
     bool isMesh = false;
-    std::string parentKey; // "@root" or parent node key
+    std::string parentKey;       // "@root" or parent node key
     int extractedMeshIndex = -1; // index into ExtractedGltfScene::meshes (if isMesh)
     std::array<float, 3> translation{0.0f, 0.0f, 0.0f};
     std::array<float, 4> rotation{0.0f, 0.0f, 0.0f, 1.0f};
@@ -78,27 +80,21 @@ struct ExtractedGltfScene final {
     std::vector<ExtractedModelNode> modelNodes; // populated when !isSingleMesh
 };
 
-[[nodiscard]] Core::RuntimeResult ExtractGltfScene(
-    const std::filesystem::path& sourcePath,
-    ExtractedGltfScene& outScene,
-    std::vector<std::string>& outWarnings);
+[[nodiscard]] Core::RuntimeResult ExtractGltfScene(const std::filesystem::path& sourcePath,
+                                                   ExtractedGltfScene& outScene,
+                                                   std::vector<std::string>& outWarnings);
 
 // Extracts a specific glTF mesh by index (or single-mesh baked if sourceMeshIndex == kSingleMeshBakedSourceIndex).
-[[nodiscard]] Core::RuntimeResult ExtractGltfSingleMeshByIndex(
-    const std::filesystem::path& sourcePath,
-    std::uint32_t sourceMeshIndex,
-    ExtractedGltfScene& outScene,
-    ExtractedMesh& outMesh,
-    std::vector<std::string>& outWarnings);
+[[nodiscard]] Core::RuntimeResult
+ExtractGltfSingleMeshByIndex(const std::filesystem::path& sourcePath, std::uint32_t sourceMeshIndex,
+                             ExtractedGltfScene& outScene, ExtractedMesh& outMesh,
+                             std::vector<std::string>& outWarnings);
 
-[[nodiscard]] std::string SerializeJetModelToml(
-    const Asset::AssetId& modelId,
-    std::string_view modelName,
-    const std::vector<ExtractedModelNode>& nodes,
-    const std::vector<std::string>& meshContentPaths);
+[[nodiscard]] std::string SerializeJetModelToml(const Asset::AssetId& modelId,
+                                                std::string_view modelName,
+                                                const std::vector<ExtractedModelNode>& nodes,
+                                                const std::vector<std::string>& meshContentPaths);
 
-[[nodiscard]] Core::RuntimeResult ImportGltf(
-    const ImportOptions& options,
-    ImportReport& outReport);
+[[nodiscard]] Core::RuntimeResult ImportGltf(const ImportOptions& options, ImportReport& outReport);
 
 } // namespace JetEngine::AssetCooker

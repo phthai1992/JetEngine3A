@@ -79,7 +79,9 @@ public:
         JET_CHECK(world.SetParent(Script().childB, Script().parent));
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         World::World* world = context.world;
         JET_CHECK(world != nullptr);
@@ -89,7 +91,8 @@ public:
         }
         if (Script().moveParent) {
             Script().moveParent = false;
-            JET_CHECK(world->SetLocalTransform(Script().parent, MakeTranslation(20.0f, -1.0f, 2.0f)));
+            JET_CHECK(
+                world->SetLocalTransform(Script().parent, MakeTranslation(20.0f, -1.0f, 2.0f)));
         }
         if (Script().destroyParent) {
             Script().destroyParent = false;
@@ -99,12 +102,14 @@ public:
             Script().reparent = false;
             // PrepareWorld's previous frame capture must have been fenced and
             // applied before reentering gameplay. Read the just-written poses.
-            JET_CHECK(world->TryReparent(Script().childB, Script().childA, World::ReparentRule::KeepWorld));
+            JET_CHECK(world->TryReparent(Script().childB, Script().childA,
+                                         World::ReparentRule::KeepWorld));
             JET_CHECK(world->SetLocalTransform(Script().childA, MakeTranslation(7, 0, 0)));
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
 };
 
 EngineRuntime::GameInstancePtr CreateSettleGameInstance() {
@@ -196,7 +201,9 @@ JET_TEST("Checked KeepWorld inside OnTick uses current poses with fenced prepara
         Script() = SettleScript{};
         HeadlessGraphics graphics;
         EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 10 + workers,
-            EngineRuntime::RuntimeFailureInjection{}, nullptr, nullptr, Asset::ProjectContentLimits{}, nullptr, workers);
+                                             EngineRuntime::RuntimeFailureInjection{}, nullptr,
+                                             nullptr, Asset::ProjectContentLimits{}, nullptr,
+                                             workers);
         JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
         JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
         Script().moveParent = Script().moveChildA = Script().reparent = true;

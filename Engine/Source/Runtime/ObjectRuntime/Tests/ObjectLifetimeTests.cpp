@@ -165,7 +165,9 @@ JET_TEST("Slot reuse permanently rejects every identity of every earlier occupan
 
         // Every identity from an earlier occupancy of this slot is rejected,
         // now and forever after.
-        for (const ObjectId earlier : retired) { JET_CHECK(table.Resolve(earlier) == nullptr); }
+        for (const ObjectId earlier : retired) {
+            JET_CHECK(table.Resolve(earlier) == nullptr);
+        }
 
         retired.push_back(id);
         JET_CHECK(table.Destroy(id));
@@ -174,7 +176,9 @@ JET_TEST("Slot reuse permanently rejects every identity of every earlier occupan
     }
 
     JET_CHECK(static_cast<int>(retired.size()) == kCycles);
-    for (const ObjectId earlier : retired) { JET_CHECK(table.Resolve(earlier) == nullptr); }
+    for (const ObjectId earlier : retired) {
+        JET_CHECK(table.Resolve(earlier) == nullptr);
+    }
     // The leak guard: everything created was destroyed, so nothing is alive.
     JET_CHECK(table.AliveCount() == 0);
     JET_CHECK(tally.live == 0);
@@ -354,7 +358,9 @@ JET_TEST("A destructor-issued request is serviced even when it is chained severa
         auto* object = JetEngine::ObjectRuntime::Cast<DestroyerObject>(table.Resolve(ids[index]));
         JET_CHECK(object != nullptr);
         object->Attach(tally, index);
-        if (index + 1 < kChainLength) { object->AimAt(table, ids[index + 1]); }
+        if (index + 1 < kChainLength) {
+            object->AimAt(table, ids[index + 1]);
+        }
     }
     JET_CHECK(table.AliveCount() == kChainLength);
 
@@ -364,5 +370,7 @@ JET_TEST("A destructor-issued request is serviced even when it is chained severa
     JET_CHECK(table.AliveCount() == 0);
     JET_CHECK(table.PendingDestroyCount() == 0);
     JET_CHECK(tally.destroyed == kChainLength);
-    for (const ObjectId id : ids) { JET_CHECK(table.Resolve(id) == nullptr); }
+    for (const ObjectId id : ids) {
+        JET_CHECK(table.Resolve(id) == nullptr);
+    }
 }

@@ -35,7 +35,8 @@ std::vector<std::uint8_t> TryLoadCompiledMaterial(const char* fileName) {
 
 } // namespace
 
-JET_TEST("FilamentSceneSync rejects invalid draw handles and syncs retained entities across frames on NOOP") {
+JET_TEST(
+    "FilamentSceneSync rejects invalid draw handles and syncs retained entities across frames on NOOP") {
     auto backend = FilamentBackend::CreateFilamentRenderBackend(11, true);
     JET_CHECK(backend->Device().Initialize());
 
@@ -94,8 +95,8 @@ JET_TEST("FilamentSceneSync rejects invalid draw handles and syncs retained enti
         JET_CHECK(backend->Resources().ReleaseUpload(ticket));
 
         RenderBackend::MaterialTemplateHandle tmpl{};
-        JET_CHECK(backend->Resources().CreateMaterialTemplate(
-            filamatBytes.data(), filamatBytes.size(), tmpl));
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(filamatBytes.data(),
+                                                              filamatBytes.size(), tmpl));
         RenderBackend::MaterialInstanceHandle inst{};
         JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
 
@@ -132,7 +133,8 @@ JET_TEST("FilamentSceneSync rejects invalid draw handles and syncs retained enti
         RenderBackend::RenderDrawItem badMatItem = item;
         badMatItem.materials = &badInst;
         std::uint64_t badMatSerial = 88;
-        const auto badMatRes = backend->Submitter().SubmitScene(frameView, &badMatItem, 1, badMatSerial);
+        const auto badMatRes =
+            backend->Submitter().SubmitScene(frameView, &badMatItem, 1, badMatSerial);
         JET_CHECK(badMatRes.status == RenderBackend::SubmitStatus::Failed && badMatSerial == 0);
 
         RenderBackend::MaterialInstanceHandle overrideInst{};

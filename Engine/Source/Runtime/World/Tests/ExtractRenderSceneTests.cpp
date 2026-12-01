@@ -37,8 +37,7 @@ Math::Transform MakeTranslation(float x, float y, float z) {
 void CheckMatricesMatch(const Math::Mat4& actual, const Math::Mat4& expected) {
     for (int column = 0; column < 4; ++column) {
         for (int row = 0; row < 4; ++row) {
-            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <=
-                      kEpsilon);
+            JET_CHECK(std::fabs(actual.Elem(column, row) - expected.Elem(column, row)) <= kEpsilon);
         }
     }
 }
@@ -49,10 +48,10 @@ JET_TEST("Extraction appends one item per alive drawable entity, in slot order")
     World world(WorldId{20}, 1);
     JET_CHECK(WorldTestAccess::BeginPlay(world));
 
-    const EntityId first = world.CreateEntity();   // drawable
-    const EntityId hidden = world.CreateEntity();  // never marked
-    const EntityId second = world.CreateEntity();  // drawable
-    const EntityId doomed = world.CreateEntity();  // drawable, then released
+    const EntityId first = world.CreateEntity();  // drawable
+    const EntityId hidden = world.CreateEntity(); // never marked
+    const EntityId second = world.CreateEntity(); // drawable
+    const EntityId doomed = world.CreateEntity(); // drawable, then released
     JET_CHECK(world.SetLocalTransform(first, MakeTranslation(1.0f, 2.0f, 3.0f)));
     JET_CHECK(world.SetLocalTransform(second, MakeTranslation(-4.0f, 5.0f, -6.0f)));
     JET_CHECK(world.SetDrawable(first, true));
@@ -166,7 +165,8 @@ JET_TEST("Extraction preserves every drawable beyond one renderer upload batch")
     JET_CHECK(builder.ItemCount() == total);
     JET_CHECK(builder.DroppedCount() == 0);
     JET_CHECK(scene.items.size() == total);
-    for(std::size_t index=1;index<total;++index)JET_CHECK(scene.items[index-1].objectId!=scene.items[index].objectId);
+    for (std::size_t index = 1; index < total; ++index)
+        JET_CHECK(scene.items[index - 1].objectId != scene.items[index].objectId);
     // Extraction leaves the World unchanged, including the final two items.
     JET_CHECK(world.AliveEntityCount() == total);
 }
@@ -189,41 +189,73 @@ JET_TEST("An empty or all-hidden world yields no items") {
 }
 
 JET_TEST("Drawable iteration preserves slot order after toggles batch release and slot reuse") {
-    World world(WorldId{81},1);
-    const auto first=world.CreateEntity(), middle=world.CreateEntity(), last=world.CreateEntity();
-    JET_CHECK(world.SetDrawable(last,true));
-    JET_CHECK(world.SetDrawable(first,true));
-    JET_CHECK(world.SetDrawable(middle,true));
-    JET_CHECK(world.SetDrawable(first,false));
-    JET_CHECK(world.SetDrawable(first,true));
+    World world(WorldId{81}, 1);
+    const auto first = world.CreateEntity(), middle = world.CreateEntity(),
+               last = world.CreateEntity();
+    JET_CHECK(world.SetDrawable(last, true));
+    JET_CHECK(world.SetDrawable(first, true));
+    JET_CHECK(world.SetDrawable(middle, true));
+    JET_CHECK(world.SetDrawable(first, false));
+    JET_CHECK(world.SetDrawable(first, true));
     JET_CHECK(world.DestroyEntity(middle));
     WorldTestAccess::FlushPendingRelease(world);
-    const auto reused=world.CreateEntity();
-    JET_CHECK(reused.index==middle.index && reused.generation!=middle.generation);
+    const auto reused = world.CreateEntity();
+    JET_CHECK(reused.index == middle.index && reused.generation != middle.generation);
     JET_CHECK(!world.IsDrawable(reused));
-    JET_CHECK(world.SetDrawable(reused,true));
+    JET_CHECK(world.SetDrawable(reused, true));
     world.UpdateTransforms();
-    RenderScene scene;RenderSceneBuilder builder(scene);builder.Begin();
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
     world.ExtractRenderScene(builder);
-    JET_CHECK(builder.ItemCount()==3);
-    const EntityId expected[]={first,reused,last};
-    for(unsigned i=0;i<3;++i) {
-        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId)==expected[i].index);
-        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId>>32U)==expected[i].generation);
+    JET_CHECK(builder.ItemCount() == 3);
+    const EntityId expected[] = {first, reused, last};
+    for (unsigned i = 0; i < 3; ++i) {
+        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId) == expected[i].index);
+        JET_CHECK(static_cast<std::uint32_t>(scene.items[i].objectId >> 32U) ==
+                  expected[i].generation);
     }
 }
-JET_TEST("Four independent mesh parts extract existing content values without drawing their placement root twice") {
-    World world(WorldId{82},1);const auto root=world.CreateEntity();
-    JET_CHECK(world.SetLocalTransform(root,MakeTranslation(10,0,0)));
-    std::array<EntityId,4> parts{};JetEngine::RenderCore::RenderContent content;content.mesh.bytes[0]=1;content.material.bytes[0]=2;
-    for(unsigned i=0;i<parts.size();++i){parts[i]=world.CreateEntity();JET_CHECK(world.SetParent(parts[i],root));JET_CHECK(world.SetLocalTransform(parts[i],MakeTranslation(0,static_cast<float>(i),0)));JET_CHECK(world.SetRenderContent(parts[i],content)&&world.SetDrawable(parts[i],true));}
-    world.UpdateTransforms();RenderScene scene;RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&!world.IsDrawable(root));
-    for(unsigned i=0;i<parts.size();++i){const auto& item=scene.items[i];JET_CHECK(static_cast<std::uint32_t>(item.objectId)==parts[i].index);JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material);CheckMatricesMatch(item.world,Math::Mat4::Translation(Math::Vec3(10,static_cast<float>(i),0)));}
-    JET_CHECK(world.SetDrawable(parts[1],false));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==3);
-    JET_CHECK(world.SetRenderContent(parts[1],content)&&world.SetDrawable(parts[1],true));builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4&&scene.items[1].content.mesh==content.mesh);
+JET_TEST(
+    "Four independent mesh parts extract existing content values without drawing their placement root twice") {
+    World world(WorldId{82}, 1);
+    const auto root = world.CreateEntity();
+    JET_CHECK(world.SetLocalTransform(root, MakeTranslation(10, 0, 0)));
+    std::array<EntityId, 4> parts{};
+    JetEngine::RenderCore::RenderContent content;
+    content.mesh.bytes[0] = 1;
+    content.material.bytes[0] = 2;
+    for (unsigned i = 0; i < parts.size(); ++i) {
+        parts[i] = world.CreateEntity();
+        JET_CHECK(world.SetParent(parts[i], root));
+        JET_CHECK(world.SetLocalTransform(parts[i], MakeTranslation(0, static_cast<float>(i), 0)));
+        JET_CHECK(world.SetRenderContent(parts[i], content) && world.SetDrawable(parts[i], true));
+    }
+    world.UpdateTransforms();
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 4 && !world.IsDrawable(root));
+    for (unsigned i = 0; i < parts.size(); ++i) {
+        const auto& item = scene.items[i];
+        JET_CHECK(static_cast<std::uint32_t>(item.objectId) == parts[i].index);
+        JET_CHECK(item.content.mesh == content.mesh && item.content.material == content.material);
+        CheckMatricesMatch(item.world,
+                           Math::Mat4::Translation(Math::Vec3(10, static_cast<float>(i), 0)));
+    }
+    JET_CHECK(world.SetDrawable(parts[1], false));
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 3);
+    JET_CHECK(world.SetRenderContent(parts[1], content) && world.SetDrawable(parts[1], true));
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 4 && scene.items[1].content.mesh == content.mesh);
 }
 
-JET_TEST("Sectioned RenderSelectionId and None unbind emit one item per Entity while mixed/partial content rejects") {
+JET_TEST(
+    "Sectioned RenderSelectionId and None unbind emit one item per Entity while mixed/partial content rejects") {
     World world(WorldId{83}, 1);
     JET_CHECK(WorldTestAccess::BeginPlay(world));
 
@@ -254,12 +286,15 @@ JET_TEST("Sectioned RenderSelectionId and None unbind emit one item per Entity w
     builder.Begin();
     world.ExtractRenderScene(builder);
     JET_CHECK(scene.items.size() == 2);
-    JET_CHECK(scene.items[0].content == sel && static_cast<std::uint32_t>(scene.items[0].objectId) == sectioned.index);
-    JET_CHECK(scene.items[1].content == legacy && static_cast<std::uint32_t>(scene.items[1].objectId) == plain.index);
+    JET_CHECK(scene.items[0].content == sel &&
+              static_cast<std::uint32_t>(scene.items[0].objectId) == sectioned.index);
+    JET_CHECK(scene.items[1].content == legacy &&
+              static_cast<std::uint32_t>(scene.items[1].objectId) == plain.index);
 
     // Nondrawable None clear must succeed cleanly and clear previous binding without dropping Entity
     JET_CHECK(world.SetRenderContent(sectioned, JetEngine::RenderCore::RenderContent{}));
     builder.Begin();
     world.ExtractRenderScene(builder);
-    JET_CHECK(scene.items.size() == 2 && scene.items[0].content.IsNone() && scene.items[1].content == legacy);
+    JET_CHECK(scene.items.size() == 2 && scene.items[0].content.IsNone() &&
+              scene.items[1].content == legacy);
 }

@@ -54,7 +54,8 @@ struct JetMaterialDesc final {
 };
 
 [[nodiscard]] std::string_view ToString(JetMasterMaterial value) noexcept;
-[[nodiscard]] bool TryParseMasterMaterial(std::string_view text, JetMasterMaterial& outValue) noexcept;
+[[nodiscard]] bool TryParseMasterMaterial(std::string_view text,
+                                          JetMasterMaterial& outValue) noexcept;
 
 [[nodiscard]] std::string_view ToString(JetAlphaMode value) noexcept;
 [[nodiscard]] bool TryParseAlphaMode(std::string_view text, JetAlphaMode& outValue) noexcept;
@@ -63,6 +64,7 @@ struct JetMaterialDesc final {
 
 // Serializes a validated JetMaterialDesc into deterministic, locale-independent TOML v1.
 // Leaves outToml unchanged on failure.
-[[nodiscard]] Core::RuntimeResult SerializeJetMaterialToml(const JetMaterialDesc& material, std::string& outToml);
+[[nodiscard]] Core::RuntimeResult SerializeJetMaterialToml(const JetMaterialDesc& material,
+                                                           std::string& outToml);
 
 } // namespace JetEngine::HostAssetFormat

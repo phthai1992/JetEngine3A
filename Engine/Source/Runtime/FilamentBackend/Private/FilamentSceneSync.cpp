@@ -19,9 +19,12 @@ namespace JetEngine::FilamentBackend::Private {
 
 FilamentSceneSync::FilamentSceneSync(FilamentDevice& device,
                                      FilamentResourceManager& resources) noexcept
-    : device_(device), resources_(resources) {}
+    : device_(device), resources_(resources) {
+}
 
-FilamentSceneSync::~FilamentSceneSync() { ClearAllEntities(); }
+FilamentSceneSync::~FilamentSceneSync() {
+    ClearAllEntities();
+}
 
 void FilamentSceneSync::DestroyEntity(RetainedEntity& entry) noexcept {
     filament::Engine* engine = device_.Engine();
@@ -75,9 +78,10 @@ void FilamentSceneSync::InvalidateMaterialInstance(
     }
 }
 
-RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
-    const RenderBackend::RenderFrameView& view, const RenderBackend::RenderDrawItem* items,
-    std::size_t itemCount, std::uint64_t& outSubmissionSerial) {
+RenderBackend::SubmitResult
+FilamentSceneSync::SubmitScene(const RenderBackend::RenderFrameView& view,
+                               const RenderBackend::RenderDrawItem* items, std::size_t itemCount,
+                               std::uint64_t& outSubmissionSerial) {
     outSubmissionSerial = 0;
 
     if (device_.Health() == RenderBackend::DeviceHealth::Lost) {
@@ -123,11 +127,12 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
         ResolvedMeshRecord meshRec{};
         if (!resources_.ResolveMesh(item.mesh, meshRec)) {
             return {RenderBackend::SubmitStatus::Failed,
-                    RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
-                                                  "FilamentSceneSync.SubmitScene",
-                                                  "Invalid or stale MeshHandle in RenderDrawItem.")};
+                    RenderBackend::BackendFailure(
+                        Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
+                        "Invalid or stale MeshHandle in RenderDrawItem.")};
         }
-        if (item.materialCount != meshRec.sectionCount || (item.materialCount > 0 && !item.materials)) {
+        if (item.materialCount != meshRec.sectionCount ||
+            (item.materialCount > 0 && !item.materials)) {
             return {RenderBackend::SubmitStatus::Failed,
                     RenderBackend::BackendFailure(
                         Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
@@ -150,10 +155,9 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
         for (int row = 0; row < 4; ++row) {
             if (!std::isfinite(cameraModelMat[col][row])) {
                 return {RenderBackend::SubmitStatus::Failed,
-                        RenderBackend::BackendFailure(
-                            Core::RuntimeResultCode::InvalidArgument,
-                            "FilamentSceneSync.SubmitScene",
-                            "View matrix is singular or non-finite.")};
+                        RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
+                                                      "FilamentSceneSync.SubmitScene",
+                                                      "View matrix is singular or non-finite.")};
             }
         }
     }
@@ -170,11 +174,12 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
         ResolvedMeshRecord meshRec{};
         if (!resources_.ResolveMesh(item.mesh, meshRec)) {
             return {RenderBackend::SubmitStatus::Failed,
-                    RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
-                                                  "FilamentSceneSync.SubmitScene",
-                                                  "Invalid or stale MeshHandle in RenderDrawItem.")};
+                    RenderBackend::BackendFailure(
+                        Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
+                        "Invalid or stale MeshHandle in RenderDrawItem.")};
         }
-        if (item.materialCount != meshRec.sectionCount || (item.materialCount > 0 && !item.materials)) {
+        if (item.materialCount != meshRec.sectionCount ||
+            (item.materialCount > 0 && !item.materials)) {
             return {RenderBackend::SubmitStatus::Failed,
                     RenderBackend::BackendFailure(
                         Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
@@ -183,8 +188,8 @@ RenderBackend::SubmitResult FilamentSceneSync::SubmitScene(
 
         auto& entry = entities_[item.objectId];
         const bool isNew = entry.entity.isNull();
-        bool geometryOrMaterialChanged = isNew || (entry.mesh != item.mesh) ||
-                                         (entry.materials.size() != item.materialCount);
+        bool geometryOrMaterialChanged =
+            isNew || (entry.mesh != item.mesh) || (entry.materials.size() != item.materialCount);
         if (!geometryOrMaterialChanged) {
             for (std::uint32_t s = 0; s < item.materialCount; ++s) {
                 if (entry.materials[s] != item.materials[s]) {

@@ -30,12 +30,10 @@ namespace Private {
     return static_cast<std::uint8_t>(1u << static_cast<std::uint8_t>(state));
 }
 
-constexpr std::uint8_t AllSessionStates =
-    static_cast<std::uint8_t>(SessionMask(SessionState::Constructed) |
-                              SessionMask(SessionState::Initialized) |
-                              SessionMask(SessionState::Running) |
-                              SessionMask(SessionState::ShuttingDown) |
-                              SessionMask(SessionState::Terminated));
+constexpr std::uint8_t AllSessionStates = static_cast<std::uint8_t>(
+    SessionMask(SessionState::Constructed) | SessionMask(SessionState::Initialized) |
+    SessionMask(SessionState::Running) | SessionMask(SessionState::ShuttingDown) |
+    SessionMask(SessionState::Terminated));
 
 constexpr std::uint8_t AllSurfaceStates =
     static_cast<std::uint8_t>(SurfaceMask(SurfaceState::None) | SurfaceMask(SurfaceState::Bound) |
@@ -51,20 +49,19 @@ struct TransitionRule final {
     case LifecycleOperation::Initialize:
         return TransitionRule{SessionMask(SessionState::Constructed), AllSurfaceStates};
     case LifecycleOperation::RequestOpenWorld:
-        return TransitionRule{
-            static_cast<std::uint8_t>(SessionMask(SessionState::Initialized) |
-                                      SessionMask(SessionState::Running)),
-            AllSurfaceStates};
+        return TransitionRule{static_cast<std::uint8_t>(SessionMask(SessionState::Initialized) |
+                                                        SessionMask(SessionState::Running)),
+                              AllSurfaceStates};
     case LifecycleOperation::LoadRenderSurface:
-        return TransitionRule{
-            static_cast<std::uint8_t>(SessionMask(SessionState::Initialized) |
-                                      SessionMask(SessionState::Running)),
-            static_cast<std::uint8_t>(SurfaceMask(SurfaceState::None) |
-                                      SurfaceMask(SurfaceState::Bound))};
+        return TransitionRule{static_cast<std::uint8_t>(SessionMask(SessionState::Initialized) |
+                                                        SessionMask(SessionState::Running)),
+                              static_cast<std::uint8_t>(SurfaceMask(SurfaceState::None) |
+                                                        SurfaceMask(SurfaceState::Bound))};
     case LifecycleOperation::Tick:
         return TransitionRule{SessionMask(SessionState::Running), AllSurfaceStates};
     case LifecycleOperation::RenderFrame:
-        return TransitionRule{SessionMask(SessionState::Running), SurfaceMask(SurfaceState::Loaded)};
+        return TransitionRule{SessionMask(SessionState::Running),
+                              SurfaceMask(SurfaceState::Loaded)};
     case LifecycleOperation::UnloadRenderSurface:
         return TransitionRule{
             static_cast<std::uint8_t>(AllSessionStates & ~SessionMask(SessionState::Terminated)),
@@ -93,14 +90,22 @@ struct TransitionRule final {
 
 [[nodiscard]] constexpr const char* LifecycleOperationName(LifecycleOperation operation) noexcept {
     switch (operation) {
-    case LifecycleOperation::Initialize: return "Initialize";
-    case LifecycleOperation::RequestOpenWorld: return "RequestOpenWorld";
-    case LifecycleOperation::LoadRenderSurface: return "LoadRenderSurface";
-    case LifecycleOperation::Tick: return "Tick";
-    case LifecycleOperation::RenderFrame: return "RenderFrame";
-    case LifecycleOperation::UnloadRenderSurface: return "UnloadRenderSurface";
-    case LifecycleOperation::BeginShutdown: return "BeginShutdown";
-    case LifecycleOperation::FinalizeShutdown: return "FinalizeShutdown";
+    case LifecycleOperation::Initialize:
+        return "Initialize";
+    case LifecycleOperation::RequestOpenWorld:
+        return "RequestOpenWorld";
+    case LifecycleOperation::LoadRenderSurface:
+        return "LoadRenderSurface";
+    case LifecycleOperation::Tick:
+        return "Tick";
+    case LifecycleOperation::RenderFrame:
+        return "RenderFrame";
+    case LifecycleOperation::UnloadRenderSurface:
+        return "UnloadRenderSurface";
+    case LifecycleOperation::BeginShutdown:
+        return "BeginShutdown";
+    case LifecycleOperation::FinalizeShutdown:
+        return "FinalizeShutdown";
     }
     return "Unknown";
 }

@@ -6,14 +6,28 @@
 namespace JetEngine::Application {
 // Physical controls only. Interpretation belongs to the game.
 enum class InputButton : std::uint8_t {
-    Escape, Enter, Space, Left, Right, Up, Down, W, A, S, D,
-    MouseLeft, MouseRight, MouseMiddle, Count
+    Escape,
+    Enter,
+    Space,
+    Left,
+    Right,
+    Up,
+    Down,
+    W,
+    A,
+    S,
+    D,
+    MouseLeft,
+    MouseRight,
+    MouseMiddle,
+    Count
 };
 using InputButtonMask = std::uint64_t;
 static_assert(static_cast<std::uint8_t>(InputButton::Count) <= 64);
 [[nodiscard]] constexpr InputButtonMask ToInputButtonMask(InputButton button) noexcept {
     return static_cast<std::uint8_t>(button) < static_cast<std::uint8_t>(InputButton::Count)
-        ? InputButtonMask{1} << static_cast<std::uint8_t>(button) : 0;
+               ? InputButtonMask{1} << static_cast<std::uint8_t>(button)
+               : 0;
 }
 inline constexpr std::size_t kInputEventCapacity = 256;
 inline constexpr std::size_t kInputContactCapacity = 10;
@@ -23,15 +37,25 @@ struct InputCapabilities final {
 };
 struct InputContactId final {
     std::uint64_t epoch = 0, activation = 0;
-    [[nodiscard]] constexpr bool IsValid() const noexcept { return epoch && activation; }
+    [[nodiscard]] constexpr bool IsValid() const noexcept {
+        return epoch && activation;
+    }
     friend constexpr bool operator==(InputContactId a, InputContactId b) noexcept {
         return a.epoch == b.epoch && a.activation == b.activation;
     }
-    friend constexpr bool operator!=(InputContactId a, InputContactId b) noexcept { return !(a == b); }
+    friend constexpr bool operator!=(InputContactId a, InputContactId b) noexcept {
+        return !(a == b);
+    }
 };
 enum class InputEventKind : std::uint8_t {
-    ButtonDown, ButtonUp, PointerMove, Wheel,
-    ContactDown, ContactMove, ContactUp, ContactCancel
+    ButtonDown,
+    ButtonUp,
+    PointerMove,
+    Wheel,
+    ContactDown,
+    ContactMove,
+    ContactUp,
+    ContactCancel
 };
 struct InputEvent final {
     std::uint64_t sequence = 0;

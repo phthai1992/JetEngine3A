@@ -25,7 +25,8 @@ public:
     unsigned releases = 0;
     unsigned reads = 0;
 
-    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc, Asset::ByteReadTicket& output) override {
+    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc,
+                                  Asset::ByteReadTicket& output) override {
         if (live_) {
             return Fail(Core::RuntimeResultCode::CapacityExceeded);
         }
@@ -46,7 +47,8 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult Poll(Asset::ByteReadTicket ticket, Asset::ByteReadCompletion& output) override {
+    Core::RuntimeResult Poll(Asset::ByteReadTicket ticket,
+                             Asset::ByteReadCompletion& output) override {
         if (!Valid(ticket)) {
             return Fail(Core::RuntimeResultCode::InvalidArgument);
         }
@@ -79,7 +81,8 @@ public:
             --deliver;
         }
         scratch_.assign(entry.bytes.begin() + static_cast<std::ptrdiff_t>(currentOffset_),
-                        entry.bytes.begin() + static_cast<std::ptrdiff_t>(currentOffset_ + deliver));
+                        entry.bytes.begin() +
+                            static_cast<std::ptrdiff_t>(currentOffset_ + deliver));
         if (deliver < currentCount_) {
             output.state = Asset::ByteReadState::Failed;
             output.result = Fail(Core::RuntimeResultCode::IoFailure);
@@ -114,7 +117,8 @@ public:
 
 private:
     static Core::RuntimeResult Fail(Core::RuntimeResultCode code) {
-        return Core::RuntimeResult::Failure(code, "Mock.MaterialIO", "Mock IO error.", Core::RuntimeResultSeverity::Recoverable);
+        return Core::RuntimeResult::Failure(code, "Mock.MaterialIO", "Mock IO error.",
+                                            Core::RuntimeResultSeverity::Recoverable);
     }
     bool Valid(Asset::ByteReadTicket ticket) const noexcept {
         return live_ && Owns(ticket) && ticket.Value() == 1 && ticket.Generation() == generation_;
@@ -144,8 +148,9 @@ Asset::ContentKey MakeKey(std::uint8_t tag) {
     return key;
 }
 
-Asset::CookedMaterialPackageDesc MakeDesc(const char* path, const std::vector<std::uint8_t>& bytes, std::uint8_t keyTag,
-                                          std::uint32_t variant = 1, std::uint32_t layoutVersion = 1) {
+Asset::CookedMaterialPackageDesc MakeDesc(const char* path, const std::vector<std::uint8_t>& bytes,
+                                          std::uint8_t keyTag, std::uint32_t variant = 1,
+                                          std::uint32_t layoutVersion = 1) {
     Asset::CookedMaterialPackageDesc desc{};
     desc.key = MakeKey(keyTag);
     desc.path = path;
@@ -157,7 +162,8 @@ Asset::CookedMaterialPackageDesc MakeDesc(const char* path, const std::vector<st
 }
 } // namespace
 
-JET_TEST("CookedMaterialPackageDesc validates portable Materials/*.filamat paths and rejects traversal or invalid metadata") {
+JET_TEST(
+    "CookedMaterialPackageDesc validates portable Materials/*.filamat paths and rejects traversal or invalid metadata") {
     const auto validBytes = MakeTestFilamatBytes(128, 7);
     const auto validDesc = MakeDesc("Materials/UnlitColor.filamat", validBytes, 1, 1, 1);
     JET_CHECK(Asset::IsValidMaterialPackagePath("Materials/UnlitColor.filamat"));
@@ -165,25 +171,14 @@ JET_TEST("CookedMaterialPackageDesc validates portable Materials/*.filamat paths
     JET_CHECK(Asset::IsValidMaterialPackagePath("Materials/Sub/Custom.filamat"));
     JET_CHECK(Asset::IsValidMaterialPackageDesc(validDesc));
 
-    for (const char* badPath : {
-        static_cast<const char*>(nullptr),
-        "",
-        "../Materials/UnlitColor.filamat",
-        "Materials/../UnlitColor.filamat",
-        "Materials/./UnlitColor.filamat",
-        "Materials\\UnlitColor.filamat",
-        "/Materials/UnlitColor.filamat",
-        "C:/Materials/UnlitColor.filamat",
-        "Materials//UnlitColor.filamat",
-        "UnlitColor.filamat",
-        "Shaders/UnlitColor.filamat",
-        "Cooked/Materials/UnlitColor.filamat",
-        "materials/UnlitColor.filamat",
-        "Materials/UnlitColor",
-        "Materials/UnlitColor.bin",
-        "Materials/.filamat",
-        "Materials/Sub/.filamat"
-    }) {
+    for (const char* badPath :
+         {static_cast<const char*>(nullptr), "", "../Materials/UnlitColor.filamat",
+          "Materials/../UnlitColor.filamat", "Materials/./UnlitColor.filamat",
+          "Materials\\UnlitColor.filamat", "/Materials/UnlitColor.filamat",
+          "C:/Materials/UnlitColor.filamat", "Materials//UnlitColor.filamat", "UnlitColor.filamat",
+          "Shaders/UnlitColor.filamat", "Cooked/Materials/UnlitColor.filamat",
+          "materials/UnlitColor.filamat", "Materials/UnlitColor", "Materials/UnlitColor.bin",
+          "Materials/.filamat", "Materials/Sub/.filamat"}) {
         JET_CHECK(!Asset::IsValidMaterialPackagePath(badPath));
         auto badDesc = validDesc;
         badDesc.path = badPath;
@@ -234,8 +229,7 @@ JET_TEST("MaterialPackage metadata lookup respects scope state and preserves out
     const auto texBytes = MakeTestFilamatBytes(96, 22);
     std::array<Asset::CookedMaterialPackageDesc, 2> pkgs{
         MakeDesc("Materials/UnlitColor.filamat", colorBytes, 1, 1, 1),
-        MakeDesc("Materials/UnlitTextured.filamat", texBytes, 2, 2, 1)
-    };
+        MakeDesc("Materials/UnlitTextured.filamat", texBytes, 2, 2, 1)};
     Asset::ProjectContentDesc catalog{};
     JET_CHECK(Asset::SetProjectCatalog(nullptr, 0, nullptr, 0, pkgs.data(), pkgs.size(), catalog));
 
@@ -256,12 +250,14 @@ JET_TEST("MaterialPackage metadata lookup respects scope state and preserves out
     JET_CHECK(out.materialVariant == 99);
 
     JET_CHECK(service.BeginCloseScope(scope));
-    JET_CHECK(access.MaterialPackage(pkgs[0].key, out).Code() == Core::RuntimeResultCode::InvalidTransition);
+    JET_CHECK(access.MaterialPackage(pkgs[0].key, out).Code() ==
+              Core::RuntimeResultCode::InvalidTransition);
     JET_CHECK(out.materialVariant == 99);
     JET_CHECK(service.CloseScope(scope) && service.Shutdown());
 }
 
-JET_TEST("MaterialPackage async loading supports chunked reads, cache hits, release, and scope/shutdown cancellation") {
+JET_TEST(
+    "MaterialPackage async loading supports chunked reads, cache hits, release, and scope/shutdown cancellation") {
     const auto colorBytes = MakeTestFilamatBytes(100, 33);
     const auto pkg = MakeDesc("Materials/UnlitColor.filamat", colorBytes, 10, 1, 1);
     Asset::ProjectContentDesc catalog{};
@@ -305,7 +301,8 @@ JET_TEST("MaterialPackage async loading supports chunked reads, cache hits, rele
     Asset::AssetDemand demandB{};
     JET_CHECK(accessB.RequestMaterialPackage(pkg.key, demandB));
     Asset::MaterialPackageStatus stB{};
-    JET_CHECK(accessB.PollMaterialPackage(demandB, stB) && stB.state == Asset::AssetRequestState::Ready);
+    JET_CHECK(accessB.PollMaterialPackage(demandB, stB) &&
+              stB.state == Asset::AssetRequestState::Ready);
     JET_CHECK(stB.bytes.size == 100 && io.reads == 6 && service.Stats().cacheHits == 1);
 
     JET_CHECK(accessA.ReleaseMaterialPackage(demandA));
@@ -324,13 +321,16 @@ JET_TEST("MaterialPackage async loading supports chunked reads, cache hits, rele
     JET_CHECK(service.BeginCloseScope(a));
     Asset::MaterialPackageStatus cancelledStatus{};
     JET_CHECK(accessA.PollMaterialPackage(delayedDemand, cancelledStatus));
-    JET_CHECK(cancelledStatus.state == Asset::AssetRequestState::Cancelled && cancelledStatus.bytes.data == nullptr);
+    JET_CHECK(cancelledStatus.state == Asset::AssetRequestState::Cancelled &&
+              cancelledStatus.bytes.data == nullptr);
     JET_CHECK(service.CloseScope(a));
-    JET_CHECK(io.cancels == 1 && service.Stats().pending == 1 && service.Stats().allocatedBytes == reserved);
+    JET_CHECK(io.cancels == 1 && service.Stats().pending == 1 &&
+              service.Stats().allocatedBytes == reserved);
 
     io.delayed = false;
     JET_CHECK(service.Pump());
-    JET_CHECK(service.Stats().pending == 0 && service.Stats().allocatedBytes == service.Stats().metadataBytes);
+    JET_CHECK(service.Stats().pending == 0 &&
+              service.Stats().allocatedBytes == service.Stats().metadataBytes);
 
     // Shutdown drains delayed cancellation cleanly
     io.delayed = true;
@@ -343,7 +343,8 @@ JET_TEST("MaterialPackage async loading supports chunked reads, cache hits, rele
     JET_CHECK(service.Stats().allocatedBytes == service.Stats().metadataBytes);
 }
 
-JET_TEST("MaterialPackage rejects SHA-256 digest mismatch, truncated reads, and enforces CPU budgets") {
+JET_TEST(
+    "MaterialPackage rejects SHA-256 digest mismatch, truncated reads, and enforces CPU budgets") {
     const auto goodBytes = MakeTestFilamatBytes(80, 44);
     auto pkg = MakeDesc("Materials/UnlitTextured.filamat", goodBytes, 20, 2, 1);
     const auto secondBytes = MakeTestFilamatBytes(80, 55);
@@ -403,7 +404,8 @@ JET_TEST("MaterialPackage rejects SHA-256 digest mismatch, truncated reads, and 
     {
         std::array<Asset::CookedMaterialPackageDesc, 2> pkgs{pkg, secondPkg};
         Asset::ProjectContentDesc catalog{};
-        JET_CHECK(Asset::SetProjectCatalog(nullptr, 0, nullptr, 0, pkgs.data(), pkgs.size(), catalog));
+        JET_CHECK(
+            Asset::SetProjectCatalog(nullptr, 0, nullptr, 0, pkgs.data(), pkgs.size(), catalog));
         MockMaterialByteSource io;
         io.files[pkg.path] = {goodBytes, false, false};
         io.files[secondPkg.path] = {secondBytes, false, false};
@@ -415,7 +417,8 @@ JET_TEST("MaterialPackage rejects SHA-256 digest mismatch, truncated reads, and 
         Asset::AssetScope scope{};
         JET_CHECK(capped.OpenScope(scope));
         Asset::AssetDemand d{};
-        JET_CHECK(capped.Access(scope).RequestMaterialPackage(pkg.key, d).Code() == Core::RuntimeResultCode::CapacityExceeded);
+        JET_CHECK(capped.Access(scope).RequestMaterialPackage(pkg.key, d).Code() ==
+                  Core::RuntimeResultCode::CapacityExceeded);
         JET_CHECK(capped.Shutdown());
 
         // Allow metadata + exactly 1 allocation granule (64KB on Windows / 4KB on Android)
@@ -437,12 +440,14 @@ JET_TEST("MaterialPackage rejects SHA-256 digest mismatch, truncated reads, and 
         Asset::AssetDemand d1{}, d2{};
         JET_CHECK(access.RequestMaterialPackage(pkg.key, d1));
         JET_CHECK(tight.Pump());
-        JET_CHECK(access.RequestMaterialPackage(secondPkg.key, d2).Code() == Core::RuntimeResultCode::CapacityExceeded);
+        JET_CHECK(access.RequestMaterialPackage(secondPkg.key, d2).Code() ==
+                  Core::RuntimeResultCode::CapacityExceeded);
         JET_CHECK(access.ReleaseMaterialPackage(d1));
         JET_CHECK(access.RequestMaterialPackage(secondPkg.key, d2));
         JET_CHECK(tight.Pump());
         Asset::MaterialPackageStatus s2{};
-        JET_CHECK(access.PollMaterialPackage(d2, s2) && s2.state == Asset::AssetRequestState::Ready);
+        JET_CHECK(access.PollMaterialPackage(d2, s2) &&
+                  s2.state == Asset::AssetRequestState::Ready);
         JET_CHECK(std::memcmp(s2.bytes.data, secondBytes.data(), secondBytes.size()) == 0);
         JET_CHECK(tight.Shutdown());
     }

@@ -17,20 +17,26 @@ inline constexpr std::uint32_t kMaxTextureMips = 16;
 // Handles are engine-owned, generation- and device-epoch-checked identifiers,
 // never backend pointers. A handle remains valid only while the backend that
 // created it is alive and until the matching Destroy operation is called.
-template <typename Tag>
-class RenderHandle final {
+template <typename Tag> class RenderHandle final {
 public:
     constexpr RenderHandle() noexcept = default;
     constexpr RenderHandle(std::uint32_t index, std::uint32_t generation,
                            std::uint64_t deviceEpoch = 1) noexcept
-        : index_(index), generation_(generation), deviceEpoch_(deviceEpoch) {}
+        : index_(index), generation_(generation), deviceEpoch_(deviceEpoch) {
+    }
 
     [[nodiscard]] constexpr bool IsValid() const noexcept {
         return index_ != InvalidIndex && generation_ != 0 && deviceEpoch_ != 0;
     }
-    [[nodiscard]] constexpr std::uint32_t Index() const noexcept { return index_; }
-    [[nodiscard]] constexpr std::uint32_t Generation() const noexcept { return generation_; }
-    [[nodiscard]] constexpr std::uint64_t DeviceEpoch() const noexcept { return deviceEpoch_; }
+    [[nodiscard]] constexpr std::uint32_t Index() const noexcept {
+        return index_;
+    }
+    [[nodiscard]] constexpr std::uint32_t Generation() const noexcept {
+        return generation_;
+    }
+    [[nodiscard]] constexpr std::uint64_t DeviceEpoch() const noexcept {
+        return deviceEpoch_;
+    }
 
     friend constexpr bool operator==(RenderHandle lhs, RenderHandle rhs) noexcept {
         return lhs.index_ == rhs.index_ && lhs.generation_ == rhs.generation_ &&
@@ -83,7 +89,9 @@ struct RenderSurfaceDesc final {
     std::uint32_t imageCount = 0;
     std::uint64_t generation = 0;
 
-    [[nodiscard]] bool HasDrawableExtent() const noexcept { return width > 0 && height > 0; }
+    [[nodiscard]] bool HasDrawableExtent() const noexcept {
+        return width > 0 && height > 0;
+    }
     [[nodiscard]] bool IsUsable() const noexcept {
         return HasDrawableExtent() && colorFormat != SurfaceFormat::Unknown && imageCount > 0 &&
                generation > 0;
@@ -117,8 +125,8 @@ struct MeshUploadDesc final {
 
     [[nodiscard]] bool IsValid() const noexcept {
         if (!vertexData || !indexData || vertexStride != 32 || vertexCount == 0 ||
-            indexCount == 0 || (indexStride != 2 && indexStride != 4) ||
-            !sections || sectionCount == 0 || sectionCount > kMaxMeshSections) {
+            indexCount == 0 || (indexStride != 2 && indexStride != 4) || !sections ||
+            sectionCount == 0 || sectionCount > kMaxMeshSections) {
             return false;
         }
         if (vertexBytes != static_cast<std::size_t>(vertexCount) * vertexStride ||
@@ -347,8 +355,9 @@ struct RenderResourceStats final {
     std::uint32_t pendingUploads = 0;
 };
 
-inline Core::RuntimeResult BackendFailure(Core::RuntimeResultCode code, const char* stage,
-                                          const char* message = "Render backend operation rejected.") {
+inline Core::RuntimeResult
+BackendFailure(Core::RuntimeResultCode code, const char* stage,
+               const char* message = "Render backend operation rejected.") {
     return Core::RuntimeResult::Failure(code, stage, message,
                                         Core::RuntimeResultSeverity::Recoverable);
 }

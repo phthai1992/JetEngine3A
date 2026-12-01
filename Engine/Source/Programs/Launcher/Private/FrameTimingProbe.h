@@ -23,7 +23,9 @@ public:
     };
     using Sink = void (*)(const Summary&);
 
-    void Update(double milliseconds) noexcept { updateMs_ += milliseconds; }
+    void Update(double milliseconds) noexcept {
+        updateMs_ += milliseconds;
+    }
 
     void Draw(Clock::time_point start, Sink sink) {
         const auto end = Clock::now();
@@ -39,8 +41,13 @@ public:
         }
         const auto elapsed = std::chrono::duration<double>(end - window_).count();
         if (elapsed >= 10.0 && frames_ > 0) {
-            Summary value{frames_, frame_[127], elapsed, Percentile(frame_, 95),
-                          Percentile(frame_, 99), Percentile(work_, 95), Percentile(work_, 99)};
+            Summary value{frames_,
+                          frame_[127],
+                          elapsed,
+                          Percentile(frame_, 95),
+                          Percentile(frame_, 99),
+                          Percentile(work_, 95),
+                          Percentile(work_, 99)};
             sink(value);
             frame_ = {};
             work_ = {};
@@ -52,9 +59,11 @@ public:
     class Scope final {
     public:
         Scope(FrameTimingProbe& probe, bool draw, Sink sink, bool enabled = true)
-            : probe_(probe), draw_(draw), sink_(sink), enabled_(enabled) {}
+            : probe_(probe), draw_(draw), sink_(sink), enabled_(enabled) {
+        }
         ~Scope() {
-            if (!enabled_) return;
+            if (!enabled_)
+                return;
             if (draw_) {
                 probe_.Draw(start_, sink_);
             } else {

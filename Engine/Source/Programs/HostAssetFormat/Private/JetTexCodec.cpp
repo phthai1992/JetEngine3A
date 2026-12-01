@@ -7,7 +7,8 @@ namespace JetEngine::HostAssetFormat {
 namespace {
 
 Core::RuntimeResult Fail(Core::RuntimeResultCode code, const char* message) {
-    return Core::RuntimeResult::Failure(code, "HostAssetFormat.JetTex", message, Core::RuntimeResultSeverity::Recoverable);
+    return Core::RuntimeResult::Failure(code, "HostAssetFormat.JetTex", message,
+                                        Core::RuntimeResultSeverity::Recoverable);
 }
 
 void WriteU32(std::vector<std::uint8_t>& out, std::uint32_t v) {
@@ -102,7 +103,8 @@ Core::RuntimeResult ValidateJetTex(const JetTexData& texture) {
     }
     if (texture.width < kMinJetTexDimension || texture.width > kMaxJetTexDimension ||
         texture.height < kMinJetTexDimension || texture.height > kMaxJetTexDimension) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Texture dimensions out of range (1..16384).");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "Texture dimensions out of range (1..16384).");
     }
     if (!IsValidColorSpace(texture.colorSpace)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture colorSpace.");
@@ -123,9 +125,11 @@ Core::RuntimeResult ValidateJetTex(const JetTexData& texture) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Texture payload size out of bounds.");
     }
     if (texture.sourceEncoding == JetTexSourceEncoding::Rgba8) {
-        const std::uint64_t expectedBytes = std::uint64_t(texture.width) * std::uint64_t(texture.height) * 4u;
+        const std::uint64_t expectedBytes =
+            std::uint64_t(texture.width) * std::uint64_t(texture.height) * 4u;
         if (texture.payload.size() != expectedBytes) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "RGBA8 payload size does not match width * height * 4.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "RGBA8 payload size does not match width * height * 4.");
         }
     }
     return Core::RuntimeResult::Success();
@@ -162,12 +166,14 @@ Core::RuntimeResult EncodeJetTex(const JetTexData& texture, std::vector<std::uin
 
 Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture) {
     if (!bytes.data && bytes.size != 0) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Null byte buffer with non-zero size.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Null byte buffer with non-zero size.");
     }
     ByteReader reader{bytes.data, bytes.size, 0};
 
     char magic[8]{};
-    if (!reader.ReadBytes(magic, sizeof(magic)) || std::memcmp(magic, kJetTexMagic, sizeof(kJetTexMagic)) != 0) {
+    if (!reader.ReadBytes(magic, sizeof(magic)) ||
+        std::memcmp(magic, kJetTexMagic, sizeof(kJetTexMagic)) != 0) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid JETTEX01 magic.");
     }
 
@@ -186,16 +192,12 @@ Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture) 
     std::uint32_t payloadBytes = 0;
 
     if (!reader.ReadBytes(candidate.assetId.bytes.data(), candidate.assetId.bytes.size()) ||
-        !reader.ReadU32(candidate.width) ||
-        !reader.ReadU32(candidate.height) ||
-        !reader.ReadU8(colorSpaceRaw) ||
-        !reader.ReadU8(generateMipmapsRaw) ||
-        !reader.ReadU8(filterModeRaw) ||
-        !reader.ReadU8(wrapSRaw) ||
-        !reader.ReadU8(wrapTRaw) ||
-        !reader.ReadU8(sourceEncodingRaw) ||
-        !reader.ReadU32(payloadBytes) ||
-        !reader.ReadString(static_cast<std::uint32_t>(kMaxImportSourceBytes), candidate.importSource)) {
+        !reader.ReadU32(candidate.width) || !reader.ReadU32(candidate.height) ||
+        !reader.ReadU8(colorSpaceRaw) || !reader.ReadU8(generateMipmapsRaw) ||
+        !reader.ReadU8(filterModeRaw) || !reader.ReadU8(wrapSRaw) || !reader.ReadU8(wrapTRaw) ||
+        !reader.ReadU8(sourceEncodingRaw) || !reader.ReadU32(payloadBytes) ||
+        !reader.ReadString(static_cast<std::uint32_t>(kMaxImportSourceBytes),
+                           candidate.importSource)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Truncated or invalid JETTEX01 header.");
     }
 
@@ -215,7 +217,8 @@ Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture) 
     candidate.wrapS = static_cast<JetTexWrapMode>(wrapSRaw);
     candidate.wrapT = static_cast<JetTexWrapMode>(wrapTRaw);
     candidate.sourceEncoding = static_cast<JetTexSourceEncoding>(sourceEncodingRaw);
-    candidate.payload.assign(reader.data + reader.cursor, reader.data + reader.cursor + payloadBytes);
+    candidate.payload.assign(reader.data + reader.cursor,
+                             reader.data + reader.cursor + payloadBytes);
     reader.cursor += payloadBytes;
 
     auto validation = ValidateJetTex(candidate);
@@ -227,20 +230,22 @@ Core::RuntimeResult DecodeJetTex(Asset::ByteView bytes, JetTexData& outTexture) 
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult DecodeJetTexHeaderIdentity(
-    Asset::ByteView headerBytes,
-    std::uint64_t totalFileSize,
-    Asset::AssetId& outAssetId) {
+Core::RuntimeResult DecodeJetTexHeaderIdentity(Asset::ByteView headerBytes,
+                                               std::uint64_t totalFileSize,
+                                               Asset::AssetId& outAssetId) {
     if (!headerBytes.data && headerBytes.size != 0) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Null byte buffer with non-zero size.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Null byte buffer with non-zero size.");
     }
     if (headerBytes.size > totalFileSize) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Header slice exceeds total file size.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Header slice exceeds total file size.");
     }
     ByteReader reader{headerBytes.data, headerBytes.size, 0};
 
     char magic[8]{};
-    if (!reader.ReadBytes(magic, sizeof(magic)) || std::memcmp(magic, kJetTexMagic, sizeof(kJetTexMagic)) != 0) {
+    if (!reader.ReadBytes(magic, sizeof(magic)) ||
+        std::memcmp(magic, kJetTexMagic, sizeof(kJetTexMagic)) != 0) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid JETTEX01 magic.");
     }
 
@@ -261,15 +266,10 @@ Core::RuntimeResult DecodeJetTexHeaderIdentity(
     std::uint32_t payloadBytes = 0;
     std::string importSource;
 
-    if (!reader.ReadBytes(id.bytes.data(), id.bytes.size()) ||
-        !reader.ReadU32(width) ||
-        !reader.ReadU32(height) ||
-        !reader.ReadU8(colorSpaceRaw) ||
-        !reader.ReadU8(generateMipmapsRaw) ||
-        !reader.ReadU8(filterModeRaw) ||
-        !reader.ReadU8(wrapSRaw) ||
-        !reader.ReadU8(wrapTRaw) ||
-        !reader.ReadU8(sourceEncodingRaw) ||
+    if (!reader.ReadBytes(id.bytes.data(), id.bytes.size()) || !reader.ReadU32(width) ||
+        !reader.ReadU32(height) || !reader.ReadU8(colorSpaceRaw) ||
+        !reader.ReadU8(generateMipmapsRaw) || !reader.ReadU8(filterModeRaw) ||
+        !reader.ReadU8(wrapSRaw) || !reader.ReadU8(wrapTRaw) || !reader.ReadU8(sourceEncodingRaw) ||
         !reader.ReadU32(payloadBytes) ||
         !reader.ReadString(static_cast<std::uint32_t>(kMaxImportSourceBytes), importSource)) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Truncated or invalid JETTEX01 header.");
@@ -280,7 +280,8 @@ Core::RuntimeResult DecodeJetTexHeaderIdentity(
     }
     if (width < kMinJetTexDimension || width > kMaxJetTexDimension ||
         height < kMinJetTexDimension || height > kMaxJetTexDimension) {
-        return Fail(Core::RuntimeResultCode::DataInvalid, "Texture dimensions out of range (1..16384).");
+        return Fail(Core::RuntimeResultCode::DataInvalid,
+                    "Texture dimensions out of range (1..16384).");
     }
     if (!IsValidColorSpace(static_cast<JetTexColorSpace>(colorSpaceRaw))) {
         return Fail(Core::RuntimeResultCode::DataInvalid, "Invalid texture colorSpace.");
@@ -308,7 +309,8 @@ Core::RuntimeResult DecodeJetTexHeaderIdentity(
     if (sourceEncoding == JetTexSourceEncoding::Rgba8) {
         const std::uint64_t expectedBytes = std::uint64_t(width) * std::uint64_t(height) * 4u;
         if (payloadBytes != expectedBytes) {
-            return Fail(Core::RuntimeResultCode::DataInvalid, "RGBA8 payload size does not match width * height * 4.");
+            return Fail(Core::RuntimeResultCode::DataInvalid,
+                        "RGBA8 payload size does not match width * height * 4.");
         }
     }
     if (reader.cursor > totalFileSize || (totalFileSize - reader.cursor) != payloadBytes) {

@@ -45,7 +45,9 @@ struct Recording final {
     [[nodiscard]] std::size_t CommandCount(const std::string& command) const {
         std::size_t count = 0;
         for (const std::string& recorded : commands) {
-            if (recorded == command) { ++count; }
+            if (recorded == command) {
+                ++count;
+            }
         }
         return count;
     }
@@ -54,18 +56,33 @@ struct Recording final {
 class RecordingGraphics final : public RenderBackend::IRenderBackend,
                                 public RenderBackend::ISceneSubmitter {
 public:
-    RenderBackend::IRenderDevice& Device() noexcept override { return inner_.Device(); }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return inner_.Device(); }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return inner_.Resources(); }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return inner_.Resources(); }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return inner_.Diagnostics(); }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return inner_.Diagnostics(); }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return inner_.Device();
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return inner_.Device();
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return inner_.Resources();
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return inner_.Resources();
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return *this;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return inner_.Diagnostics();
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return inner_.Diagnostics();
+    }
 
     RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
-                                            const RenderBackend::RenderDrawItem*,
-                                            std::size_t,
+                                            const RenderBackend::RenderDrawItem*, std::size_t,
                                             std::uint64_t& outSerial) override {
         recording.commands.push_back("Clear");
         outSerial = ++serial_;
@@ -134,7 +151,9 @@ public:
         JET_CHECK(world.SetLocalTransform(Script().extra, MakeTranslation(9.0f, 9.0f, 9.0f)));
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {}
+    void OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         if (Script().markExtraOnTick && context.world != nullptr) {
             Script().markExtraOnTick = false;
@@ -142,12 +161,15 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {}
+    void OnShutdown() noexcept override {
+    }
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
         EngineRuntime::ViewpointDesc viewpoint{};
         viewpoint.verticalFovRadians = Script().fov;
         viewpoint.nearPlane = Script().nearPlane;
-        if (Script().reportViewpoint) { viewpoint.entity = Script().viewpoint; }
+        if (Script().reportViewpoint) {
+            viewpoint.entity = Script().viewpoint;
+        }
         return viewpoint;
     }
 };
@@ -173,7 +195,9 @@ StageCount CountStage(const Core::DiagnosticRecorder& diagnostics, std::size_t f
     for (std::size_t index = fromIndex; index < events.size(); ++index) {
         if (events[index].stage == stage) {
             ++result.count;
-            if (std::string(events[index].phaseName) != "Extract") { result.allInExtract = false; }
+            if (std::string(events[index].phaseName) != "Extract") {
+                result.allInExtract = false;
+            }
         }
     }
     return result;
@@ -196,7 +220,8 @@ JET_TEST("The extraction pass and CurrentViewpoint run exactly once per frame, o
         JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
         JET_CHECK(runtime.RenderFrame());
 
-        const StageCount viewpoint = CountStage(runtime.Diagnostics(), mark, "Game.CurrentViewpoint");
+        const StageCount viewpoint =
+            CountStage(runtime.Diagnostics(), mark, "Game.CurrentViewpoint");
         JET_CHECK(viewpoint.count == 1);
         JET_CHECK(viewpoint.allInExtract);
         const StageCount pass = CountStage(runtime.Diagnostics(), mark, "World.ExtractRenderScene");
@@ -269,8 +294,8 @@ JET_TEST("The builder's drop count is emitted on the engine diagnostic channel a
     }
     JET_CHECK(dropEvents == 1);
     // The complete snapshot splits into a full batch and one remaining item.
-    JET_CHECK(runtime.LastExtractedItemCount()==129);
-    JET_CHECK(graphics.recording.updateCalls==0);
+    JET_CHECK(runtime.LastExtractedItemCount() == 129);
+    JET_CHECK(graphics.recording.updateCalls == 0);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
@@ -289,26 +314,45 @@ JET_TEST("1,000 frames over an unchanged world produce identical contents and or
     JET_CHECK(runtime.RenderFrame());
     // Observe the actual extraction values. The renderer legitimately clears
     // an unbound scene, so its empty legacy constants cannot be this oracle.
-    const auto extract=[&](){
-        RenderCore::RenderScene snapshot;RenderCore::RenderSceneBuilder builder(snapshot);builder.Begin();runtime.CurrentWorld()->ExtractRenderScene(builder);
+    const auto extract = [&]() {
+        RenderCore::RenderScene snapshot;
+        RenderCore::RenderSceneBuilder builder(snapshot);
+        builder.Begin();
+        runtime.CurrentWorld()->ExtractRenderScene(builder);
         std::vector<std::uint8_t> bytes;
-        const auto scalar=[&](std::uint64_t value,unsigned count){for(unsigned i=0;i<count;++i)bytes.push_back(static_cast<std::uint8_t>(value>>(i*8)));};
-        for(const auto& item:snapshot.items){scalar(item.objectId,8);for(unsigned col=0;col<4;++col)for(unsigned row=0;row<4;++row){const float value=item.world.Elem(col,row);std::uint32_t bits;std::memcpy(&bits,&value,4);scalar(bits,4);}for(auto value:item.content.mesh.bytes)bytes.push_back(value);for(auto value:item.content.material.bytes)bytes.push_back(value);}
+        const auto scalar = [&](std::uint64_t value, unsigned count) {
+            for (unsigned i = 0; i < count; ++i)
+                bytes.push_back(static_cast<std::uint8_t>(value >> (i * 8)));
+        };
+        for (const auto& item : snapshot.items) {
+            scalar(item.objectId, 8);
+            for (unsigned col = 0; col < 4; ++col)
+                for (unsigned row = 0; row < 4; ++row) {
+                    const float value = item.world.Elem(col, row);
+                    std::uint32_t bits;
+                    std::memcpy(&bits, &value, 4);
+                    scalar(bits, 4);
+                }
+            for (auto value : item.content.mesh.bytes)
+                bytes.push_back(value);
+            for (auto value : item.content.material.bytes)
+                bytes.push_back(value);
+        }
         return bytes;
     };
-    const auto reference=extract();
+    const auto reference = extract();
     const std::vector<std::string> referenceCommands = graphics.recording.commands;
-    JET_CHECK(reference.size()==2*(8+16*4+16+16));
-    JET_CHECK(runtime.LastExtractedItemCount()==2);
+    JET_CHECK(reference.size() == 2 * (8 + 16 * 4 + 16 + 16));
+    JET_CHECK(runtime.LastExtractedItemCount() == 2);
 
     for (int frame = 1; frame < 1000; ++frame) {
         graphics.recording.Reset();
         JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
         JET_CHECK(runtime.RenderFrame());
         // Byte-identical opaque IDs, placements, content IDs and item order.
-        JET_CHECK(extract()==reference);
+        JET_CHECK(extract() == reference);
         JET_CHECK(graphics.recording.commands == referenceCommands);
-        JET_CHECK(runtime.LastExtractedItemCount()==2);
+        JET_CHECK(runtime.LastExtractedItemCount() == 2);
     }
 
     JET_CHECK(runtime.FinalizeShutdown());
@@ -338,7 +382,7 @@ JET_TEST("An invalid viewpoint entity yields a frame that draws nothing, not an 
     graphics.recording.Reset();
     JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
     JET_CHECK(runtime.RenderFrame());
-    JET_CHECK(runtime.LastExtractedItemCount()==2);
+    JET_CHECK(runtime.LastExtractedItemCount() == 2);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
@@ -353,7 +397,7 @@ JET_TEST("An entity marked drawable during OnTick appears in that same frame's s
     graphics.recording.Reset();
     JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
     JET_CHECK(runtime.RenderFrame());
-    JET_CHECK(runtime.LastExtractedItemCount()==2);
+    JET_CHECK(runtime.LastExtractedItemCount() == 2);
 
     // The quickstart states this expectation and this is the test that pins
     // it: the mark lands mid-Tick, and that same frame's snapshot carries it.
@@ -361,54 +405,93 @@ JET_TEST("An entity marked drawable during OnTick appears in that same frame's s
     graphics.recording.Reset();
     JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
     JET_CHECK(runtime.RenderFrame());
-    JET_CHECK(runtime.LastExtractedItemCount()==3);
+    JET_CHECK(runtime.LastExtractedItemCount() == 3);
 
     JET_CHECK(runtime.FinalizeShutdown());
 }
-JET_TEST("Four part snapshots retain entity placement and content while foreign or absent camera scope produces empty frames") {
-    Script()=ExtractScript{};Script().drawableCount=0;RecordingGraphics graphics;EngineRuntime::EngineRuntime runtime(graphics,&CreateExtractGameInstance,307);
-    JET_CHECK(runtime.Initialize({})&&runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,Surface(1)));auto& world=*runtime.CurrentWorld();const auto camera=Script().viewpoint;
-    RenderCore::RenderContent content;content.mesh.bytes[0]=7;content.material.bytes[0]=8;
-    for(unsigned i=0;i<4;++i){const auto entity=world.CreateEntity();JET_CHECK(world.SetParent(entity,camera)&&world.SetLocalTransform(entity,MakeTranslation(static_cast<float>(i),0,5)));JET_CHECK(world.SetRenderContent(entity,content)&&world.SetDrawable(entity,true));}
+JET_TEST(
+    "Four part snapshots retain entity placement and content while foreign or absent camera scope produces empty frames") {
+    Script() = ExtractScript{};
+    Script().drawableCount = 0;
+    RecordingGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 307);
+    JET_CHECK(runtime.Initialize({}) &&
+              runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
+    auto& world = *runtime.CurrentWorld();
+    const auto camera = Script().viewpoint;
+    RenderCore::RenderContent content;
+    content.mesh.bytes[0] = 7;
+    content.material.bytes[0] = 8;
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto entity = world.CreateEntity();
+        JET_CHECK(world.SetParent(entity, camera) &&
+                  world.SetLocalTransform(entity, MakeTranslation(static_cast<float>(i), 0, 5)));
+        JET_CHECK(world.SetRenderContent(entity, content) && world.SetDrawable(entity, true));
+    }
     // Synthetic content has no catalog/upload backing: rendering rejects it,
     // while extraction must still preserve every technical item/value.
-    JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
-    RenderCore::RenderScene scene;RenderCore::RenderSceneBuilder builder(scene);builder.Begin();world.ExtractRenderScene(builder);JET_CHECK(scene.items.size()==4);
-    for(unsigned i=0;i<4;++i){const auto& item=scene.items[i];JET_CHECK(item.content.mesh==content.mesh&&item.content.material==content.material&&static_cast<float>(item.world.Elem(3,0))==static_cast<float>(i));}
-    World::World foreign(World::WorldId{9999},1);Script().viewpoint=foreign.CreateEntity();graphics.recording.Reset();JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&graphics.recording.CommandCount("Clear")==1);
-    Script().viewpoint=camera;JET_CHECK(runtime.Tick(0,{}));JET_CHECK(!runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==4);
-    Script().reportViewpoint=false;JET_CHECK(runtime.Tick(0,{})&&runtime.RenderFrame());JET_CHECK(runtime.LastExtractedItemCount()==0&&world.AliveEntityCount()==6);
+    JET_CHECK(runtime.Tick(0, {}));
+    JET_CHECK(!runtime.RenderFrame());
+    JET_CHECK(runtime.LastExtractedItemCount() == 4);
+    RenderCore::RenderScene scene;
+    RenderCore::RenderSceneBuilder builder(scene);
+    builder.Begin();
+    world.ExtractRenderScene(builder);
+    JET_CHECK(scene.items.size() == 4);
+    for (unsigned i = 0; i < 4; ++i) {
+        const auto& item = scene.items[i];
+        JET_CHECK(item.content.mesh == content.mesh && item.content.material == content.material &&
+                  static_cast<float>(item.world.Elem(3, 0)) == static_cast<float>(i));
+    }
+    World::World foreign(World::WorldId{9999}, 1);
+    Script().viewpoint = foreign.CreateEntity();
+    graphics.recording.Reset();
+    JET_CHECK(runtime.Tick(0, {}) && runtime.RenderFrame());
+    JET_CHECK(runtime.LastExtractedItemCount() == 0 &&
+              graphics.recording.CommandCount("Clear") == 1);
+    Script().viewpoint = camera;
+    JET_CHECK(runtime.Tick(0, {}));
+    JET_CHECK(!runtime.RenderFrame());
+    JET_CHECK(runtime.LastExtractedItemCount() == 4);
+    Script().reportViewpoint = false;
+    JET_CHECK(runtime.Tick(0, {}) && runtime.RenderFrame());
+    JET_CHECK(runtime.LastExtractedItemCount() == 0 && world.AliveEntityCount() == 6);
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
 JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next valid frame") {
-    Script()=ExtractScript{};
+    Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics,&CreateExtractGameInstance,301);
+    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 301);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
-    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad,Surface(1)));
-    for(int kind=0;kind<3;++kind){
-        auto placement=Math::Transform::Identity();
-        if(kind==0){placement.scale=Math::Vec3(0,1,1);}
-        Script().fov=kind==1 ? 3.14159274f : 1.0f;
-        Script().nearPlane=kind==2 ? 0.0f : 0.1f;
-        JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint,placement));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
+    for (int kind = 0; kind < 3; ++kind) {
+        auto placement = Math::Transform::Identity();
+        if (kind == 0) {
+            placement.scale = Math::Vec3(0, 1, 1);
+        }
+        Script().fov = kind == 1 ? 3.14159274f : 1.0f;
+        Script().nearPlane = kind == 2 ? 0.0f : 0.1f;
+        JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint, placement));
         graphics.recording.Reset();
-        JET_CHECK(runtime.Tick(0.01,Application::InputSnapshot{}));
+        JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
         JET_CHECK(runtime.RenderFrame());
-        JET_CHECK(graphics.recording.updateCalls==0);
-        JET_CHECK(graphics.recording.CommandCount("Draw:3x2")==0);
-        JET_CHECK(graphics.recording.CommandCount("Clear")==1);
+        JET_CHECK(graphics.recording.updateCalls == 0);
+        JET_CHECK(graphics.recording.CommandCount("Draw:3x2") == 0);
+        JET_CHECK(graphics.recording.CommandCount("Clear") == 1);
     }
-    Script().fov=1.0f;Script().nearPlane=0.1f;
-    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint,Math::Transform::Identity()));
-    auto zero=Math::Transform::Identity();zero.scale=Math::Vec3(0,0,0);
-    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().extra,zero));
-    JET_CHECK(runtime.CurrentWorld()->SetDrawable(Script().extra,true));
+    Script().fov = 1.0f;
+    Script().nearPlane = 0.1f;
+    JET_CHECK(
+        runtime.CurrentWorld()->SetLocalTransform(Script().viewpoint, Math::Transform::Identity()));
+    auto zero = Math::Transform::Identity();
+    zero.scale = Math::Vec3(0, 0, 0);
+    JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().extra, zero));
+    JET_CHECK(runtime.CurrentWorld()->SetDrawable(Script().extra, true));
     graphics.recording.Reset();
-    JET_CHECK(runtime.Tick(0.01,Application::InputSnapshot{}));
+    JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
     JET_CHECK(runtime.RenderFrame());
-    JET_CHECK(runtime.LastExtractedItemCount()==3);
+    JET_CHECK(runtime.LastExtractedItemCount() == 3);
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
@@ -416,89 +499,170 @@ JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next val
 JET_TEST("Frame publication preserves three leases and recovers after release") {
     JetEngine::EngineRuntime::Private::FramePacketPool pool;
     JetEngine::RenderCore::RenderScene scene;
-    scene.items.resize(1);scene.items[0].objectId=7;
-    JET_CHECK(pool.Publish(scene,1,1,1));auto first=pool.Acquire();
-    scene.items[0].objectId=8;
-    JET_CHECK(pool.Publish(scene,1,1,2));auto second=pool.Acquire();
-    JET_CHECK(pool.Publish(scene,1,1,3));auto third=pool.Acquire();
-    JET_CHECK(!pool.Publish(scene,1,1,4));JET_CHECK(pool.Backpressure()==1);
-    JET_CHECK(first.Scene().items[0].objectId==7);
-    second.Reset();JET_CHECK(pool.Publish(scene,1,2,4));auto replacement=pool.Acquire();
-    JET_CHECK(replacement.Frame()==4);JET_CHECK(first.Scene().items[0].objectId==7);
+    scene.items.resize(1);
+    scene.items[0].objectId = 7;
+    JET_CHECK(pool.Publish(scene, 1, 1, 1));
+    auto first = pool.Acquire();
+    scene.items[0].objectId = 8;
+    JET_CHECK(pool.Publish(scene, 1, 1, 2));
+    auto second = pool.Acquire();
+    JET_CHECK(pool.Publish(scene, 1, 1, 3));
+    auto third = pool.Acquire();
+    JET_CHECK(!pool.Publish(scene, 1, 1, 4));
+    JET_CHECK(pool.Backpressure() == 1);
+    JET_CHECK(first.Scene().items[0].objectId == 7);
+    second.Reset();
+    JET_CHECK(pool.Publish(scene, 1, 2, 4));
+    auto replacement = pool.Acquire();
+    JET_CHECK(replacement.Frame() == 4);
+    JET_CHECK(first.Scene().items[0].objectId == 7);
 }
 
 JET_TEST("Packet shutdown waits for leases and owner collection releases residency scope pins") {
     Tests::NullRenderBackend graphics;
-    Asset::AssetSessionService assets(nullptr,601,nullptr);JET_CHECK(assets.Initialize());
-    Asset::AssetScope scope;JET_CHECK(assets.OpenScope(scope));
-    RenderCore::GpuContentStorePool stores(graphics,assets);RenderCore::GpuContentStore* store=nullptr;JET_CHECK(stores.Select(scope,store));
-    RenderCore::ContentPin pins;JET_CHECK(stores.PinCurrent(pins));
-    EngineRuntime::Private::FramePacketPool pool;RenderCore::RenderScene scene;
-    JET_CHECK(pool.Publish(scene,601,1,1,std::move(pins),1));stores.DropScope(scope);JET_CHECK(assets.CloseScope(scope));auto lease=pool.Acquire();
-    JET_CHECK(lease&&lease.Surface()==1);JET_CHECK(!pool.Drain());JET_CHECK(stores.HasPins());
-    lease.Reset();JET_CHECK(pool.Drain());JET_CHECK(!stores.HasPins()&&assets.Stats().scopes==0);
+    Asset::AssetSessionService assets(nullptr, 601, nullptr);
+    JET_CHECK(assets.Initialize());
+    Asset::AssetScope scope;
+    JET_CHECK(assets.OpenScope(scope));
+    RenderCore::GpuContentStorePool stores(graphics, assets);
+    RenderCore::GpuContentStore* store = nullptr;
+    JET_CHECK(stores.Select(scope, store));
+    RenderCore::ContentPin pins;
+    JET_CHECK(stores.PinCurrent(pins));
+    EngineRuntime::Private::FramePacketPool pool;
+    RenderCore::RenderScene scene;
+    JET_CHECK(pool.Publish(scene, 601, 1, 1, std::move(pins), 1));
+    stores.DropScope(scope);
+    JET_CHECK(assets.CloseScope(scope));
+    auto lease = pool.Acquire();
+    JET_CHECK(lease && lease.Surface() == 1);
+    JET_CHECK(!pool.Drain());
+    JET_CHECK(stores.HasPins());
+    lease.Reset();
+    JET_CHECK(pool.Drain());
+    JET_CHECK(!stores.HasPins() && assets.Stats().scopes == 0);
     JET_CHECK(assets.Shutdown());
 }
 
-
 JET_TEST("Oversized frame publication rejects atomically with a capacity outcome") {
-    EngineRuntime::Private::FramePacketPool pool;RenderCore::RenderScene scene;
-    scene.items.resize(EngineRuntime::Private::FramePacketPool::PacketBytes/sizeof(RenderCore::RenderItem)+1);
-    JET_CHECK(!pool.Publish(scene,1,1,1));
-    JET_CHECK(pool.LastFailure()==EngineRuntime::Private::FramePacketPool::PublishFailure::CapacityExceeded);
-    JET_CHECK(pool.Backpressure()==0);JET_CHECK(!pool.Acquire());JET_CHECK(pool.Drain());
+    EngineRuntime::Private::FramePacketPool pool;
+    RenderCore::RenderScene scene;
+    scene.items.resize(
+        EngineRuntime::Private::FramePacketPool::PacketBytes / sizeof(RenderCore::RenderItem) + 1);
+    JET_CHECK(!pool.Publish(scene, 1, 1, 1));
+    JET_CHECK(pool.LastFailure() ==
+              EngineRuntime::Private::FramePacketPool::PublishFailure::CapacityExceeded);
+    JET_CHECK(pool.Backpressure() == 0);
+    JET_CHECK(!pool.Acquire());
+    JET_CHECK(pool.Drain());
 }
 
 JET_TEST("Measured publication round trips preserve every packet value within the storage bound") {
-    EngineRuntime::Private::FramePacketPool pool;RenderCore::RenderScene scene;scene.items.resize(1);
-    std::array<double,1000> samples{};
-    for(std::size_t i=0;i<samples.size();++i){scene.items[0].objectId=i;const auto start=std::chrono::steady_clock::now();
-        JET_CHECK(pool.Publish(scene,1,1,i));auto lease=pool.Acquire();JET_CHECK(lease&&lease.Scene().items[0].objectId==i);lease.Reset();
-        samples[i]=std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-start).count();}
-    std::sort(samples.begin(),samples.end());JET_CHECK(pool.StorageBytes()<24*1024*1024);
-    std::printf("P2Publication items=1 samples=1000 p95_us=%.3f p99_us=%.3f bytes=%zu oracle=passed\n",samples[949],samples[989],pool.StorageBytes());
+    EngineRuntime::Private::FramePacketPool pool;
+    RenderCore::RenderScene scene;
+    scene.items.resize(1);
+    std::array<double, 1000> samples{};
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        scene.items[0].objectId = i;
+        const auto start = std::chrono::steady_clock::now();
+        JET_CHECK(pool.Publish(scene, 1, 1, i));
+        auto lease = pool.Acquire();
+        JET_CHECK(lease && lease.Scene().items[0].objectId == i);
+        lease.Reset();
+        samples[i] =
+            std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start)
+                .count();
+    }
+    std::sort(samples.begin(), samples.end());
+    JET_CHECK(pool.StorageBytes() < 24 * 1024 * 1024);
+    std::printf(
+        "P2Publication items=1 samples=1000 p95_us=%.3f p99_us=%.3f bytes=%zu oracle=passed\n",
+        samples[949], samples[989], pool.StorageBytes());
 }
 
 JET_TEST("Slow concurrent packet consumer preserves all values and returns every lease") {
-    using Pool=EngineRuntime::Private::FramePacketPool;
-    Pool pool;RenderCore::RenderScene scene;scene.items.resize(16);
-    constexpr unsigned count=1000;
-    auto publish=[&](unsigned frame){for(unsigned i=0;i<scene.items.size();++i)scene.items[i].objectId=frame*16+i;return pool.Publish(scene,1,1,frame,{},7);};
-    for(unsigned i=0;i<3;++i)JET_CHECK(publish(i));
-    std::atomic<bool> ready{false},release{false},stop{false};
-    std::array<bool,count> seen{};std::atomic<unsigned> received{0};bool correct=true;std::uint64_t age=0;
-    std::thread consumer([&]{
-        std::array<Pool::Lease,3> initial;
-        for(auto& lease:initial)lease=pool.Acquire();
-        ready.store(true,std::memory_order_release);
-        while(!release.load(std::memory_order_acquire)&&!stop.load())std::this_thread::yield();
-        auto inspect=[&](Pool::Lease& lease){
-            if(!lease){correct=false;return;}
-            const auto frame=lease.Frame();
-            if(frame>=count||seen[frame]||lease.Surface()!=7||lease.Scene().items.size()!=16){correct=false;return;}
-            for(unsigned i=0;i<16;++i)if(lease.Scene().items[i].objectId!=frame*16+i)correct=false;
-            seen[frame]=true;++received;age=std::max(age,lease.AgeMicroseconds());
+    using Pool = EngineRuntime::Private::FramePacketPool;
+    Pool pool;
+    RenderCore::RenderScene scene;
+    scene.items.resize(16);
+    constexpr unsigned count = 1000;
+    auto publish = [&](unsigned frame) {
+        for (unsigned i = 0; i < scene.items.size(); ++i)
+            scene.items[i].objectId = frame * 16 + i;
+        return pool.Publish(scene, 1, 1, frame, {}, 7);
+    };
+    for (unsigned i = 0; i < 3; ++i)
+        JET_CHECK(publish(i));
+    std::atomic<bool> ready{false}, release{false}, stop{false};
+    std::array<bool, count> seen{};
+    std::atomic<unsigned> received{0};
+    bool correct = true;
+    std::uint64_t age = 0;
+    std::thread consumer([&] {
+        std::array<Pool::Lease, 3> initial;
+        for (auto& lease : initial)
+            lease = pool.Acquire();
+        ready.store(true, std::memory_order_release);
+        while (!release.load(std::memory_order_acquire) && !stop.load())
+            std::this_thread::yield();
+        auto inspect = [&](Pool::Lease& lease) {
+            if (!lease) {
+                correct = false;
+                return;
+            }
+            const auto frame = lease.Frame();
+            if (frame >= count || seen[frame] || lease.Surface() != 7 ||
+                lease.Scene().items.size() != 16) {
+                correct = false;
+                return;
+            }
+            for (unsigned i = 0; i < 16; ++i)
+                if (lease.Scene().items[i].objectId != frame * 16 + i)
+                    correct = false;
+            seen[frame] = true;
+            ++received;
+            age = std::max(age, lease.AgeMicroseconds());
         };
         // Return the middle slot first while the other two remain immutable.
-        inspect(initial[1]);initial[1].Reset();
-        inspect(initial[2]);initial[2].Reset();inspect(initial[0]);initial[0].Reset();
-        while(received<count&&!stop.load()){
-            auto lease=pool.Acquire();if(!lease){std::this_thread::yield();continue;}
-            std::this_thread::sleep_for(std::chrono::microseconds(50));inspect(lease);
+        inspect(initial[1]);
+        initial[1].Reset();
+        inspect(initial[2]);
+        initial[2].Reset();
+        inspect(initial[0]);
+        initial[0].Reset();
+        while (received < count && !stop.load()) {
+            auto lease = pool.Acquire();
+            if (!lease) {
+                std::this_thread::yield();
+                continue;
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+            inspect(lease);
         }
     });
     // Windows may round each 50us consumer sleep to a full 15.6ms tick.
     // Keep all 1000 packets and contention assertions, allowing that schedule.
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(60);
-    while(!ready.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<deadline)std::this_thread::yield();
-    const bool saturated=ready.load()&&!publish(3)&&pool.LastFailure()==Pool::PublishFailure::Backpressure;
-    release.store(true,std::memory_order_release);
-    unsigned next=3;
-    while(next<count&&std::chrono::steady_clock::now()<deadline){if(publish(next))++next;else std::this_thread::yield();}
-    while(received<count&&std::chrono::steady_clock::now()<deadline)std::this_thread::yield();
-    stop.store(true);consumer.join();
-    JET_CHECK(saturated&&next==count&&correct&&received==count);
-    for(bool value:seen)JET_CHECK(value);
-    JET_CHECK(pool.Drain()&&pool.StorageBytes()<24*1024*1024);
-    std::printf("P2LeaseStress packets=%u backpressure=%llu maxAge_us=%llu oracle=passed\n",count,(unsigned long long)pool.Backpressure(),(unsigned long long)age);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!ready.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    const bool saturated =
+        ready.load() && !publish(3) && pool.LastFailure() == Pool::PublishFailure::Backpressure;
+    release.store(true, std::memory_order_release);
+    unsigned next = 3;
+    while (next < count && std::chrono::steady_clock::now() < deadline) {
+        if (publish(next))
+            ++next;
+        else
+            std::this_thread::yield();
+    }
+    while (received < count && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    stop.store(true);
+    consumer.join();
+    JET_CHECK(saturated && next == count && correct && received == count);
+    for (bool value : seen)
+        JET_CHECK(value);
+    JET_CHECK(pool.Drain() && pool.StorageBytes() < 24 * 1024 * 1024);
+    std::printf("P2LeaseStress packets=%u backpressure=%llu maxAge_us=%llu oracle=passed\n", count,
+                (unsigned long long)pool.Backpressure(), (unsigned long long)age);
 }

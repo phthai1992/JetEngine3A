@@ -11,17 +11,21 @@ constexpr RenderBackend::Color ClearColor{0.025F, 0.045F, 0.09F, 1.0F};
 bool Same(Asset::AssetScope a, Asset::AssetScope b) {
     return a.domain == b.domain && a.index == b.index && a.generation == b.generation;
 }
-bool Same(RenderCore::RenderContent a, RenderCore::RenderContent b) { return a == b; }
+bool Same(RenderCore::RenderContent a, RenderCore::RenderContent b) {
+    return a == b;
+}
 
 } // namespace
 
 SceneRenderer::SceneRenderer() = default;
 
-SceneRenderer::~SceneRenderer() { Shutdown(); }
+SceneRenderer::~SceneRenderer() {
+    Shutdown();
+}
 
-Core::RuntimeResult SceneRenderer::QueryContent(
-    const RenderCore::RenderContentQuery& query,
-    RenderCore::RenderContentObservation& output) const {
+Core::RuntimeResult
+SceneRenderer::QueryContent(const RenderCore::RenderContentQuery& query,
+                            RenderCore::RenderContentObservation& output) const {
     if (observationThread_ != std::this_thread::get_id())
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::ThreadViolation,
                                              "Renderer.ContentObservation");
@@ -50,7 +54,8 @@ Core::RuntimeResult SceneRenderer::QueryContent(
     bool claimed = false;
     if (auto* store = ActiveStore()) {
         auto r = store->Observe(query.content, query.scope, residency);
-        if (!r) return r;
+        if (!r)
+            return r;
         claimed = residency.state != RenderCore::RenderResidencyState::NotRequested;
     }
     if (found && (!claimed && found != &rejection_)) {
@@ -76,14 +81,24 @@ void SceneRenderer::Feedback(RenderCore::RenderContent content, Asset::AssetScop
                              RenderCore::RenderObservationStage stage, std::uint64_t frame,
                              std::uint32_t slotOverride, std::uint32_t sectionOverride,
                              Asset::AssetId matOverride) {
-    if (!scope.IsValid() || !content.IsValid()) return;
+    if (!scope.IsValid() || !content.IsValid())
+        return;
     const std::uint64_t epoch = backend_ ? backend_->Device().DeviceEpoch() : 0;
     RenderCore::RenderResidencyObservation current;
     if (state == RenderCore::RenderContentState::Failed &&
         (!contentStore_ || !contentStore_->Observe(content, scope, current) ||
          current.state == RenderCore::RenderResidencyState::NotRequested)) {
-        rejection_ = {scope,           content, state,        code,           stage,   epoch,
-                      surfaceGeneration_, frame, 0,            slotOverride,   sectionOverride,
+        rejection_ = {scope,
+                      content,
+                      state,
+                      code,
+                      stage,
+                      epoch,
+                      surfaceGeneration_,
+                      frame,
+                      0,
+                      slotOverride,
+                      sectionOverride,
                       matOverride};
         return;
     }
@@ -112,14 +127,17 @@ void SceneRenderer::Feedback(RenderCore::RenderContent content, Asset::AssetScop
     if (!entry && (!rejection_.scope.IsValid() ||
                    (Same(rejection_.scope, scope) && Same(rejection_.content, content))))
         entry = &rejection_;
-    if (!entry) return;
+    if (!entry)
+        return;
     RenderCore::RenderResidencyObservation live;
-    if (contentStore_) (void)contentStore_->Observe(content, live);
+    if (contentStore_)
+        (void)contentStore_->Observe(content, live);
     const auto failSlot = (slotOverride != 0xFFFFFFFFu) ? slotOverride : live.failingSlot;
-    const auto failSection = (sectionOverride != 0xFFFFFFFFu) ? sectionOverride : live.failingSection;
+    const auto failSection =
+        (sectionOverride != 0xFFFFFFFFu) ? sectionOverride : live.failingSection;
     const auto failMat = (matOverride.IsValid()) ? matOverride : live.failingMaterial;
-    *entry = {scope,           content, state,         code,        stage,   epoch,
-              surfaceGeneration_, frame, live.generation, failSlot, failSection, failMat};
+    *entry = {scope, content,         state,    code,        stage,  epoch, surfaceGeneration_,
+              frame, live.generation, failSlot, failSection, failMat};
 }
 
 void SceneRenderer::BindBackend(RenderBackend::IRenderBackend& backend) noexcept {
@@ -197,7 +215,9 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
     }
     struct PinsGuard {
         const RenderCore::ContentPin*& target;
-        ~PinsGuard() { target = nullptr; }
+        ~PinsGuard() {
+            target = nullptr;
+        }
     } guard{renderingPins_};
     renderingPins_ = pins ? &pins : nullptr;
     if (pins) {
@@ -207,7 +227,8 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
                                                   "Renderer.PacketEpoch")};
         }
         auto selected = SelectContentScope(scene.scope, &pins);
-        if (!selected) return {RenderBackend::SubmitStatus::Failed, selected};
+        if (!selected)
+            return {RenderBackend::SubmitStatus::Failed, selected};
     }
 
     contentStats_ = {scene.items.size(), 0, 0, 0};
@@ -222,13 +243,14 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
                                               "Renderer.ContentReference")};
     }
 
-    const bool hasValidContent = std::any_of(
-        scene.items.begin(), scene.items.end(),
-        [](const auto& item) { return item.content.IsValid(); });
+    const bool hasValidContent =
+        std::any_of(scene.items.begin(), scene.items.end(),
+                    [](const auto& item) { return item.content.IsValid(); });
 
     if (hasValidContent) {
         auto prep = PrepareDrawItems(scene, frameNumber);
-        if (!prep) return {RenderBackend::SubmitStatus::Failed, prep};
+        if (!prep)
+            return {RenderBackend::SubmitStatus::Failed, prep};
     } else {
         contentStats_.loading = scene.items.size();
     }
@@ -248,8 +270,8 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
     frameView.deviceEpoch = epoch;
     frameView.clearColor = ClearColor;
 
-    auto submitted = backend_->Submitter().SubmitScene(
-        frameView, drawItems_.data(), drawItems_.size(), outSubmissionSerial);
+    auto submitted = backend_->Submitter().SubmitScene(frameView, drawItems_.data(),
+                                                       drawItems_.size(), outSubmissionSerial);
     if (submitted.status == RenderBackend::SubmitStatus::Submitted && !drawItems_.empty()) {
         contentStats_.batches = 1;
     }
@@ -261,7 +283,8 @@ bool SceneRenderer::Shutdown() noexcept {
         return true;
     }
     CloseContent();
-    if (contentStores_ && !contentStores_->Shutdown()) return false;
+    if (contentStores_ && !contentStores_->Shutdown())
+        return false;
     drawItems_.clear();
     materialInstances_.clear();
     drawItemMaterialOffsets_.clear();
@@ -272,9 +295,11 @@ bool SceneRenderer::Shutdown() noexcept {
 }
 
 void SceneRenderer::CloseContent() noexcept {
-    if (!backend_) return;
+    if (!backend_)
+        return;
     contentStore_ = nullptr;
-    if (contentStores_) contentStores_->DropScope(contentScope_);
+    if (contentStores_)
+        contentStores_->DropScope(contentScope_);
     contentScope_ = {};
     observations_ = {};
     rejection_ = {};
@@ -300,11 +325,14 @@ Core::RuntimeResult SceneRenderer::SelectContentScope(Asset::AssetScope scope,
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
                                                  "Renderer.PinScope");
     }
-    if (changed || (selected && selected != contentStore_)) CloseContent();
-    if (!selected && contentStore_ && !changed) return Core::RuntimeResult::Success();
+    if (changed || (selected && selected != contentStore_))
+        CloseContent();
+    if (!selected && contentStore_ && !changed)
+        return Core::RuntimeResult::Success();
     if (!selected) {
         auto result = contentStores_->Select(scope, selected);
-        if (!result) return result;
+        if (!result)
+            return result;
     }
     if (selected->DeviceEpoch() != backend_->Device().DeviceEpoch())
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
@@ -325,17 +353,20 @@ Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene
     if (scene.items.empty() ||
         std::none_of(scene.items.begin(), scene.items.end(),
                      [](const auto& item) { return item.content.IsValid(); })) {
-        if (contentStore_) contentStore_->Reconcile(nullptr, nullptr, 0);
+        if (contentStore_)
+            contentStore_->Reconcile(nullptr, nullptr, 0);
         output.reset();
         return Core::RuntimeResult::Success();
     }
     auto selected = SelectContentScope(scene.scope);
-    if (!selected) return selected;
+    if (!selected)
+        return selected;
     std::array<RenderCore::RenderContent, 64> seen{};
     std::array<Asset::AssetScope, 64> scopes{};
     std::size_t count = 0;
     for (const auto& item : scene.items) {
-        if (item.content.IsNone()) continue;
+        if (item.content.IsNone())
+            continue;
         if (!item.content.IsValid())
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::DataInvalid,
                                                  "Renderer.ContentReference");
@@ -343,7 +374,8 @@ Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene
         bool exists = false;
         for (std::size_t i = 0; i < count; ++i)
             exists |= Same(seen[i], item.content) && Same(scopes[i], scope);
-        if (exists) continue;
+        if (exists)
+            continue;
         if (count == 64) {
             Feedback(item.content, scope, RenderCore::RenderContentState::Failed,
                      Core::RuntimeResultCode::CapacityExceeded,
@@ -364,13 +396,13 @@ Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene
         RenderCore::RenderResidencyObservation progress;
         (void)contentStore_->Observe(seen[i], progress);
         Feedback(seen[i], scopes[i],
-                 !result
-                     ? RenderCore::RenderContentState::Failed
-                     : ready && view.state == RenderCore::GpuResidency::Resident
-                           ? RenderCore::RenderContentState::Ready
-                           : RenderCore::RenderContentState::Loading,
+                 !result ? RenderCore::RenderContentState::Failed
+                 : ready && view.state == RenderCore::GpuResidency::Resident
+                     ? RenderCore::RenderContentState::Ready
+                     : RenderCore::RenderContentState::Loading,
                  result.Code(), progress.stage, frameNumber);
-        if (!result) return result;
+        if (!result)
+            return result;
     }
     return contentStore_->Pin(seen.data(), scopes.data(), count, scene.scope, output);
 }
@@ -392,7 +424,8 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
             break;
         }
     auto selected = SelectContentScope(scene.scope, renderingPins_);
-    if (!selected) return failed(firstValid, selected, RenderCore::RenderObservationStage::Scope);
+    if (!selected)
+        return failed(firstValid, selected, RenderCore::RenderObservationStage::Scope);
 
     std::size_t groupCount = 0;
     for (const auto& item : scene.items) {
@@ -430,12 +463,14 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
         std::array<Asset::AssetScope, 64> scopes{};
         std::size_t n = 0;
         for (const auto& item : scene.items) {
-            if (!item.content.IsValid()) continue;
+            if (!item.content.IsValid())
+                continue;
             auto scope = item.scope.IsValid() ? item.scope : scene.scope;
             bool found = false;
             for (std::size_t i = 0; i < n; ++i)
                 found |= Same(c[i], item.content) && Same(scopes[i], scope);
-            if (found) continue;
+            if (found)
+                continue;
             if (n == 64)
                 return RenderBackend::BackendFailure(Code::CapacityExceeded,
                                                      "Renderer.ScopeClaims");
@@ -447,10 +482,13 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
 
     for (std::size_t g = 0; g < groupCount; ++g) {
         auto& group = resolvedGroups_[g];
-        const auto matches = [&](const auto& item) { return Same(item.content, group.content); };
-        const auto count =
-            static_cast<std::size_t>(std::count_if(scene.items.begin(), scene.items.end(), matches));
-        if (!count) continue;
+        const auto matches = [&](const auto& item) {
+            return Same(item.content, group.content);
+        };
+        const auto count = static_cast<std::size_t>(
+            std::count_if(scene.items.begin(), scene.items.end(), matches));
+        if (!count)
+            continue;
         const auto source = std::find_if(scene.items.begin(), scene.items.end(), matches);
         const auto scope = source->scope.IsValid() ? source->scope : scene.scope;
         auto notifyGroup = [&](RenderCore::RenderContentState state, Code code,
@@ -460,7 +498,8 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
             std::array<Asset::AssetScope, 64> notified{};
             std::size_t nn = 0;
             for (const auto& item : scene.items) {
-                if (!Same(item.content, group.content)) continue;
+                if (!Same(item.content, group.content))
+                    continue;
                 const auto sc = item.scope.IsValid() ? item.scope : scene.scope;
                 bool dup = false;
                 for (std::size_t k = 0; k < nn; ++k)
@@ -475,9 +514,10 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
             }
         };
 
-        auto result = renderingPins_
-                          ? contentStore_->EnsurePinned(group.content, *renderingPins_, group.view)
-                          : contentStore_->Ensure(group.content, assets_->Access(scope), group.view);
+        auto result =
+            renderingPins_
+                ? contentStore_->EnsurePinned(group.content, *renderingPins_, group.view)
+                : contentStore_->Ensure(group.content, assets_->Access(scope), group.view);
         RenderCore::RenderResidencyObservation progress;
         (void)contentStore_->Observe(group.content, progress);
         if (!result) {
@@ -519,11 +559,14 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
 
     // Build reusable flat draw list preserving scene item order.
     for (const auto& item : scene.items) {
-        if (!item.content.IsValid()) continue;
+        if (!item.content.IsValid())
+            continue;
         for (std::size_t g = 0; g < groupCount; ++g) {
             const auto& group = resolvedGroups_[g];
-            if (!Same(group.content, item.content)) continue;
-            if (!group.resident) break;
+            if (!Same(group.content, item.content))
+                continue;
+            if (!group.resident)
+                break;
             try {
                 RenderBackend::RenderDrawItem draw{};
                 draw.objectId = item.objectId;
@@ -553,7 +596,8 @@ Core::RuntimeResult SceneRenderer::Submitted(const RenderCore::ContentPin& pin,
 }
 
 void SceneRenderer::TrimContent() noexcept {
-    if (auto* store = ActiveStore()) store->Trim();
+    if (auto* store = ActiveStore())
+        store->Trim();
 }
 
 Core::RuntimeResult SceneRenderer::ReserveSelection(const RenderCore::GpuSelectionSpec& spec,
@@ -568,7 +612,8 @@ Core::RuntimeResult SceneRenderer::ReserveSelection(const RenderCore::GpuSelecti
             backend_->Resources(), *assets_, &backend_->Diagnostics());
     RenderCore::GpuContentStore* store = nullptr;
     auto r = contentStores_->Select(scope, store);
-    if (!r) return r;
+    if (!r)
+        return r;
     if (store->DeviceEpoch() != backend_->Device().DeviceEpoch())
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
                                              "Renderer.Selection");
@@ -611,7 +656,8 @@ Core::RuntimeResult SceneRenderer::ReacquireSelection(RenderCore::RenderSelectio
             backend_->Resources(), *assets_, &backend_->Diagnostics());
     RenderCore::GpuContentStore* store = nullptr;
     auto r = contentStores_->Select(scope, store);
-    if (!r) return r;
+    if (!r)
+        return r;
     if (store->DeviceEpoch() != backend_->Device().DeviceEpoch())
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
                                              "Renderer.Selection");

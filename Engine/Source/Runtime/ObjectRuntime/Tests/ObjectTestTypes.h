@@ -30,7 +30,9 @@ public:
     CountedObject() = default;
 
     ~CountedObject() override {
-        if (tally_ == nullptr) { return; }
+        if (tally_ == nullptr) {
+            return;
+        }
         --tally_->live;
         ++tally_->destroyed;
         if (tally_->destructionOrderCount <
@@ -46,7 +48,9 @@ public:
         ++tally_->constructed;
     }
 
-    [[nodiscard]] int Label() const noexcept { return label_; }
+    [[nodiscard]] int Label() const noexcept {
+        return label_;
+    }
 
 protected:
     Tally* tally_ = nullptr;
@@ -64,7 +68,9 @@ public:
     DestroyerObject() = default;
 
     ~DestroyerObject() override {
-        if (table_ != nullptr && target_.IsValid()) { (void)table_->Destroy(target_); }
+        if (table_ != nullptr && target_.IsValid()) {
+            (void)table_->Destroy(target_);
+        }
     }
 
     // Borrowed for this object's whole life; the table outlives it by
@@ -92,10 +98,14 @@ public:
     SpawnerObject() = default;
 
     ~SpawnerObject() override {
-        if (table_ == nullptr || tally_ == nullptr || depth_ <= 0) { return; }
+        if (table_ == nullptr || tally_ == nullptr || depth_ <= 0) {
+            return;
+        }
         const ObjectId spawnedId = table_->Create<SpawnerObject>();
         auto* spawned = Cast<SpawnerObject>(table_->Resolve(spawnedId));
-        if (spawned == nullptr) { return; }
+        if (spawned == nullptr) {
+            return;
+        }
         spawned->Attach(*tally_, label_ + 1);
         spawned->SpawnFrom(*table_, depth_ - 1);
     }

@@ -14,9 +14,7 @@ namespace {
 constexpr std::size_t kReadChunkBytes = 64 * 1024;
 
 Core::RuntimeResult Failed(Core::RuntimeResultCode code, const char* message) {
-    return Core::RuntimeResult::Failure(code,
-                                        "Platform.AndroidByteSource",
-                                        message,
+    return Core::RuntimeResult::Failure(code, "Platform.AndroidByteSource", message,
                                         Core::RuntimeResultSeverity::Recoverable);
 }
 
@@ -54,12 +52,9 @@ const char* StripOptionalPrefix(const char* relativePath, const std::string& pre
     return relativePath;
 }
 
-Core::RuntimeResult ReadAndroidPackagedRange(void* rawContext,
-                                             const char* relativePath,
-                                             std::uint64_t offset,
-                                             std::uint8_t* destination,
-                                             std::size_t count,
-                                             const std::atomic_bool& cancelled) {
+Core::RuntimeResult ReadAndroidPackagedRange(void* rawContext, const char* relativePath,
+                                             std::uint64_t offset, std::uint8_t* destination,
+                                             std::size_t count, const std::atomic_bool& cancelled) {
     if (cancelled.load(std::memory_order_acquire)) {
         return Failed(Core::RuntimeResultCode::Cancelled, "Read cancelled before open.");
     }
@@ -135,10 +130,9 @@ Core::RuntimeResult ReadAndroidPackagedRange(void* rawContext,
 
 } // namespace
 
-Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
-    PlatformByteSourceLimits limits,
-    const char* rootDirectory,
-    void* platformContext) {
+Core::Owned<PlatformByteReadWorker>
+CreatePlatformPackagedByteSource(PlatformByteSourceLimits limits, const char* rootDirectory,
+                                 void* platformContext) {
     auto* ctx = new AndroidByteSourceContext{};
     ctx->assetManager = static_cast<AAssetManager*>(platformContext);
 
@@ -158,9 +152,7 @@ Core::Owned<PlatformByteReadWorker> CreatePlatformPackagedByteSource(
         }
     }
 
-    return std::make_unique<PlatformByteReadWorker>(limits,
-                                                    &ReadAndroidPackagedRange,
-                                                    ctx,
+    return std::make_unique<PlatformByteReadWorker>(limits, &ReadAndroidPackagedRange, ctx,
                                                     &DeleteAndroidContext);
 }
 

@@ -25,73 +25,149 @@ public:
     bool failNextTextureUpload = false;
     std::uint64_t failTextureTicket = 0;
 
-    MutationBackend() { inner.submitReady = true; }
+    MutationBackend() {
+        inner.submitReady = true;
+    }
 
-    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return *this; }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return *this; }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return *this; }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return *this; }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return *this;
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return *this;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return *this;
+    }
 
-    Core::RuntimeResult Initialize() override { return inner.Initialize(); }
-    Core::RuntimeResult WaitIdle() override { return inner.WaitIdle(); }
-    void Shutdown() noexcept override { inner.Shutdown(); }
-    std::uint64_t DeviceEpoch() const noexcept override { return inner.DeviceEpoch(); }
-    RenderBackend::DeviceHealth Health() const noexcept override { return inner.Health(); }
-    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override { return inner.AttachNativeSurface(h); }
-    void DetachNativeSurface() noexcept override { inner.DetachNativeSurface(); }
-    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& s) override { return inner.LoadRenderSurface(s); }
-    void UnloadRenderSurface(std::uint64_t g) noexcept override { inner.UnloadRenderSurface(g); }
+    Core::RuntimeResult Initialize() override {
+        return inner.Initialize();
+    }
+    Core::RuntimeResult WaitIdle() override {
+        return inner.WaitIdle();
+    }
+    void Shutdown() noexcept override {
+        inner.Shutdown();
+    }
+    std::uint64_t DeviceEpoch() const noexcept override {
+        return inner.DeviceEpoch();
+    }
+    RenderBackend::DeviceHealth Health() const noexcept override {
+        return inner.Health();
+    }
+    Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override {
+        return inner.AttachNativeSurface(h);
+    }
+    void DetachNativeSurface() noexcept override {
+        inner.DetachNativeSurface();
+    }
+    Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& s) override {
+        return inner.LoadRenderSurface(s);
+    }
+    void UnloadRenderSurface(std::uint64_t g) noexcept override {
+        inner.UnloadRenderSurface(g);
+    }
 
-    RenderBackend::RenderCapabilities Capabilities() const noexcept override { return inner.Capabilities(); }
-    Core::RuntimeResult CreateMeshAsync(const RenderBackend::MeshUploadDesc& d, RenderBackend::MeshHandle& out, RenderBackend::UploadTicket& u) override {
+    RenderBackend::RenderCapabilities Capabilities() const noexcept override {
+        return inner.Capabilities();
+    }
+    Core::RuntimeResult CreateMeshAsync(const RenderBackend::MeshUploadDesc& d,
+                                        RenderBackend::MeshHandle& out,
+                                        RenderBackend::UploadTicket& u) override {
         return inner.CreateMeshAsync(d, out, u);
     }
-    void DestroyMesh(RenderBackend::MeshHandle h) noexcept override { inner.DestroyMesh(h); }
-    Core::RuntimeResult CreateTexture2DAsync(const RenderBackend::Texture2DDesc& d, RenderBackend::TextureHandle& out, RenderBackend::UploadTicket& u) override {
+    void DestroyMesh(RenderBackend::MeshHandle h) noexcept override {
+        inner.DestroyMesh(h);
+    }
+    Core::RuntimeResult CreateTexture2DAsync(const RenderBackend::Texture2DDesc& d,
+                                             RenderBackend::TextureHandle& out,
+                                             RenderBackend::UploadTicket& u) override {
         auto r = inner.CreateTexture2DAsync(d, out, u);
-        if (r && failNextTextureUpload && !failTextureTicket) failTextureTicket = u.serial;
+        if (r && failNextTextureUpload && !failTextureTicket)
+            failTextureTicket = u.serial;
         return r;
     }
-    void DestroyTexture2D(RenderBackend::TextureHandle h) noexcept override { inner.DestroyTexture2D(h); }
-    Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t* b, std::size_t sz, RenderBackend::MaterialTemplateHandle& out) override {
+    void DestroyTexture2D(RenderBackend::TextureHandle h) noexcept override {
+        inner.DestroyTexture2D(h);
+    }
+    Core::RuntimeResult
+    CreateMaterialTemplate(const std::uint8_t* b, std::size_t sz,
+                           RenderBackend::MaterialTemplateHandle& out) override {
         return inner.CreateMaterialTemplate(b, sz, out);
     }
-    void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle h) noexcept override { inner.DestroyMaterialTemplate(h); }
-    Core::RuntimeResult CreateMaterialInstance(RenderBackend::MaterialTemplateHandle t, const RenderBackend::MaterialParamValue* p, std::size_t n, RenderBackend::MaterialInstanceHandle& out) override {
+    void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle h) noexcept override {
+        inner.DestroyMaterialTemplate(h);
+    }
+    Core::RuntimeResult
+    CreateMaterialInstance(RenderBackend::MaterialTemplateHandle t,
+                           const RenderBackend::MaterialParamValue* p, std::size_t n,
+                           RenderBackend::MaterialInstanceHandle& out) override {
         return inner.CreateMaterialInstance(t, p, n, out);
     }
-    void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle h) noexcept override { inner.DestroyMaterialInstance(h); }
-    Core::RuntimeResult PollUpload(RenderBackend::UploadTicket u, RenderBackend::UploadStatus& out) override {
+    void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle h) noexcept override {
+        inner.DestroyMaterialInstance(h);
+    }
+    Core::RuntimeResult PollUpload(RenderBackend::UploadTicket u,
+                                   RenderBackend::UploadStatus& out) override {
         if (failTextureTicket && u.serial == failTextureTicket) {
             out.state = RenderBackend::UploadState::Failed;
-            out.result = RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure, "Fixture.TextureUpload");
+            out.result = RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
+                                                       "Fixture.TextureUpload");
             return Core::RuntimeResult::Success();
         }
         return inner.PollUpload(u, out);
     }
-    Core::RuntimeResult CancelUpload(RenderBackend::UploadTicket u) override { return inner.CancelUpload(u); }
-    Core::RuntimeResult ReleaseUpload(RenderBackend::UploadTicket u) override { return inner.ReleaseUpload(u); }
-    std::uint64_t CompletedSubmissionSerial() const noexcept override { return inner.CompletedSubmissionSerial(); }
+    Core::RuntimeResult CancelUpload(RenderBackend::UploadTicket u) override {
+        return inner.CancelUpload(u);
+    }
+    Core::RuntimeResult ReleaseUpload(RenderBackend::UploadTicket u) override {
+        return inner.ReleaseUpload(u);
+    }
+    std::uint64_t CompletedSubmissionSerial() const noexcept override {
+        return inner.CompletedSubmissionSerial();
+    }
 
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& v, const RenderBackend::RenderDrawItem* items, std::size_t n, std::uint64_t& serial) override {
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& v,
+                                            const RenderBackend::RenderDrawItem* items,
+                                            std::size_t n, std::uint64_t& serial) override {
         return inner.SubmitScene(v, items, n, serial);
     }
 
-    Core::RuntimeResult QueryResourceStats(RenderBackend::RenderResourceStats& out) const override { return inner.QueryResourceStats(out); }
-    Core::RuntimeResult RequestScreenshot(const char* name) override { return inner.RequestScreenshot(name); }
-    Core::RuntimeResult ValidateResourceLifetime() override { return inner.ValidateResourceLifetime(); }
-    Core::RuntimeResult ValidateUploads() override { return inner.ValidateUploads(); }
+    Core::RuntimeResult QueryResourceStats(RenderBackend::RenderResourceStats& out) const override {
+        return inner.QueryResourceStats(out);
+    }
+    Core::RuntimeResult RequestScreenshot(const char* name) override {
+        return inner.RequestScreenshot(name);
+    }
+    Core::RuntimeResult ValidateResourceLifetime() override {
+        return inner.ValidateResourceLifetime();
+    }
+    Core::RuntimeResult ValidateUploads() override {
+        return inner.ValidateUploads();
+    }
 };
 
 class SelectiveFaultByteSource final : public Asset::IAssetByteSource {
 public:
     std::string failRelativePath;
-    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc, Asset::ByteReadTicket& out) override {
-        if (!failRelativePath.empty() && desc.relativePath && failRelativePath == desc.relativePath) {
+    Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc,
+                                  Asset::ByteReadTicket& out) override {
+        if (!failRelativePath.empty() && desc.relativePath &&
+            failRelativePath == desc.relativePath) {
             failedTicket_ = nextTicket_++;
             out = MakeTicket(failedTicket_, 1);
             return Core::RuntimeResult::Success();
@@ -109,7 +185,8 @@ public:
         return inner_.Poll(t, out);
     }
     Core::RuntimeResult Cancel(Asset::ByteReadTicket t) override {
-        if (failedTicket_ && t.Value() == failedTicket_) return Core::RuntimeResult::Success();
+        if (failedTicket_ && t.Value() == failedTicket_)
+            return Core::RuntimeResult::Success();
         return inner_.Cancel(t);
     }
     Core::RuntimeResult Release(Asset::ByteReadTicket t) override {
@@ -137,11 +214,17 @@ struct RendererCatalog final {
         const auto* env = std::getenv("JETENGINE_COOKED_FIXTURES");
         const std::string root = env ? env : "DerivedData/CookedFixtures";
         const std::array<const char*, 11> wanted{
-            "MeshSections/tex_a.jec", "MeshSections/tex_b.jec",
-            "MeshSections/mat_a.jec", "MeshSections/mat_b.jec",
-            "MeshSections/mat_c.jec", "MeshSections/mat_unused.jec",
-            "MeshSections/mesh_valid.jec", "MeshSections/mesh_32slots.jec",
-            "Sandbox/mesh.jec", "Sandbox/material.jec", "Sandbox/texture.jec",
+            "MeshSections/tex_a.jec",
+            "MeshSections/tex_b.jec",
+            "MeshSections/mat_a.jec",
+            "MeshSections/mat_b.jec",
+            "MeshSections/mat_c.jec",
+            "MeshSections/mat_unused.jec",
+            "MeshSections/mesh_valid.jec",
+            "MeshSections/mesh_32slots.jec",
+            "Sandbox/mesh.jec",
+            "Sandbox/material.jec",
+            "Sandbox/texture.jec",
         };
         std::size_t shaderCount = 0;
         const auto scan = [&](const std::string& indexPath) {
@@ -152,7 +235,8 @@ struct RendererCatalog final {
             while (idx >> rel >> kind >> id >> key >> digest >> size) {
                 const std::string& full = rel;
                 for (std::size_t i = 0; i < wanted.size(); ++i) {
-                    if (full != wanted[i]) continue;
+                    if (full != wanted[i])
+                        continue;
                     paths[i] = "Cooked/" + full;
                     files[i].path = paths[i].c_str();
                     JET_CHECK(Asset::TryParseAssetId(id, files[i].payload.id));
@@ -164,23 +248,27 @@ struct RendererCatalog final {
                         std::ifstream in(root + "/" + full, std::ios::binary);
                         std::vector<std::uint8_t> raw{std::istreambuf_iterator<char>(in), {}};
                         Asset::CookedPayloadView view{};
-                        JET_CHECK(Asset::ValidateCookedPayload(
-                            {raw.data(), raw.size()}, files[i].payload, {}, view));
+                        JET_CHECK(Asset::ValidateCookedPayload({raw.data(), raw.size()},
+                                                               files[i].payload, {}, view));
                         if (i == 6) {
                             JET_CHECK(Asset::DecodeMeshSections(view, validView));
                         } else {
                             Asset::ContentKey sk{};
-                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32, sk.bytes.begin());
+                            std::copy_n(raw.data() + view.chunks[0].offset + 16, 32,
+                                        sk.bytes.begin());
                             bool seen = false;
                             for (std::size_t s = 0; s < shaderCount; ++s)
-                                if (shaders[s].key == sk) seen = true;
+                                if (shaders[s].key == sk)
+                                    seen = true;
                             if (!seen && shaderCount < shaders.size()) {
                                 auto& sh = shaders[shaderCount++];
                                 sh.key = sk;
                                 sh.variant = raw[view.chunks[0].offset + 8];
                                 sh.layoutKey = sh.variant;
-                                sh.vertex = sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
-                                sh.fragment = sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                                sh.vertex =
+                                    sh.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                                sh.fragment =
+                                    sh.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
                             }
                         }
                     }
@@ -189,11 +277,13 @@ struct RendererCatalog final {
         };
         scan(root + "/MeshSections/index.txt");
         scan(root + "/index.txt");
-        JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), shaders.data(), shaderCount, descriptor));
+        JET_CHECK(Asset::SetProjectCatalog(files.data(), files.size(), shaders.data(), shaderCount,
+                                           descriptor));
     }
 };
 
-RenderCore::GpuSelectionSpec SpecFor(const RendererCatalog& cat, Asset::AssetId overrideMatForSlot1) {
+RenderCore::GpuSelectionSpec SpecFor(const RendererCatalog& cat,
+                                     Asset::AssetId overrideMatForSlot1) {
     RenderCore::GpuSelectionSpec spec{};
     spec.mesh = cat.files[6].payload.id;
     spec.meshKey = cat.files[6].payload.key;
@@ -215,7 +305,8 @@ std::uint32_t SecondUsedSlot(const Asset::MeshSectionsView& v) {
     unsigned seen = 0;
     for (std::uint32_t i = 0; i < v.slotCount; ++i) {
         if ((v.usedSlotMask & (1u << i)) != 0u) {
-            if (seen == 1) return i;
+            if (seen == 1)
+                return i;
             ++seen;
         }
     }
@@ -224,7 +315,8 @@ std::uint32_t SecondUsedSlot(const Asset::MeshSectionsView& v) {
 
 std::uint32_t SectionForSlot(const Asset::MeshSectionsView& v, std::uint32_t slot) {
     for (std::uint32_t i = 0; i < v.sectionCount; ++i)
-        if (v.sections[i].slotIndex == slot) return i;
+        if (v.sections[i].slotIndex == slot)
+            return i;
     return Asset::kMaxMeshSections;
 }
 
@@ -240,7 +332,8 @@ RenderBackend::RenderSurfaceDesc DefaultSurface() {
 
 } // namespace
 
-JET_TEST("US2 Mid-session selection replacement frees superseded materials while preserving live renders") {
+JET_TEST(
+    "US2 Mid-session selection replacement frees superseded materials while preserving live renders") {
     SelectiveFaultByteSource bytes;
     RendererCatalog cat;
     Asset::AssetSessionService assets{&bytes, 1, &cat.descriptor};
@@ -265,8 +358,10 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
     std::uint64_t frameNum = 1, serial = 0;
     for (int i = 0; i < 40; ++i) {
         JET_CHECK(assets.Pump());
-        JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
-        if (renderer.LastContentStats().rendered == 1) break;
+        JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+                  RenderBackend::SubmitStatus::Submitted);
+        if (renderer.LastContentStats().rendered == 1)
+            break;
     }
     JET_CHECK(renderer.LastContentStats().rendered == 1 && !backend.inner.lastDraws.empty());
 
@@ -275,15 +370,18 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
     scene.items[0].content = {{}, {}, sel2};
     for (int i = 0; i < 40; ++i) {
         JET_CHECK(assets.Pump());
-        JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
-        if (renderer.LastContentStats().rendered == 1) break;
+        JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+                  RenderBackend::SubmitStatus::Submitted);
+        if (renderer.LastContentStats().rendered == 1)
+            break;
     }
     JET_CHECK(renderer.LastContentStats().rendered == 1);
     const auto beforeMats = renderer.ResidencyStats().materials;
 
     JET_CHECK(renderer.ReleaseSelection(sel1, scope));
     renderer.TrimContent();
-    JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+              RenderBackend::SubmitStatus::Submitted);
     JET_CHECK(renderer.LastContentStats().rendered == 1);
     JET_CHECK(renderer.ResidencyStats().tuples == 1);
     JET_CHECK(renderer.ResidencyStats().materials <= beforeMats);
@@ -298,19 +396,23 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
         JET_CHECK(renderer.PinFrame(scene, pin));
         RenderCore::RenderSelectionId sel3{};
         RenderCore::GpuSelectionTicket tk3{};
-        JET_CHECK(renderer.ReserveSelection(SpecFor(cat, cat.files[2].payload.id), scope, sel3, tk3));
+        JET_CHECK(
+            renderer.ReserveSelection(SpecFor(cat, cat.files[2].payload.id), scope, sel3, tk3));
         JET_CHECK(renderer.CommitSelection(tk3));
         scene.items[0].content = {{}, {}, sel3};
         for (int i = 0; i < 20; ++i) {
             JET_CHECK(assets.Pump());
-            JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
-            if (renderer.LastContentStats().rendered == 1) break;
+            JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+                      RenderBackend::SubmitStatus::Submitted);
+            if (renderer.LastContentStats().rendered == 1)
+                break;
         }
         JET_CHECK(renderer.ReleaseSelection(sel2, scope));
         renderer.TrimContent();
         JET_CHECK(renderer.ResidencyStats().tuples == 2);
         pin.reset();
-        JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+                  RenderBackend::SubmitStatus::Submitted);
         renderer.TrimContent();
         JET_CHECK(renderer.ResidencyStats().tuples == 1);
 
@@ -323,7 +425,8 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
             sp.layoutRevision = Asset::kJetCook3MeshLayoutVersion;
             sp.slotCount = 32;
             sp.usedSlotMask = 0xFFFFFFFFu;
-            for (std::uint32_t s = 0; s < 32; ++s) sp.materials[s] = (s < 6) ? mats[(k >> s) & 1u] : mats[0];
+            for (std::uint32_t s = 0; s < 32; ++s)
+                sp.materials[s] = (s < 6) ? mats[(k >> s) & 1u] : mats[0];
             RenderCore::GpuSelectionTicket tk{};
             JET_CHECK(renderer.ReserveSelection(sp, scope, extra[k], tk));
             JET_CHECK(renderer.CommitSelection(tk));
@@ -334,21 +437,25 @@ JET_TEST("US2 Mid-session selection replacement frees superseded materials while
         overflow.layoutRevision = Asset::kJetCook3MeshLayoutVersion;
         overflow.slotCount = 32;
         overflow.usedSlotMask = 0xFFFFFFFFu;
-        for (std::uint32_t s = 0; s < 32; ++s) overflow.materials[s] = mats[0];
+        for (std::uint32_t s = 0; s < 32; ++s)
+            overflow.materials[s] = mats[0];
         overflow.materials[7] = cat.files[4].payload.id;
         RenderCore::RenderSelectionId ovId{};
         RenderCore::GpuSelectionTicket ovTk{};
         const auto capFail = renderer.ReserveSelection(overflow, scope, ovId, ovTk);
         JET_CHECK(!capFail && capFail.Code() == Core::RuntimeResultCode::CapacityExceeded);
-        JET_CHECK(renderer.Render(scene, frameNum++, serial).status == RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(renderer.Render(scene, frameNum++, serial).status ==
+                  RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(renderer.LastContentStats().rendered == 1 && !backend.inner.lastDraws.empty());
-        for (auto id : extra) JET_CHECK(renderer.ReleaseSelection(id, scope));
+        for (auto id : extra)
+            JET_CHECK(renderer.ReleaseSelection(id, scope));
     }
 
     JET_CHECK(renderer.Shutdown());
 }
 
-JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across CPU and upload failures") {
+JET_TEST(
+    "US2 RenderCore and Renderer attribute failed used slot material across CPU and upload failures") {
     const std::uint32_t targetSlot = SecondUsedSlot(RendererCatalog{}.validView);
     JET_CHECK(targetSlot != Asset::kMaxMeshSlots);
     const std::uint32_t targetSec = SectionForSlot(RendererCatalog{}.validView, targetSlot);
@@ -385,7 +492,8 @@ JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across
             (void)renderer.Render(scene, static_cast<std::uint64_t>(i + 1), serial);
             JET_CHECK(backend.inner.lastDraws.empty());
             JET_CHECK(renderer.QueryContent({scope, {{}, {}, sel}}, obs));
-            if (obs.state == RenderCore::RenderContentState::Failed) break;
+            if (obs.state == RenderCore::RenderContentState::Failed)
+                break;
         }
         JET_CHECK(obs.state == RenderCore::RenderContentState::Failed);
         JET_CHECK(obs.failingSlot == targetSlot);
@@ -427,7 +535,8 @@ JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across
             (void)renderer.Render(scene, static_cast<std::uint64_t>(i + 1), serial);
             JET_CHECK(backend.inner.lastDraws.empty());
             JET_CHECK(renderer.QueryContent({scope, {{}, {}, sel}}, obs));
-            if (obs.state == RenderCore::RenderContentState::Failed) break;
+            if (obs.state == RenderCore::RenderContentState::Failed)
+                break;
         }
         JET_CHECK(obs.state == RenderCore::RenderContentState::Failed);
         JET_CHECK(obs.failingSlot < spec.slotCount &&
@@ -437,7 +546,8 @@ JET_TEST("US2 RenderCore and Renderer attribute failed used slot material across
     }
 }
 
-JET_TEST("US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without poisoning shared sectioned selection") {
+JET_TEST(
+    "US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without poisoning shared sectioned selection") {
     SelectiveFaultByteSource bytes;
     RendererCatalog cat;
     Asset::AssetSessionService assets{&bytes, 1, &cat.descriptor};
@@ -462,14 +572,16 @@ JET_TEST("US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without pois
         JET_CHECK(assets.Pump());
         (void)renderer.Render(scene, static_cast<std::uint64_t>(i + 1), serial);
         JET_CHECK(renderer.QueryContent({scope, coldLegacy}, coldObs));
-        if (coldObs.state == RenderCore::RenderContentState::Failed) break;
+        if (coldObs.state == RenderCore::RenderContentState::Failed)
+            break;
     }
     JET_CHECK(coldObs.state == RenderCore::RenderContentState::Failed &&
               coldObs.code == Core::RuntimeResultCode::Unsupported);
 
     RenderCore::RenderSelectionId validSel{};
     RenderCore::GpuSelectionTicket tk{};
-    JET_CHECK(renderer.ReserveSelection(SpecFor(cat, cat.files[3].payload.id), scope, validSel, tk));
+    JET_CHECK(
+        renderer.ReserveSelection(SpecFor(cat, cat.files[3].payload.id), scope, validSel, tk));
     JET_CHECK(renderer.CommitSelection(tk));
 
     scene.items.clear();
@@ -478,7 +590,8 @@ JET_TEST("US2 Cold legacy pair on JETCOOK3 mesh rejects Unsupported without pois
         JET_CHECK(assets.Pump());
         JET_CHECK(renderer.Render(scene, static_cast<std::uint64_t>(i + 50), serial).status ==
                   RenderBackend::SubmitStatus::Submitted);
-        if (renderer.LastContentStats().rendered == 1) break;
+        if (renderer.LastContentStats().rendered == 1)
+            break;
     }
     JET_CHECK(renderer.LastContentStats().rendered == 1);
     RenderCore::RenderContentObservation validObs{};

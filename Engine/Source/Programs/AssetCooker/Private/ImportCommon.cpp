@@ -16,7 +16,8 @@ namespace JetEngine::AssetCooker {
 namespace fs = std::filesystem;
 
 Core::RuntimeResult Fail(Core::RuntimeResultCode code, std::string_view message) {
-    return Core::RuntimeResult::Failure(code, "AssetCooker.Import", std::string(message), Core::RuntimeResultSeverity::Recoverable);
+    return Core::RuntimeResult::Failure(code, "AssetCooker.Import", std::string(message),
+                                        Core::RuntimeResultSeverity::Recoverable);
 }
 
 Asset::AssetId GenerateAssetId() {
@@ -36,7 +37,8 @@ std::string SanitizeAsciiName(std::string_view raw, std::string_view fallback, s
     bool lastUnderscore = false;
     for (char ch : raw) {
         const auto uch = static_cast<unsigned char>(ch);
-        if ((uch >= 'A' && uch <= 'Z') || (uch >= 'a' && uch <= 'z') || (uch >= '0' && uch <= '9') || uch == '-') {
+        if ((uch >= 'A' && uch <= 'Z') || (uch >= 'a' && uch <= 'z') ||
+            (uch >= '0' && uch <= '9') || uch == '-') {
             out.push_back(ch);
             lastUnderscore = false;
         } else if (uch == '_' || uch == ' ' || uch == '.' || uch == '/' || uch == '\\') {
@@ -83,8 +85,8 @@ bool IsValidSegment(std::string_view seg) noexcept {
     }
     for (char ch : seg) {
         const auto uch = static_cast<unsigned char>(ch);
-        const bool ok = (uch >= 'A' && uch <= 'Z') || (uch >= 'a' && uch <= 'z') || (uch >= '0' && uch <= '9') ||
-                        uch == '.' || uch == '_' || uch == '-';
+        const bool ok = (uch >= 'A' && uch <= 'Z') || (uch >= 'a' && uch <= 'z') ||
+                        (uch >= '0' && uch <= '9') || uch == '.' || uch == '_' || uch == '-';
         if (!ok) {
             return false;
         }
@@ -100,23 +102,26 @@ Core::RuntimeResult NormalizeContentDir(std::string_view rawDest, std::string& o
         norm.pop_back();
     }
     if (norm.empty()) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Destination directory cannot be empty.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Destination directory cannot be empty.");
     }
     if (norm == "Content") {
         outContentDir = norm;
         return Core::RuntimeResult::Success();
     }
     if (norm.rfind("Content/", 0) != 0) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Destination must start with 'Content/' (or be 'Content').");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Destination must start with 'Content/' (or be 'Content').");
     }
     std::size_t pos = 8; // after "Content/"
     while (pos < norm.size()) {
         const std::size_t slash = norm.find('/', pos);
         const std::string_view seg = (slash == std::string::npos)
-            ? std::string_view(norm).substr(pos)
-            : std::string_view(norm).substr(pos, slash - pos);
+                                         ? std::string_view(norm).substr(pos)
+                                         : std::string_view(norm).substr(pos, slash - pos);
         if (!IsValidSegment(seg)) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, "Destination contains invalid or unsafe path segment.");
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        "Destination contains invalid or unsafe path segment.");
         }
         if (slash == std::string::npos) {
             break;
@@ -124,25 +129,29 @@ Core::RuntimeResult NormalizeContentDir(std::string_view rawDest, std::string& o
         pos = slash + 1;
     }
     if (norm.size() > HostAssetFormat::kMaxContentAssetPathBytes) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Destination path exceeds maximum length.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Destination path exceeds maximum length.");
     }
     outContentDir = std::move(norm);
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult NormalizeContentAssetPath(std::string_view rawPath, std::string& outContentPath) {
+Core::RuntimeResult NormalizeContentAssetPath(std::string_view rawPath,
+                                              std::string& outContentPath) {
     std::string norm = NormalizeSlashes(rawPath);
     if (norm.rfind("Content/", 0) != 0 || norm.size() <= 8 || norm.back() == '/') {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Asset path must be a portable 'Content/...' file path.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Asset path must be a portable 'Content/...' file path.");
     }
     std::size_t pos = 8;
     while (pos < norm.size()) {
         const std::size_t slash = norm.find('/', pos);
         const std::string_view seg = (slash == std::string::npos)
-            ? std::string_view(norm).substr(pos)
-            : std::string_view(norm).substr(pos, slash - pos);
+                                         ? std::string_view(norm).substr(pos)
+                                         : std::string_view(norm).substr(pos, slash - pos);
         if (!IsValidSegment(seg)) {
-            return Fail(Core::RuntimeResultCode::InvalidArgument, "Asset path contains invalid or unsafe path segment.");
+            return Fail(Core::RuntimeResultCode::InvalidArgument,
+                        "Asset path contains invalid or unsafe path segment.");
         }
         if (slash == std::string::npos) {
             break;
@@ -165,10 +174,8 @@ std::string JoinContentPath(std::string_view dir, std::string_view filename) {
     return out;
 }
 
-Core::RuntimeResult MakeImportSourceString(
-    const fs::path& sourcePath,
-    const fs::path& projectRoot,
-    std::string& outImportSource) {
+Core::RuntimeResult MakeImportSourceString(const fs::path& sourcePath, const fs::path& projectRoot,
+                                           std::string& outImportSource) {
     std::error_code ec;
     const fs::path absSource = fs::weakly_canonical(sourcePath, ec);
     const fs::path resolvedSource = ec ? fs::absolute(sourcePath, ec) : absSource;
@@ -188,7 +195,8 @@ Core::RuntimeResult MakeImportSourceString(
         result = NormalizeSlashes(resolvedSource.generic_string());
     }
     if (!HostAssetFormat::IsValidImportSource(result)) {
-        return Fail(Core::RuntimeResultCode::InvalidArgument, "Source path cannot be represented as a valid importSource.");
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Source path cannot be represented as a valid importSource.");
     }
     outImportSource = std::move(result);
     return Core::RuntimeResult::Success();
@@ -205,11 +213,13 @@ fs::path ResolveImportSourcePath(std::string_view importSource, const fs::path& 
 Core::RuntimeResult ReadFileBytes(const fs::path& path, std::vector<std::uint8_t>& outBytes) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return Fail(Core::RuntimeResultCode::NotFound, "Failed to open file for reading: " + path.string());
+        return Fail(Core::RuntimeResultCode::NotFound,
+                    "Failed to open file for reading: " + path.string());
     }
     outBytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     if (in.bad()) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed while reading file: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed while reading file: " + path.string());
     }
     return Core::RuntimeResult::Success();
 }
@@ -219,18 +229,22 @@ Core::RuntimeResult WriteFileBytes(const fs::path& path, const std::vector<std::
     if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) {
-            return Fail(Core::RuntimeResultCode::IoFailure, "Failed to create parent directories for: " + path.string());
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed to create parent directories for: " + path.string());
         }
     }
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed to open file for writing: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed to open file for writing: " + path.string());
     }
     if (!bytes.empty()) {
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.write(reinterpret_cast<const char*>(bytes.data()),
+                  static_cast<std::streamsize>(bytes.size()));
     }
     if (!out) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed while writing file: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed while writing file: " + path.string());
     }
     return Core::RuntimeResult::Success();
 }
@@ -238,11 +252,13 @@ Core::RuntimeResult WriteFileBytes(const fs::path& path, const std::vector<std::
 Core::RuntimeResult ReadFileText(const fs::path& path, std::string& outText) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        return Fail(Core::RuntimeResultCode::NotFound, "Failed to open text file for reading: " + path.string());
+        return Fail(Core::RuntimeResultCode::NotFound,
+                    "Failed to open text file for reading: " + path.string());
     }
     outText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     if (in.bad()) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed while reading text file: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed while reading text file: " + path.string());
     }
     return Core::RuntimeResult::Success();
 }
@@ -252,29 +268,30 @@ Core::RuntimeResult WriteFileText(const fs::path& path, std::string_view text) {
     if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) {
-            return Fail(Core::RuntimeResultCode::IoFailure, "Failed to create parent directories for: " + path.string());
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed to create parent directories for: " + path.string());
         }
     }
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed to open text file for writing: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed to open text file for writing: " + path.string());
     }
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
     if (!out) {
-        return Fail(Core::RuntimeResultCode::IoFailure, "Failed while writing text file: " + path.string());
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed while writing text file: " + path.string());
     }
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult CheckOutputCollision(
-    const fs::path& fullPath,
-    std::string_view contentPath,
-    bool overwrite) {
+Core::RuntimeResult CheckOutputCollision(const fs::path& fullPath, std::string_view contentPath,
+                                         bool overwrite) {
     std::error_code ec;
     if (!overwrite && fs::exists(fullPath, ec)) {
-        return Fail(
-            Core::RuntimeResultCode::InvalidArgument,
-            "Output asset already exists (pass --overwrite to replace): " + std::string(contentPath));
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Output asset already exists (pass --overwrite to replace): " +
+                        std::string(contentPath));
     }
     return Core::RuntimeResult::Success();
 }
@@ -289,7 +306,8 @@ std::string FormatTomlFloat(float value) {
     char buffer[64]{};
     const auto res = std::to_chars(buffer, buffer + sizeof(buffer), value);
     std::string result(buffer, static_cast<std::size_t>(res.ptr - buffer));
-    if (result.find('.') == std::string::npos && result.find('e') == std::string::npos && result.find('E') == std::string::npos) {
+    if (result.find('.') == std::string::npos && result.find('e') == std::string::npos &&
+        result.find('E') == std::string::npos) {
         result += ".0";
     }
     return result;

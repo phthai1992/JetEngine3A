@@ -69,40 +69,69 @@ public:
     std::uint64_t peakAllocatedBytes = 0;
     std::uint64_t maxPerFrameUploadBytes = 0;
     std::uint64_t uploadBytesThisFrame = 0;
-    void BeginFrameBudget() noexcept { uploadBytesThisFrame = 0; }
+    void BeginFrameBudget() noexcept {
+        uploadBytesThisFrame = 0;
+    }
 
     RenderBackend::RenderFrameView lastView{};
     std::vector<CapturedDraw> lastDraws;
     unsigned submitCount = 0;
 
     // IRenderBackend facade
-    RenderBackend::IRenderDevice& Device() noexcept override { return *this; }
-    const RenderBackend::IRenderDevice& Device() const noexcept override { return *this; }
-    RenderBackend::IRenderResourceService& Resources() noexcept override { return *this; }
-    const RenderBackend::IRenderResourceService& Resources() const noexcept override { return *this; }
-    RenderBackend::ISceneSubmitter& Submitter() noexcept override { return *this; }
-    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override { return *this; }
-    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override { return *this; }
-    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override { return *this; }
+    RenderBackend::IRenderDevice& Device() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDevice& Device() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderResourceService& Resources() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return *this;
+    }
+    RenderBackend::ISceneSubmitter& Submitter() noexcept override {
+        return *this;
+    }
+    const RenderBackend::ISceneSubmitter& Submitter() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderDiagnostics& Diagnostics() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderDiagnostics& Diagnostics() const noexcept override {
+        return *this;
+    }
 
     // IRenderDevice
-    Core::RuntimeResult Initialize() override { return Core::RuntimeResult::Success(); }
+    Core::RuntimeResult Initialize() override {
+        return Core::RuntimeResult::Success();
+    }
     Core::RuntimeResult WaitIdle() override {
         if (health == RenderBackend::DeviceHealth::Lost) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
                                                  "ResidencyTestBackend.WaitIdle");
         }
-        if (submitReady) completed = submitted;
+        if (submitReady)
+            completed = submitted;
         return Core::RuntimeResult::Success();
     }
-    void Shutdown() noexcept override { surfaceGeneration_ = 0; }
-    std::uint64_t DeviceEpoch() const noexcept override { return epoch; }
-    RenderBackend::DeviceHealth Health() const noexcept override { return health; }
+    void Shutdown() noexcept override {
+        surfaceGeneration_ = 0;
+    }
+    std::uint64_t DeviceEpoch() const noexcept override {
+        return epoch;
+    }
+    RenderBackend::DeviceHealth Health() const noexcept override {
+        return health;
+    }
     Core::RuntimeResult AttachNativeSurface(std::uintptr_t h) override {
         nativeSurface_ = h;
         return Core::RuntimeResult::Success();
     }
-    void DetachNativeSurface() noexcept override { nativeSurface_ = 0; }
+    void DetachNativeSurface() noexcept override {
+        nativeSurface_ = 0;
+    }
     Core::RuntimeResult LoadRenderSurface(RenderBackend::RenderSurfaceDesc& surface) override {
         if (!surface.HasDrawableExtent()) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::SurfaceUnavailable,
@@ -113,7 +142,9 @@ public:
         surface.imageCount = 2;
         return Core::RuntimeResult::Success();
     }
-    void UnloadRenderSurface(std::uint64_t) noexcept override { surfaceGeneration_ = 0; }
+    void UnloadRenderSurface(std::uint64_t) noexcept override {
+        surfaceGeneration_ = 0;
+    }
 
     // IRenderResourceService
     RenderBackend::RenderCapabilities Capabilities() const noexcept override {
@@ -140,9 +171,8 @@ public:
                                                  "ResidencyTestBackend.CreateMeshAsync");
         }
         const std::uint64_t bytes = desc.vertexBytes + desc.indexBytes;
-        if (maxPerFrameUploadBytes > 0 &&
-            (bytes > maxPerFrameUploadBytes ||
-             uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
+        if (maxPerFrameUploadBytes > 0 && (bytes > maxPerFrameUploadBytes ||
+                                           uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
                                                  "ResidencyTestBackend.FrameUploadBudget",
                                                  "Per-frame GPU upload allowance exceeded.");
@@ -152,20 +182,29 @@ public:
         outMesh = RenderBackend::MeshHandle{idx, gen, epoch};
         outTicket = RenderBackend::UploadTicket{epoch, nextTicket++};
         ticketStates[outTicket.serial] = RenderBackend::UploadState::Pending;
-        meshes[idx] = {desc.vertexCount, desc.indexCount, desc.indexStride, desc.sectionCount,
-                       desc.boundsMin,   desc.boundsMax,  bytes,            true};
+        meshes[idx] = {desc.vertexCount,
+                       desc.indexCount,
+                       desc.indexStride,
+                       desc.sectionCount,
+                       desc.boundsMin,
+                       desc.boundsMax,
+                       bytes,
+                       true};
         uploadBytesThisFrame += bytes;
         allocatedBytes += bytes;
-        if (allocatedBytes > peakAllocatedBytes) peakAllocatedBytes = allocatedBytes;
+        if (allocatedBytes > peakAllocatedBytes)
+            peakAllocatedBytes = allocatedBytes;
         ++meshCreates;
         return Core::RuntimeResult::Success();
     }
     void DestroyMesh(RenderBackend::MeshHandle handle) noexcept override {
-        if (!handle.IsValid() || handle.DeviceEpoch() != epoch) return;
+        if (!handle.IsValid() || handle.DeviceEpoch() != epoch)
+            return;
         auto it = meshes.find(handle.Index());
         if (it != meshes.end() && it->second.alive) {
             it->second.alive = false;
-            if (allocatedBytes >= it->second.bytes) allocatedBytes -= it->second.bytes;
+            if (allocatedBytes >= it->second.bytes)
+                allocatedBytes -= it->second.bytes;
             ++meshDestroys;
         }
     }
@@ -182,10 +221,10 @@ public:
                                                  "ResidencyTestBackend.CreateTexture2DAsync");
         }
         std::uint64_t bytes = 0;
-        for (std::uint32_t m = 0; m < desc.mipCount; ++m) bytes += desc.mips[m].byteSize;
-        if (maxPerFrameUploadBytes > 0 &&
-            (bytes > maxPerFrameUploadBytes ||
-             uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
+        for (std::uint32_t m = 0; m < desc.mipCount; ++m)
+            bytes += desc.mips[m].byteSize;
+        if (maxPerFrameUploadBytes > 0 && (bytes > maxPerFrameUploadBytes ||
+                                           uploadBytesThisFrame > maxPerFrameUploadBytes - bytes)) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::CapacityExceeded,
                                                  "ResidencyTestBackend.FrameUploadBudget",
                                                  "Per-frame GPU upload allowance exceeded.");
@@ -198,22 +237,26 @@ public:
         textures[idx] = bytes;
         uploadBytesThisFrame += bytes;
         allocatedBytes += bytes;
-        if (allocatedBytes > peakAllocatedBytes) peakAllocatedBytes = allocatedBytes;
+        if (allocatedBytes > peakAllocatedBytes)
+            peakAllocatedBytes = allocatedBytes;
         ++textureCreates;
         return Core::RuntimeResult::Success();
     }
     void DestroyTexture2D(RenderBackend::TextureHandle handle) noexcept override {
-        if (!handle.IsValid() || handle.DeviceEpoch() != epoch) return;
+        if (!handle.IsValid() || handle.DeviceEpoch() != epoch)
+            return;
         auto it = textures.find(handle.Index());
         if (it != textures.end()) {
-            if (allocatedBytes >= it->second) allocatedBytes -= it->second;
+            if (allocatedBytes >= it->second)
+                allocatedBytes -= it->second;
             textures.erase(it);
             ++textureDestroys;
         }
     }
 
-    Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t* bytes, std::size_t size,
-                                               RenderBackend::MaterialTemplateHandle& out) override {
+    Core::RuntimeResult
+    CreateMaterialTemplate(const std::uint8_t* bytes, std::size_t size,
+                           RenderBackend::MaterialTemplateHandle& out) override {
         if (!bytes || size == 0) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
                                                  "ResidencyTestBackend.CreateMaterialTemplate");
@@ -230,7 +273,8 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle handle) noexcept override {
-        if (!handle.IsValid() || handle.DeviceEpoch() != epoch) return;
+        if (!handle.IsValid() || handle.DeviceEpoch() != epoch)
+            return;
         auto it = templates.find(handle.Index());
         if (it != templates.end() && it->second == handle.Generation()) {
             templates.erase(it);
@@ -238,10 +282,10 @@ public:
         }
     }
 
-    Core::RuntimeResult CreateMaterialInstance(RenderBackend::MaterialTemplateHandle tmpl,
-                                               const RenderBackend::MaterialParamValue* params,
-                                               std::size_t paramCount,
-                                               RenderBackend::MaterialInstanceHandle& out) override {
+    Core::RuntimeResult
+    CreateMaterialInstance(RenderBackend::MaterialTemplateHandle tmpl,
+                           const RenderBackend::MaterialParamValue* params, std::size_t paramCount,
+                           RenderBackend::MaterialInstanceHandle& out) override {
         if (!tmpl.IsValid() || tmpl.DeviceEpoch() != epoch) {
             return RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
                                                  "ResidencyTestBackend.CreateMaterialInstance");
@@ -278,7 +322,8 @@ public:
         return Core::RuntimeResult::Success();
     }
     void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle handle) noexcept override {
-        if (!handle.IsValid() || handle.DeviceEpoch() != epoch) return;
+        if (!handle.IsValid() || handle.DeviceEpoch() != epoch)
+            return;
         auto it = instances.find(handle.Index());
         if (it != instances.end() && it->second == handle.Generation()) {
             instances.erase(it);
@@ -300,17 +345,16 @@ public:
         ++uploadPolls;
         if (it->second == RenderBackend::UploadState::Cancelled) {
             out.state = RenderBackend::UploadState::Cancelled;
-            out.result = RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
-                                                       "Fixture.Upload");
+            out.result =
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled, "Fixture.Upload");
             return Core::RuntimeResult::Success();
         }
-        out.state = failUploads ? RenderBackend::UploadState::Failed
-                                : holdUploads ? RenderBackend::UploadState::Pending
-                                              : RenderBackend::UploadState::Completed;
-        out.result = failUploads
-                         ? RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                                         "Fixture.Upload")
-                         : Core::RuntimeResult::Success();
+        out.state = failUploads   ? RenderBackend::UploadState::Failed
+                    : holdUploads ? RenderBackend::UploadState::Pending
+                                  : RenderBackend::UploadState::Completed;
+        out.result = failUploads ? RenderBackend::BackendFailure(
+                                       Core::RuntimeResultCode::GraphicsFailure, "Fixture.Upload")
+                                 : Core::RuntimeResult::Success();
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult CancelUpload(RenderBackend::UploadTicket ticket) override {
@@ -333,7 +377,9 @@ public:
         ++released;
         return Core::RuntimeResult::Success();
     }
-    std::uint64_t CompletedSubmissionSerial() const noexcept override { return completed; }
+    std::uint64_t CompletedSubmissionSerial() const noexcept override {
+        return completed;
+    }
 
     // ISceneSubmitter
     RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
@@ -396,7 +442,9 @@ public:
     Core::RuntimeResult ValidateResourceLifetime() override {
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult ValidateUploads() override { return Core::RuntimeResult::Success(); }
+    Core::RuntimeResult ValidateUploads() override {
+        return Core::RuntimeResult::Success();
+    }
 
 private:
     std::uintptr_t nativeSurface_ = 0;

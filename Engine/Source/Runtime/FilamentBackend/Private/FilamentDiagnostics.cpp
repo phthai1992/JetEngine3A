@@ -21,12 +21,14 @@ struct ReadPixelsEnvelope final {
     std::string outputPath;
 };
 
-std::uint32_t UpdateCrc32(std::uint32_t crc, const std::uint8_t* data, std::size_t length) noexcept {
+std::uint32_t UpdateCrc32(std::uint32_t crc, const std::uint8_t* data,
+                          std::size_t length) noexcept {
     crc ^= 0xFFFFFFFFu;
     for (std::size_t i = 0; i < length; ++i) {
         crc ^= data[i];
         for (int bit = 0; bit < 8; ++bit) {
-            crc = (crc >> 1) ^ (0xEDB88320u & static_cast<std::uint32_t>(-(static_cast<std::int32_t>(crc & 1u))));
+            crc = (crc >> 1) ^ (0xEDB88320u &
+                                static_cast<std::uint32_t>(-(static_cast<std::int32_t>(crc & 1u))));
         }
     }
     return crc ^ 0xFFFFFFFFu;
@@ -39,8 +41,8 @@ void WriteBe32(std::vector<std::uint8_t>& dst, std::uint32_t value) {
     dst.push_back(static_cast<std::uint8_t>(value & 0xFFu));
 }
 
-void WritePngChunk(std::vector<std::uint8_t>& png, const char type[4],
-                   const std::uint8_t* data, std::size_t length) {
+void WritePngChunk(std::vector<std::uint8_t>& png, const char type[4], const std::uint8_t* data,
+                   std::size_t length) {
     WriteBe32(png, static_cast<std::uint32_t>(length));
     const std::size_t typeOffset = png.size();
     png.insert(png.end(), type, type + 4);
@@ -53,7 +55,8 @@ void WritePngChunk(std::vector<std::uint8_t>& png, const char type[4],
 
 void WritePngRgba(const std::string& path, const std::uint8_t* rgba, std::uint32_t width,
                   std::uint32_t height) {
-    if (!rgba || width == 0 || height == 0 || path.empty()) return;
+    if (!rgba || width == 0 || height == 0 || path.empty())
+        return;
 
     const std::size_t rowBytes = static_cast<std::size_t>(width) * 4u;
     const std::size_t rawBytes = (1u + rowBytes) * static_cast<std::size_t>(height);
@@ -118,16 +121,17 @@ void WritePngRgba(const std::string& path, const std::uint8_t* rgba, std::uint32
     WritePngChunk(png, "IEND", nullptr, 0u);
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) return;
+    if (!out)
+        return;
     out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
     out.flush();
 }
 
 std::string ResolveCaptureOutputPath(const std::string& captureName) {
-    const bool hasSlash = captureName.find('/') != std::string::npos ||
-                          captureName.find('\\') != std::string::npos;
-    const bool hasPngExt = captureName.size() >= 4u &&
-                           captureName.compare(captureName.size() - 4u, 4u, ".png") == 0;
+    const bool hasSlash =
+        captureName.find('/') != std::string::npos || captureName.find('\\') != std::string::npos;
+    const bool hasPngExt =
+        captureName.size() >= 4u && captureName.compare(captureName.size() - 4u, 4u, ".png") == 0;
     if (hasSlash && hasPngExt) {
         return captureName;
     }
@@ -142,10 +146,11 @@ std::string ResolveCaptureOutputPath(const std::string& captureName) {
 
 FilamentDiagnostics::FilamentDiagnostics(FilamentDevice& device,
                                          FilamentResourceManager& resources) noexcept
-    : device_(device), resources_(resources) {}
+    : device_(device), resources_(resources) {
+}
 
-Core::RuntimeResult FilamentDiagnostics::QueryResourceStats(
-    RenderBackend::RenderResourceStats& outStats) const {
+Core::RuntimeResult
+FilamentDiagnostics::QueryResourceStats(RenderBackend::RenderResourceStats& outStats) const {
     resources_.FillResourceStats(outStats);
     return Core::RuntimeResult::Success();
 }
@@ -218,8 +223,7 @@ bool FilamentDiagnostics::ExecutePendingCapture(std::uint32_t width, std::uint32
     auto callback = +[](void*, size_t, void* user) {
         auto* envelope = static_cast<ReadPixelsEnvelope*>(user);
         if (envelope) {
-            WritePngRgba(envelope->outputPath, envelope->pixels, envelope->width,
-                         envelope->height);
+            WritePngRgba(envelope->outputPath, envelope->pixels, envelope->width, envelope->height);
             delete[] envelope->pixels;
             delete envelope;
         }

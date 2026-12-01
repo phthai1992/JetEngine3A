@@ -26,7 +26,9 @@ using Application::InputButton;
 using Application::InputSnapshot;
 using Application::ToInputButtonMask;
 
-EngineRuntime::GameInstancePtr NoopGameFactory() { return nullptr; }
+EngineRuntime::GameInstancePtr NoopGameFactory() {
+    return nullptr;
+}
 
 // The instance the session is currently driving. A factory hands its product
 // to the engine, so a test that needs to ask the running game a question keeps
@@ -47,8 +49,7 @@ constexpr double kFixedStep = 1.0 / 60.0;
 // the ordinary float `==`, and passing one through varargs is undefined. Every
 // read in this file goes through here, so a comparison is always a comparison
 // of two floats. The upstream wrapper type is deliberately never named.
-template <typename Scalar>
-float Value(const Scalar& scalar) {
+template <typename Scalar> float Value(const Scalar& scalar) {
     return static_cast<float>(scalar);
 }
 
@@ -89,8 +90,7 @@ bool SameTransform(const Math::Transform& lhs, const Math::Transform& rhs) {
            Value(lhs.rotation.y) == Value(rhs.rotation.y) &&
            Value(lhs.rotation.z) == Value(rhs.rotation.z) &&
            Value(lhs.rotation.w) == Value(rhs.rotation.w) &&
-           Value(lhs.scale.x) == Value(rhs.scale.x) &&
-           Value(lhs.scale.y) == Value(rhs.scale.y) &&
+           Value(lhs.scale.x) == Value(rhs.scale.x) && Value(lhs.scale.y) == Value(rhs.scale.y) &&
            Value(lhs.scale.z) == Value(rhs.scale.z);
 }
 
@@ -106,7 +106,9 @@ bool SameMatrix(const Math::Mat4& lhs, const Math::Mat4& rhs) {
 }
 
 // The translation column of a world placement.
-float WorldZ(const Math::Mat4& matrix) { return Value(matrix.Elem(3, 2)); }
+float WorldZ(const Math::Mat4& matrix) {
+    return Value(matrix.Elem(3, 2));
+}
 
 // Opens a World the way the engine does, so the viewpoint entity exists.
 struct SteeringFixture final {
@@ -122,7 +124,9 @@ struct SteeringFixture final {
         world.UpdateTransforms();
     }
 
-    [[nodiscard]] World::EntityId Viewpoint() const { return sandbox.CurrentViewpoint().entity; }
+    [[nodiscard]] World::EntityId Viewpoint() const {
+        return sandbox.CurrentViewpoint().entity;
+    }
 
     [[nodiscard]] Math::Transform ViewpointLocal() const {
         Math::Transform local = Math::Transform::Identity();
@@ -147,8 +151,7 @@ JET_TEST("A movement button accumulates into the viewpoint and moves its transfo
     const Math::Transform before = fixture.ViewpointLocal();
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 0);
 
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::W))));
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::W))));
 
     // The viewpoint starts unrotated and the engine's view convention is
     // right-handed with -Z forward, so "forward" is -Z and nothing else moved.
@@ -162,10 +165,9 @@ JET_TEST("A movement button accumulates into the viewpoint and moves its transfo
     JET_CHECK(NearlyEqual(Value(after.translation.z), fixture.sandbox.ViewPositionZ()));
 
     // Holding it for a second frame keeps moving in the same direction.
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::W)), 1));
-    JET_CHECK(Value(fixture.ViewpointLocal().translation.z) <
-              Value(after.translation.z));
+    JET_CHECK(
+        TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::W)), 1));
+    JET_CHECK(Value(fixture.ViewpointLocal().translation.z) < Value(after.translation.z));
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 2);
 }
 
@@ -176,11 +178,10 @@ JET_TEST("Opposed movement buttons and opposed look keys cancel without a write"
     SteeringFixture fixture;
     const Math::Transform before = fixture.ViewpointLocal();
 
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::W) |
-                               ToInputButtonMask(InputButton::S) |
-                               ToInputButtonMask(InputButton::Left) |
-                               ToInputButtonMask(InputButton::Right))));
+    JET_CHECK(TickGame(
+        fixture.sandbox, fixture.world,
+        Holding(ToInputButtonMask(InputButton::W) | ToInputButtonMask(InputButton::S) |
+                ToInputButtonMask(InputButton::Left) | ToInputButtonMask(InputButton::Right))));
 
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 0);
     JET_CHECK(SameTransform(before, fixture.ViewpointLocal()));
@@ -189,13 +190,13 @@ JET_TEST("Opposed movement buttons and opposed look keys cancel without a write"
 JET_TEST("Look keys turn the view and pitch is clamped short of inverting") {
     SteeringFixture fixture;
 
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::Right))));
+    JET_CHECK(
+        TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::Right))));
     JET_CHECK(fixture.sandbox.ViewYawRadians() > 0.0F);
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 1);
 
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::Left)), 1));
+    JET_CHECK(
+        TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::Left)), 1));
     JET_CHECK(NearlyEqual(fixture.sandbox.ViewYawRadians(), 0.0F));
 
     // Drive pitch hard against its limit for far longer than it could take, in
@@ -256,10 +257,9 @@ JET_TEST("Look keys held against a saturated pitch perform no world write") {
                            Holding(ToInputButtonMask(InputButton::Up)), frame + 621));
     }
     const std::uint64_t writesBeforeMove = fixture.sandbox.ViewpointWriteCount();
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::Up) |
-                               ToInputButtonMask(InputButton::W)),
-                       1221));
+    JET_CHECK(TickGame(
+        fixture.sandbox, fixture.world,
+        Holding(ToInputButtonMask(InputButton::Up) | ToInputButtonMask(InputButton::W)), 1221));
     JET_CHECK(fixture.sandbox.ViewpointWriteCount() == writesBeforeMove + 1);
 }
 
@@ -274,8 +274,8 @@ JET_TEST("Pitching up points the view upward, and forward follows it") {
     }
     JET_CHECK(fixture.sandbox.ViewPitchRadians() > 0.0F);
 
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::W)), 20));
+    JET_CHECK(
+        TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::W)), 20));
     // Walking forward while looking up gains height and moves along -Z.
     JET_CHECK(fixture.sandbox.ViewPositionY() > 0.0F);
     JET_CHECK(fixture.sandbox.ViewPositionZ() < 0.0F);
@@ -319,8 +319,8 @@ JET_TEST("Movement follows where the view is pointing") {
     JET_CHECK(fixture.sandbox.ViewYawRadians() < 1.6F);
 
     const float startZ = fixture.sandbox.ViewPositionZ();
-    JET_CHECK(TickGame(fixture.sandbox, fixture.world,
-                       Holding(ToInputButtonMask(InputButton::W)), frame));
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, Holding(ToInputButtonMask(InputButton::W)),
+                       frame));
 
     // Facing very nearly +X after a quarter turn to the right, so forward is
     // +X and Z barely changes.
@@ -435,53 +435,81 @@ JET_TEST("A tick carrying input yields a moved viewpoint in that same frame") {
 
 JET_TEST("Touch steering uses an independent contact delta without a mouse button") {
     SteeringFixture touch, mouse;
-    InputSnapshot contact{}; contact.contactCount=2;
-    contact.contacts[0].id={1,1};contact.contacts[0].x=100;contact.contacts[0].y=200;
-    contact.contacts[0].deltaX=10;contact.contacts[0].deltaY=-6;
-    contact.contacts[1].id={1,2};contact.contacts[1].deltaX=900;
-    contact.pointerDeltaX=700; // No mouse drag: this must not affect touch.
-    JET_CHECK(TickGame(touch.sandbox,touch.world,contact));
-    auto drag=Holding(ToInputButtonMask(InputButton::MouseLeft));
-    drag.pointerDeltaX=10;drag.pointerDeltaY=-6;
-    JET_CHECK(TickGame(mouse.sandbox,mouse.world,drag));
-    JET_CHECK(touch.sandbox.ViewpointWriteCount()==1);
-    JET_CHECK(NearlyEqual(touch.sandbox.ViewYawRadians(),mouse.sandbox.ViewYawRadians()));
-    JET_CHECK(NearlyEqual(touch.sandbox.ViewPitchRadians(),mouse.sandbox.ViewPitchRadians()));
+    InputSnapshot contact{};
+    contact.contactCount = 2;
+    contact.contacts[0].id = {1, 1};
+    contact.contacts[0].x = 100;
+    contact.contacts[0].y = 200;
+    contact.contacts[0].deltaX = 10;
+    contact.contacts[0].deltaY = -6;
+    contact.contacts[1].id = {1, 2};
+    contact.contacts[1].deltaX = 900;
+    contact.pointerDeltaX = 700; // No mouse drag: this must not affect touch.
+    JET_CHECK(TickGame(touch.sandbox, touch.world, contact));
+    auto drag = Holding(ToInputButtonMask(InputButton::MouseLeft));
+    drag.pointerDeltaX = 10;
+    drag.pointerDeltaY = -6;
+    JET_CHECK(TickGame(mouse.sandbox, mouse.world, drag));
+    JET_CHECK(touch.sandbox.ViewpointWriteCount() == 1);
+    JET_CHECK(NearlyEqual(touch.sandbox.ViewYawRadians(), mouse.sandbox.ViewYawRadians()));
+    JET_CHECK(NearlyEqual(touch.sandbox.ViewPitchRadians(), mouse.sandbox.ViewPitchRadians()));
 }
 
 JET_TEST("A complete touch drag between ticks still changes the viewpoint") {
     SteeringFixture fixture;
-    InputSnapshot input{};input.events.count=3;
-    auto& down=input.events.values[0];down.kind=Application::InputEventKind::ContactDown;down.contact={1,1};
-    auto& move=input.events.values[1];move.kind=Application::InputEventKind::ContactMove;move.contact={1,1};move.deltaX=12;
-    auto& up=input.events.values[2];up.kind=Application::InputEventKind::ContactUp;up.contact={1,1};
-    JET_CHECK(TickGame(fixture.sandbox,fixture.world,input));
-    JET_CHECK(fixture.sandbox.ViewpointWriteCount()==1 && fixture.sandbox.ViewYawRadians()>0);
+    InputSnapshot input{};
+    input.events.count = 3;
+    auto& down = input.events.values[0];
+    down.kind = Application::InputEventKind::ContactDown;
+    down.contact = {1, 1};
+    auto& move = input.events.values[1];
+    move.kind = Application::InputEventKind::ContactMove;
+    move.contact = {1, 1};
+    move.deltaX = 12;
+    auto& up = input.events.values[2];
+    up.kind = Application::InputEventKind::ContactUp;
+    up.contact = {1, 1};
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, input));
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 1 && fixture.sandbox.ViewYawRadians() > 0);
 }
 
 JET_TEST("A complete mouse drag between ticks uses event ordering rather than final held state") {
     SteeringFixture fixture;
-    InputSnapshot input{};input.events.count=3;
-    auto& down=input.events.values[0];down.kind=Application::InputEventKind::ButtonDown;down.button=InputButton::MouseLeft;
-    auto& move=input.events.values[1];move.kind=Application::InputEventKind::PointerMove;move.deltaX=12;
-    auto& up=input.events.values[2];up.kind=Application::InputEventKind::ButtonUp;up.button=InputButton::MouseLeft;
-    JET_CHECK(TickGame(fixture.sandbox,fixture.world,input));
-    JET_CHECK(fixture.sandbox.ViewpointWriteCount()==1 && fixture.sandbox.ViewYawRadians()>0);
+    InputSnapshot input{};
+    input.events.count = 3;
+    auto& down = input.events.values[0];
+    down.kind = Application::InputEventKind::ButtonDown;
+    down.button = InputButton::MouseLeft;
+    auto& move = input.events.values[1];
+    move.kind = Application::InputEventKind::PointerMove;
+    move.deltaX = 12;
+    auto& up = input.events.values[2];
+    up.kind = Application::InputEventKind::ButtonUp;
+    up.button = InputButton::MouseLeft;
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, input));
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 1 && fixture.sandbox.ViewYawRadians() > 0);
 }
 
 JET_TEST("Touch lift cancel and a distant new activation never create a viewpoint jump") {
     SteeringFixture fixture;
-    InputSnapshot input{};input.contactCount=1;input.contacts[0].id={1,1};
-    input.contacts[0].x=10;input.contacts[0].y=20;
-    JET_CHECK(TickGame(fixture.sandbox,fixture.world,input));
-    input.contactCount=0;input.events.count=1;
-    input.events.values[0].kind=Application::InputEventKind::ContactCancel;
-    input.events.values[0].contact={1,1};
-    JET_CHECK(TickGame(fixture.sandbox,fixture.world,input));
-    input.contactCount=1;input.events.count=0;input.contacts[0].id={1,2};
-    input.contacts[0].x=900;input.contacts[0].y=800;
-    JET_CHECK(TickGame(fixture.sandbox,fixture.world,input));
-    JET_CHECK(fixture.sandbox.ViewpointWriteCount()==0);
+    InputSnapshot input{};
+    input.contactCount = 1;
+    input.contacts[0].id = {1, 1};
+    input.contacts[0].x = 10;
+    input.contacts[0].y = 20;
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, input));
+    input.contactCount = 0;
+    input.events.count = 1;
+    input.events.values[0].kind = Application::InputEventKind::ContactCancel;
+    input.events.values[0].contact = {1, 1};
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, input));
+    input.contactCount = 1;
+    input.events.count = 0;
+    input.contacts[0].id = {1, 2};
+    input.contacts[0].x = 900;
+    input.contacts[0].y = 800;
+    JET_CHECK(TickGame(fixture.sandbox, fixture.world, input));
+    JET_CHECK(fixture.sandbox.ViewpointWriteCount() == 0);
 }
 
 } // namespace

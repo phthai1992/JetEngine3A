@@ -47,7 +47,9 @@ static_assert(sizeof(ClassInfo) == 3 * sizeof(void*) + sizeof(std::size_t),
 [[nodiscard]] inline bool ClassDescendsFrom(const ClassInfo* info,
                                             const ClassInfo& target) noexcept {
     for (; info != nullptr; info = info->parent) {
-        if (info == &target) { return true; }
+        if (info == &target) {
+            return true;
+        }
     }
     return false;
 }
@@ -59,28 +61,28 @@ static_assert(sizeof(ClassInfo) == 3 * sizeof(void*) + sizeof(std::size_t),
 // `ParentClass` fixes the parent link at compile time, which is what makes the
 // chain acyclic by construction and `Super` correct without a second source of
 // truth.
-#define JET_OBJECT_BODY(ThisClass, ParentClass)                                                   \
-public:                                                                                           \
-    using Super = ParentClass;                                                                    \
-    using JetDeclaredClass = ThisClass;                                                           \
-    static const ::JetEngine::ObjectRuntime::ClassInfo& StaticClass() noexcept;                   \
-    [[nodiscard]] const ::JetEngine::ObjectRuntime::ClassInfo& GetClass() const noexcept override \
-    {                                                                                             \
-        return StaticClass();                                                                     \
-    }                                                                                             \
-                                                                                                  \
+#define JET_OBJECT_BODY(ThisClass, ParentClass)                                                    \
+public:                                                                                            \
+    using Super = ParentClass;                                                                     \
+    using JetDeclaredClass = ThisClass;                                                            \
+    static const ::JetEngine::ObjectRuntime::ClassInfo& StaticClass() noexcept;                    \
+    [[nodiscard]] const ::JetEngine::ObjectRuntime::ClassInfo& GetClass()                          \
+        const noexcept override {                                                                  \
+        return StaticClass();                                                                      \
+    }                                                                                              \
+                                                                                                   \
 public:
 
 // Defines what JET_OBJECT_BODY declared, in exactly one translation unit. The
 // class is constructible by name: its factory default-constructs one instance.
-#define JET_OBJECT_IMPL(ThisClass, ParentClass)                                          \
-    const ::JetEngine::ObjectRuntime::ClassInfo& ThisClass::StaticClass() noexcept {     \
-        static_assert(std::is_base_of<ParentClass, ThisClass>::value,                    \
-                      #ThisClass " must derive from " #ParentClass ".");                 \
-        static const ::JetEngine::ObjectRuntime::ClassInfo info{                         \
-            #ThisClass, &ParentClass::StaticClass(), sizeof(ThisClass),                  \
-            +[]() -> ::JetEngine::ObjectRuntime::Object* { return new ThisClass(); }};   \
-        return info;                                                                     \
+#define JET_OBJECT_IMPL(ThisClass, ParentClass)                                                    \
+    const ::JetEngine::ObjectRuntime::ClassInfo& ThisClass::StaticClass() noexcept {               \
+        static_assert(std::is_base_of<ParentClass, ThisClass>::value,                              \
+                      #ThisClass " must derive from " #ParentClass ".");                           \
+        static const ::JetEngine::ObjectRuntime::ClassInfo info{                                   \
+            #ThisClass, &ParentClass::StaticClass(), sizeof(ThisClass),                            \
+            +[]() -> ::JetEngine::ObjectRuntime::Object* { return new ThisClass(); }};             \
+        return info;                                                                               \
     }
 
 // The same, for a class that is deliberately not constructible from
@@ -88,37 +90,38 @@ public:
 // belongs to some other owner. Its factory is null, so asking for it by name is
 // rejected the same way an unknown name is. One declaration-site marker and one
 // definition-site marker per class either way (FR-018).
-#define JET_OBJECT_IMPL_NO_FACTORY(ThisClass, ParentClass)                           \
-    const ::JetEngine::ObjectRuntime::ClassInfo& ThisClass::StaticClass() noexcept { \
-        static_assert(std::is_base_of<ParentClass, ThisClass>::value,                \
-                      #ThisClass " must derive from " #ParentClass ".");             \
-        static const ::JetEngine::ObjectRuntime::ClassInfo info{                     \
-            #ThisClass, &ParentClass::StaticClass(), sizeof(ThisClass), nullptr};    \
-        return info;                                                                 \
+#define JET_OBJECT_IMPL_NO_FACTORY(ThisClass, ParentClass)                                         \
+    const ::JetEngine::ObjectRuntime::ClassInfo& ThisClass::StaticClass() noexcept {               \
+        static_assert(std::is_base_of<ParentClass, ThisClass>::value,                              \
+                      #ThisClass " must derive from " #ParentClass ".");                           \
+        static const ::JetEngine::ObjectRuntime::ClassInfo info{                                   \
+            #ThisClass, &ParentClass::StaticClass(), sizeof(ThisClass), nullptr};                  \
+        return info;                                                                               \
     }
 
 // Is this object a T, or anything derived from a T? Object is complete here --
 // this header includes Object.h -- which is what a two-phase-lookup compiler
 // requires for the member access below.
-template <typename T>
-[[nodiscard]] bool IsA(const Object& object) noexcept {
+template <typename T> [[nodiscard]] bool IsA(const Object& object) noexcept {
     static_assert(std::is_base_of<Object, T>::value, "IsA<T> requires T to derive from Object.");
     return ClassDescendsFrom(&object.GetClass(), T::StaticClass());
 }
 
 // Null when the conversion does not hold -- never a non-null pointer to a
 // wrongly-typed object, and never an exception. A null input is null output.
-template <typename T>
-[[nodiscard]] T* Cast(Object* object) noexcept {
+template <typename T> [[nodiscard]] T* Cast(Object* object) noexcept {
     static_assert(std::is_base_of<Object, T>::value, "Cast<T> requires T to derive from Object.");
-    if (object == nullptr) { return nullptr; }
+    if (object == nullptr) {
+        return nullptr;
+    }
     return IsA<T>(*object) ? static_cast<T*>(object) : nullptr;
 }
 
-template <typename T>
-[[nodiscard]] const T* Cast(const Object* object) noexcept {
+template <typename T> [[nodiscard]] const T* Cast(const Object* object) noexcept {
     static_assert(std::is_base_of<Object, T>::value, "Cast<T> requires T to derive from Object.");
-    if (object == nullptr) { return nullptr; }
+    if (object == nullptr) {
+        return nullptr;
+    }
     return IsA<T>(*object) ? static_cast<const T*>(object) : nullptr;
 }
 

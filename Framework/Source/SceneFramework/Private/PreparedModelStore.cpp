@@ -11,15 +11,22 @@ namespace {
 
 bool ValidTransform(const Math::Transform& local) noexcept {
     const float fields[] = {
-        static_cast<float>(local.translation.x), static_cast<float>(local.translation.y), static_cast<float>(local.translation.z),
-        static_cast<float>(local.scale.x), static_cast<float>(local.scale.y), static_cast<float>(local.scale.z),
-        static_cast<float>(local.rotation.x), static_cast<float>(local.rotation.y), static_cast<float>(local.rotation.z), static_cast<float>(local.rotation.w)
-    };
-    for (float f : fields) if (!std::isfinite(f)) return false;
+        static_cast<float>(local.translation.x), static_cast<float>(local.translation.y),
+        static_cast<float>(local.translation.z), static_cast<float>(local.scale.x),
+        static_cast<float>(local.scale.y),       static_cast<float>(local.scale.z),
+        static_cast<float>(local.rotation.x),    static_cast<float>(local.rotation.y),
+        static_cast<float>(local.rotation.z),    static_cast<float>(local.rotation.w)};
+    for (float f : fields)
+        if (!std::isfinite(f))
+            return false;
     double norm = 0.0;
-    for (int i = 6; i < 10; ++i) norm += double(fields[i]) * fields[i];
-    if (std::fabs(norm - 1.0) > 0.0001) return false;
-    for (int i = 3; i < 6; ++i) if (std::fabs(fields[i]) <= 1e-6f) return false;
+    for (int i = 6; i < 10; ++i)
+        norm += double(fields[i]) * fields[i];
+    if (std::fabs(norm - 1.0) > 0.0001)
+        return false;
+    for (int i = 3; i < 6; ++i)
+        if (std::fabs(fields[i]) <= 1e-6f)
+            return false;
     return true;
 }
 
@@ -30,12 +37,15 @@ Array MakeContextArray(PlanPool& p, std::index_sequence<Is...>) noexcept {
 
 } // namespace
 
-PreparedModelStore::PreparedModelStore(PlanPool& pool, const Asset::ProjectContentDesc& catalog) noexcept
-    : pool_(pool),
-      catalog_(catalog),
-      layouts_(MakeContextArray<decltype(layouts_)>(pool, std::make_index_sequence<kMaxPreparedLayouts>{})),
-      models_(MakeContextArray<decltype(models_)>(pool, std::make_index_sequence<kMaxPreparedModels>{})),
-      batches_(MakeContextArray<decltype(batches_)>(pool, std::make_index_sequence<kMaxPreparedModelBatches>{})) {}
+PreparedModelStore::PreparedModelStore(PlanPool& pool,
+                                       const Asset::ProjectContentDesc& catalog) noexcept
+    : pool_(pool), catalog_(catalog), layouts_(MakeContextArray<decltype(layouts_)>(
+                                          pool, std::make_index_sequence<kMaxPreparedLayouts>{})),
+      models_(MakeContextArray<decltype(models_)>(pool,
+                                                  std::make_index_sequence<kMaxPreparedModels>{})),
+      batches_(MakeContextArray<decltype(batches_)>(
+          pool, std::make_index_sequence<kMaxPreparedModelBatches>{})) {
+}
 
 PreparedModelStore::~PreparedModelStore() noexcept {
     ClearAll();
@@ -73,12 +83,15 @@ bool PreparedModelStore::ValidLayoutMaterial(Asset::AssetId matId) const noexcep
     return matId.IsValid() && HasCatalogKind(catalog_, matId, Asset::AssetKind::Material);
 }
 
-bool PreparedModelStore::FindLiveLayout(Asset::AssetId meshId, Asset::ContentKey expectedKey, std::uint32_t prepSlot,
+bool PreparedModelStore::FindLiveLayout(Asset::AssetId meshId, Asset::ContentKey expectedKey,
+                                        std::uint32_t prepSlot,
                                         std::uint32_t& outLayoutIndex) noexcept {
-    if (prepSlot >= 5) return false;
+    if (prepSlot >= 5)
+        return false;
     for (std::uint32_t i = 0; i < kMaxPreparedLayouts; ++i) {
         auto& e = layouts_[i];
-        if (!e.occupied || e.meshId != meshId || e.meshKey != expectedKey) continue;
+        if (!e.occupied || e.meshId != meshId || e.meshKey != expectedKey)
+            continue;
         e.prepMask |= static_cast<std::uint8_t>(1u << prepSlot);
         outLayoutIndex = i;
         return true;
@@ -86,14 +99,18 @@ bool PreparedModelStore::FindLiveLayout(Asset::AssetId meshId, Asset::ContentKey
     return false;
 }
 
-Core::RuntimeResult PreparedModelStore::ClaimLayout(Asset::AssetId meshId, Asset::ContentKey meshKey, bool isSectioned,
-                                                    const Asset::MeshSectionsView* sections, std::uint32_t prepSlot,
+Core::RuntimeResult PreparedModelStore::ClaimLayout(Asset::AssetId meshId,
+                                                    Asset::ContentKey meshKey, bool isSectioned,
+                                                    const Asset::MeshSectionsView* sections,
+                                                    std::uint32_t prepSlot,
                                                     std::uint32_t& outLayoutIndex) {
     if (prepSlot >= 5 || !meshId.IsValid() || !meshKey.IsValid()) {
-        return DocumentError("PreparedModelStore layout args", Core::RuntimeResultCode::InvalidArgument);
+        return DocumentError("PreparedModelStore layout args",
+                             Core::RuntimeResultCode::InvalidArgument);
     }
     if (FindLiveLayout(meshId, meshKey, prepSlot, outLayoutIndex)) {
-        if (layouts_[outLayoutIndex].payload && layouts_[outLayoutIndex].payload->isSectioned != isSectioned) {
+        if (layouts_[outLayoutIndex].payload &&
+            layouts_[outLayoutIndex].payload->isSectioned != isSectioned) {
             return DocumentError("PreparedModelStore layout kind conflict");
         }
         return Core::RuntimeResult::Success();
@@ -106,19 +123,22 @@ Core::RuntimeResult PreparedModelStore::ClaimLayout(Asset::AssetId meshId, Asset
         }
     }
     if (freeSlot == UINT32_MAX) {
-        return DocumentError("PreparedModelStore 64-layout cap exceeded", Core::RuntimeResultCode::CapacityExceeded);
+        return DocumentError("PreparedModelStore 64-layout cap exceeded",
+                             Core::RuntimeResultCode::CapacityExceeded);
     }
 
     auto& entry = layouts_[freeSlot];
     StoredMeshLayout* payload = nullptr;
     auto ar = entry.storage.Create(payload);
-    if (!ar) return ar;
+    if (!ar)
+        return ar;
 
     payload->meshId = meshId;
     payload->meshKey = meshKey;
     payload->isSectioned = isSectioned;
     if (isSectioned) {
-        if (!sections || sections->assetId != meshId || !sections->slotCount || sections->slotCount > Asset::kMaxMeshSlots) {
+        if (!sections || sections->assetId != meshId || !sections->slotCount ||
+            sections->slotCount > Asset::kMaxMeshSlots) {
             entry.storage.Reset();
             return DocumentError("PreparedModelStore invalid sectioned mesh layout");
         }
@@ -130,7 +150,8 @@ Core::RuntimeResult PreparedModelStore::ClaimLayout(Asset::AssetId meshId, Asset
                 entry.storage.Reset();
                 return DocumentError("PreparedModelStore invalid slot key");
             }
-            if ((sections->usedSlotMask & (1u << s)) != 0u && !ValidLayoutMaterial(sections->slots[s].defaultMaterial)) {
+            if ((sections->usedSlotMask & (1u << s)) != 0u &&
+                !ValidLayoutMaterial(sections->slots[s].defaultMaterial)) {
                 entry.storage.Reset();
                 return DocumentError("PreparedModelStore missing used slot default material");
             }
@@ -155,12 +176,15 @@ Core::RuntimeResult PreparedModelStore::ClaimLayout(Asset::AssetId meshId, Asset
     return Core::RuntimeResult::Success();
 }
 
-bool PreparedModelStore::FindLiveModelForPrep(Asset::AssetId modelId, Asset::ContentKey expectedKey, std::uint32_t prepSlot,
+bool PreparedModelStore::FindLiveModelForPrep(Asset::AssetId modelId, Asset::ContentKey expectedKey,
+                                              std::uint32_t prepSlot,
                                               std::uint32_t& outModelIndex) noexcept {
-    if (prepSlot >= 5) return false;
+    if (prepSlot >= 5)
+        return false;
     for (std::uint32_t i = 0; i < kMaxPreparedModels; ++i) {
         auto& e = models_[i];
-        if (!e.occupied || e.modelId != modelId || e.contentKey != expectedKey) continue;
+        if (!e.occupied || e.modelId != modelId || e.contentKey != expectedKey)
+            continue;
         e.prepMask |= static_cast<std::uint8_t>(1u << prepSlot);
         for (std::uint32_t l = 0; l < e.layoutRefCount; ++l) {
             layouts_[e.layoutRefs[l]].prepMask |= static_cast<std::uint8_t>(1u << prepSlot);
@@ -173,7 +197,8 @@ bool PreparedModelStore::FindLiveModelForPrep(Asset::AssetId modelId, Asset::Con
 
 Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std::uint32_t prepSlot,
                                                    std::uint32_t& outModelIndex) {
-    if (prepSlot >= 5 || !doc.id.IsValid() || !doc.key.IsValid() || doc.nodeCount == 0 || doc.nodeCount >= kMaxModelNodes) {
+    if (prepSlot >= 5 || !doc.id.IsValid() || !doc.key.IsValid() || doc.nodeCount == 0 ||
+        doc.nodeCount >= kMaxModelNodes) {
         return DocumentError("PreparedModelStore model document invalid");
     }
     if (FindLiveModelForPrep(doc.id, doc.key, prepSlot, outModelIndex)) {
@@ -187,12 +212,14 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
         }
     }
     if (freeSlot == UINT32_MAX) {
-        return DocumentError("PreparedModelStore 64-model cap exceeded", Core::RuntimeResultCode::CapacityExceeded);
+        return DocumentError("PreparedModelStore 64-model cap exceeded",
+                             Core::RuntimeResultCode::CapacityExceeded);
     }
 
     auto& entry = models_[freeSlot];
     void* rawNodes = nullptr;
-    auto nr = entry.storage.Allocate(sizeof(StoredModelNode) * doc.nodeCount, alignof(StoredModelNode), rawNodes);
+    auto nr = entry.storage.Allocate(sizeof(StoredModelNode) * doc.nodeCount,
+                                     alignof(StoredModelNode), rawNodes);
     if (!nr) {
         entry.storage.Reset();
         return nr;
@@ -202,7 +229,8 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
     ModelSlotOverride* storedBaselines = nullptr;
     if (doc.overrideCount > 0) {
         void* rawOv = nullptr;
-        auto br = entry.storage.Allocate(sizeof(ModelSlotOverride) * doc.overrideCount, alignof(ModelSlotOverride), rawOv);
+        auto br = entry.storage.Allocate(sizeof(ModelSlotOverride) * doc.overrideCount,
+                                         alignof(ModelSlotOverride), rawOv);
         if (!br) {
             entry.storage.Reset();
             return br;
@@ -227,7 +255,8 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
         dst.firstBaseline = src.firstOverride;
         dst.baselineCount = src.overrideCount;
 
-        compBytes += src.isMesh ? sizeof(GameFramework::StaticMeshComponent) : sizeof(GameFramework::SceneComponent);
+        compBytes += src.isMesh ? sizeof(GameFramework::StaticMeshComponent)
+                                : sizeof(GameFramework::SceneComponent);
         if (!src.isMesh) {
             dst.layoutIndex = UINT32_MAX;
             continue;
@@ -267,7 +296,8 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
                 }
             }
         } else {
-            if (!src.legacyMaterial || src.overrideCount != 1 || doc.overrides[src.firstOverride].slotKey.View() != "material" ||
+            if (!src.legacyMaterial || src.overrideCount != 1 ||
+                doc.overrides[src.firstOverride].slotKey.View() != "material" ||
                 !ValidLayoutMaterial(doc.overrides[src.firstOverride].material)) {
                 entry.storage.Reset();
                 return DocumentError("Legacy mesh node requires valid singular material");
@@ -282,13 +312,15 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
                 break;
             }
         }
-        if (!refDup) layoutRefs[layoutRefCount++] = layoutIdx;
+        if (!refDup)
+            layoutRefs[layoutRefCount++] = layoutIdx;
     }
 
     std::uint32_t* storedRefs = nullptr;
     if (layoutRefCount > 0) {
         void* rawRefs = nullptr;
-        auto rr = entry.storage.Allocate(sizeof(std::uint32_t) * layoutRefCount, alignof(std::uint32_t), rawRefs);
+        auto rr = entry.storage.Allocate(sizeof(std::uint32_t) * layoutRefCount,
+                                         alignof(std::uint32_t), rawRefs);
         if (!rr) {
             entry.storage.Reset();
             return rr;
@@ -315,13 +347,16 @@ Core::RuntimeResult PreparedModelStore::ClaimModel(const ModelDocument& doc, std
 }
 
 void PreparedModelStore::TransferLevelModels(const Asset::AssetId* modelIds, std::uint32_t count,
-                                               std::uint32_t levelSlot, std::uint32_t levelGeneration) noexcept {
-    if (levelSlot >= 16) return;
+                                             std::uint32_t levelSlot,
+                                             std::uint32_t levelGeneration) noexcept {
+    if (levelSlot >= 16)
+        return;
     const auto lBit = static_cast<std::uint16_t>(1u << levelSlot);
     for (std::uint32_t k = 0; k < count; ++k) {
         const auto mId = modelIds[k];
         for (auto& m : models_) {
-            if (!m.occupied || m.modelId != mId) continue;
+            if (!m.occupied || m.modelId != mId)
+                continue;
             m.levelMask |= lBit;
             for (std::uint32_t l = 0; l < m.layoutRefCount; ++l) {
                 if (m.layoutRefs[l] < kMaxPreparedLayouts && layouts_[m.layoutRefs[l]].occupied) {
@@ -335,12 +370,15 @@ void PreparedModelStore::TransferLevelModels(const Asset::AssetId* modelIds, std
     levelGenerations_[levelSlot] = levelGeneration;
 }
 
-Core::RuntimeResult PreparedModelStore::DescribeLayoutForLevel(std::uint32_t levelSlot, Asset::AssetId meshId,
-                                                               GameFramework::PlayMeshSectionsSettings& out) const noexcept {
-    if (levelSlot >= 16 || !meshId.IsValid()) return DocumentError("Invalid layout query", Core::RuntimeResultCode::InvalidArgument);
+Core::RuntimeResult PreparedModelStore::DescribeLayoutForLevel(
+    std::uint32_t levelSlot, Asset::AssetId meshId,
+    GameFramework::PlayMeshSectionsSettings& out) const noexcept {
+    if (levelSlot >= 16 || !meshId.IsValid())
+        return DocumentError("Invalid layout query", Core::RuntimeResultCode::InvalidArgument);
     const auto lBit = static_cast<std::uint16_t>(1u << levelSlot);
     for (const auto& l : layouts_) {
-        if (!l.occupied || (l.levelMask & lBit) == 0u || l.meshId != meshId || !l.payload) continue;
+        if (!l.occupied || (l.levelMask & lBit) == 0u || l.meshId != meshId || !l.payload)
+            continue;
         GameFramework::PlayMeshSectionsSettings s{};
         s.mesh = l.payload->meshId;
         s.meshKey = l.payload->meshKey;
@@ -353,37 +391,47 @@ Core::RuntimeResult PreparedModelStore::DescribeLayoutForLevel(std::uint32_t lev
         out = s;
         return Core::RuntimeResult::Success();
     }
-    return DocumentError("Sectioned mesh layout not found in Level", Core::RuntimeResultCode::NotFound);
+    return DocumentError("Sectioned mesh layout not found in Level",
+                         Core::RuntimeResultCode::NotFound);
 }
 
-void PreparedModelStore::SetLevelSlotState(std::uint32_t levelSlot, bool ready, std::uint32_t levelGeneration) noexcept {
-    if (levelSlot >= 16) return;
+void PreparedModelStore::SetLevelSlotState(std::uint32_t levelSlot, bool ready,
+                                           std::uint32_t levelGeneration) noexcept {
+    if (levelSlot >= 16)
+        return;
     levelReady_[levelSlot] = ready;
-    if (levelGeneration) levelGenerations_[levelSlot] = levelGeneration;
+    if (levelGeneration)
+        levelGenerations_[levelSlot] = levelGeneration;
 }
 
 void PreparedModelStore::ReleasePrepSlot(std::uint32_t prepSlot) noexcept {
-    if (prepSlot >= 5) return;
+    if (prepSlot >= 5)
+        return;
     const auto pBit = static_cast<std::uint8_t>(1u << prepSlot);
     for (auto& m : models_) {
-        if (m.occupied) m.prepMask = static_cast<std::uint8_t>(m.prepMask & ~pBit);
+        if (m.occupied)
+            m.prepMask = static_cast<std::uint8_t>(m.prepMask & ~pBit);
     }
     for (auto& l : layouts_) {
-        if (l.occupied) l.prepMask = static_cast<std::uint8_t>(l.prepMask & ~pBit);
+        if (l.occupied)
+            l.prepMask = static_cast<std::uint8_t>(l.prepMask & ~pBit);
     }
     PruneUnclaimed();
 }
 
 void PreparedModelStore::ReleaseLevelSlot(std::uint32_t levelSlot) noexcept {
-    if (levelSlot >= 16) return;
+    if (levelSlot >= 16)
+        return;
     const auto lBit = static_cast<std::uint16_t>(1u << levelSlot);
     levelReady_[levelSlot] = false;
     levelGenerations_[levelSlot] = 0;
     for (auto& m : models_) {
-        if (m.occupied) m.levelMask = static_cast<std::uint16_t>(m.levelMask & ~lBit);
+        if (m.occupied)
+            m.levelMask = static_cast<std::uint16_t>(m.levelMask & ~lBit);
     }
     for (auto& l : layouts_) {
-        if (l.occupied) l.levelMask = static_cast<std::uint16_t>(l.levelMask & ~lBit);
+        if (l.occupied)
+            l.levelMask = static_cast<std::uint16_t>(l.levelMask & ~lBit);
     }
     PruneUnclaimed();
 }
@@ -403,7 +451,8 @@ void PreparedModelStore::PruneUnclaimed() noexcept {
             m.baselineCount = 0;
             m.layoutRefCount = 0;
             m.componentBytes = 0;
-            if (m.generation != UINT32_MAX) ++m.generation;
+            if (m.generation != UINT32_MAX)
+                ++m.generation;
         }
     }
     for (auto& l : layouts_) {
@@ -413,14 +462,16 @@ void PreparedModelStore::PruneUnclaimed() noexcept {
             l.meshId = {};
             l.meshKey = {};
             l.payload = nullptr;
-            if (l.generation != UINT32_MAX) ++l.generation;
+            if (l.generation != UINT32_MAX)
+                ++l.generation;
         }
     }
 }
 
-Core::RuntimeResult PreparedModelStore::GetModelDefinition(Asset::AssetId modelId, const StoredModelNode*& outNodes,
-                                                             std::uint32_t& outNodeCount, const ModelSlotOverride*& outBaselines,
-                                                             std::uint32_t& outBaselineCount, std::size_t& outComponentBytes) const noexcept {
+Core::RuntimeResult PreparedModelStore::GetModelDefinition(
+    Asset::AssetId modelId, const StoredModelNode*& outNodes, std::uint32_t& outNodeCount,
+    const ModelSlotOverride*& outBaselines, std::uint32_t& outBaselineCount,
+    std::size_t& outComponentBytes) const noexcept {
     for (const auto& m : models_) {
         if (m.occupied && m.modelId == modelId) {
             outNodes = m.nodes;
@@ -434,9 +485,11 @@ Core::RuntimeResult PreparedModelStore::GetModelDefinition(Asset::AssetId modelI
     return DocumentError("Prepared model definition missing", Core::RuntimeResultCode::NotFound);
 }
 
-Core::RuntimeResult PreparedModelStore::BuildNodeMeshSettings(const StoredModelNode& node, const ModelSlotOverride* baselines,
-                                                                GameFramework::PlayMeshSectionsSettings& out) const noexcept {
-    if (!node.isMesh || node.layoutIndex >= kMaxPreparedLayouts || !layouts_[node.layoutIndex].occupied || !layouts_[node.layoutIndex].payload) {
+Core::RuntimeResult PreparedModelStore::BuildNodeMeshSettings(
+    const StoredModelNode& node, const ModelSlotOverride* baselines,
+    GameFramework::PlayMeshSectionsSettings& out) const noexcept {
+    if (!node.isMesh || node.layoutIndex >= kMaxPreparedLayouts ||
+        !layouts_[node.layoutIndex].occupied || !layouts_[node.layoutIndex].payload) {
         return DocumentError("Prepared model node layout missing");
     }
     const auto& layout = *layouts_[node.layoutIndex].payload;
@@ -463,16 +516,19 @@ Core::RuntimeResult PreparedModelStore::BuildNodeMeshSettings(const StoredModelN
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PreparedModelStore::AppendModelAssetDependencies(const Asset::AssetId* modelIds, std::uint32_t modelCount,
-                                                                     Asset::AssetId* deps, std::uint32_t capacity,
-                                                                     std::uint32_t& inOutCount) const noexcept {
+Core::RuntimeResult PreparedModelStore::AppendModelAssetDependencies(
+    const Asset::AssetId* modelIds, std::uint32_t modelCount, Asset::AssetId* deps,
+    std::uint32_t capacity, std::uint32_t& inOutCount) const noexcept {
     auto pushUnique = [&](Asset::AssetId id) -> Core::RuntimeResult {
-        if (!id.IsValid()) return Core::RuntimeResult::Success();
+        if (!id.IsValid())
+            return Core::RuntimeResult::Success();
         for (std::uint32_t i = 0; i < inOutCount; ++i) {
-            if (deps[i] == id) return Core::RuntimeResult::Success();
+            if (deps[i] == id)
+                return Core::RuntimeResult::Success();
         }
         if (inOutCount >= capacity) {
-            return DocumentError("Level effective demand cap exceeded by model assets", Core::RuntimeResultCode::CapacityExceeded);
+            return DocumentError("Level effective demand cap exceeded by model assets",
+                                 Core::RuntimeResultCode::CapacityExceeded);
         }
         deps[inOutCount++] = id;
         return Core::RuntimeResult::Success();
@@ -482,19 +538,25 @@ Core::RuntimeResult PreparedModelStore::AppendModelAssetDependencies(const Asset
         const ModelSlotOverride* baselines = nullptr;
         std::uint32_t nodeCount = 0, baselineCount = 0;
         std::size_t compBytes = 0;
-        auto r = GetModelDefinition(modelIds[k], nodes, nodeCount, baselines, baselineCount, compBytes);
-        if (!r) return r;
+        auto r =
+            GetModelDefinition(modelIds[k], nodes, nodeCount, baselines, baselineCount, compBytes);
+        if (!r)
+            return r;
         for (std::uint32_t n = 0; n < nodeCount; ++n) {
-            if (!nodes[n].isMesh) continue;
+            if (!nodes[n].isMesh)
+                continue;
             GameFramework::PlayMeshSectionsSettings settings{};
             r = BuildNodeMeshSettings(nodes[n], baselines, settings);
-            if (!r) return r;
+            if (!r)
+                return r;
             r = pushUnique(settings.mesh);
-            if (!r) return r;
+            if (!r)
+                return r;
             for (std::uint32_t s = 0; s < settings.slotCount; ++s) {
                 if ((settings.usedSlotMask & (1u << s)) != 0u) {
                     r = pushUnique(settings.baseMaterials[s]);
-                    if (!r) return r;
+                    if (!r)
+                        return r;
                 }
             }
         }
@@ -502,27 +564,39 @@ Core::RuntimeResult PreparedModelStore::AppendModelAssetDependencies(const Asset
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PreparedModelStore::DescribePreparedModels(std::uint32_t slot, std::uint32_t& outCount) const noexcept {
-    if (slot >= 16) return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
-    if (!levelReady_[slot]) return DocumentError("Level models still preparing", Core::RuntimeResultCode::InvalidTransition);
+Core::RuntimeResult
+PreparedModelStore::DescribePreparedModels(std::uint32_t slot,
+                                           std::uint32_t& outCount) const noexcept {
+    if (slot >= 16)
+        return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
+    if (!levelReady_[slot])
+        return DocumentError("Level models still preparing",
+                             Core::RuntimeResultCode::InvalidTransition);
     const auto lBit = static_cast<std::uint16_t>(1u << slot);
     std::uint32_t count = 0;
     for (const auto& m : models_) {
-        if (m.occupied && (m.levelMask & lBit) != 0u) ++count;
+        if (m.occupied && (m.levelMask & lBit) != 0u)
+            ++count;
     }
     outCount = count;
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PreparedModelStore::FindPreparedModel(std::uint32_t slot, Asset::AssetId modelId,
-                                                            GameFramework::PreparedModelInfo& outInfo) const noexcept {
-    if (slot >= 16) return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
-    if (!levelReady_[slot]) return DocumentError("Level models still preparing", Core::RuntimeResultCode::InvalidTransition);
-    if (!modelId.IsValid()) return DocumentError("Invalid model ID", Core::RuntimeResultCode::InvalidArgument);
+Core::RuntimeResult
+PreparedModelStore::FindPreparedModel(std::uint32_t slot, Asset::AssetId modelId,
+                                      GameFramework::PreparedModelInfo& outInfo) const noexcept {
+    if (slot >= 16)
+        return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
+    if (!levelReady_[slot])
+        return DocumentError("Level models still preparing",
+                             Core::RuntimeResultCode::InvalidTransition);
+    if (!modelId.IsValid())
+        return DocumentError("Invalid model ID", Core::RuntimeResultCode::InvalidArgument);
     const auto lBit = static_cast<std::uint16_t>(1u << slot);
     for (std::uint32_t i = 0; i < kMaxPreparedModels; ++i) {
         const auto& m = models_[i];
-        if (!m.occupied || (m.levelMask & lBit) == 0u || m.modelId != modelId) continue;
+        if (!m.occupied || (m.levelMask & lBit) == 0u || m.modelId != modelId)
+            continue;
         GameFramework::PreparedModelInfo info{};
         info.ref.levelSlot = slot;
         info.ref.levelGeneration = levelGenerations_[slot];
@@ -530,8 +604,10 @@ Core::RuntimeResult PreparedModelStore::FindPreparedModel(std::uint32_t slot, As
         info.ref.modelGeneration = m.generation;
         info.ref.modelId = m.modelId;
         info.ref.contentKey = m.contentKey;
-        const auto copyLen = std::min<std::size_t>(m.name.length, GameFramework::kMaxModelNodeKeyBytes);
-        (void)GameFramework::TryMakeModelNodeKey(std::string_view(m.name.bytes.data(), copyLen), info.name);
+        const auto copyLen =
+            std::min<std::size_t>(m.name.length, GameFramework::kMaxModelNodeKeyBytes);
+        (void)GameFramework::TryMakeModelNodeKey(std::string_view(m.name.bytes.data(), copyLen),
+                                                 info.name);
         info.nodeCount = m.nodeCount;
         info.overrideCount = m.baselineCount;
         outInfo = info;
@@ -540,16 +616,22 @@ Core::RuntimeResult PreparedModelStore::FindPreparedModel(std::uint32_t slot, As
     return DocumentError("Prepared model not found in Level", Core::RuntimeResultCode::NotFound);
 }
 
-Core::RuntimeResult PreparedModelStore::DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index,
-                                                                GameFramework::PreparedModelInfo& outInfo) const noexcept {
-    if (slot >= 16) return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
-    if (!levelReady_[slot]) return DocumentError("Level models still preparing", Core::RuntimeResultCode::InvalidTransition);
+Core::RuntimeResult PreparedModelStore::DescribePreparedModelAt(
+    std::uint32_t slot, std::uint32_t index,
+    GameFramework::PreparedModelInfo& outInfo) const noexcept {
+    if (slot >= 16)
+        return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
+    if (!levelReady_[slot])
+        return DocumentError("Level models still preparing",
+                             Core::RuntimeResultCode::InvalidTransition);
     const auto lBit = static_cast<std::uint16_t>(1u << slot);
     std::uint32_t seen = 0;
     for (std::uint32_t i = 0; i < kMaxPreparedModels; ++i) {
         const auto& m = models_[i];
-        if (!m.occupied || (m.levelMask & lBit) == 0u) continue;
-        if (seen == index) return FindPreparedModel(slot, m.modelId, outInfo);
+        if (!m.occupied || (m.levelMask & lBit) == 0u)
+            continue;
+        if (seen == index)
+            return FindPreparedModel(slot, m.modelId, outInfo);
         ++seen;
     }
     return DocumentError("Prepared model index out of range", Core::RuntimeResultCode::NotFound);
@@ -561,27 +643,35 @@ Core::RuntimeResult PreparedModelStore::ReserveBatch(std::uint32_t slot, std::ui
                                                      std::size_t ownerTypeSize,
                                                      GameFramework::CompositionRequirements& outReq,
                                                      std::uint64_t& outBatchId) noexcept {
-    if (slot >= 16) return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
-    if (!levelReady_[slot]) return DocumentError("Model batch reserved before Prepared", Core::RuntimeResultCode::InvalidTransition);
-    if (modelIndex >= kMaxPreparedModels) return DocumentError("Invalid model index", Core::RuntimeResultCode::Cancelled);
+    if (slot >= 16)
+        return DocumentError("Invalid Level slot", Core::RuntimeResultCode::InvalidArgument);
+    if (!levelReady_[slot])
+        return DocumentError("Model batch reserved before Prepared",
+                             Core::RuntimeResultCode::InvalidTransition);
+    if (modelIndex >= kMaxPreparedModels)
+        return DocumentError("Invalid model index", Core::RuntimeResultCode::Cancelled);
     const auto& m = models_[modelIndex];
     const auto lBit = static_cast<std::uint16_t>(1u << slot);
     if (!m.occupied || (m.levelMask & lBit) == 0u) {
-        return DocumentError("Model reference expired or foreign to Level", Core::RuntimeResultCode::Cancelled);
+        return DocumentError("Model reference expired or foreign to Level",
+                             Core::RuntimeResultCode::Cancelled);
     }
     if (!ValidTransform(desc.transform)) {
-        return DocumentError("PlayModelDesc invalid placement", Core::RuntimeResultCode::InvalidArgument);
+        return DocumentError("PlayModelDesc invalid placement",
+                             Core::RuntimeResultCode::InvalidArgument);
     }
-    if (m.nodeCount + 1 > limits.maxComponentsPerOwner ||
-        ownerTypeSize > limits.maxObjectBytes ||
+    if (m.nodeCount + 1 > limits.maxComponentsPerOwner || ownerTypeSize > limits.maxObjectBytes ||
         sizeof(GameFramework::StaticMeshComponent) > limits.maxObjectBytes) {
-        return DocumentError("Model exceeds PlayLimits component/object caps", Core::RuntimeResultCode::CapacityExceeded);
+        return DocumentError("Model exceeds PlayLimits component/object caps",
+                             Core::RuntimeResultCode::CapacityExceeded);
     }
     if (desc.overrideCount > GameFramework::kMaxPreparedModelOverrides) {
-        return DocumentError("PlayModelDesc override count exceeds 64", Core::RuntimeResultCode::CapacityExceeded);
+        return DocumentError("PlayModelDesc override count exceeds 64",
+                             Core::RuntimeResultCode::CapacityExceeded);
     }
     if (desc.overrideCount > 0 && !desc.overrides) {
-        return DocumentError("PlayModelDesc overrides pointer null", Core::RuntimeResultCode::InvalidArgument);
+        return DocumentError("PlayModelDesc overrides pointer null",
+                             Core::RuntimeResultCode::InvalidArgument);
     }
 
     for (std::uint32_t o = 0; o < desc.overrideCount; ++o) {
@@ -596,7 +686,8 @@ Core::RuntimeResult PreparedModelStore::ReserveBatch(std::uint32_t slot, std::ui
                 break;
             }
         }
-        if (!target || !target->isMesh || target->layoutIndex >= kMaxPreparedLayouts || !layouts_[target->layoutIndex].payload) {
+        if (!target || !target->isMesh || target->layoutIndex >= kMaxPreparedLayouts ||
+            !layouts_[target->layoutIndex].payload) {
             return DocumentError("PlayModelDesc override references non-mesh or unknown node");
         }
         const auto* layout = layouts_[target->layoutIndex].payload;
@@ -607,7 +698,8 @@ Core::RuntimeResult PreparedModelStore::ReserveBatch(std::uint32_t slot, std::ui
                 break;
             }
         }
-        if (!slotFound) return DocumentError("PlayModelDesc override references unknown mesh slot");
+        if (!slotFound)
+            return DocumentError("PlayModelDesc override references unknown mesh slot");
         for (std::uint32_t prev = 0; prev < o; ++prev) {
             if (desc.overrides[prev].node == ov.node && desc.overrides[prev].slot == ov.slot) {
                 return DocumentError("PlayModelDesc duplicate node/slot override");
@@ -623,14 +715,16 @@ Core::RuntimeResult PreparedModelStore::ReserveBatch(std::uint32_t slot, std::ui
         }
     }
     if (freeBatch == UINT32_MAX) {
-        return DocumentError("PreparedModelStore batch limit reached", Core::RuntimeResultCode::CapacityExceeded);
+        return DocumentError("PreparedModelStore batch limit reached",
+                             Core::RuntimeResultCode::CapacityExceeded);
     }
 
     auto& batch = batches_[freeBatch];
     GameFramework::PlayModelNodeOverride* copiedOv = nullptr;
     if (desc.overrideCount > 0) {
         void* raw = nullptr;
-        auto ar = batch.storage.Allocate(sizeof(GameFramework::PlayModelNodeOverride) * desc.overrideCount,
+        auto ar = batch.storage.Allocate(sizeof(GameFramework::PlayModelNodeOverride) *
+                                             desc.overrideCount,
                                          alignof(GameFramework::PlayModelNodeOverride), raw);
         if (!ar) {
             batch.storage.Reset();
@@ -656,10 +750,11 @@ Core::RuntimeResult PreparedModelStore::ReserveBatch(std::uint32_t slot, std::ui
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PreparedModelStore::ComposeNode(std::uint64_t batchId, std::uint32_t nodeIndex,
-                                                    GameFramework::ModelNodeKey& outKey, std::int32_t& outParent,
-                                                    Math::Transform& outTx, bool& outIsMesh, bool& outVisible,
-                                                    GameFramework::PlayMeshSectionsSettings& outMesh) const noexcept {
+Core::RuntimeResult
+PreparedModelStore::ComposeNode(std::uint64_t batchId, std::uint32_t nodeIndex,
+                                GameFramework::ModelNodeKey& outKey, std::int32_t& outParent,
+                                Math::Transform& outTx, bool& outIsMesh, bool& outVisible,
+                                GameFramework::PlayMeshSectionsSettings& outMesh) const noexcept {
     const BatchEntry* batch = nullptr;
     for (const auto& b : batches_) {
         if (b.occupied && b.id == batchId) {
@@ -668,11 +763,13 @@ Core::RuntimeResult PreparedModelStore::ComposeNode(std::uint64_t batchId, std::
         }
     }
     if (!batch || batch->modelIndex >= kMaxPreparedModels) {
-        return DocumentError("Invalid model composition batch lease", Core::RuntimeResultCode::Cancelled);
+        return DocumentError("Invalid model composition batch lease",
+                             Core::RuntimeResultCode::Cancelled);
     }
     const auto& m = models_[batch->modelIndex];
     if (!m.occupied || m.generation != batch->modelGen || nodeIndex >= m.nodeCount) {
-        return DocumentError("Stale model or node index out of range", Core::RuntimeResultCode::Cancelled);
+        return DocumentError("Stale model or node index out of range",
+                             Core::RuntimeResultCode::Cancelled);
     }
     const auto& node = m.nodes[nodeIndex];
     if (!GameFramework::TryMakeModelNodeKey(node.key.View(), outKey)) {
@@ -685,12 +782,15 @@ Core::RuntimeResult PreparedModelStore::ComposeNode(std::uint64_t batchId, std::
     outMesh = {};
     if (node.isMesh) {
         auto r = BuildNodeMeshSettings(node, m.baselines, outMesh);
-        if (!r) return r;
+        if (!r)
+            return r;
         for (std::uint32_t i = 0; i < batch->overrideCount; ++i) {
             const auto& ov = batch->overrides[i];
-            if (ov.node.View() != node.key.View()) continue;
+            if (ov.node.View() != node.key.View())
+                continue;
             if (outMesh.overrides.count >= Asset::kMaxMeshSlots) {
-                return DocumentError("Node override slot limit exceeded", Core::RuntimeResultCode::CapacityExceeded);
+                return DocumentError("Node override slot limit exceeded",
+                                     Core::RuntimeResultCode::CapacityExceeded);
             }
             outMesh.overrides.entries[outMesh.overrides.count++] = {ov.slot, ov.material};
         }
@@ -709,7 +809,8 @@ Core::RuntimeResult PreparedModelStore::FinishBatch(std::uint64_t batchId) noexc
             return Core::RuntimeResult::Success();
         }
     }
-    return DocumentError("Model batch already cleared or unknown", Core::RuntimeResultCode::NotFound);
+    return DocumentError("Model batch already cleared or unknown",
+                         Core::RuntimeResultCode::NotFound);
 }
 
 Core::RuntimeResult PreparedModelStore::CancelBatch(std::uint64_t batchId) noexcept {

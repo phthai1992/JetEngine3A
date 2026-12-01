@@ -44,20 +44,21 @@ public:
     PreparedModelStore& operator=(const PreparedModelStore&) = delete;
 
     // Preflight layout/model registration into the shared 4 MiB PlanPool.
-    Core::RuntimeResult ClaimLayout(Asset::AssetId meshId, Asset::ContentKey meshKey, bool isSectioned,
-                                    const Asset::MeshSectionsView* sections, std::uint32_t prepSlot,
-                                    std::uint32_t& outLayoutIndex);
-    bool FindLiveLayout(Asset::AssetId meshId, Asset::ContentKey expectedKey, std::uint32_t prepSlot,
-                        std::uint32_t& outLayoutIndex) noexcept;
+    Core::RuntimeResult ClaimLayout(Asset::AssetId meshId, Asset::ContentKey meshKey,
+                                    bool isSectioned, const Asset::MeshSectionsView* sections,
+                                    std::uint32_t prepSlot, std::uint32_t& outLayoutIndex);
+    bool FindLiveLayout(Asset::AssetId meshId, Asset::ContentKey expectedKey,
+                        std::uint32_t prepSlot, std::uint32_t& outLayoutIndex) noexcept;
 
     Core::RuntimeResult ClaimModel(const ModelDocument& doc, std::uint32_t prepSlot,
                                    std::uint32_t& outModelIndex);
-    bool FindLiveModelForPrep(Asset::AssetId modelId, Asset::ContentKey expectedKey, std::uint32_t prepSlot,
-                              std::uint32_t& outModelIndex) noexcept;
+    bool FindLiveModelForPrep(Asset::AssetId modelId, Asset::ContentKey expectedKey,
+                              std::uint32_t prepSlot, std::uint32_t& outModelIndex) noexcept;
 
     void TransferLevelModels(const Asset::AssetId* modelIds, std::uint32_t count,
                              std::uint32_t levelSlot, std::uint32_t levelGeneration) noexcept;
-    void SetLevelSlotState(std::uint32_t levelSlot, bool ready, std::uint32_t levelGeneration = 0) noexcept;
+    void SetLevelSlotState(std::uint32_t levelSlot, bool ready,
+                           std::uint32_t levelGeneration = 0) noexcept;
     void ReleasePrepSlot(std::uint32_t prepSlot) noexcept;
     void ReleaseLevelSlot(std::uint32_t levelSlot) noexcept;
     void ClearAll() noexcept;
@@ -68,38 +69,46 @@ public:
 
     // Read-only immutable definition queries for PreparedLevel / diagnostics.
     Core::RuntimeResult GetModelDefinition(Asset::AssetId modelId, const StoredModelNode*& outNodes,
-                                           std::uint32_t& outNodeCount, const ModelSlotOverride*& outBaselines,
-                                           std::uint32_t& outBaselineCount, std::size_t& outComponentBytes) const noexcept;
-    Core::RuntimeResult BuildNodeMeshSettings(const StoredModelNode& node, const ModelSlotOverride* baselines,
-                                              GameFramework::PlayMeshSectionsSettings& out) const noexcept;
-    Core::RuntimeResult DescribeLayoutForLevel(std::uint32_t levelSlot, Asset::AssetId meshId,
-                                               GameFramework::PlayMeshSectionsSettings& out) const noexcept;
-    Core::RuntimeResult AppendModelAssetDependencies(const Asset::AssetId* modelIds, std::uint32_t modelCount,
-                                                     Asset::AssetId* deps, std::uint32_t capacity,
+                                           std::uint32_t& outNodeCount,
+                                           const ModelSlotOverride*& outBaselines,
+                                           std::uint32_t& outBaselineCount,
+                                           std::size_t& outComponentBytes) const noexcept;
+    Core::RuntimeResult
+    BuildNodeMeshSettings(const StoredModelNode& node, const ModelSlotOverride* baselines,
+                          GameFramework::PlayMeshSectionsSettings& out) const noexcept;
+    Core::RuntimeResult
+    DescribeLayoutForLevel(std::uint32_t levelSlot, Asset::AssetId meshId,
+                           GameFramework::PlayMeshSectionsSettings& out) const noexcept;
+    Core::RuntimeResult AppendModelAssetDependencies(const Asset::AssetId* modelIds,
+                                                     std::uint32_t modelCount, Asset::AssetId* deps,
+                                                     std::uint32_t capacity,
                                                      std::uint32_t& inOutCount) const noexcept;
 
     // Provider-seat queries & mutable instance overlay batch isolation.
-    Core::RuntimeResult DescribePreparedModels(std::uint32_t slot, std::uint32_t& outCount) const noexcept;
+    Core::RuntimeResult DescribePreparedModels(std::uint32_t slot,
+                                               std::uint32_t& outCount) const noexcept;
     Core::RuntimeResult FindPreparedModel(std::uint32_t slot, Asset::AssetId modelId,
                                           GameFramework::PreparedModelInfo& outInfo) const noexcept;
-    Core::RuntimeResult DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index,
-                                                GameFramework::PreparedModelInfo& outInfo) const noexcept;
+    Core::RuntimeResult
+    DescribePreparedModelAt(std::uint32_t slot, std::uint32_t index,
+                            GameFramework::PreparedModelInfo& outInfo) const noexcept;
     Core::RuntimeResult ReserveBatch(std::uint32_t slot, std::uint32_t modelIndex,
                                      const GameFramework::PlayModelDesc& desc,
                                      const GameFramework::PlayLimits& limits,
                                      std::size_t ownerTypeSize,
                                      GameFramework::CompositionRequirements& outReq,
                                      std::uint64_t& outBatchId) noexcept;
-    Core::RuntimeResult ComposeNode(std::uint64_t batchId, std::uint32_t nodeIndex,
-                                    GameFramework::ModelNodeKey& outKey, std::int32_t& outParent,
-                                    Math::Transform& outTx, bool& outIsMesh, bool& outVisible,
-                                    GameFramework::PlayMeshSectionsSettings& outMesh) const noexcept;
+    Core::RuntimeResult
+    ComposeNode(std::uint64_t batchId, std::uint32_t nodeIndex, GameFramework::ModelNodeKey& outKey,
+                std::int32_t& outParent, Math::Transform& outTx, bool& outIsMesh, bool& outVisible,
+                GameFramework::PlayMeshSectionsSettings& outMesh) const noexcept;
     Core::RuntimeResult FinishBatch(std::uint64_t batchId) noexcept;
     Core::RuntimeResult CancelBatch(std::uint64_t batchId) noexcept;
 
 private:
     struct LayoutEntry final {
-        explicit LayoutEntry(PlanPool& p) noexcept : storage(p) {}
+        explicit LayoutEntry(PlanPool& p) noexcept : storage(p) {
+        }
         bool occupied = false;
         std::uint32_t generation = 1;
         Asset::AssetId meshId{};
@@ -111,7 +120,8 @@ private:
     };
 
     struct ModelEntry final {
-        explicit ModelEntry(PlanPool& p) noexcept : storage(p) {}
+        explicit ModelEntry(PlanPool& p) noexcept : storage(p) {
+        }
         bool occupied = false;
         std::uint32_t generation = 1;
         Asset::AssetId modelId{};
@@ -130,7 +140,8 @@ private:
     };
 
     struct BatchEntry final {
-        explicit BatchEntry(PlanPool& p) noexcept : storage(p) {}
+        explicit BatchEntry(PlanPool& p) noexcept : storage(p) {
+        }
         bool occupied = false;
         std::uint64_t id = 0;
         std::uint32_t modelIndex = UINT32_MAX;

@@ -36,12 +36,8 @@ struct UnblockOnExit final {
     }
 };
 
-Core::RuntimeResult ReadMock(void* context,
-                             const char*,
-                             std::uint64_t offset,
-                             std::uint8_t* bytes,
-                             std::size_t count,
-                             const std::atomic_bool&) {
+Core::RuntimeResult ReadMock(void* context, const char*, std::uint64_t offset, std::uint8_t* bytes,
+                             std::size_t count, const std::atomic_bool&) {
     auto& reader = *static_cast<MockReader*>(context);
     {
         std::unique_lock<std::mutex> lock(reader.mutex);
@@ -57,15 +53,9 @@ Core::RuntimeResult ReadMock(void* context,
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult ReadMockFailure(void*,
-                                    const char*,
-                                    std::uint64_t,
-                                    std::uint8_t*,
-                                    std::size_t,
+Core::RuntimeResult ReadMockFailure(void*, const char*, std::uint64_t, std::uint8_t*, std::size_t,
                                     const std::atomic_bool&) {
-    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::IoFailure,
-                                        "Fault",
-                                        "Short read.",
+    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::IoFailure, "Fault", "Short read.",
                                         Core::RuntimeResultSeverity::Recoverable);
 }
 
@@ -119,7 +109,8 @@ JET_TEST("PlatformByteReadWorker delivers aligned ranges from worker and release
     JET_CHECK(!source.Poll(ticket, after));
 }
 
-JET_TEST("PlatformByteReadWorker enforces request, chunk, and byte caps without partial admission") {
+JET_TEST(
+    "PlatformByteReadWorker enforces request, chunk, and byte caps without partial admission") {
     MockReader reader;
     PlatformByteReadWorker source({1, 64, 64, 4096}, &ReadMock, &reader);
     PlatformByteReadTicket first{};
@@ -153,9 +144,8 @@ JET_TEST("PlatformByteReadWorker retains in-flight storage on cancel until worke
     JET_CHECK(source.BeginRead({"Cooked/a.jec", 0, 16, 1}, ticket));
     {
         std::unique_lock<std::mutex> lock(reader.mutex);
-        JET_CHECK(reader.changed.wait_for(lock, std::chrono::seconds(5), [&] {
-            return reader.entered;
-        }));
+        JET_CHECK(
+            reader.changed.wait_for(lock, std::chrono::seconds(5), [&] { return reader.entered; }));
     }
     JET_CHECK(source.Cancel(ticket));
     PlatformByteReadCompletion pending{};
@@ -177,7 +167,8 @@ JET_TEST("PlatformByteReadWorker retains in-flight storage on cancel until worke
     JET_CHECK(source.Stats().reservedBytes == 0);
 }
 
-JET_TEST("PlatformByteReadWorker reports terminal failure and rejects bad paths/overflow/foreign tickets") {
+JET_TEST(
+    "PlatformByteReadWorker reports terminal failure and rejects bad paths/overflow/foreign tickets") {
     PlatformByteReadWorker failing({2, 64, 128, 4096}, &ReadMockFailure);
     PlatformByteReadTicket ticket{};
     JET_CHECK(failing.BeginRead({"Cooked/a.jec", 0, 16, 1}, ticket));

@@ -9,9 +9,7 @@ constexpr std::string_view kMaterialExtension = ".jetmat";
 constexpr std::string_view kTextureExtension = ".jettex";
 
 [[nodiscard]] bool IsPortablePathChar(unsigned char ch) noexcept {
-    return (ch >= 'a' && ch <= 'z') ||
-           (ch >= 'A' && ch <= 'Z') ||
-           (ch >= '0' && ch <= '9') ||
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
            ch == '.' || ch == '_' || ch == '-';
 }
 
