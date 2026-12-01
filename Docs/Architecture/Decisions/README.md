@@ -30,6 +30,7 @@ Index of the **28 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0015](0015-gpu-resource-retirement-and-binding-contracts.md) | Accepted; partially superseded by 0031 (RenderBackend ISP, BufferDescriptor uploads, Filament Fence retirement) | Separate GPU retirement from CPU handles and bound upload/retirement budgets |
 | [0022](0022-publish-bounded-frame-packets-with-leases.md) | Accepted; partially superseded by 0028 (complete-selection entry; leases/fences unchanged) | Publish bounded frame packets with leases |
 | [0031](0031-scene-resource-render-backend-and-filament.md) | Accepted | Adopt ISP RenderBackend and Vulkan-only/NOOP FilamentBackend (supersedes archived 0002) |
+| [0034](0034-pbr-lighting-and-environment-pipeline.md) | Proposed | PBR 48B mesh/material v2 wire upgrade, Lights/CSM, SkyLight/.jetenv IBL, and multi-frame GPU upload contract |
 
 ## Assets & Cooking
 
