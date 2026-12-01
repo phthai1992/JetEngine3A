@@ -158,6 +158,8 @@ Hoàn tất kiểm chứng và đóng chặng <M7> trên nhánh `feat/<ten-nhanh
 
 ## Tài liệu liên quan
 
+- [feature-workflow.md](feature-workflow.md) — Quy trình thực hiện tính năng theo 3 quy mô (S/M/L), bộ prompt chuẩn & template editable
+- [DESIGN-GUIDELINES.md](../Architecture/DESIGN-GUIDELINES.md) — 5 thứ tự ưu tiên thiết kế (Boundaries -> Memory -> Performance -> SOLID -> Patterns)
 - [ROADMAP.md](../ROADMAP.md) — Lộ trình các chặng M7–M12
 - [Designs/README.md](../Designs/README.md) — Template Design Note 1–2 trang
 - [Decisions/README.md](../Architecture/Decisions/README.md) — Danh sách ADR đang hiệu lực
