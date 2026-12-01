@@ -1,8 +1,11 @@
 #include "ContentCooker.h"
 #include "CookedPayload.h"
+#include "EnvCooker.h"
+#include "EnvImporter.h"
 #include "GltfImporter.h"
 #include "ImageImporter.h"
 #include "ImportCommon.h"
+#include "JetEnvCodec.h"
 #include "JetMaterialFormat.h"
 #include "JetMeshCodec.h"
 #include "JetTexCodec.h"
@@ -964,7 +967,7 @@ JET_TEST(
 // 10. Slice 3: cook-content auto-discovery, 48B->32B JETCOOK3, PBR->Unlit, raw ignore
 // ============================================================================
 JET_TEST(
-    "AssetCooker cook-content auto-discovers Content/, projects 48B->32B JETCOOK3, packs only baseColorMap, ignores raw files") {
+    "AssetCooker cook-content auto-discovers Content/, emits 48B JETCOOK3 and Material v2 with DEPS, ignores raw files") {
     TempDir tmp;
     const fs::path matRoot = tmp.path / "CompiledMats";
     const fs::path outDir = tmp.path / "TechnicalOut";
@@ -973,6 +976,12 @@ JET_TEST(
     JET_CHECK(AC::WriteFileBytes(matRoot / "UnlitColor.filamat", {'F', 'I', 'L', 'A', 1, 2, 3, 4}));
     JET_CHECK(
         AC::WriteFileBytes(matRoot / "UnlitTextured.filamat", {'F', 'I', 'L', 'A', 5, 6, 7, 8}));
+    JET_CHECK(
+        AC::WriteFileBytes(matRoot / "StandardPbr.filamat", {'F', 'I', 'L', 'A', 9, 10, 11, 12}));
+    JET_CHECK(AC::WriteFileBytes(matRoot / "StandardPbrMasked.filamat",
+                                 {'F', 'I', 'L', 'A', 13, 14, 15, 16}));
+    JET_CHECK(AC::WriteFileBytes(matRoot / "StandardPbrTransparent.filamat",
+                                 {'F', 'I', 'L', 'A', 17, 18, 19, 20}));
 
     // 1. Three .jettex assets: PNG 2x2 sRGB with mipmaps=true (baseColor), JPEG 1x1 sRGB, RGBA8 2x2 Linear with mipmaps=false (normal)
     const std::vector<std::uint8_t> png2x2 = Make2x2Png();
@@ -1072,7 +1081,7 @@ JET_TEST(
     JET_CHECK(report.cookedMeshes == 1);
     JET_CHECK(fs::exists(report.manifestPath));
     JET_CHECK(fs::exists(outDir / "Materials/UnlitColor.filamat"));
-    JET_CHECK(fs::exists(outDir / "Materials/UnlitTextured.filamat"));
+    JET_CHECK(fs::exists(outDir / "Materials/StandardPbr.filamat"));
 
     // Verify cooked base texture has 2 mip levels (2x2, 1x1) and sRGB=1
     std::vector<std::uint8_t> cookedBaseTex;
@@ -1093,7 +1102,7 @@ JET_TEST(
     std::memcpy(&normalChunkCount, cookedNormalTex.data() + 80, 4);
     JET_CHECK(normalChunkCount == 2);
 
-    // Verify cooked mesh is JETCOOK3 with 32B vertex stride and UV preserved
+    // Verify cooked mesh is JETCOOK3 with 48B vertex stride and tangent4 + UV preserved
     std::vector<std::uint8_t> cookedMeshBytes;
     JET_CHECK(AC::ReadFileBytes(outDir / ("Meshes/" + A::ToString(mesh.assetId) + ".jec"),
                                 cookedMeshBytes));
@@ -1102,13 +1111,37 @@ JET_TEST(
     std::uint64_t vOffset = 0;
     std::memcpy(&vOffset, cookedMeshBytes.data() + 96 + 8, 8);
     std::memcpy(&vStride, cookedMeshBytes.data() + 96 + 24, 4);
-    JET_CHECK(vStride == 32);
-    float u0 = 0.0f, v0 = 0.0f;
-    std::memcpy(&u0, cookedMeshBytes.data() + vOffset + 24, 4);
-    std::memcpy(&v0, cookedMeshBytes.data() + vOffset + 28, 4);
+    JET_CHECK(vStride == 48);
+    float tx = 0.0f, tw = 0.0f, u0 = 0.0f, v0 = 0.0f;
+    std::memcpy(&tx, cookedMeshBytes.data() + vOffset + 24, 4);
+    std::memcpy(&tw, cookedMeshBytes.data() + vOffset + 36, 4);
+    std::memcpy(&u0, cookedMeshBytes.data() + vOffset + 40, 4);
+    std::memcpy(&v0, cookedMeshBytes.data() + vOffset + 44, 4);
+    JET_CHECK(std::fabs(tx - 1.0f) < 1e-6f && std::fabs(tw - 1.0f) < 1e-6f);
     JET_CHECK(std::fabs(u0 - 0.25f) < 1e-6f && std::fabs(v0 - 0.75f) < 1e-6f);
 
-    // Verify manifest.json: M_Textured depends ONLY on texBase (not texNormal)
+    // Verify cooked material is Material v2 ("JMAT" v2 + DEPS chunk)
+    std::vector<std::uint8_t> cookedMatBytes;
+    JET_CHECK(AC::ReadFileBytes(outDir / ("Materials/" + A::ToString(matTex.assetId) + ".jec"),
+                                cookedMatBytes));
+    A::CookedPayloadDesc matDescExpected{};
+    matDescExpected.id = matTex.assetId;
+    std::copy_n(cookedMatBytes.data() + 32, 32, matDescExpected.key.bytes.begin());
+    matDescExpected.digest = A::ComputeSha256({cookedMatBytes.data(), cookedMatBytes.size()});
+    matDescExpected.kind = A::AssetKind::Material;
+    matDescExpected.byteSize = cookedMatBytes.size();
+    A::CookedPayloadView matView{};
+    JET_CHECK(A::ValidateCookedPayload({cookedMatBytes.data(), cookedMatBytes.size()},
+                                       matDescExpected, {}, matView));
+    A::CookedMaterialDesc decodedMat{};
+    JET_CHECK(A::DecodeCookedMaterial(matView, decodedMat));
+    JET_CHECK(decodedMat.version == 2);
+    JET_CHECK(decodedMat.templateKind == A::MaterialTemplateKind::StandardPbrOpaque);
+    JET_CHECK(decodedMat.textureMask == ((1u << 0) | (1u << 2)));
+    JET_CHECK(decodedMat.textures[0] == texBase.assetId);
+    JET_CHECK(decodedMat.textures[2] == texNormal.assetId);
+
+    // Verify manifest.json: M_Textured depends on BOTH texBase AND texNormal
     std::string manifestText;
     JET_CHECK(AC::ReadFileText(report.manifestPath, manifestText));
     const std::string matTexIdStr = A::ToString(matTex.assetId);
@@ -1120,7 +1153,7 @@ JET_TEST(
     const std::size_t depsEnd = manifestText.find("]", depsStart);
     const std::string depsSlice = manifestText.substr(depsStart, depsEnd - depsStart);
     JET_CHECK(depsSlice.find(texBaseIdStr) != std::string::npos);
-    JET_CHECK(depsSlice.find(texNormalIdStr) == std::string::npos);
+    JET_CHECK(depsSlice.find(texNormalIdStr) != std::string::npos);
 
     // Invalid .jetmat range must fail cook-content
     JET_CHECK(AC::WriteFileText(
@@ -1150,4 +1183,169 @@ JET_TEST(
             "[textures]\nnormalMap = 'Content/Textures/T_DoesNotExist.jettex'\n"));
     AC::CookContentReport danglingReport{};
     JET_CHECK(!AC::CookProjectContent(opts, danglingReport));
+}
+
+JET_TEST("AssetCooker generate-default-env is deterministic and emits valid JETENV01") {
+    TempDir tmp;
+    const fs::path outA = tmp.path / "A/DefaultDaylight.jetenv";
+    const fs::path outB = tmp.path / "B/DefaultDaylight.jetenv";
+
+    JET_CHECK(AC::GenerateDefaultEnvironment(outA));
+    JET_CHECK(AC::GenerateDefaultEnvironment(outB));
+
+    std::vector<std::uint8_t> bytesA, bytesB;
+    JET_CHECK(AC::ReadFileBytes(outA, bytesA));
+    JET_CHECK(AC::ReadFileBytes(outB, bytesB));
+    JET_CHECK(bytesA == bytesB);
+
+    HAF::JetEnvData decoded{};
+    JET_CHECK(HAF::DecodeJetEnv({bytesA.data(), bytesA.size()}, decoded));
+    JET_CHECK(decoded.assetId.IsValid());
+    JET_CHECK(decoded.sourceEncoding == HAF::JetEnvSourceEncoding::Hdr);
+    JET_CHECK(decoded.iblSizeDesktop == 128);
+    JET_CHECK(decoded.iblSizeMobile == 128);
+    JET_CHECK(decoded.skyboxSizeDesktop == 1024);
+    JET_CHECK(decoded.skyboxSizeMobile == 512);
+    JET_CHECK(std::fabs(decoded.defaultIntensityLux - 30000.0F) < 1e-3F);
+    JET_CHECK(decoded.sourceBytes.size() > 100);
+}
+
+JET_TEST("AssetCooker imports .hdr and reimports .jetenv preserving AssetId") {
+    TempDir tmp;
+    const fs::path hdrA = tmp.path / "Source/SkyA.hdr";
+    const fs::path hdrB = tmp.path / "Source/SkyB.hdr";
+
+    auto MakeTinyHdr = [](std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+        const std::string header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 16\n";
+        std::vector<std::uint8_t> out(header.begin(), header.end());
+        for (int i = 0; i < 8 * 16; ++i) {
+            out.push_back(r);
+            out.push_back(g);
+            out.push_back(b);
+            out.push_back(130);
+        }
+        return out;
+    };
+
+    const auto bytesA = MakeTinyHdr(120, 160, 220);
+    const auto bytesB = MakeTinyHdr(200, 140, 90);
+    JET_CHECK(AC::WriteFileBytes(hdrA, bytesA));
+    JET_CHECK(AC::WriteFileBytes(hdrB, bytesB));
+
+    AC::ImportOptions importOpts{};
+    importOpts.sourcePath = hdrA;
+    importOpts.destContentDir = "Content/Environments";
+    importOpts.projectRoot = tmp.path;
+    AC::ImportReport importReport{};
+    JET_CHECK(AC::ImportEnvironment(importOpts, importReport));
+    JET_CHECK(importReport.primaryAssetPath == "Content/Environments/SkyA.jetenv");
+
+    std::vector<std::uint8_t> envBytes1;
+    JET_CHECK(AC::ReadFileBytes(tmp.path / importReport.primaryAssetPath, envBytes1));
+    HAF::JetEnvData env1{};
+    JET_CHECK(HAF::DecodeJetEnv({envBytes1.data(), envBytes1.size()}, env1));
+    JET_CHECK(env1.sourceBytes == bytesA);
+
+    AC::ReimportOptions reimportOpts{};
+    reimportOpts.assetContentPath = importReport.primaryAssetPath;
+    reimportOpts.projectRoot = tmp.path;
+    reimportOpts.sourceOverride = hdrB;
+    AC::ReimportReport reimportReport{};
+    JET_CHECK(AC::ReimportAsset(reimportOpts, reimportReport));
+    JET_CHECK(reimportReport.updatedAssets.size() == 1);
+
+    std::vector<std::uint8_t> envBytes2;
+    JET_CHECK(AC::ReadFileBytes(tmp.path / importReport.primaryAssetPath, envBytes2));
+    HAF::JetEnvData env2{};
+    JET_CHECK(HAF::DecodeJetEnv({envBytes2.data(), envBytes2.size()}, env2));
+    JET_CHECK(env2.assetId == env1.assetId);
+    JET_CHECK(env2.sourceBytes == bytesB);
+
+    // Reject corrupt .hdr magic on import
+    const fs::path badHdr = tmp.path / "Source/Corrupt.hdr";
+    JET_CHECK(AC::WriteFileBytes(badHdr, {'N', 'O', 'T', '_', 'H', 'D', 'R', '!', '!', '!', '!'}));
+    AC::ImportOptions badOpts = importOpts;
+    badOpts.sourcePath = badHdr;
+    AC::ImportReport badReport{};
+    JET_CHECK(!AC::ImportEnvironment(badOpts, badReport));
+}
+
+JET_TEST("AssetCooker two-pass cmgen cooks Windows/Android environments and rolls back on failure") {
+    const fs::path cmgenExe = AC::DiscoverCmgenExecutable();
+    JET_CHECK(!cmgenExe.empty());
+
+    TempDir tmp;
+    const fs::path defaultEnvPath = tmp.path / "DefaultDaylight.jetenv";
+    JET_CHECK(AC::GenerateDefaultEnvironment(defaultEnvPath));
+
+    // Cook Windows (1024 skybox / 128 IBL)
+    {
+        AC::EnvCookOptions winOpts{};
+        winOpts.platform = "Windows";
+        winOpts.cmgenPath = cmgenExe;
+        winOpts.iblSamples = 64; // fast deterministic test sample count
+        const fs::path winJec = tmp.path / "out/win_env.jec";
+        AC::CookedEnvironmentOutput winOut{};
+        JET_CHECK(AC::CookEnvironmentFileToJec(defaultEnvPath, winJec, winOpts, winOut));
+        JET_CHECK(fs::exists(winJec));
+        JET_CHECK(winOut.iblSize == 128);
+        JET_CHECK(winOut.iblMipCount >= 1);
+        JET_CHECK(winOut.skyboxSize == 1024);
+
+        A::CookedPayloadDesc expected{};
+        expected.id = winOut.id;
+        expected.key = winOut.key;
+        expected.digest = winOut.digest;
+        expected.kind = A::AssetKind::Environment;
+        expected.byteSize = winOut.byteSize;
+        A::CookedPayloadView view{};
+        A::CookedValidationLimits limits{};
+        limits.maxPayloadBytes = 64ULL * 1024ULL * 1024ULL;
+        JET_CHECK(A::ValidateCookedPayload({winOut.bytes.data(), winOut.bytes.size()}, expected,
+                                           limits, view));
+        A::CookedEnvironmentDesc desc{};
+        JET_CHECK(A::DecodeCookedEnvironment(view, desc));
+        JET_CHECK(desc.iblSize == 128);
+        JET_CHECK(desc.skyboxSize == 1024);
+        JET_CHECK(desc.sh3Irradiance[0][0] > 0.0F || desc.sh3Irradiance[0][1] > 0.0F ||
+                  desc.sh3Irradiance[0][2] > 0.0F);
+    }
+
+    // Cook Android (512 skybox / 128 IBL)
+    {
+        AC::EnvCookOptions andOpts{};
+        andOpts.platform = "Android";
+        andOpts.cmgenPath = cmgenExe;
+        andOpts.iblSamples = 64;
+        const fs::path andJec = tmp.path / "out/android_env.jec";
+        AC::CookedEnvironmentOutput andOut{};
+        JET_CHECK(AC::CookEnvironmentFileToJec(defaultEnvPath, andJec, andOpts, andOut));
+        JET_CHECK(fs::exists(andJec));
+        JET_CHECK(andOut.iblSize == 128);
+        JET_CHECK(andOut.skyboxSize == 512);
+    }
+
+    // Atomic rollback on cmgen failure: corrupt HDR payload inside valid JETENV01
+    {
+        HAF::JetEnvData badEnv{};
+        badEnv.assetId = AC::GenerateAssetId();
+        badEnv.sourceEncoding = HAF::JetEnvSourceEncoding::Hdr;
+        badEnv.importSource = "bad.hdr";
+        const std::string broken = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 9999 +X 9999\n";
+        badEnv.sourceBytes.assign(broken.begin(), broken.end());
+
+        std::vector<std::uint8_t> encodedBad;
+        JET_CHECK(HAF::EncodeJetEnv(badEnv, encodedBad));
+        const fs::path badEnvPath = tmp.path / "Broken.jetenv";
+        JET_CHECK(AC::WriteFileBytes(badEnvPath, encodedBad));
+
+        const fs::path failedJec = tmp.path / "out/should_not_exist.jec";
+        AC::EnvCookOptions failOpts{};
+        failOpts.platform = "Windows";
+        failOpts.cmgenPath = cmgenExe;
+        failOpts.iblSamples = 64;
+        AC::CookedEnvironmentOutput failOut{};
+        JET_CHECK(!AC::CookEnvironmentFileToJec(badEnvPath, failedJec, failOpts, failOut));
+        JET_CHECK(!fs::exists(failedJec));
+    }
 }

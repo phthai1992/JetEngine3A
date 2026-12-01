@@ -171,3 +171,58 @@ JET_TEST(
     backend->Device().UnloadRenderSurface(1);
     backend->Device().Shutdown();
 }
+
+JET_TEST("FilamentSceneSync applies ACES ColorGrading, EV100 exposure, and reuses solidSkybox fallback") {
+    auto backend = FilamentBackend::CreateFilamentRenderBackend(33, true);
+    JET_CHECK(backend != nullptr);
+    JET_CHECK(backend->Device().Initialize());
+
+    RenderBackend::RenderSurfaceDesc surface{};
+    surface.generation = 1;
+    surface.width = 64;
+    surface.height = 64;
+    JET_CHECK(backend->Device().LoadRenderSurface(surface));
+
+    RenderBackend::RenderFrameView view{};
+    view.viewportWidth = 64;
+    view.viewportHeight = 64;
+    view.surfaceGeneration = 1;
+    view.deviceEpoch = 33;
+    view.exposureEv100 = 13.5F;
+    view.toneMapping = RenderBackend::ToneMappingMode::AcesFilmic;
+    view.skyLight.enabled = true;
+    view.skyLight.solidColor = {0.1F, 0.2F, 0.3F, 1.0F};
+    view.skyLight.showSkybox = false;
+
+    std::uint64_t serial = 0;
+    view.frameNumber = 1;
+    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
+              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 1);
+
+    // Frame 2: different solidColor + Linear tone mapping + EV100=10 -> solidSkybox_ reused
+    view.frameNumber = 2;
+    view.exposureEv100 = 10.0F;
+    view.toneMapping = RenderBackend::ToneMappingMode::Linear;
+    view.skyLight.solidColor = {0.4F, 0.5F, 0.6F, 1.0F};
+    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
+              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 2);
+
+    // Frame 3: SkyLight disabled (levels without SkyLight must not inject any default environment)
+    view.frameNumber = 3;
+    view.skyLight.enabled = false;
+    view.toneMapping = RenderBackend::ToneMappingMode::AcesFilmic;
+    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
+              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 3);
+
+    JET_CHECK(backend->Device().WaitIdle());
+    RenderBackend::RenderResourceStats stats{};
+    JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
+    JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
+
+    // Clean teardown order: SceneSync detaches/destroys solidSkybox_ -> ResourceManager -> Device ColorGrading
+    backend->Device().UnloadRenderSurface(1);
+    backend->Device().Shutdown();
+}

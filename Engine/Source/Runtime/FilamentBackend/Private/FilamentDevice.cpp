@@ -1,5 +1,7 @@
 #include "FilamentDevice.h"
 
+#include <filament/ToneMapper.h>
+
 #include <filament/Viewport.h>
 #include <utils/EntityManager.h>
 
@@ -49,6 +51,16 @@ Core::RuntimeResult FilamentDevice::Initialize() {
 
     view_->setScene(scene_);
     view_->setCamera(camera_);
+    filament::ACESToneMapper acesToneMapper;
+    colorGrading_ = filament::ColorGrading::Builder().toneMapper(&acesToneMapper).build(*engine_);
+    if (!colorGrading_) {
+        Shutdown();
+        health_ = RenderBackend::DeviceHealth::Failed;
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::InitializationFailed,
+                                             "FilamentDevice.Initialize",
+                                             "Failed to create ACES ColorGrading.");
+    }
+    view_->setColorGrading(colorGrading_);
     // Deterministic unlit parity: disable Filament post-processing tone mapping/AA.
     view_->setPostProcessingEnabled(false);
     view_->setFrustumCullingEnabled(true);
@@ -94,6 +106,14 @@ void FilamentDevice::Shutdown() noexcept {
     }
     if (onFlushComplete_) {
         onFlushComplete_();
+    }
+
+    if (view_) {
+        view_->setColorGrading(nullptr);
+    }
+    if (colorGrading_) {
+        engine_->destroy(colorGrading_);
+        colorGrading_ = nullptr;
     }
 
     if (swapChain_) {

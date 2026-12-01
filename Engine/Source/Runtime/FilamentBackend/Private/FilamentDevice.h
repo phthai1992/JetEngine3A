@@ -3,6 +3,7 @@
 #include "IRenderDevice.h"
 
 #include <filament/Camera.h>
+#include <filament/ColorGrading.h>
 #include <filament/Engine.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
@@ -63,6 +64,9 @@ public:
     [[nodiscard]] filament::SwapChain* SwapChain() const noexcept {
         return swapChain_;
     }
+    [[nodiscard]] filament::ColorGrading* ColorGrading() const noexcept {
+        return colorGrading_;
+    }
     [[nodiscard]] std::uint64_t LoadedSurfaceGeneration() const noexcept {
         return loadedSurfaceGeneration_;
     }
@@ -87,6 +91,7 @@ private:
     utils::Entity cameraEntity_{};
     filament::Camera* camera_ = nullptr;
     filament::SwapChain* swapChain_ = nullptr;
+    filament::ColorGrading* colorGrading_ = nullptr;
 
     std::function<void()> onFlushComplete_;
     std::function<void()> onBeforeShutdown_;

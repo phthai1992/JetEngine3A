@@ -58,9 +58,14 @@ struct GpuSelectionInfo final {
     std::array<std::uint8_t, Asset::kMaxMeshSlots> materialResources{};
     RenderResidencyObservation observation{};
 };
+struct GpuEnvironmentView final {
+    GpuResidency state = GpuResidency::Loading;
+    RenderBackend::EnvironmentHandle environment{};
+    float defaultIntensityLux = 30000.0F;
+};
 struct GpuContentStats {
-    std::uint32_t tuples = 0, meshes = 0, materials = 0, textures = 0, claims = 0,
-                  heldUnclaimed = 0, fencedUnclaimed = 0;
+    std::uint32_t tuples = 0, meshes = 0, materials = 0, textures = 0, environments = 0,
+                  claims = 0, heldUnclaimed = 0, fencedUnclaimed = 0;
     std::uint64_t peakTuples = 0;
 };
 enum class GpuRetentionReason : std::uint32_t {
@@ -112,6 +117,9 @@ public:
     Core::RuntimeResult InitializeLifetime(Asset::AssetSessionService&);
     std::uint64_t DeviceEpoch() const noexcept;
     Core::RuntimeResult Ensure(RenderContent, Asset::AssetAccess, GpuContentView&);
+    Core::RuntimeResult EnsureEnvironment(Asset::AssetId, Asset::AssetAccess, GpuEnvironmentView&);
+    Core::RuntimeResult ResolveEnvironment(Asset::AssetId, GpuEnvironmentView&) const;
+    Core::RuntimeResult PinEnvironment(Asset::AssetId, Asset::AssetScope, ContentPin&);
     Core::RuntimeResult ReserveSelection(const GpuSelectionSpec&, Asset::AssetAccess,
                                          RenderSelectionId&, GpuSelectionTicket&);
     Core::RuntimeResult CommitSelection(GpuSelectionTicket);

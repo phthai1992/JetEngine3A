@@ -38,7 +38,37 @@ public:
                                                        const MaterialParamValue* params,
                                                        std::size_t paramCount,
                                                        MaterialInstanceHandle& outInstance) = 0;
+    virtual Core::RuntimeResult CreateMaterialInstance(MaterialTemplateHandle matTemplate,
+                                                       const MaterialParamValue* params,
+                                                       std::size_t paramCount,
+                                                       const MaterialInstanceOptions& options,
+                                                       MaterialInstanceHandle& outInstance) {
+        (void)options;
+        return CreateMaterialInstance(matTemplate, params, paramCount, outInstance);
+    }
     virtual void DestroyMaterialInstance(MaterialInstanceHandle instance) noexcept = 0;
+
+    virtual Core::RuntimeResult CreateEnvironmentAsync(const EnvironmentUploadDesc& desc,
+                                                       EnvironmentHandle& outEnvironment,
+                                                       UploadTicket& outTicket) {
+        (void)desc;
+        outEnvironment = {};
+        outTicket = {};
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                            "RenderBackend.Environment",
+                                            "Environment upload not supported by this backend.",
+                                            Core::RuntimeResultSeverity::Recoverable);
+    }
+    virtual void DestroyEnvironment(EnvironmentHandle environment) noexcept {
+        (void)environment;
+    }
+
+    virtual void SetQualityProfile(RenderQualityProfile profile) noexcept {
+        (void)profile;
+    }
+    [[nodiscard]] virtual RenderQualityProfile QualityProfile() const noexcept {
+        return RenderQualityProfile::DesktopDefault;
+    }
 
     virtual Core::RuntimeResult PollUpload(UploadTicket ticket, UploadStatus& outStatus) = 0;
     virtual Core::RuntimeResult CancelUpload(UploadTicket ticket) = 0;

@@ -51,6 +51,7 @@ public:
     unsigned textureCreates = 0, textureDestroys = 0;
     unsigned templateCreates = 0, templateDestroys = 0;
     unsigned instanceCreates = 0, instanceDestroys = 0;
+    unsigned environmentCreates = 0, environmentDestroys = 0;
     bool holdUploads = false;
     bool failUploads = false;
     bool failMaterialTemplate = false;
@@ -63,6 +64,7 @@ public:
     std::map<std::uint32_t, std::uint64_t> textures;
     std::map<std::uint32_t, std::uint32_t> templates;
     std::map<std::uint32_t, std::uint32_t> instances;
+    std::map<std::uint32_t, std::uint64_t> environments;
     std::map<std::uint64_t, RenderBackend::UploadState> ticketStates;
     std::uint64_t allocatedBytes = 0;
     std::uint64_t retiringBytes = 0;
@@ -251,6 +253,51 @@ public:
                 allocatedBytes -= it->second;
             textures.erase(it);
             ++textureDestroys;
+        }
+    }
+
+    Core::RuntimeResult CreateEnvironmentAsync(const RenderBackend::EnvironmentUploadDesc& desc,
+                                               RenderBackend::EnvironmentHandle& outEnv,
+                                               RenderBackend::UploadTicket& outTicket) override {
+        if (health == RenderBackend::DeviceHealth::Lost) {
+            return RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
+                                                 "ResidencyTestBackend.CreateEnvironmentAsync");
+        }
+        if (!desc.IsValid()) {
+            return RenderBackend::BackendFailure(Core::RuntimeResultCode::DataInvalid,
+                                                 "ResidencyTestBackend.CreateEnvironmentAsync");
+        }
+        std::uint64_t bytes = 6ULL * desc.skyboxSize * desc.skyboxSize * 4ULL;
+        for (std::uint32_t m = 0; m < desc.iblMipCount; ++m) {
+            const std::uint64_t dim = std::max<std::uint32_t>(1u, desc.iblSize >> m);
+            bytes += 6ULL * dim * dim * 4ULL;
+        }
+        const auto idx = nextIndex++;
+        const auto gen = nextGen++;
+        const auto serial = nextTicket++;
+        outEnv = RenderBackend::EnvironmentHandle{idx, gen, epoch};
+        outTicket = RenderBackend::UploadTicket{epoch, serial};
+        environments[idx] = bytes;
+        allocatedBytes += bytes;
+        uploadBytesThisFrame += bytes;
+        if (allocatedBytes > peakAllocatedBytes)
+            peakAllocatedBytes = allocatedBytes;
+        ++environmentCreates;
+        ticketStates[serial] =
+            failUploads ? RenderBackend::UploadState::Failed
+                        : (holdUploads ? RenderBackend::UploadState::Pending
+                                       : RenderBackend::UploadState::Completed);
+        return Core::RuntimeResult::Success();
+    }
+    void DestroyEnvironment(RenderBackend::EnvironmentHandle handle) noexcept override {
+        if (!handle.IsValid() || handle.DeviceEpoch() != epoch)
+            return;
+        auto it = environments.find(handle.Index());
+        if (it != environments.end()) {
+            if (allocatedBytes >= it->second)
+                allocatedBytes -= it->second;
+            environments.erase(it);
+            ++environmentDestroys;
         }
     }
 

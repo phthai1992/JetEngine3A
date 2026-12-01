@@ -41,9 +41,9 @@ struct GpuContentStore::Impl {
         RenderBackend::TextureHandle textureHandle{};
         RenderBackend::MaterialInstanceHandle materialInstance{};
         RenderBackend::UploadTicket upload{};
-        unsigned textureIndex = 64, templateIndex = Asset::kMaxMaterialPackages, indexCount = 0,
-                 indexStride = 2;
-        bool textured = false;
+        std::array<unsigned, Asset::kCookedMaterialTextureSlots> textureIndices{64, 64, 64, 64, 64};
+        unsigned templateIndex = Asset::kMaxMaterialPackages, indexCount = 0, indexStride = 2;
+        Asset::CookedMaterialDesc materialDesc{};
         std::uint64_t gpuBytes = 0;
         Core::RuntimeResultCode error = Core::RuntimeResultCode::Success;
     };
@@ -84,18 +84,37 @@ struct GpuContentStore::Impl {
         std::uint8_t provisionalMaterialCount = 0;
         std::array<std::uint8_t, Asset::kMaxMeshSlots> provisionalMaterials{};
     };
+    struct EnvEntry {
+        bool active = false, retiring = false, decoded = false, resident = false;
+        Asset::CookedPayloadDesc descriptor{};
+        Asset::AssetDemand demand{};
+        RenderBackend::EnvironmentHandle handle{};
+        RenderBackend::UploadTicket upload{};
+        float defaultIntensityLux = 30000.0F;
+        std::uint64_t gpuBytes = 0;
+        Core::RuntimeResultCode error = Core::RuntimeResultCode::Success;
+    };
+    struct EnvClaim {
+        bool active = false;
+        unsigned entry = 16;
+        Asset::AssetAccess access{};
+        ContentClaim token{};
+    };
     RenderBackend::IRenderResourceService& resources;
     const RenderBackend::IRenderDiagnostics* diagnostics = nullptr;
     Asset::AssetSessionService* assets = nullptr;
     Asset::AssetScope uploadScope{};
     std::uint64_t epoch = 0, peak = 0, nextGeneration = 1, nextReservation = 1;
     std::array<Resource, 64> meshes{}, materials{}, textures{};
+    std::array<EnvEntry, 16> environments{};
+    std::array<EnvClaim, 16> envClaims{};
     std::array<TemplateEntry, Asset::kMaxMaterialPackages> templates{};
     std::array<MeshSectionsData, 64> meshSections{};
     std::array<Tuple, 64> tuples{};
     std::array<Claim, 64> claims{};
     std::array<Reservation, 64> reservations{};
     ContentPinLedger ledger;
+    ContentPinLedger envLedger;
     const std::thread::id owner = std::this_thread::get_id();
     bool collecting = false, closing = false;
     bool rejected = false;
@@ -309,7 +328,8 @@ struct GpuContentStore::Impl {
         }
         const auto& v = payload.payload->chunks[0];
         const auto& i = payload.payload->chunks[1];
-        if (v.stride != 32 || v.count == 0 || i.count == 0 || (i.stride != 2 && i.stride != 4)) {
+        if ((v.stride != 32 && v.stride != 48) || v.count == 0 || i.count == 0 ||
+            (i.stride != 2 && i.stride != 4)) {
             stage = RenderObservationStage::Decode;
             return Fail(Core::RuntimeResultCode::DataInvalid);
         }
@@ -423,21 +443,18 @@ struct GpuContentStore::Impl {
         if (!r || payload.state != Asset::AssetRequestState::Ready)
             return r;
         stage = RenderObservationStage::Decode;
-        const auto* data = payload.payload->bytes.data + payload.payload->chunks[0].offset;
-        auto key = U64(data);
-        auto variant = U32(data + 8);
-        if (!((key == 1 && variant == 1) || (key == 2 && variant == 2)))
+        Asset::CookedMaterialDesc desc{};
+        if (!Asset::DecodeCookedMaterial(*payload.payload, desc))
             return Fail(Core::RuntimeResultCode::Unsupported);
-        material.textured = variant == 2;
-        Asset::ContentKey pkgKey;
-        std::copy_n(data + 16, 32, pkgKey.bytes.begin());
-        if (material.textured && material.textureIndex == 64) {
-            Asset::AssetId id;
-            std::copy_n(data + 48, 16, id.bytes.begin());
-            r = ResourceFor(textures, id, Asset::AssetKind::Texture, UploadAccess(),
-                            material.textureIndex);
-            if (!r)
-                return r;
+        const auto variant = static_cast<std::uint32_t>(desc.templateKind);
+        const Asset::ContentKey pkgKey = desc.templateKey;
+        for (std::size_t slot = 0; slot < Asset::kCookedMaterialTextureSlots; ++slot) {
+            if ((desc.textureMask & (1u << slot)) != 0u && material.textureIndices[slot] == 64) {
+                r = ResourceFor(textures, desc.textures[slot], Asset::AssetKind::Texture,
+                                UploadAccess(), material.textureIndices[slot]);
+                if (!r)
+                    return r;
+            }
         }
         Asset::CookedMaterialPackageDesc pkgDesc{};
         if (UploadAccess().MaterialPackage(pkgKey, pkgDesc)) {
@@ -479,8 +496,8 @@ struct GpuContentStore::Impl {
             r = UploadAccess().Shader(pkgKey, shader);
             if (!r)
                 return r;
-            if (shader.layoutKey != key || shader.variant != variant || shader.layoutVersion != 1 ||
-                !shader.vertex || !shader.fragment)
+            if (shader.variant != variant || shader.layoutVersion != 1 || !shader.vertex ||
+                !shader.fragment || (desc.version == 1 && shader.layoutKey != variant))
                 return Fail(Core::RuntimeResultCode::DataInvalid);
             if (material.templateIndex == Asset::kMaxMaterialPackages) {
                 r = TemplateFor(pkgKey, material.templateIndex);
@@ -498,6 +515,7 @@ struct GpuContentStore::Impl {
                     return r;
             }
         }
+        material.materialDesc = desc;
         material.decoded = true;
         ReleaseCpu(material);
         return Core::RuntimeResult::Success();
@@ -511,27 +529,76 @@ struct GpuContentStore::Impl {
         if (!tmpl.IsValid())
             return Core::RuntimeResult::Success();
         stage = RenderObservationStage::Bindings;
-        if (!material.textured) {
+        const auto& desc = material.materialDesc;
+        if (desc.templateKind == Asset::MaterialTemplateKind::UnlitColor) {
             return resources.CreateMaterialInstance(tmpl, nullptr, 0, material.materialInstance);
         }
-        if (material.textureIndex >= 64 || !textures[material.textureIndex].decoded ||
-            !textures[material.textureIndex].textureHandle.IsValid() ||
-            textures[material.textureIndex].upload.IsValid()) {
-            return Core::RuntimeResult::Success();
+        if (desc.templateKind == Asset::MaterialTemplateKind::UnlitTextured) {
+            const unsigned ti = material.textureIndices[0];
+            if (ti >= 64 || !textures[ti].decoded || !textures[ti].textureHandle.IsValid() ||
+                textures[ti].upload.IsValid()) {
+                return Core::RuntimeResult::Success();
+            }
+            const auto param = RenderBackend::MaterialParamValue::MakeTexture2D(
+                "baseTexture", textures[ti].textureHandle, RenderBackend::SamplerDesc{});
+            return resources.CreateMaterialInstance(tmpl, &param, 1, material.materialInstance);
         }
-        const auto param = RenderBackend::MaterialParamValue::MakeTexture2D(
-            "baseTexture", textures[material.textureIndex].textureHandle,
-            RenderBackend::SamplerDesc{});
-        return resources.CreateMaterialInstance(tmpl, &param, 1, material.materialInstance);
+
+        // StandardPbrOpaque / StandardPbrMasked / StandardPbrTransparent
+        for (std::size_t slot = 0; slot < Asset::kCookedMaterialTextureSlots; ++slot) {
+            if ((desc.textureMask & (1u << slot)) == 0u)
+                continue;
+            const unsigned ti = material.textureIndices[slot];
+            if (ti >= 64 || !textures[ti].decoded || !textures[ti].textureHandle.IsValid() ||
+                textures[ti].upload.IsValid()) {
+                return Core::RuntimeResult::Success();
+            }
+        }
+
+        std::array<RenderBackend::MaterialParamValue, 11> params{};
+        std::size_t paramCount = 0;
+        params[paramCount++] = RenderBackend::MaterialParamValue::MakeVec4(
+            "baseColorFactor",
+            {desc.baseColorFactor[0], desc.baseColorFactor[1], desc.baseColorFactor[2],
+             desc.baseColorFactor[3]});
+        params[paramCount++] = RenderBackend::MaterialParamValue::MakeVec3(
+            "emissiveFactor",
+            {desc.emissiveFactor[0], desc.emissiveFactor[1], desc.emissiveFactor[2]});
+        params[paramCount++] =
+            RenderBackend::MaterialParamValue::MakeFloat("metallicFactor", desc.metallicFactor);
+        params[paramCount++] =
+            RenderBackend::MaterialParamValue::MakeFloat("roughnessFactor", desc.roughnessFactor);
+        params[paramCount++] =
+            RenderBackend::MaterialParamValue::MakeFloat("normalScale", desc.normalScale);
+        params[paramCount++] = RenderBackend::MaterialParamValue::MakeFloat(
+            "occlusionStrength", desc.occlusionStrength);
+
+        constexpr std::array<const char*, Asset::kCookedMaterialTextureSlots> kPbrMapNames{
+            "baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"};
+        for (std::size_t slot = 0; slot < Asset::kCookedMaterialTextureSlots; ++slot) {
+            if ((desc.textureMask & (1u << slot)) == 0u)
+                continue;
+            const unsigned ti = material.textureIndices[slot];
+            params[paramCount++] = RenderBackend::MaterialParamValue::MakeTexture2D(
+                kPbrMapNames[slot], textures[ti].textureHandle, RenderBackend::SamplerDesc{});
+        }
+        const RenderBackend::MaterialInstanceOptions options{desc.alphaCutoff, desc.doubleSided};
+        return resources.CreateMaterialInstance(tmpl, params.data(), paramCount, options,
+                                                material.materialInstance);
     }
     bool CanDrop(const Tuple& t) {
         if (t.mesh < 64 && meshes[t.mesh].users == 1 && !Cancelled(meshes[t.mesh]))
             return false;
+        auto canDropMaterialTextures = [&](Resource& m) -> bool {
+            for (unsigned ti : m.textureIndices) {
+                if (ti < 64 && textures[ti].users == 1 && !Cancelled(textures[ti]))
+                    return false;
+            }
+            return true;
+        };
         if (!t.isSelection) {
             if (t.material < 64 && materials[t.material].users == 1) {
-                auto& m = materials[t.material];
-                if (m.textureIndex < 64 && textures[m.textureIndex].users == 1 &&
-                    !Cancelled(textures[m.textureIndex]))
+                if (!canDropMaterialTextures(materials[t.material]))
                     return false;
             }
             return true;
@@ -539,9 +606,7 @@ struct GpuContentStore::Impl {
         for (std::uint8_t u = 0; u < t.uniqueMaterialCount; ++u) {
             const unsigned mi = t.uniqueMaterials[u];
             if (mi < 64 && materials[mi].users == 1) {
-                auto& m = materials[mi];
-                if (m.textureIndex < 64 && textures[m.textureIndex].users == 1 &&
-                    !Cancelled(textures[m.textureIndex]))
+                if (!canDropMaterialTextures(materials[mi]))
                     return false;
             }
         }
@@ -565,11 +630,16 @@ struct GpuContentStore::Impl {
             meshSections[t.mesh] = {};
             DropResource(meshes[t.mesh]);
         }
+        auto dropMaterialTextures = [&](Resource& material) {
+            for (unsigned ti : material.textureIndices) {
+                if (ti < 64 && !--textures[ti].users)
+                    DropResource(textures[ti]);
+            }
+        };
         if (!t.isSelection) {
             if (t.material < 64 && !--materials[t.material].users) {
                 auto& material = materials[t.material];
-                if (material.textureIndex < 64 && !--textures[material.textureIndex].users)
-                    DropResource(textures[material.textureIndex]);
+                dropMaterialTextures(material);
                 DropResource(material);
             }
         } else {
@@ -577,13 +647,190 @@ struct GpuContentStore::Impl {
                 const unsigned mi = t.uniqueMaterials[u];
                 if (mi < 64 && !--materials[mi].users) {
                     auto& material = materials[mi];
-                    if (material.textureIndex < 64 && !--textures[material.textureIndex].users)
-                        DropResource(textures[material.textureIndex]);
+                    dropMaterialTextures(material);
                     DropResource(material);
                 }
             }
         }
         t = {};
+    }
+    unsigned FindEnv(Asset::AssetId id) const noexcept {
+        for (unsigned i = 0; i < 16; ++i) {
+            if (environments[i].active && environments[i].descriptor.id == id)
+                return i;
+        }
+        return 16;
+    }
+    EnvClaim* ScopedEnv(unsigned index, Asset::AssetScope scope) noexcept {
+        for (auto& c : envClaims) {
+            if (c.active && c.entry == index && Same(c.access.Scope(), scope))
+                return &c;
+        }
+        return nullptr;
+    }
+    void ReleaseEnvCpu(EnvEntry& e) noexcept {
+        if (e.demand.IsValid()) {
+            (void)UploadAccess().Release(e.demand);
+            e.demand = {};
+        }
+    }
+    bool EnvCancelled(EnvEntry& e) {
+        if (!e.upload.IsValid())
+            return true;
+        RenderBackend::UploadStatus s{};
+        if (!resources.PollUpload(e.upload, s))
+            return false;
+        if (s.state == RenderBackend::UploadState::Pending) {
+            if (!resources.CancelUpload(e.upload) || !resources.PollUpload(e.upload, s) ||
+                s.state == RenderBackend::UploadState::Pending)
+                return false;
+        }
+        (void)resources.ReleaseUpload(e.upload);
+        e.upload = {};
+        return true;
+    }
+    void DropEnv(unsigned index) noexcept {
+        auto& e = environments[index];
+        ReleaseEnvCpu(e);
+        if (e.handle.IsValid())
+            resources.DestroyEnvironment(e.handle);
+        e = {};
+    }
+    Core::RuntimeResult ProgressEnv(unsigned index, GpuEnvironmentView& out) {
+        auto& e = environments[index];
+        out = {};
+        if (e.error != Core::RuntimeResultCode::Success) {
+            return Fail(e.error);
+        }
+        if (e.resident && e.handle.IsValid()) {
+            out.state = GpuResidency::Resident;
+            out.environment = e.handle;
+            out.defaultIntensityLux = e.defaultIntensityLux;
+            return Core::RuntimeResult::Success();
+        }
+        if (e.upload.IsValid()) {
+            RenderBackend::UploadStatus s{};
+            auto pr = resources.PollUpload(e.upload, s);
+            if (!pr) {
+                e.error = pr.Code();
+                return pr;
+            }
+            if (s.state == RenderBackend::UploadState::Pending) {
+                out.state = GpuResidency::Loading;
+                return Core::RuntimeResult::Success();
+            }
+            (void)resources.ReleaseUpload(e.upload);
+            e.upload = {};
+            if (s.state == RenderBackend::UploadState::Completed) {
+                e.resident = true;
+                out.state = GpuResidency::Resident;
+                out.environment = e.handle;
+                out.defaultIntensityLux = e.defaultIntensityLux;
+                return Core::RuntimeResult::Success();
+            }
+            e.error = s.result ? Core::RuntimeResultCode::GraphicsFailure : s.result.Code();
+            return Fail(e.error);
+        }
+        if (!e.demand.IsValid()) {
+            if (!assets)
+                return Fail(Core::RuntimeResultCode::Cancelled);
+            auto req = UploadAccess().Request(e.descriptor.id, e.demand);
+            if (!req) {
+                e.error = req.Code();
+                return req;
+            }
+        }
+        Asset::AssetRequestStatus st{};
+        auto pr = UploadAccess().Poll(e.demand, st);
+        if (!pr) {
+            e.error = pr.Code();
+            return pr;
+        }
+        if (st.state != Asset::AssetRequestState::Ready) {
+            if (st.state == Asset::AssetRequestState::Failed ||
+                st.state == Asset::AssetRequestState::Cancelled) {
+                ReleaseEnvCpu(e);
+                e.error = st.result ? Core::RuntimeResultCode::DataInvalid : st.result.Code();
+                return Fail(e.error);
+            }
+            out.state = GpuResidency::Loading;
+            return Core::RuntimeResult::Success();
+        }
+        if (!st.payload) {
+            ReleaseEnvCpu(e);
+            e.error = Core::RuntimeResultCode::DataInvalid;
+            return Fail(e.error);
+        }
+        Asset::CookedEnvironmentDesc cooked{};
+        auto dr = Asset::DecodeCookedEnvironment(*st.payload, cooked);
+        if (!dr) {
+            ReleaseEnvCpu(e);
+            e.error = dr.Code();
+            return dr;
+        }
+        std::array<RenderBackend::CubemapFaceMipData, 16 * 6> iblFaces{};
+        if (cooked.iblMipCount == 0 || cooked.iblMipCount > 16u) {
+            ReleaseEnvCpu(e);
+            e.error = Core::RuntimeResultCode::DataInvalid;
+            return Fail(e.error);
+        }
+        std::size_t iblOff = 0;
+        for (std::uint32_t m = 0; m < cooked.iblMipCount; ++m) {
+            const std::uint32_t dim = std::max<std::uint32_t>(1u, cooked.iblSize >> m);
+            const std::uint32_t rowBytes = dim * 4u;
+            const std::size_t faceBytes = std::size_t(rowBytes) * dim;
+            for (std::uint32_t f = 0; f < 6u; ++f) {
+                iblFaces[m * 6u + f] = {cooked.iblMips.data + iblOff, faceBytes, rowBytes};
+                iblOff += faceBytes;
+            }
+        }
+        std::array<RenderBackend::CubemapFaceMipData, 6> skyFaces{};
+        const std::uint32_t skyRow = cooked.skyboxSize * 4u;
+        const std::size_t skyFaceBytes = std::size_t(skyRow) * cooked.skyboxSize;
+        for (std::uint32_t f = 0; f < 6u; ++f) {
+            skyFaces[f] = {cooked.skybox.data + f * skyFaceBytes, skyFaceBytes, skyRow};
+        }
+        RenderBackend::EnvironmentUploadDesc uploadDesc{};
+        uploadDesc.format = RenderBackend::CubemapPixelFormat::R11G11B10F;
+        uploadDesc.iblSize = cooked.iblSize;
+        uploadDesc.iblMipCount = cooked.iblMipCount;
+        uploadDesc.iblFaceMips = iblFaces.data();
+        uploadDesc.skyboxSize = cooked.skyboxSize;
+        uploadDesc.skyboxFaces = skyFaces.data();
+        uploadDesc.defaultIntensityLux = cooked.defaultIntensityLux;
+        for (std::size_t i = 0; i < 9; ++i) {
+            uploadDesc.sh3Irradiance[i] =
+                Math::Vec3(cooked.sh3Irradiance[i][0], cooked.sh3Irradiance[i][1],
+                           cooked.sh3Irradiance[i][2]);
+        }
+        auto cr = resources.CreateEnvironmentAsync(uploadDesc, e.handle, e.upload);
+        if (!cr) {
+            if (IsFrameUploadDeferred(cr)) {
+                out.state = GpuResidency::Loading;
+                return Core::RuntimeResult::Success();
+            }
+            ReleaseEnvCpu(e);
+            e.error = cr.Code();
+            return cr;
+        }
+        e.defaultIntensityLux = cooked.defaultIntensityLux;
+        e.gpuBytes = cooked.iblMips.size + cooked.skybox.size;
+        e.decoded = true;
+        ReleaseEnvCpu(e);
+
+        RenderBackend::UploadStatus us{};
+        if (resources.PollUpload(e.upload, us) &&
+            us.state == RenderBackend::UploadState::Completed) {
+            (void)resources.ReleaseUpload(e.upload);
+            e.upload = {};
+            e.resident = true;
+            out.state = GpuResidency::Resident;
+            out.environment = e.handle;
+            out.defaultIntensityLux = e.defaultIntensityLux;
+            return Core::RuntimeResult::Success();
+        }
+        out.state = GpuResidency::Loading;
+        return Core::RuntimeResult::Success();
     }
     void AttributeFailure(const Tuple& t, const Asset::AssetId& matId) noexcept {
         failingSlot = 0xFFFFFFFFu;
@@ -618,15 +865,24 @@ struct GpuContentStore::Impl {
             auto r = Mesh(mesh, t.mesh, nullptr);
             if (r)
                 r = Material(material);
-            if (r && material.decoded && material.textureIndex < 64)
-                r = Texture(textures[material.textureIndex]);
+            if (r && material.decoded) {
+                for (unsigned ti : material.textureIndices) {
+                    if (ti < 64 && r)
+                        r = Texture(textures[ti]);
+                }
+            }
             GpuContentView view;
-            bool pending = !mesh.decoded || !material.decoded ||
-                           (material.textureIndex < 64 && !textures[material.textureIndex].decoded);
+            bool pending = !mesh.decoded || !material.decoded;
+            for (unsigned ti : material.textureIndices) {
+                if (ti < 64 && !textures[ti].decoded)
+                    pending = true;
+            }
             if (r)
                 r = PollUploads(mesh, pending);
-            if (r && material.textureIndex < 64)
-                r = PollUploads(textures[material.textureIndex], pending);
+            for (unsigned ti : material.textureIndices) {
+                if (r && ti < 64)
+                    r = PollUploads(textures[ti], pending);
+            }
             if (r && !pending)
                 r = EnsureMaterialInstance(material);
             if (r && !material.materialInstance.IsValid())
@@ -656,8 +912,12 @@ struct GpuContentStore::Impl {
         for (std::uint8_t u = 0; u < t.uniqueMaterialCount && r; ++u) {
             auto& mat = materials[t.uniqueMaterials[u]];
             auto mr = Material(mat);
-            if (mr && mat.decoded && mat.textureIndex < 64)
-                mr = Texture(textures[mat.textureIndex]);
+            if (mr && mat.decoded) {
+                for (unsigned ti : mat.textureIndices) {
+                    if (ti < 64 && mr)
+                        mr = Texture(textures[ti]);
+                }
+            }
             if (!mr) {
                 if (!meshSections[t.mesh].valid && !mesh.decoded &&
                     mesh.error == Core::RuntimeResultCode::Success && mesh.demand.IsValid()) {
@@ -673,13 +933,17 @@ struct GpuContentStore::Impl {
             r = PollUploads(mesh, pending);
         for (std::uint8_t u = 0; u < t.uniqueMaterialCount && r; ++u) {
             auto& mat = materials[t.uniqueMaterials[u]];
-            if (!mat.decoded || (mat.textureIndex < 64 && !textures[mat.textureIndex].decoded))
+            if (!mat.decoded)
                 pending = true;
-            if (mat.textureIndex < 64) {
-                r = PollUploads(textures[mat.textureIndex], pending);
-                if (!r) {
-                    AttributeFailure(t, mat.descriptor.id);
-                    break;
+            for (unsigned ti : mat.textureIndices) {
+                if (ti < 64 && !textures[ti].decoded)
+                    pending = true;
+                if (ti < 64 && r) {
+                    r = PollUploads(textures[ti], pending);
+                    if (!r) {
+                        AttributeFailure(t, mat.descriptor.id);
+                        break;
+                    }
                 }
             }
             if (r) {
@@ -739,6 +1003,9 @@ GpuContentStore::GpuContentStore(RenderBackend::IRenderResourceService& resource
     impl_->ledger.SetDefaultResource(this);
     impl_->ledger.SetReleaseObserver(
         +[](void* p) noexcept { static_cast<GpuContentStore*>(p)->Collect(); }, this);
+    impl_->envLedger.SetDefaultResource(this);
+    impl_->envLedger.SetReleaseObserver(
+        +[](void* p) noexcept { static_cast<GpuContentStore*>(p)->Collect(); }, this);
 }
 GpuContentStore::GpuContentStore(RenderBackend::IRenderResourceService& r,
                                  const RenderBackend::IRenderDiagnostics* d, std::size_t&)
@@ -746,7 +1013,7 @@ GpuContentStore::GpuContentStore(RenderBackend::IRenderResourceService& r,
 }
 GpuContentStore::~GpuContentStore() {
     Close();
-    if (HasPins() || Stats().tuples)
+    if (HasPins() || Stats().tuples || Stats().environments)
         std::terminate();
 }
 Core::RuntimeResult GpuContentStore::InitializeLifetime(Asset::AssetSessionService& assets) {
@@ -767,7 +1034,7 @@ std::size_t GpuContentStore::MetadataBytes() const noexcept {
     return sizeof(Impl);
 }
 bool GpuContentStore::HasPins() const noexcept {
-    return impl_->ledger.HasPins();
+    return impl_->ledger.HasPins() || impl_->envLedger.HasPins();
 }
 bool GpuContentStore::IsClosed() const noexcept {
     return !impl_->assets;
@@ -787,7 +1054,15 @@ GpuContentStats GpuContentStore::Stats() const noexcept {
         out.materials += m.active;
     for (const auto& t : s.textures)
         out.textures += t.active;
+    for (unsigned i = 0; i < 16; ++i)
+        if (s.environments[i].active) {
+            ++out.environments;
+            out.heldUnclaimed += s.envLedger.HeldWithoutClaim(i);
+            out.fencedUnclaimed += s.envLedger.FenceWithoutClaim(i, s.Completed());
+        }
     for (const auto& c : s.claims)
+        out.claims += c.active;
+    for (const auto& c : s.envClaims)
         out.claims += c.active;
     out.peakTuples = s.peak;
     return out;
@@ -851,21 +1126,28 @@ Core::RuntimeResult GpuContentStore::ObserveRetention(GpuRetentionObservation& o
                 item.reasons |= static_cast<std::uint32_t>(GpuRetentionReason::PendingUpload);
         }
         if (!t.isSelection) {
-            if (t.material < 64 && s.materials[t.material].textureIndex < 64) {
-                const auto ti = s.materials[t.material].textureIndex;
-                item.estimatedGpuBytes += s.textures[ti].gpuBytes;
-                if (hasPending(s.textures[ti]))
-                    item.reasons |= static_cast<std::uint32_t>(GpuRetentionReason::PendingUpload);
+            if (t.material < 64) {
+                for (unsigned ti : s.materials[t.material].textureIndices) {
+                    if (ti < 64) {
+                        item.estimatedGpuBytes += s.textures[ti].gpuBytes;
+                        if (hasPending(s.textures[ti]))
+                            item.reasons |=
+                                static_cast<std::uint32_t>(GpuRetentionReason::PendingUpload);
+                    }
+                }
             }
         } else {
             for (std::uint8_t u = 0; u < t.uniqueMaterialCount; ++u) {
                 const auto mi = t.uniqueMaterials[u];
-                if (mi < 64 && s.materials[mi].textureIndex < 64) {
-                    const auto ti = s.materials[mi].textureIndex;
-                    item.estimatedGpuBytes += s.textures[ti].gpuBytes;
-                    if (hasPending(s.textures[ti]))
-                        item.reasons |=
-                            static_cast<std::uint32_t>(GpuRetentionReason::PendingUpload);
+                if (mi < 64) {
+                    for (unsigned ti : s.materials[mi].textureIndices) {
+                        if (ti < 64) {
+                            item.estimatedGpuBytes += s.textures[ti].gpuBytes;
+                            if (hasPending(s.textures[ti]))
+                                item.reasons |=
+                                    static_cast<std::uint32_t>(GpuRetentionReason::PendingUpload);
+                        }
+                    }
                 }
             }
         }
@@ -917,7 +1199,23 @@ void GpuContentStore::Collect() noexcept {
         if (s.CanDrop(t) && s.ledger.ReleaseEntry(i, completed))
             s.Drop(i);
     }
-    if (s.closing && !HasPins() && !Stats().tuples && s.assets) {
+    for (auto& ec : s.envClaims)
+        if (ec.active && (s.closing || !ec.access.IsOpen())) {
+            auto tk = ec.token;
+            ec = {};
+            (void)s.envLedger.ReleaseClaim(tk);
+        }
+    for (unsigned i = 0; i < 16; ++i) {
+        auto& e = s.environments[i];
+        if (e.active && !e.resident && s.envLedger.Unused(i, UINT64_MAX))
+            e.retiring = true;
+        if (!e.active || !e.retiring || !s.envLedger.Unused(i, completed))
+            continue;
+        s.envLedger.Retire(i);
+        if (s.EnvCancelled(e) && s.envLedger.ReleaseEntry(i, completed))
+            s.DropEnv(i);
+    }
+    if (s.closing && !HasPins() && !Stats().tuples && !Stats().environments && s.assets) {
         (void)s.assets->CloseScope(s.uploadScope);
         s.uploadScope = {};
         s.assets = nullptr;
@@ -933,6 +1231,9 @@ void GpuContentStore::Trim() noexcept {
         if (s.tuples[i].active && s.tuples[i].provisionalRefs == 0 &&
             s.ledger.Unused(i, UINT64_MAX))
             s.tuples[i].retiring = true;
+    for (unsigned i = 0; i < 16; ++i)
+        if (s.environments[i].active && s.envLedger.Unused(i, UINT64_MAX))
+            s.environments[i].retiring = true;
     Collect();
 }
 void GpuContentStore::Reconcile(const RenderContent* contents, const Asset::AssetScope* scopes,
@@ -982,6 +1283,12 @@ void GpuContentStore::DropScope(Asset::AssetScope scope) noexcept {
             c = {};
             (void)s.ledger.ReleaseClaim(tk);
         }
+    for (auto& ec : s.envClaims)
+        if (ec.active && Same(ec.access.Scope(), scope)) {
+            auto tk = ec.token;
+            ec = {};
+            (void)s.envLedger.ReleaseClaim(tk);
+        }
     Trim();
 }
 void GpuContentStore::Close() noexcept {
@@ -990,6 +1297,9 @@ void GpuContentStore::Close() noexcept {
     for (auto& t : s.tuples)
         if (t.active)
             t.retiring = true;
+    for (auto& e : s.environments)
+        if (e.active)
+            e.retiring = true;
     Collect();
 }
 Core::RuntimeResult GpuContentStore::Ensure(RenderContent content, Asset::AssetAccess access,
@@ -1159,10 +1469,102 @@ Core::RuntimeResult GpuContentStore::EnsurePinned(RenderContent c, const Content
     return s.Progress(i, out);
 }
 Core::RuntimeResult GpuContentStore::Submitted(const ContentPin& pin, std::uint64_t serial) {
-    return impl_->ledger.Submit(pin, serial);
+    auto r = impl_->ledger.Submit(pin, serial);
+    if (!r)
+        r = impl_->envLedger.Submit(pin, serial);
+    return r;
 }
 Core::RuntimeResult GpuContentStore::Retain(const ContentPin& pin, ContentPin& out) {
-    return impl_->ledger.Duplicate(pin, out);
+    auto r = impl_->ledger.Duplicate(pin, out);
+    if (!r)
+        r = impl_->envLedger.Duplicate(pin, out);
+    return r;
+}
+Core::RuntimeResult GpuContentStore::EnsureEnvironment(Asset::AssetId environmentId,
+                                                       Asset::AssetAccess access,
+                                                       GpuEnvironmentView& out) {
+    auto& s = *impl_;
+    out = {};
+    if (s.owner != std::this_thread::get_id())
+        return Fail(Core::RuntimeResultCode::ThreadViolation);
+    if (s.closing || !s.assets || !access.IsOpen() || s.epoch != s.resources.DeviceEpoch())
+        return Fail(Core::RuntimeResultCode::Cancelled);
+    if (!environmentId.IsValid())
+        return Fail(Core::RuntimeResultCode::InvalidArgument);
+    Collect();
+    unsigned idx = s.FindEnv(environmentId);
+    if (idx == 16) {
+        Asset::CookedPayloadDesc desc{};
+        auto lr = access.Descriptor(environmentId, desc);
+        if (!lr)
+            return lr;
+        if (desc.kind != Asset::AssetKind::Environment)
+            return Fail(Core::RuntimeResultCode::DataInvalid);
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!s.environments[i].active) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx == 16)
+            return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        auto& e = s.environments[idx];
+        e = {};
+        e.active = true;
+        e.descriptor = desc;
+        s.envLedger.SetResource(idx, this);
+    } else if (s.environments[idx].retiring) {
+        s.environments[idx].retiring = false;
+    }
+    if (!s.ScopedEnv(idx, access.Scope())) {
+        unsigned slot = 16;
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!s.envClaims[i].active) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot == 16)
+            return Fail(Core::RuntimeResultCode::CapacityExceeded);
+        ContentClaim token{};
+        if (auto cr = s.envLedger.Claim(idx, access.Scope(), token); !cr)
+            return cr;
+        s.envClaims[slot] = {true, idx, access, token};
+    }
+    return s.ProgressEnv(idx, out);
+}
+Core::RuntimeResult GpuContentStore::ResolveEnvironment(Asset::AssetId environmentId,
+                                                        GpuEnvironmentView& out) const {
+    auto& s = *impl_;
+    out = {};
+    if (s.owner != std::this_thread::get_id())
+        return Fail(Core::RuntimeResultCode::ThreadViolation);
+    const unsigned idx = s.FindEnv(environmentId);
+    if (idx == 16)
+        return Fail(Core::RuntimeResultCode::NotFound);
+    const auto& e = s.environments[idx];
+    if (e.error != Core::RuntimeResultCode::Success) {
+        return Fail(e.error);
+    }
+    if (e.resident && e.handle.IsValid()) {
+        out.state = GpuResidency::Resident;
+        out.environment = e.handle;
+        out.defaultIntensityLux = e.defaultIntensityLux;
+    } else {
+        out.state = GpuResidency::Loading;
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult GpuContentStore::PinEnvironment(Asset::AssetId environmentId,
+                                                    Asset::AssetScope scope, ContentPin& outPin) {
+    auto& s = *impl_;
+    if (s.owner != std::this_thread::get_id())
+        return Fail(Core::RuntimeResultCode::ThreadViolation);
+    const unsigned idx = s.FindEnv(environmentId);
+    auto* c = idx < 16 ? s.ScopedEnv(idx, scope) : nullptr;
+    if (!c || !c->access.IsOpen())
+        return Fail(Core::RuntimeResultCode::Cancelled);
+    return s.envLedger.PinMany(&c->token, 1, scope, outPin);
 }
 GpuContentStorePool::GpuContentStorePool(RenderBackend::IRenderResourceService& r,
                                          Asset::AssetSessionService& a,
@@ -1203,7 +1605,8 @@ GpuContentStore* GpuContentStorePool::Resolve(const ContentPin& pin) const noexc
 void GpuContentStorePool::DropScope(Asset::AssetScope scope) noexcept {
     if (store_) {
         store_->DropScope(scope);
-        if (!store_->Stats().tuples)
+        const auto st = store_->Stats();
+        if (!st.tuples && !st.environments)
             store_->Close();
     }
     if (Same(scope, scope_))
@@ -1213,7 +1616,8 @@ bool GpuContentStorePool::Shutdown() noexcept {
     if (!store_)
         return true;
     store_->Close();
-    return !store_->HasPins() && !store_->Stats().tuples;
+    const auto st = store_->Stats();
+    return !store_->HasPins() && !st.tuples && !st.environments;
 }
 std::size_t GpuContentStorePool::MetadataBytes() const noexcept {
     return sizeof(*this) + (store_ ? store_->MetadataBytes() : 0);

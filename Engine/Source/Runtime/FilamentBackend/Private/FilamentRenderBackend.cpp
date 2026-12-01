@@ -23,7 +23,8 @@ public:
             [this](RenderBackend::MeshHandle h) { sceneSync_.InvalidateMesh(h); },
             [this](RenderBackend::MaterialInstanceHandle h) {
                 sceneSync_.InvalidateMaterialInstance(h);
-            });
+            },
+            [this](RenderBackend::EnvironmentHandle h) { sceneSync_.InvalidateEnvironment(h); });
         sceneSync_.SetPostRenderHook([this](std::uint32_t w, std::uint32_t h) {
             return diagnostics_.ExecutePendingCapture(w, h);
         });

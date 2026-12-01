@@ -306,3 +306,200 @@ JET_TEST(
     }
     JET_CHECK(oversizeResult.Code() == Core::RuntimeResultCode::CapacityExceeded);
 }
+
+JET_TEST("GpuContentStore manages Environment residency, pinning, fence obligations, and scope release") {
+    // Build a minimal valid cooked JETCOOK3 Environment payload in memory
+    struct MemSource final : Asset::IAssetByteSource {
+        std::vector<std::uint8_t> envBytes;
+        bool live = false;
+        bool cancelled = false;
+        std::uint64_t gen = 1;
+        Core::RuntimeResult BeginRead(const Asset::ByteReadDesc& desc,
+                                      Asset::ByteReadTicket& output) override {
+            if (live || !desc.relativePath ||
+                std::string(desc.relativePath) != "Environments/TestEnv.jec" ||
+                desc.offset + desc.byteCount > envBytes.size()) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "MemSource",
+                                                    "Not found",
+                                                    Core::RuntimeResultSeverity::Recoverable);
+            }
+            live = true;
+            cancelled = false;
+            output = MakeTicket(1, gen);
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult Poll(Asset::ByteReadTicket ticket,
+                                 Asset::ByteReadCompletion& output) override {
+            if (!live || !ticket.IsValid()) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                    "MemSource", "Invalid ticket",
+                                                    Core::RuntimeResultSeverity::Recoverable);
+            }
+            output.state = cancelled ? Asset::ByteReadState::Cancelled : Asset::ByteReadState::Ready;
+            output.result = cancelled
+                                ? Core::RuntimeResult::Failure(
+                                      Core::RuntimeResultCode::Cancelled, "MemSource", "Cancelled",
+                                      Core::RuntimeResultSeverity::Recoverable)
+                                : Core::RuntimeResult::Success();
+            output.bytes =
+                cancelled ? Asset::ByteView{} : Asset::ByteView{envBytes.data(), envBytes.size()};
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult Cancel(Asset::ByteReadTicket ticket) override {
+            if (!live || !ticket.IsValid()) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                    "MemSource", "Invalid ticket",
+                                                    Core::RuntimeResultSeverity::Recoverable);
+            }
+            cancelled = true;
+            return Core::RuntimeResult::Success();
+        }
+        Core::RuntimeResult Release(Asset::ByteReadTicket ticket) override {
+            if (!live || !ticket.IsValid()) {
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                    "MemSource", "Invalid ticket",
+                                                    Core::RuntimeResultSeverity::Recoverable);
+            }
+            live = false;
+            ++gen;
+            return Core::RuntimeResult::Success();
+        }
+    };
+
+    Asset::AssetId envId{};
+    for (std::size_t i = 0; i < 16; ++i)
+        envId.bytes[i] = static_cast<std::uint8_t>(0xA0 + i);
+    Asset::ContentKey envKey{};
+    for (std::size_t i = 0; i < 32; ++i)
+        envKey.bytes[i] = static_cast<std::uint8_t>(0xB0 + i);
+
+    constexpr std::uint32_t kIblSize = 16;
+    constexpr std::uint32_t kIblMips = 5;
+    constexpr std::uint32_t kSkySize = 16;
+    std::uint64_t iblBytes = 0;
+    for (std::uint32_t m = 0; m < kIblMips; ++m) {
+        const std::uint64_t d = std::max<std::uint32_t>(1u, kIblSize >> m);
+        iblBytes += 6ULL * d * d * 4ULL;
+    }
+    const std::uint64_t skyBytes = 6ULL * kSkySize * kSkySize * 4ULL;
+
+    const std::size_t headerAndTable = 96 + 4 * 32;
+    const std::size_t infoOff = headerAndTable;
+    const std::size_t shOff = infoOff + Asset::kCookedEnvInfoByteSize;
+    const std::size_t iblOff = shOff + Asset::kCookedEnvSh3ByteSize;
+    const std::size_t skyOff = iblOff + static_cast<std::size_t>(iblBytes);
+    const std::size_t totalSize = skyOff + static_cast<std::size_t>(skyBytes);
+
+    MemSource src{};
+    src.envBytes.assign(totalSize, 0);
+    auto put32 = [&](std::size_t off, std::uint32_t v) {
+        for (unsigned i = 0; i < 4; ++i)
+            src.envBytes[off + i] = static_cast<std::uint8_t>(v >> (i * 8));
+    };
+    auto put64 = [&](std::size_t off, std::uint64_t v) {
+        for (unsigned i = 0; i < 8; ++i)
+            src.envBytes[off + i] = static_cast<std::uint8_t>(v >> (i * 8));
+    };
+    auto putF32 = [&](std::size_t off, float v) {
+        std::uint32_t b = 0;
+        std::memcpy(&b, &v, 4);
+        put32(off, b);
+    };
+
+    std::memcpy(src.envBytes.data(), "JETCOOK3", 8);
+    put32(8, Asset::kCookedEnvelopeVersion3);
+    put32(12, 96);
+    std::memcpy(src.envBytes.data() + 16, envId.bytes.data(), 16);
+    std::memcpy(src.envBytes.data() + 32, envKey.bytes.data(), 32);
+    put64(64, totalSize);
+    put64(72, 96);
+    put32(80, 4);
+    put32(84, static_cast<std::uint32_t>(Asset::AssetKind::Environment));
+    put64(88, 0);
+
+    auto writeChunk = [&](std::size_t idx, std::uint32_t tag, std::uint32_t count,
+                          std::uint64_t off, std::uint64_t len, std::uint32_t stride,
+                          std::uint32_t aux) {
+        const std::size_t base = 96 + idx * 32;
+        put32(base, tag);
+        put32(base + 4, count);
+        put64(base + 8, off);
+        put64(base + 16, len);
+        put32(base + 24, stride);
+        put32(base + 28, aux);
+    };
+    writeChunk(0, Asset::kChunkTagEnvInfo, 1, infoOff, Asset::kCookedEnvInfoByteSize,
+               Asset::kCookedEnvInfoByteSize, 0);
+    writeChunk(1, Asset::kChunkTagEnvSh3, Asset::kCookedEnvSh3Count, shOff,
+               Asset::kCookedEnvSh3ByteSize, 12, 0);
+    writeChunk(2, Asset::kChunkTagEnvIblMips, kIblMips * 6u, iblOff, iblBytes, 4, kIblSize);
+    writeChunk(3, Asset::kChunkTagEnvSkybox, 6u, skyOff, skyBytes, 4, kSkySize);
+
+    put32(infoOff + 0, Asset::kCookedEnvFormatR11G11B10F);
+    put32(infoOff + 4, kIblSize);
+    put32(infoOff + 8, kIblMips);
+    put32(infoOff + 12, kSkySize);
+    putF32(infoOff + 16, 25000.0F);
+    put32(infoOff + 20, 0);
+    putF32(shOff, 1.0F);
+
+    Asset::CookedFileDesc rec{};
+    rec.payload.id = envId;
+    rec.payload.key = envKey;
+    rec.payload.digest = Asset::ComputeSha256({src.envBytes.data(), src.envBytes.size()});
+    rec.payload.kind = Asset::AssetKind::Environment;
+    rec.payload.byteSize = totalSize;
+    rec.path = "Environments/TestEnv.jec";
+
+    Asset::ProjectContentDesc catalog{};
+    JET_CHECK(Asset::SetProjectCatalog(&rec, 1, nullptr, 0, catalog));
+
+    Asset::AssetSessionService assets(&src, 64 * 1024, &catalog);
+    Asset::AssetScope scope{};
+    JET_CHECK(assets.Initialize() && assets.OpenScope(scope));
+
+    Tests::ResidencyTestBackend backend;
+    RenderCore::GpuContentStore store(backend.Resources(), &backend.Diagnostics());
+    JET_CHECK(store.InitializeLifetime(assets));
+
+    RenderCore::GpuEnvironmentView envView{};
+    for (unsigned i = 0; i < 64; ++i) {
+        JET_CHECK(assets.Pump());
+        JET_CHECK(store.EnsureEnvironment(envId, assets.Access(scope), envView));
+        if (envView.state == RenderCore::GpuResidency::Resident)
+            break;
+    }
+    JET_CHECK(envView.state == RenderCore::GpuResidency::Resident);
+    JET_CHECK(envView.environment.IsValid());
+    JET_CHECK(std::fabs(envView.defaultIntensityLux - 25000.0F) < 1e-3F);
+    JET_CHECK(store.Stats().environments == 1 && backend.environmentCreates == 1);
+
+    // ResolveEnvironment returns cached resident handle
+    RenderCore::GpuEnvironmentView resolved{};
+    JET_CHECK(store.ResolveEnvironment(envId, resolved));
+    JET_CHECK(resolved.environment == envView.environment);
+
+    // PinEnvironment + Submitted fence protects Environment through DropScope until fence completes
+    RenderCore::ContentPin pin;
+    JET_CHECK(store.PinEnvironment(envId, scope, pin));
+    JET_CHECK(store.HasPins());
+    JET_CHECK(store.Submitted(pin, 5));
+    backend.submitted = 5;
+
+    store.DropScope(scope);
+    JET_CHECK(store.Stats().environments == 1 && backend.environmentDestroys == 0);
+
+    pin.reset();
+    store.Trim();
+    // Still protected by submitted fence 5 > completed 0
+    JET_CHECK(store.Stats().environments == 1 && backend.environmentDestroys == 0);
+
+    // Advance completed fence -> Environment destroyed cleanly
+    backend.completed = 5;
+    store.Trim();
+    JET_CHECK(store.Stats().environments == 0 && backend.environmentDestroys == 1);
+    JET_CHECK(backend.allocatedBytes == 0);
+
+    store.Close();
+    JET_CHECK(assets.Shutdown());
+}

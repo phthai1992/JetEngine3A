@@ -1,5 +1,6 @@
 #include "Reimporter.h"
 
+#include "EnvImporter.h"
 #include "GltfImporter.h"
 #include "HostAssetPaths.h"
 #include "ImageImporter.h"
@@ -510,8 +511,12 @@ Core::RuntimeResult ReimportAsset(const ReimportOptions& options, ReimportReport
     if (ext == ".jetmodel") {
         return ReimportModelFile(options, assetContentPath, outReport);
     }
+    if (ext == ".jetenv") {
+        return ReimportEnvironmentFile(options, assetContentPath, outReport);
+    }
     return Fail(Core::RuntimeResultCode::Unsupported,
-                "Reimport supports .jettex, .jetmesh, and .jetmodel assets (got '" + ext + "').");
+                "Reimport supports .jettex, .jetmesh, .jetmodel, and .jetenv assets (got '" + ext +
+                    "').");
 }
 
 } // namespace JetEngine::AssetCooker

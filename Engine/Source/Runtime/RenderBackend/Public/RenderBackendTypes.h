@@ -58,11 +58,13 @@ struct MeshTag;
 struct TextureTag;
 struct MaterialTemplateTag;
 struct MaterialInstanceTag;
+struct EnvironmentTag;
 
 using MeshHandle = RenderHandle<MeshTag>;
 using TextureHandle = RenderHandle<TextureTag>;
 using MaterialTemplateHandle = RenderHandle<MaterialTemplateTag>;
 using MaterialInstanceHandle = RenderHandle<MaterialInstanceTag>;
+using EnvironmentHandle = RenderHandle<EnvironmentTag>;
 
 enum class SurfaceFormat : std::uint8_t {
     Unknown,
@@ -124,9 +126,9 @@ struct MeshUploadDesc final {
     std::array<float, 3> boundsMax{0.0F, 0.0F, 0.0F};
 
     [[nodiscard]] bool IsValid() const noexcept {
-        if (!vertexData || !indexData || vertexStride != 32 || vertexCount == 0 ||
-            indexCount == 0 || (indexStride != 2 && indexStride != 4) || !sections ||
-            sectionCount == 0 || sectionCount > kMaxMeshSections) {
+        if (!vertexData || !indexData || (vertexStride != 32 && vertexStride != 48) ||
+            vertexCount == 0 || indexCount == 0 || (indexStride != 2 && indexStride != 4) ||
+            !sections || sectionCount == 0 || sectionCount > kMaxMeshSections) {
             return false;
         }
         if (vertexBytes != static_cast<std::size_t>(vertexCount) * vertexStride ||
@@ -257,6 +259,77 @@ struct MaterialParamValue final {
     }
 };
 
+struct MaterialInstanceOptions final {
+    float alphaCutoff = 0.5F;
+    bool doubleSided = false;
+};
+
+enum class CubemapPixelFormat : std::uint8_t {
+    R11G11B10F,
+};
+
+struct CubemapFaceMipData final {
+    const void* data = nullptr;
+    std::size_t byteSize = 0;
+    std::uint32_t rowBytes = 0;
+};
+
+struct EnvironmentUploadDesc final {
+    CubemapPixelFormat format = CubemapPixelFormat::R11G11B10F;
+    std::uint32_t iblSize = 0;
+    std::uint32_t iblMipCount = 0;
+    const CubemapFaceMipData* iblFaceMips = nullptr; // iblMipCount * 6 (mip-major, face-minor)
+    std::uint32_t skyboxSize = 0;
+    const CubemapFaceMipData* skyboxFaces = nullptr; // 6 faces
+    std::array<Math::Vec3, 9> sh3Irradiance{};
+    float defaultIntensityLux = 30000.0F;
+
+    [[nodiscard]] bool IsValid() const noexcept {
+        if (iblSize == 0 || iblMipCount == 0 || iblMipCount > kMaxTextureMips || !iblFaceMips ||
+            skyboxSize == 0 || !skyboxFaces || !std::isfinite(defaultIntensityLux) ||
+            defaultIntensityLux < 0.0F) {
+            return false;
+        }
+        for (const auto& c : sh3Irradiance) {
+            if (!std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z)) {
+                return false;
+            }
+        }
+        for (std::uint32_t i = 0; i < iblMipCount * 6u; ++i) {
+            if (!iblFaceMips[i].data || iblFaceMips[i].byteSize == 0 ||
+                iblFaceMips[i].rowBytes == 0) {
+                return false;
+            }
+        }
+        for (std::uint32_t f = 0; f < 6u; ++f) {
+            if (!skyboxFaces[f].data || skyboxFaces[f].byteSize == 0 ||
+                skyboxFaces[f].rowBytes == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+enum class RenderQualityProfile : std::uint8_t {
+    DesktopDefault,
+    MobileDefault,
+};
+
+enum class ToneMappingMode : std::uint8_t {
+    AcesFilmic = 0,
+    Linear = 1,
+};
+
+struct RenderSkyLightState final {
+    EnvironmentHandle environment{};
+    float intensityLux = 30000.0F;
+    float yawRadians = 0.0F;
+    Color solidColor{0.025F, 0.045F, 0.09F, 1.0F};
+    bool showSkybox = true;
+    bool enabled = false;
+};
+
 // One drawable submission item consumed by ISceneSubmitter::SubmitScene.
 // `materials` is a borrowed slice of `materialCount` handles paired 1:1 with
 // the mesh's section ranges for the duration of SubmitScene.
@@ -277,6 +350,9 @@ struct RenderFrameView final {
     std::uint64_t frameNumber = 0;
     std::uint64_t deviceEpoch = 0;
     Color clearColor{0.025F, 0.045F, 0.09F, 1.0F};
+    float exposureEv100 = 13.5F;
+    ToneMappingMode toneMapping = ToneMappingMode::AcesFilmic;
+    RenderSkyLightState skyLight{};
 };
 
 enum class SubmitStatus : std::uint8_t {

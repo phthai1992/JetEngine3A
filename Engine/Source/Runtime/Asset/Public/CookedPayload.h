@@ -16,12 +16,62 @@ enum class AssetKind : std::uint32_t {
     Material = 3,
     WorldDocument = 4,
     LevelDocument = 5,
-    ModelDocument = 6
+    ModelDocument = 6,
+    Environment = 7
 };
 inline constexpr std::uint32_t kCookedEnvelopeVersion3 = 3;
 inline constexpr std::uint32_t kChunkTagMeshSlots = 6;
 inline constexpr std::uint32_t kChunkTagMeshSections = 7;
+inline constexpr std::uint32_t kChunkTagEnvInfo = 8;
+inline constexpr std::uint32_t kChunkTagEnvSh3 = 9;
+inline constexpr std::uint32_t kChunkTagEnvIblMips = 10;
+inline constexpr std::uint32_t kChunkTagEnvSkybox = 11;
 inline constexpr std::uint32_t kChunkTagDeps = 0x53504544u;
+
+inline constexpr std::uint32_t kCookedEnvFormatR11G11B10F = 1;
+inline constexpr std::size_t kCookedEnvInfoByteSize = 24;
+inline constexpr std::size_t kCookedEnvSh3Count = 9;
+inline constexpr std::size_t kCookedEnvSh3ByteSize = 108;
+
+struct CookedEnvironmentDesc final {
+    std::uint32_t format = kCookedEnvFormatR11G11B10F;
+    std::uint32_t iblSize = 0;
+    std::uint32_t iblMipCount = 0;
+    std::uint32_t skyboxSize = 0;
+    float defaultIntensityLux = 30000.0f;
+    std::uint32_t flags = 0;
+    std::array<std::array<float, 3>, kCookedEnvSh3Count> sh3Irradiance{};
+    ByteView iblMips{};
+    ByteView skybox{};
+};
+
+enum class MaterialTemplateKind : std::uint8_t {
+    UnlitColor = 1,
+    UnlitTextured = 2,
+    StandardPbrOpaque = 3,
+    StandardPbrMasked = 4,
+    StandardPbrTransparent = 5
+};
+inline constexpr std::uint32_t kCookedMaterialV2Version = 2;
+inline constexpr std::size_t kCookedMaterialTextureSlots = 5;
+inline constexpr std::size_t kCookedMaterialV2ByteSize = 176;
+inline constexpr std::uint32_t kMaterialTextureMaskAll = 0x1Fu;
+
+struct CookedMaterialDesc final {
+    std::uint32_t version = 1;
+    MaterialTemplateKind templateKind = MaterialTemplateKind::UnlitColor;
+    bool doubleSided = false;
+    ContentKey templateKey{};
+    std::array<float, 4> baseColorFactor{1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, 3> emissiveFactor{0.0f, 0.0f, 0.0f};
+    float metallicFactor = 1.0f;
+    float roughnessFactor = 1.0f;
+    float normalScale = 1.0f;
+    float occlusionStrength = 1.0f;
+    float alphaCutoff = 0.5f;
+    std::uint32_t textureMask = 0;
+    std::array<AssetId, kCookedMaterialTextureSlots> textures{};
+};
 struct CookedPayloadDesc final {
     AssetId id;
     ContentKey key;
@@ -51,6 +101,10 @@ struct CookedPayloadView final {
                                                         const CookedPayloadDesc& expected,
                                                         const CookedValidationLimits& limits,
                                                         CookedPayloadView& output);
+[[nodiscard]] Core::RuntimeResult DecodeCookedMaterial(const CookedPayloadView& payload,
+                                                       CookedMaterialDesc& output) noexcept;
+[[nodiscard]] Core::RuntimeResult DecodeCookedEnvironment(const CookedPayloadView& payload,
+                                                          CookedEnvironmentDesc& output) noexcept;
 [[nodiscard]] ContentKey ComputeSha256(ByteView bytes) noexcept;
 [[nodiscard]] bool IsPortableCookedPath(const char* path) noexcept;
 } // namespace JetEngine::Asset

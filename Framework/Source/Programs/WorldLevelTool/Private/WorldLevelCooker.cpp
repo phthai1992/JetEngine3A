@@ -322,17 +322,31 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot, std::string_view pl
                 Asset::CookedPayloadView view;
                 Check(Asset::ValidateCookedPayload({record.bytes.data(), record.bytes.size()},
                                                    record.desc, {}, view));
-                auto data = record.bytes.data() + view.chunks[0].offset;
-                auto count = std::uint32_t(data[12]) | (std::uint32_t(data[13]) << 8) |
-                             (std::uint32_t(data[14]) << 16) | (std::uint32_t(data[15]) << 24);
-                for (std::uint32_t i = 0; i < count; ++i) {
-                    Asset::AssetId id;
-                    std::copy_n(data + 48 + i * 16, 16, id.bytes.begin());
-                    auto dependency = records.find(Asset::ToString(id));
+                Asset::CookedMaterialDesc matDesc{};
+                Check(Asset::DecodeCookedMaterial(view, matDesc));
+                if (matDesc.version == Asset::kCookedMaterialV2Version && view.chunkCount == 2 &&
+                    view.chunks[1].tag == Asset::kChunkTagDeps) {
+                    const auto& depsChunk = view.chunks[1];
+                    for (std::uint32_t i = 0; i < depsChunk.count; ++i) {
+                        const auto* row =
+                            record.bytes.data() + depsChunk.offset + std::size_t(i) * 48;
+                        Asset::AssetId depId{};
+                        Asset::ContentKey depKey{};
+                        std::copy_n(row, 16, depId.bytes.begin());
+                        std::copy_n(row + 16, 32, depKey.bytes.begin());
+                        auto dependency = records.find(Asset::ToString(depId));
+                        if (dependency == records.end() ||
+                            dependency->second.desc.kind != Asset::AssetKind::Texture ||
+                            dependency->second.desc.key != depKey)
+                            throw std::runtime_error("material texture kind/closure");
+                        actual.push_back(depId);
+                    }
+                } else if ((matDesc.textureMask & 1u) != 0u) {
+                    auto dependency = records.find(Asset::ToString(matDesc.textures[0]));
                     if (dependency == records.end() ||
                         dependency->second.desc.kind != Asset::AssetKind::Texture)
                         throw std::runtime_error("material texture kind/closure");
-                    actual.push_back(id);
+                    actual.push_back(matDesc.textures[0]);
                 }
             } else if (record.desc.kind == Asset::AssetKind::Mesh) {
                 Asset::CookedPayloadView view;

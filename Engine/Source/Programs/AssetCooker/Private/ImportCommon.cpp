@@ -249,6 +249,64 @@ Core::RuntimeResult WriteFileBytes(const fs::path& path, const std::vector<std::
     return Core::RuntimeResult::Success();
 }
 
+Core::RuntimeResult WriteFileBytesAtomic(const fs::path& path,
+                                         const std::vector<std::uint8_t>& bytes) {
+    // WriteChanged semantics: skip rewrite if existing file already has identical bytes.
+    {
+        std::error_code existsEc;
+        if (fs::exists(path, existsEc) && !existsEc) {
+            std::vector<std::uint8_t> existing;
+            if (ReadFileBytes(path, existing) && existing == bytes) {
+                return Core::RuntimeResult::Success();
+            }
+        }
+    }
+
+    std::error_code ec;
+    if (path.has_parent_path()) {
+        fs::create_directories(path.parent_path(), ec);
+        if (ec) {
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed to create parent directories for: " + path.string());
+        }
+    }
+
+    static std::uint64_t sAtomicCounter = 0;
+    const std::uint64_t seq = ++sAtomicCounter;
+    fs::path tempPath = path;
+    tempPath += ".tmp." + std::to_string(seq);
+
+    {
+        std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed to open temp file for writing: " + tempPath.string());
+        }
+        if (!bytes.empty()) {
+            out.write(reinterpret_cast<const char*>(bytes.data()),
+                      static_cast<std::streamsize>(bytes.size()));
+        }
+        out.flush();
+        if (!out) {
+            out.close();
+            fs::remove(tempPath, ec);
+            return Fail(Core::RuntimeResultCode::IoFailure,
+                        "Failed while writing temp file: " + tempPath.string());
+        }
+    }
+
+    fs::remove(path, ec);
+    ec.clear();
+    fs::rename(tempPath, path, ec);
+    if (ec) {
+        std::error_code rmEc;
+        fs::remove(tempPath, rmEc);
+        return Fail(Core::RuntimeResultCode::IoFailure,
+                    "Failed to atomically rename temp file into place: " + path.string());
+    }
+    return Core::RuntimeResult::Success();
+}
+
 Core::RuntimeResult ReadFileText(const fs::path& path, std::string& outText) {
     std::ifstream in(path, std::ios::binary);
     if (!in) {

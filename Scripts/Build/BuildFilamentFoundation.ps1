@@ -383,6 +383,7 @@ $includeDir = Join-Path $cacheRoot 'include'
 $libDir = Join-Path $cacheRoot 'lib'
 $binDir = Join-Path $cacheRoot 'bin'
 $matcPath = Join-Path $binDir 'matc.exe'
+$cmgenPath = Join-Path $binDir 'cmgen.exe'
 
 if ($ResolveCacheKeyOnly) {
     return [pscustomobject]@{
@@ -398,6 +399,7 @@ if ($ResolveCacheKeyOnly) {
         LibDir = $libDir
         BinDir = $binDir
         MatcPath = $matcPath
+        CmgenPath = $cmgenPath
         ReceiptPath = $receiptPath
         CacheExists = (Test-Path -LiteralPath $receiptPath -PathType Leaf)
     }
@@ -436,7 +438,7 @@ function Test-ValidCacheReceipt {
             return $false
         }
     }
-    if ($Platform -eq 'Windows' -and -not (Test-Path -LiteralPath $matcPath -PathType Leaf)) {
+    if ($Platform -eq 'Windows' -and (-not (Test-Path -LiteralPath $matcPath -PathType Leaf) -or -not (Test-Path -LiteralPath $cmgenPath -PathType Leaf))) {
         return $false
     }
     return $true
@@ -457,6 +459,7 @@ if (-not $ForceRebuild -and (Test-ValidCacheReceipt)) {
         LibDir = $libDir
         BinDir = $binDir
         MatcPath = if ($Platform -eq 'Windows') { $matcPath } else { $null }
+        CmgenPath = if ($Platform -eq 'Windows') { $cmgenPath } else { $null }
         ReceiptPath = $receiptPath
         CacheHit = $true
     }
@@ -665,9 +668,11 @@ if ($Platform -eq 'Windows' -and $Configuration -eq 'Debug') {
     }
 }
 
-# 3. Host tools (matc.exe on Windows)
+# 3. Host tools (matc.exe, cmgen.exe on Windows)
 if ($Platform -eq 'Windows') {
-    foreach ($toolName in @($manifest.Windows.HostTools)) {
+    $hostTools = @($manifest.Windows.HostTools)
+    if ($hostTools -notcontains 'cmgen.exe') { $hostTools += 'cmgen.exe' }
+    foreach ($toolName in $hostTools) {
         $toolSrc = Get-ChildItem -LiteralPath $stageRoot -Filter $toolName -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $toolSrc) {
             $toolSrc = Get-ChildItem -LiteralPath $buildRoot -Filter $toolName -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -743,6 +748,7 @@ return [pscustomobject]@{
     LibDir = $libDir
     BinDir = $binDir
     MatcPath = if ($Platform -eq 'Windows') { $matcPath } else { $null }
+    CmgenPath = if ($Platform -eq 'Windows') { $cmgenPath } else { $null }
     ReceiptPath = $receiptPath
     CacheHit = $false
 }

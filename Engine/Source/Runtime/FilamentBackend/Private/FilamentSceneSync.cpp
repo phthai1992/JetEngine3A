@@ -3,12 +3,15 @@
 #include "FilamentMathBridge.h"
 
 #include <filament/Camera.h>
+#include <filament/IndirectLight.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
+#include <filament/Skybox.h>
 #include <filament/TransformManager.h>
 #include <filament/View.h>
 #include <filament/Viewport.h>
+#include <math/mat3.h>
 #include <math/mat4.h>
 #include <utils/EntityManager.h>
 
@@ -42,10 +45,45 @@ void FilamentSceneSync::DestroyEntity(RetainedEntity& entry) noexcept {
 }
 
 void FilamentSceneSync::ClearAllEntities() noexcept {
+    filament::Engine* engine = device_.Engine();
+    filament::Scene* scene = device_.Scene();
+    if (scene) {
+        scene->setIndirectLight(nullptr);
+        scene->setSkybox(nullptr);
+    }
+    if (solidSkybox_ && engine) {
+        engine->destroy(solidSkybox_);
+    }
+    solidSkybox_ = nullptr;
+    activeEnvironment_ = {};
+
     for (auto& kv : entities_) {
         DestroyEntity(kv.second);
     }
     entities_.clear();
+}
+
+filament::Skybox* FilamentSceneSync::EnsureSolidSkybox(filament::Engine* engine) noexcept {
+    if (!solidSkybox_ && engine) {
+        solidSkybox_ = filament::Skybox::Builder()
+                           .color({0.025F, 0.045F, 0.09F, 1.0F})
+                           .build(*engine);
+        if (solidSkybox_) {
+            ++solidSkyboxAllocs_;
+        }
+    }
+    return solidSkybox_;
+}
+
+void FilamentSceneSync::InvalidateEnvironment(RenderBackend::EnvironmentHandle handle) noexcept {
+    if (activeEnvironment_ == handle) {
+        filament::Scene* scene = device_.Scene();
+        if (scene) {
+            scene->setIndirectLight(nullptr);
+            scene->setSkybox(nullptr);
+        }
+        activeEnvironment_ = {};
+    }
 }
 
 void FilamentSceneSync::InvalidateMesh(RenderBackend::MeshHandle handle) noexcept {
@@ -295,6 +333,67 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderFrameView& view,
         }
     }
     camera->setCustomProjection(projMat, nearPlane, farPlane);
+
+    // Apply physical exposure: EV100 -> linear exposure = 1 / (1.2 * 2^EV100).
+    const float ev100 = std::isfinite(view.exposureEv100) ? view.exposureEv100 : 13.5F;
+    const float linearExposure = 1.0F / (1.2F * std::pow(2.0F, ev100));
+    camera->setExposure(linearExposure);
+    lastLinearExposure_ = linearExposure;
+
+    // Apply tone mapping mode via FilamentDevice's prebuilt ACES ColorGrading.
+    if (view.toneMapping == RenderBackend::ToneMappingMode::AcesFilmic) {
+        fview->setColorGrading(device_.ColorGrading());
+    } else {
+        fview->setColorGrading(nullptr);
+    }
+
+    // Apply SkyLight (IBL + Skybox) or pre-allocated solidSkybox_ fallback (zero per-frame alloc).
+    if (view.skyLight.enabled) {
+        ResolvedEnvironmentRecord envRec{};
+        const bool envReady = view.skyLight.environment.IsValid() &&
+                              resources_.ResolveEnvironment(view.skyLight.environment, envRec) &&
+                              envRec.resident && envRec.indirectLight != nullptr;
+        if (envReady) {
+            const float intensity =
+                (std::isfinite(view.skyLight.intensityLux) && view.skyLight.intensityLux >= 0.0F)
+                    ? view.skyLight.intensityLux
+                    : envRec.defaultIntensityLux;
+            const float yaw =
+                std::isfinite(view.skyLight.yawRadians) ? view.skyLight.yawRadians : 0.0F;
+            envRec.indirectLight->setIntensity(intensity);
+            envRec.indirectLight->setRotation(
+                filament::math::mat3f::rotation(yaw, filament::math::float3{0.0F, 1.0F, 0.0F}));
+            scene->setIndirectLight(envRec.indirectLight);
+            activeEnvironment_ = view.skyLight.environment;
+
+            if (view.skyLight.showSkybox && envRec.skybox) {
+                scene->setSkybox(envRec.skybox);
+            } else {
+                if (filament::Skybox* solid = EnsureSolidSkybox(engine)) {
+                    solid->setColor({view.skyLight.solidColor.red, view.skyLight.solidColor.green,
+                                     view.skyLight.solidColor.blue,
+                                     view.skyLight.solidColor.alpha});
+                    scene->setSkybox(solid);
+                } else {
+                    scene->setSkybox(nullptr);
+                }
+            }
+        } else {
+            scene->setIndirectLight(nullptr);
+            activeEnvironment_ = {};
+            if (filament::Skybox* solid = EnsureSolidSkybox(engine)) {
+                solid->setColor({view.skyLight.solidColor.red, view.skyLight.solidColor.green,
+                                 view.skyLight.solidColor.blue, view.skyLight.solidColor.alpha});
+                scene->setSkybox(solid);
+            } else {
+                scene->setSkybox(nullptr);
+            }
+        }
+    } else {
+        scene->setIndirectLight(nullptr);
+        scene->setSkybox(nullptr);
+        activeEnvironment_ = {};
+    }
 
     if (!renderer->beginFrame(swapChain)) {
         return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};

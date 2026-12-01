@@ -1,5 +1,6 @@
 #include "ContentCooker.h"
 #include "CookedPayload.h"
+#include "EnvImporter.h"
 #include "GltfImporter.h"
 #include "ImageImporter.h"
 #include "ImportCommon.h"
@@ -504,9 +505,26 @@ std::string MaterialPackagesJson(const std::vector<ManifestMaterialPackage>& pac
 void LoadCompiledMaterialPackage(const fs::path& materialRoot, const std::string& platform,
                                  std::uint32_t variantId, ManifestMaterialPackage& outPkg,
                                  Bytes& outBytes) {
-    if (variantId != 1 && variantId != 2)
+    std::string variant;
+    switch (variantId) {
+    case 1:
+        variant = "UnlitColor";
+        break;
+    case 2:
+        variant = "UnlitTextured";
+        break;
+    case 3:
+        variant = "StandardPbr";
+        break;
+    case 4:
+        variant = "StandardPbrMasked";
+        break;
+    case 5:
+        variant = "StandardPbrTransparent";
+        break;
+    default:
         throw std::runtime_error("unsupported material variant");
-    const std::string variant = variantId == 1 ? "UnlitColor" : "UnlitTextured";
+    }
     const std::string relPath = "Materials/" + variant + ".filamat";
     outBytes = Read(materialRoot / (variant + ".filamat"));
     if (outBytes.empty())
@@ -748,6 +766,8 @@ int RunImportCommand(int argc, char** argv) {
         result = AC::ImportGltf(opts, report);
     } else if (AC::IsSupportedImageExtension(opts.sourcePath)) {
         result = AC::ImportStandaloneImage(opts, report);
+    } else if (AC::IsSupportedEnvironmentExtension(opts.sourcePath)) {
+        result = AC::ImportEnvironment(opts, report);
     } else {
         std::cerr << "[AssetCooker.Import] Unsupported source extension: "
                   << opts.sourcePath.extension().string() << "\n";
@@ -819,6 +839,8 @@ int RunCookContentCommand(int argc, char** argv) {
             opts.materialRoot = argv[++i];
         } else if (arg == "--shader-root" && i + 1 < argc) {
             opts.shaderRoot = argv[++i];
+        } else if (arg == "--cmgen" && i + 1 < argc) {
+            opts.cmgenPath = argv[++i];
         } else if (arg == "--out" && i + 1 < argc) {
             opts.outputDir = argv[++i];
         } else {
@@ -841,7 +863,28 @@ int RunCookContentCommand(int argc, char** argv) {
     }
     std::cout << "Cooked content for " << opts.platform << "; textures=" << report.cookedTextures
               << "; materials=" << report.cookedMaterials << "; meshes=" << report.cookedMeshes
-              << "\n";
+              << "; environments=" << report.cookedEnvironments << "\n";
+    return 0;
+}
+int RunGenerateDefaultEnvCommand(int argc, char** argv) {
+    namespace AC = JetEngine::AssetCooker;
+    fs::path outPath = fs::path("Engine") / "Content" / "Environments" / "DefaultDaylight.jetenv";
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--out" && i + 1 < argc) {
+            outPath = argv[++i];
+        } else {
+            std::cerr << "[AssetCooker.GenerateDefaultEnv] Unknown or incomplete argument: " << arg
+                      << "\n";
+            return 2;
+        }
+    }
+    const auto result = AC::GenerateDefaultEnvironment(outPath);
+    if (!result) {
+        std::cerr << "[AssetCooker.GenerateDefaultEnv] " << result.Message() << "\n";
+        return 2;
+    }
+    std::cout << "Generated default environment: " << outPath.string() << "\n";
     return 0;
 }
 }
@@ -854,6 +897,9 @@ int main(int argc, char** argv) {
     }
     if (argc >= 2 && std::string_view(argv[1]) == "cook-content") {
         return RunCookContentCommand(argc, argv);
+    }
+    if (argc >= 2 && std::string_view(argv[1]) == "generate-default-env") {
+        return RunGenerateDefaultEnvCommand(argc, argv);
     }
     try {
         const auto source = Argument(argc, argv, "--source"),
@@ -948,9 +994,10 @@ int main(int argc, char** argv) {
                 if (!A::ValidateCookedPayload({matRaw.data(), matRaw.size()}, matExpected, {},
                                               matView))
                     throw std::runtime_error("dependency material failed payload validation");
-                A::ContentKey shaderKey{};
-                std::copy_n(matRaw.data() + matView.chunks[0].offset + 16, 32,
-                            shaderKey.bytes.begin());
+                A::CookedMaterialDesc matDesc{};
+                if (!A::DecodeCookedMaterial(matView, matDesc))
+                    throw std::runtime_error("dependency material failed decode");
+                const A::ContentKey shaderKey = matDesc.templateKey;
                 auto itShader =
                     std::find_if(catalog.shaders.begin(), catalog.shaders.end(),
                                  [&](const ManifestShader& s) { return s.key == shaderKey; });
@@ -972,30 +1019,35 @@ int main(int argc, char** argv) {
                     Write(output / itPkg->path, pkgRaw);
                     closurePackages.push_back(*itPkg);
                 }
-                if (matView.chunks[0].length == 64) {
-                    A::AssetId texId{};
-                    std::copy_n(matRaw.data() + matView.chunks[0].offset + 48, 16,
-                                texId.bytes.begin());
-                    if (std::find(matAsset->dependencies.begin(), matAsset->dependencies.end(),
-                                  texId) == matAsset->dependencies.end())
-                        throw std::runtime_error("manifest material Dependencies missing texture");
-                    const auto* texAsset = FindAsset(catalog, texId);
-                    if (!texAsset ||
-                        texAsset->kind != static_cast<std::uint32_t>(A::AssetKind::Texture))
-                        throw std::runtime_error("dependency texture missing or wrong kind");
-                    if (visitedAssets.insert(texAsset->id.bytes).second) {
-                        const Bytes texRaw = Read(catalog.rootDir / texAsset->path);
-                        if (texRaw.size() != texAsset->byteSize || Hash(texRaw) != texAsset->digest)
-                            throw std::runtime_error("dependency texture digest/size mismatch");
-                        A::CookedPayloadDesc texExpected{texAsset->id, texAsset->key,
-                                                         texAsset->digest, A::AssetKind::Texture,
-                                                         texAsset->byteSize};
-                        A::CookedPayloadView texView{};
-                        if (!A::ValidateCookedPayload({texRaw.data(), texRaw.size()}, texExpected,
-                                                      {}, texView))
-                            throw std::runtime_error("dependency texture failed validation");
-                        Write(output / texAsset->path, texRaw);
-                        closureAssets.push_back(*texAsset);
+                if (matDesc.textureMask != 0u) {
+                    for (std::size_t slot = 0; slot < A::kCookedMaterialTextureSlots; ++slot) {
+                        if ((matDesc.textureMask & (1u << slot)) == 0u)
+                            continue;
+                        const A::AssetId texId = matDesc.textures[slot];
+                        if (std::find(matAsset->dependencies.begin(), matAsset->dependencies.end(),
+                                      texId) == matAsset->dependencies.end())
+                            throw std::runtime_error(
+                                "manifest material Dependencies missing texture");
+                        const auto* texAsset = FindAsset(catalog, texId);
+                        if (!texAsset ||
+                            texAsset->kind != static_cast<std::uint32_t>(A::AssetKind::Texture))
+                            throw std::runtime_error("dependency texture missing or wrong kind");
+                        if (visitedAssets.insert(texAsset->id.bytes).second) {
+                            const Bytes texRaw = Read(catalog.rootDir / texAsset->path);
+                            if (texRaw.size() != texAsset->byteSize ||
+                                Hash(texRaw) != texAsset->digest)
+                                throw std::runtime_error(
+                                    "dependency texture digest/size mismatch");
+                            A::CookedPayloadDesc texExpected{
+                                texAsset->id, texAsset->key, texAsset->digest,
+                                A::AssetKind::Texture, texAsset->byteSize};
+                            A::CookedPayloadView texView{};
+                            if (!A::ValidateCookedPayload({texRaw.data(), texRaw.size()},
+                                                          texExpected, {}, texView))
+                                throw std::runtime_error("dependency texture failed validation");
+                            Write(output / texAsset->path, texRaw);
+                            closureAssets.push_back(*texAsset);
+                        }
                     }
                 } else if (!matAsset->dependencies.empty())
                     throw std::runtime_error(

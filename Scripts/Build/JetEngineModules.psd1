@@ -423,6 +423,7 @@
                 References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp',
             'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp',
             'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp', 'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp')}
             Platform=@{Windows=@{}}
@@ -434,7 +435,8 @@
                 Includes=@('Engine/Source/Programs/AssetCooker/Private', 'Engine/Tests', 'Engine/Source/Programs/HostAssetFormat/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/Core/Public')
                 References=@('HostAssetFormat', 'Asset', 'JetEngineCore')
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp',
             'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
             'Engine/Source/Programs/AssetCooker/Tests/AssetCookerTests.cpp')}
@@ -446,7 +448,8 @@
                 Includes=@('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Programs/HostAssetFormat/Public', 'Engine/Source/Programs/HostAssetFormat/Private')
                 References=@('JetEngineCore', 'Asset')
                 Sources=@('Engine/Source/Programs/HostAssetFormat/Private/HostAssetPaths.cpp', 'Engine/Source/Programs/HostAssetFormat/Private/JetMeshCodec.cpp',
-            'Engine/Source/Programs/HostAssetFormat/Private/JetTexCodec.cpp', 'Engine/Source/Programs/HostAssetFormat/Private/JetMaterialFormat.cpp')}
+            'Engine/Source/Programs/HostAssetFormat/Private/JetTexCodec.cpp', 'Engine/Source/Programs/HostAssetFormat/Private/JetMaterialFormat.cpp',
+            'Engine/Source/Programs/HostAssetFormat/Private/JetEnvCodec.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
@@ -455,7 +458,8 @@
                 Includes=@('Engine/Tests', 'Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Programs/HostAssetFormat/Public')
                 References=@('JetEngineCore', 'Asset', 'HostAssetFormat')
                 Sources=@('Engine/Tests/TestMain.cpp', 'Engine/Source/Programs/HostAssetFormat/Tests/JetMeshCodecTests.cpp',
-            'Engine/Source/Programs/HostAssetFormat/Tests/JetTexCodecTests.cpp', 'Engine/Source/Programs/HostAssetFormat/Tests/JetMaterialFormatTests.cpp')}
+            'Engine/Source/Programs/HostAssetFormat/Tests/JetTexCodecTests.cpp', 'Engine/Source/Programs/HostAssetFormat/Tests/JetMaterialFormatTests.cpp',
+            'Engine/Source/Programs/HostAssetFormat/Tests/JetEnvCodecTests.cpp')}
             Platform=@{Windows=@{}}
         }
 

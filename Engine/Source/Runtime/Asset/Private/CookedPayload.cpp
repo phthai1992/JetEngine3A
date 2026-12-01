@@ -7,9 +7,18 @@
 
 namespace JetEngine::Asset {
 namespace {
+std::uint16_t Read16(const std::uint8_t* bytes) noexcept {
+    return static_cast<std::uint16_t>(std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8));
+}
 std::uint32_t Read32(const std::uint8_t* bytes) noexcept {
     return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
            (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
+}
+float ReadFloat(const std::uint8_t* bytes) noexcept {
+    const std::uint32_t bits = Read32(bytes);
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 std::uint64_t Read64(const std::uint8_t* bytes) noexcept {
     return std::uint64_t(Read32(bytes)) | (std::uint64_t(Read32(bytes + 4)) << 32);
@@ -78,8 +87,8 @@ Core::RuntimeResult ParseMeshSections(const CookedPayloadView& view,
     const auto& slotsChunk = view.chunks[2];
     const auto& sectionsChunk = view.chunks[3];
     const auto& depsChunk = view.chunks[4];
-    if (vertices.stride != 32 || vertices.count < 3 ||
-        vertices.length != std::uint64_t(vertices.count) * 32 ||
+    if ((vertices.stride != 32 && vertices.stride != 48) || vertices.count < 3 ||
+        vertices.length != std::uint64_t(vertices.count) * vertices.stride ||
         (indices.stride != 2 && indices.stride != 4) || indices.count == 0 ||
         indices.count % 3 != 0 || indices.length != std::uint64_t(indices.count) * indices.stride) {
         return Invalid("Asset.MeshSections");
@@ -175,9 +184,9 @@ bool Mesh(const CookedPayloadView& view, const CookedValidationLimits& limits) n
     }
     const auto& vertices = view.chunks[0];
     const auto& indices = view.chunks[1];
-    if (vertices.tag != 1 || vertices.stride != 32 || vertices.auxiliary != 0 ||
-        vertices.count < 3 || vertices.count > limits.maxVertices ||
-        vertices.length != std::uint64_t(vertices.count) * 32 || indices.tag != 2 ||
+    if (vertices.tag != 1 || (vertices.stride != 32 && vertices.stride != 48) ||
+        vertices.auxiliary != 0 || vertices.count < 3 || vertices.count > limits.maxVertices ||
+        vertices.length != std::uint64_t(vertices.count) * vertices.stride || indices.tag != 2 ||
         (indices.stride != 2 && indices.stride != 4) || indices.auxiliary != 0 ||
         indices.count == 0 || indices.count % 3 != 0 || indices.count > limits.maxIndices ||
         indices.length != std::uint64_t(indices.count) * indices.stride) {
@@ -244,8 +253,8 @@ bool Texture(const CookedPayloadView& view, const CookedValidationLimits& limits
     }
     return true;
 }
-bool Material(const CookedPayloadView& view) noexcept {
-    if (view.chunkCount != 1) {
+bool ParseMaterial(const CookedPayloadView& view, CookedMaterialDesc* out) noexcept {
+    if (view.chunkCount != 1 && view.chunkCount != 2) {
         return false;
     }
     const auto& material = view.chunks[0];
@@ -254,6 +263,108 @@ bool Material(const CookedPayloadView& view) noexcept {
         return false;
     }
     const auto* bytes = view.bytes.data + material.offset;
+    if (std::memcmp(bytes, "JMAT", 4) == 0) {
+        if (view.chunkCount != 2 || material.length != kCookedMaterialV2ByteSize) {
+            return false;
+        }
+        const std::uint16_t version = Read16(bytes + 4);
+        const std::uint8_t templateKind = bytes[6];
+        const std::uint8_t doubleSided = bytes[7];
+        const std::uint32_t textureMask = Read32(bytes + 8);
+        const std::uint32_t reserved = Read32(bytes + 12);
+        if (version != kCookedMaterialV2Version || templateKind < 1 || templateKind > 5 ||
+            doubleSided > 1 || (textureMask & ~kMaterialTextureMaskAll) != 0 || reserved != 0) {
+            return false;
+        }
+        if (templateKind == static_cast<std::uint8_t>(MaterialTemplateKind::UnlitColor) &&
+            textureMask != 0u) {
+            return false;
+        }
+        if (templateKind == static_cast<std::uint8_t>(MaterialTemplateKind::UnlitTextured) &&
+            textureMask != 1u) {
+            return false;
+        }
+        CookedMaterialDesc desc{};
+        desc.version = kCookedMaterialV2Version;
+        desc.templateKind = static_cast<MaterialTemplateKind>(templateKind);
+        desc.doubleSided = doubleSided != 0;
+        std::copy_n(bytes + 16, 32, desc.templateKey.bytes.begin());
+        if (!desc.templateKey.IsValid()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < 4; ++i) {
+            desc.baseColorFactor[i] = ReadFloat(bytes + 48 + i * 4);
+            if (!std::isfinite(desc.baseColorFactor[i])) {
+                return false;
+            }
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            desc.emissiveFactor[i] = ReadFloat(bytes + 64 + i * 4);
+            if (!std::isfinite(desc.emissiveFactor[i])) {
+                return false;
+            }
+        }
+        desc.metallicFactor = ReadFloat(bytes + 76);
+        desc.roughnessFactor = ReadFloat(bytes + 80);
+        desc.normalScale = ReadFloat(bytes + 84);
+        desc.occlusionStrength = ReadFloat(bytes + 88);
+        desc.alphaCutoff = ReadFloat(bytes + 92);
+        if (!std::isfinite(desc.metallicFactor) || !std::isfinite(desc.roughnessFactor) ||
+            !std::isfinite(desc.normalScale) || !std::isfinite(desc.occlusionStrength) ||
+            !std::isfinite(desc.alphaCutoff) || desc.metallicFactor < 0.0f ||
+            desc.metallicFactor > 1.0f || desc.roughnessFactor < 0.0f ||
+            desc.roughnessFactor > 1.0f || desc.normalScale < 0.0f ||
+            desc.occlusionStrength < 0.0f || desc.occlusionStrength > 1.0f ||
+            desc.alphaCutoff < 0.0f || desc.alphaCutoff > 1.0f) {
+            return false;
+        }
+        desc.textureMask = textureMask;
+        std::array<AssetId, kCookedMaterialTextureSlots> expectedDeps{};
+        std::size_t expectedDepCount = 0;
+        for (std::size_t slot = 0; slot < kCookedMaterialTextureSlots; ++slot) {
+            std::copy_n(bytes + 96 + slot * 16, 16, desc.textures[slot].bytes.begin());
+            const bool present = (textureMask & (1u << slot)) != 0u;
+            if (present) {
+                if (!desc.textures[slot].IsValid()) {
+                    return false;
+                }
+                expectedDeps[expectedDepCount++] = desc.textures[slot];
+            } else if (desc.textures[slot].IsValid()) {
+                return false;
+            }
+        }
+        std::sort(expectedDeps.begin(), expectedDeps.begin() + expectedDepCount,
+                  [](const AssetId& a, const AssetId& b) { return a.bytes < b.bytes; });
+        const auto uniqueEnd =
+            std::unique(expectedDeps.begin(), expectedDeps.begin() + expectedDepCount);
+        expectedDepCount = static_cast<std::size_t>(uniqueEnd - expectedDeps.begin());
+
+        const auto& depsChunk = view.chunks[1];
+        if (depsChunk.tag != kChunkTagDeps || depsChunk.stride != 48 || depsChunk.auxiliary != 0 ||
+            depsChunk.count != expectedDepCount ||
+            depsChunk.length != std::uint64_t(depsChunk.count) * 48) {
+            return false;
+        }
+        for (std::uint32_t i = 0; i < depsChunk.count; ++i) {
+            const auto* raw = view.bytes.data + depsChunk.offset + std::uint64_t(i) * 48;
+            AssetId depId{};
+            ContentKey depKey{};
+            std::copy_n(raw, 16, depId.bytes.begin());
+            std::copy_n(raw + 16, 32, depKey.bytes.begin());
+            if (!depId.IsValid() || !depKey.IsValid() || !(depId == expectedDeps[i])) {
+                return false;
+            }
+        }
+        if (out) {
+            *out = desc;
+        }
+        return true;
+    }
+
+    // Legacy Material v1 fallback
+    if (view.chunkCount != 1) {
+        return false;
+    }
     const auto layout = Read64(bytes);
     const auto variant = Read32(bytes + 8), textures = Read32(bytes + 12);
     if (!((layout == 1 && variant == 1 && textures == 0) ||
@@ -261,7 +372,25 @@ bool Material(const CookedPayloadView& view) noexcept {
         material.length != 48 + std::uint64_t(textures) * 16 || !Nonzero(bytes + 16, 32)) {
         return false;
     }
-    return textures == 0 || Nonzero(bytes + 48, 16);
+    if (textures != 0 && !Nonzero(bytes + 48, 16)) {
+        return false;
+    }
+    if (out) {
+        CookedMaterialDesc desc{};
+        desc.version = 1;
+        desc.templateKind = (variant == 2) ? MaterialTemplateKind::UnlitTextured
+                                           : MaterialTemplateKind::UnlitColor;
+        std::copy_n(bytes + 16, 32, desc.templateKey.bytes.begin());
+        if (textures == 1) {
+            desc.textureMask = 1u;
+            std::copy_n(bytes + 48, 16, desc.textures[0].bytes.begin());
+        }
+        *out = desc;
+    }
+    return true;
+}
+bool Material(const CookedPayloadView& view) noexcept {
+    return ParseMaterial(view, nullptr);
 }
 
 bool Utf8(const std::uint8_t* p, std::size_t size) noexcept {
@@ -482,6 +611,84 @@ ContentKey ComputeSha256(ByteView bytes) noexcept {
     }
     return result;
 }
+namespace {
+bool IsPowerOfTwo(std::uint32_t value) noexcept {
+    return value != 0 && (value & (value - 1u)) == 0;
+}
+std::uint32_t MaxMipLevels(std::uint32_t size) noexcept {
+    std::uint32_t levels = 1;
+    while (size > 1u) {
+        size >>= 1u;
+        ++levels;
+    }
+    return levels;
+}
+bool ParseEnvironment(const CookedPayloadView& view, CookedEnvironmentDesc* out) noexcept {
+    if (view.chunkCount != 4 || view.descriptor.kind != AssetKind::Environment) {
+        return false;
+    }
+    const auto& info = view.chunks[0];
+    const auto& sh3 = view.chunks[1];
+    const auto& ibl = view.chunks[2];
+    const auto& sky = view.chunks[3];
+    if (info.tag != kChunkTagEnvInfo || info.length != kCookedEnvInfoByteSize || info.count != 1 ||
+        info.stride != kCookedEnvInfoByteSize || info.auxiliary != 0 ||
+        sh3.tag != kChunkTagEnvSh3 || sh3.length != kCookedEnvSh3ByteSize ||
+        sh3.count != kCookedEnvSh3Count || sh3.stride != 12 || sh3.auxiliary != 0 ||
+        ibl.tag != kChunkTagEnvIblMips || sky.tag != kChunkTagEnvSkybox) {
+        return false;
+    }
+    const auto* infoBytes = view.bytes.data + info.offset;
+    const std::uint32_t format = Read32(infoBytes);
+    const std::uint32_t iblSize = Read32(infoBytes + 4);
+    const std::uint32_t iblMipCount = Read32(infoBytes + 8);
+    const std::uint32_t skyboxSize = Read32(infoBytes + 12);
+    const float defaultIntensityLux = ReadFloat(infoBytes + 16);
+    const std::uint32_t flags = Read32(infoBytes + 20);
+    if (format != kCookedEnvFormatR11G11B10F || !IsPowerOfTwo(iblSize) || iblSize < 16u ||
+        iblSize > 1024u || iblMipCount == 0 || iblMipCount > MaxMipLevels(iblSize) ||
+        !IsPowerOfTwo(skyboxSize) || skyboxSize < 16u || skyboxSize > 4096u ||
+        !std::isfinite(defaultIntensityLux) || defaultIntensityLux < 0.0f || flags != 0) {
+        return false;
+    }
+    std::array<std::array<float, 3>, kCookedEnvSh3Count> shCoeffs{};
+    const auto* shBytes = view.bytes.data + sh3.offset;
+    for (std::size_t i = 0; i < kCookedEnvSh3Count; ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            const float v = ReadFloat(shBytes + (i * 3 + c) * 4);
+            if (!std::isfinite(v)) {
+                return false;
+            }
+            shCoeffs[i][c] = v;
+        }
+    }
+    std::uint64_t expectedIblBytes = 0;
+    for (std::uint32_t mip = 0; mip < iblMipCount; ++mip) {
+        const std::uint64_t dim = std::max<std::uint32_t>(1u, iblSize >> mip);
+        expectedIblBytes += 6ULL * dim * dim * 4ULL;
+    }
+    const std::uint64_t expectedSkyboxBytes =
+        6ULL * std::uint64_t(skyboxSize) * std::uint64_t(skyboxSize) * 4ULL;
+    if (ibl.length != expectedIblBytes || ibl.count != iblMipCount * 6u || ibl.stride != 4u ||
+        ibl.auxiliary != iblSize || sky.length != expectedSkyboxBytes || sky.count != 6u ||
+        sky.stride != 4u || sky.auxiliary != skyboxSize) {
+        return false;
+    }
+    if (out) {
+        out->format = format;
+        out->iblSize = iblSize;
+        out->iblMipCount = iblMipCount;
+        out->skyboxSize = skyboxSize;
+        out->defaultIntensityLux = defaultIntensityLux;
+        out->flags = flags;
+        out->sh3Irradiance = shCoeffs;
+        out->iblMips = {view.bytes.data + ibl.offset, static_cast<std::size_t>(ibl.length)};
+        out->skybox = {view.bytes.data + sky.offset, static_cast<std::size_t>(sky.length)};
+    }
+    return true;
+}
+} // namespace
+
 Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDesc& expected,
                                           const CookedValidationLimits& limits,
                                           CookedPayloadView& output) {
@@ -506,7 +713,7 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
         !std::equal(expected.id.bytes.begin(), expected.id.bytes.end(), header + 16) ||
         !std::equal(expected.key.bytes.begin(), expected.key.bytes.end(), header + 32) ||
         Read64(header + 64) != bytes.size ||
-        (v1 ? (kind < 1 || kind > 3) : (v2 ? (kind < 4 || kind > 6) : kind != 1)) ||
+        (v1 ? (kind < 1 || kind > 3) : (v2 ? (kind < 4 || kind > 6) : (kind != 1 && kind != 7))) ||
         kind != static_cast<std::uint32_t>(expected.kind) || Read64(header + 88) != 0) {
         return Invalid("Asset.Cooked.Header");
     }
@@ -516,7 +723,9 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
     candidate.chunkCount = Read32(header + 80);
     if (Read64(header + 72) != 96 || candidate.chunkCount == 0 ||
         candidate.chunkCount > candidate.chunks.size() ||
-        candidate.chunkCount > (bytes.size - 96) / 32 || (v3 && candidate.chunkCount != 5)) {
+        candidate.chunkCount > (bytes.size - 96) / 32 ||
+        (v3 && ((kind == 1 && candidate.chunkCount != 5) ||
+                (kind == 7 && candidate.chunkCount != 4)))) {
         return Invalid("Asset.Cooked.Bounds");
     }
     const auto tableEnd = 96 + std::uint64_t(candidate.chunkCount) * 32;
@@ -526,7 +735,8 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
         chunk = {Read32(encoded),      Read32(encoded + 4),  Read64(encoded + 8),
                  Read64(encoded + 16), Read32(encoded + 24), Read32(encoded + 28)};
         if (chunk.offset < tableEnd || chunk.offset > bytes.size ||
-            (chunk.length == 0 && !(v2 && index == 1) && !(v3 && index == 4)) ||
+            (chunk.length == 0 && !(v2 && index == 1) && !(v3 && kind == 1 && index == 4) &&
+             !(v1 && kind == 3 && index == 1 && chunk.tag == kChunkTagDeps)) ||
             chunk.length > bytes.size - chunk.offset) {
             return Invalid("Asset.Cooked.Bounds");
         }
@@ -552,11 +762,38 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
     }
     if (v2 && !Document(candidate))
         return Invalid("Asset.Cooked.Document");
+    if (kind == 7 && !ParseEnvironment(candidate, nullptr)) {
+        return Invalid("Asset.Cooked.Environment");
+    }
     output = candidate;
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult DecodeMeshSections(const CookedPayloadView& payload,
                                        MeshSectionsView& output) noexcept {
     return ParseMeshSections(payload, &output);
+}
+Core::RuntimeResult DecodeCookedMaterial(const CookedPayloadView& payload,
+                                         CookedMaterialDesc& output) noexcept {
+    if (!payload.bytes.data || payload.descriptor.kind != AssetKind::Material) {
+        return Invalid("Asset.Cooked.Material");
+    }
+    CookedMaterialDesc decoded{};
+    if (!ParseMaterial(payload, &decoded)) {
+        return Invalid("Asset.Cooked.Material");
+    }
+    output = decoded;
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult DecodeCookedEnvironment(const CookedPayloadView& payload,
+                                            CookedEnvironmentDesc& output) noexcept {
+    if (!payload.bytes.data || payload.descriptor.kind != AssetKind::Environment) {
+        return Invalid("Asset.Cooked.Environment");
+    }
+    CookedEnvironmentDesc decoded{};
+    if (!ParseEnvironment(payload, &decoded)) {
+        return Invalid("Asset.Cooked.Environment");
+    }
+    output = decoded;
+    return Core::RuntimeResult::Success();
 }
 } // namespace JetEngine::Asset

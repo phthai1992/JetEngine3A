@@ -6,8 +6,10 @@
 #include <filament/Box.h>
 #include <filament/Fence.h>
 #include <filament/IndexBuffer.h>
+#include <filament/IndirectLight.h>
 #include <filament/Material.h>
 #include <filament/MaterialInstance.h>
+#include <filament/Skybox.h>
 #include <filament/Texture.h>
 #include <filament/VertexBuffer.h>
 
@@ -15,6 +17,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -27,6 +30,13 @@ struct ResolvedMeshRecord final {
     filament::Box bounds{};
     std::array<RenderBackend::MeshSectionRange, RenderBackend::kMaxMeshSections> sections{};
     std::uint32_t sectionCount = 0;
+};
+
+struct ResolvedEnvironmentRecord final {
+    filament::IndirectLight* indirectLight = nullptr;
+    filament::Skybox* skybox = nullptr;
+    float defaultIntensityLux = 30000.0F;
+    bool resident = false;
 };
 
 class FilamentResourceManager final : public RenderBackend::IRenderResourceService {
@@ -63,7 +73,30 @@ public:
     CreateMaterialInstance(RenderBackend::MaterialTemplateHandle matTemplate,
                            const RenderBackend::MaterialParamValue* params, std::size_t paramCount,
                            RenderBackend::MaterialInstanceHandle& outInstance) override;
+    Core::RuntimeResult
+    CreateMaterialInstance(RenderBackend::MaterialTemplateHandle matTemplate,
+                           const RenderBackend::MaterialParamValue* params, std::size_t paramCount,
+                           const RenderBackend::MaterialInstanceOptions& options,
+                           RenderBackend::MaterialInstanceHandle& outInstance) override;
     void DestroyMaterialInstance(RenderBackend::MaterialInstanceHandle instance) noexcept override;
+
+    Core::RuntimeResult CreateEnvironmentAsync(const RenderBackend::EnvironmentUploadDesc& desc,
+                                               RenderBackend::EnvironmentHandle& outEnvironment,
+                                               RenderBackend::UploadTicket& outTicket) override;
+    void DestroyEnvironment(RenderBackend::EnvironmentHandle environment) noexcept override;
+
+    void SetQualityProfile(RenderBackend::RenderQualityProfile profile) noexcept override {
+        qualityProfile_ = profile;
+        if (!customPerFrameBudget_) {
+            maxPerFrameUploadBytes_ =
+                (profile == RenderBackend::RenderQualityProfile::MobileDefault)
+                    ? (4ULL * 1024 * 1024)
+                    : (8ULL * 1024 * 1024);
+        }
+    }
+    [[nodiscard]] RenderBackend::RenderQualityProfile QualityProfile() const noexcept override {
+        return qualityProfile_;
+    }
 
     Core::RuntimeResult PollUpload(RenderBackend::UploadTicket ticket,
                                    RenderBackend::UploadStatus& outStatus) override;
@@ -79,9 +112,12 @@ public:
                                    ResolvedMeshRecord& outRecord) const noexcept;
     [[nodiscard]] filament::MaterialInstance*
     ResolveMaterialInstance(RenderBackend::MaterialInstanceHandle handle) const noexcept;
+    [[nodiscard]] bool ResolveEnvironment(RenderBackend::EnvironmentHandle handle,
+                                          ResolvedEnvironmentRecord& outRecord) const noexcept;
 
     void BeginFrameBudget() noexcept {
         uploadBytesThisFrame_ = 0;
+        PumpPendingUploads();
     }
     void TrackSubmissionFence(std::uint64_t submissionSerial, filament::Fence* fence);
     void PollFences() noexcept;
@@ -93,9 +129,11 @@ public:
                          std::uint64_t maxPerFrameUploadBytes) noexcept;
     void SetInvalidationCallbacks(
         std::function<void(RenderBackend::MeshHandle)> onDestroyMesh,
-        std::function<void(RenderBackend::MaterialInstanceHandle)> onDestroyMaterialInstance) {
+        std::function<void(RenderBackend::MaterialInstanceHandle)> onDestroyMaterialInstance,
+        std::function<void(RenderBackend::EnvironmentHandle)> onDestroyEnvironment = {}) {
         onDestroyMesh_ = std::move(onDestroyMesh);
         onDestroyMaterialInstance_ = std::move(onDestroyMaterialInstance);
+        onDestroyEnvironment_ = std::move(onDestroyEnvironment);
     }
 
     // Self-contained atomic state shared with Filament BufferDescriptor /
@@ -112,6 +150,32 @@ private:
     static constexpr std::uint32_t kMaxTextures = 256;
     static constexpr std::uint32_t kMaxTemplates = 64;
     static constexpr std::uint32_t kMaxInstances = 256;
+    static constexpr std::uint32_t kMaxEnvironments = 16;
+    static constexpr std::uint32_t kMaxPendingUploads = 64;
+
+    enum class UploadStepKind : std::uint8_t {
+        Texture2DRegion,
+        CubemapFaceMip,
+    };
+
+    struct UploadStep final {
+        UploadStepKind kind = UploadStepKind::Texture2DRegion;
+        filament::Texture* texture = nullptr;
+        std::uint32_t level = 0;
+        std::uint32_t xOffset = 0;
+        std::uint32_t yOffset = 0;
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        std::uint32_t face = 0;
+        std::size_t byteSize = 0;
+        std::unique_ptr<std::uint8_t[]> pixels;
+
+        UploadStep() = default;
+        UploadStep(UploadStep&&) noexcept = default;
+        UploadStep& operator=(UploadStep&&) noexcept = default;
+        UploadStep(const UploadStep&) = delete;
+        UploadStep& operator=(const UploadStep&) = delete;
+    };
 
     struct MeshSlot final {
         bool active = false;
@@ -147,17 +211,38 @@ private:
         filament::Material* parentMaterial = nullptr;
     };
 
+    struct EnvironmentSlot final {
+        bool active = false;
+        std::uint32_t generation = 0;
+        filament::Texture* iblTexture = nullptr;
+        filament::Texture* skyboxTexture = nullptr;
+        filament::IndirectLight* indirectLight = nullptr;
+        filament::Skybox* skybox = nullptr;
+        float defaultIntensityLux = 30000.0F;
+        std::uint64_t gpuBytes = 0;
+        bool resident = false;
+    };
+
     struct UploadTicketSlot final {
         bool active = false;
         std::uint64_t serial = 0;
         std::uint64_t gpuBytes = 0;
+        std::uint64_t pendingCpuBytes = 0;
         bool isMesh = false;
+        bool isEnvironment = false;
         std::uint32_t resourceIndex = 0;
         std::uint32_t resourceGeneration = 0;
         bool accountedResident = false;
         bool accountedCpu = false;
         bool cancelled = false;
         std::shared_ptr<UploadCallbackState> callbackState;
+        std::deque<UploadStep> pendingSteps;
+
+        UploadTicketSlot() = default;
+        UploadTicketSlot(UploadTicketSlot&&) noexcept = default;
+        UploadTicketSlot& operator=(UploadTicketSlot&&) noexcept = default;
+        UploadTicketSlot(const UploadTicketSlot&) = delete;
+        UploadTicketSlot& operator=(const UploadTicketSlot&) = delete;
     };
 
     enum class RetiredKind : std::uint8_t {
@@ -166,6 +251,8 @@ private:
         Texture,
         MaterialTemplate,
         MaterialInstance,
+        IndirectLight,
+        Skybox,
     };
 
     struct RetiredResource final {
@@ -182,17 +269,31 @@ private:
         filament::Fence* fence = nullptr;
     };
 
-    Core::RuntimeResult ReserveGpuBudget(std::uint64_t bytes) noexcept;
+    Core::RuntimeResult ReserveGpuBudget(std::uint64_t bytes,
+                                         bool checkFrameBudget = true) noexcept;
+    [[nodiscard]] std::uint32_t ActivePendingUploadCount() const noexcept;
+    void PumpPendingUploads() noexcept;
+    void DropPendingSteps(UploadTicketSlot& slot) noexcept;
+    bool EnsureFallbackTextures(filament::Engine* engine) noexcept;
+    void DestroyFallbackTextures(filament::Engine* engine) noexcept;
     void DestroyRetiredEntry(const RetiredResource& entry) noexcept;
     [[nodiscard]] bool HasLiveInstancesForMaterial(const void* materialPtr) const noexcept;
     void RecomputeAllocated() noexcept;
 
     FilamentDevice& device_;
+    RenderBackend::RenderQualityProfile qualityProfile_ =
+        RenderBackend::RenderQualityProfile::DesktopDefault;
+
+    filament::Texture* fallbackWhiteSrgb_ = nullptr;
+    filament::Texture* fallbackWhiteLinear_ = nullptr;
+    filament::Texture* fallbackFlatNormal_ = nullptr;
+    filament::Texture* fallbackBlackSrgb_ = nullptr;
 
     std::array<MeshSlot, kMaxMeshes> meshes_{};
     std::array<TextureSlot, kMaxTextures> textures_{};
     std::array<MaterialTemplateSlot, kMaxTemplates> templates_{};
     std::array<MaterialInstanceSlot, kMaxInstances> instances_{};
+    std::array<EnvironmentSlot, kMaxEnvironments> environments_{};
     std::vector<UploadTicketSlot> uploadTickets_;
     std::vector<std::shared_ptr<UploadCallbackState>> orphanedUploads_;
     std::vector<RetiredResource> retiredResources_;
@@ -209,6 +310,7 @@ private:
     std::uint64_t maxGpuBytes_ = 256ULL * 1024 * 1024;
     std::uint64_t maxRetiringBytes_ = 64ULL * 1024 * 1024;
     std::uint64_t maxPerFrameUploadBytes_ = 8ULL * 1024 * 1024;
+    bool customPerFrameBudget_ = false;
 
     std::uint64_t allocatedBytes_ = 0;
     std::uint64_t residentBytes_ = 0;
@@ -222,6 +324,7 @@ private:
     std::uint32_t activeResourceCount_ = 0;
     std::function<void(RenderBackend::MeshHandle)> onDestroyMesh_;
     std::function<void(RenderBackend::MaterialInstanceHandle)> onDestroyMaterialInstance_;
+    std::function<void(RenderBackend::EnvironmentHandle)> onDestroyEnvironment_;
 };
 
 } // namespace JetEngine::FilamentBackend::Private

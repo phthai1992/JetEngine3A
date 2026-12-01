@@ -69,6 +69,8 @@ ResolveImportSourcePath(std::string_view importSource, const std::filesystem::pa
                                                 std::vector<std::uint8_t>& outBytes);
 [[nodiscard]] Core::RuntimeResult WriteFileBytes(const std::filesystem::path& path,
                                                  const std::vector<std::uint8_t>& bytes);
+[[nodiscard]] Core::RuntimeResult WriteFileBytesAtomic(const std::filesystem::path& path,
+                                                       const std::vector<std::uint8_t>& bytes);
 [[nodiscard]] Core::RuntimeResult ReadFileText(const std::filesystem::path& path,
                                                std::string& outText);
 [[nodiscard]] Core::RuntimeResult WriteFileText(const std::filesystem::path& path,

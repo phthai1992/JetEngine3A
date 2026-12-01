@@ -36,6 +36,7 @@ public:
     void ClearAllEntities() noexcept;
     void InvalidateMesh(RenderBackend::MeshHandle handle) noexcept;
     void InvalidateMaterialInstance(RenderBackend::MaterialInstanceHandle handle) noexcept;
+    void InvalidateEnvironment(RenderBackend::EnvironmentHandle handle) noexcept;
 
     // Telemetry accessors for FilamentSceneSyncTests.
     [[nodiscard]] std::size_t RetainedEntityCount() const noexcept {
@@ -46,6 +47,15 @@ public:
     }
     [[nodiscard]] std::uint64_t RenderableBuildCount() const noexcept {
         return renderableBuilds_;
+    }
+    [[nodiscard]] float LastAppliedLinearExposure() const noexcept {
+        return lastLinearExposure_;
+    }
+    [[nodiscard]] std::uint64_t SolidSkyboxAllocCount() const noexcept {
+        return solidSkyboxAllocs_;
+    }
+    [[nodiscard]] bool HasSolidSkybox() const noexcept {
+        return solidSkybox_ != nullptr;
     }
 
 private:
@@ -59,6 +69,7 @@ private:
     };
 
     void DestroyEntity(RetainedEntity& entry) noexcept;
+    filament::Skybox* EnsureSolidSkybox(filament::Engine* engine) noexcept;
 
     FilamentDevice& device_;
     FilamentResourceManager& resources_;
@@ -67,6 +78,10 @@ private:
     std::uint64_t submissionSerial_ = 0;
     std::uint64_t transformUpdates_ = 0;
     std::uint64_t renderableBuilds_ = 0;
+    float lastLinearExposure_ = 0.0F;
+    filament::Skybox* solidSkybox_ = nullptr;
+    std::uint64_t solidSkyboxAllocs_ = 0;
+    RenderBackend::EnvironmentHandle activeEnvironment_{};
     std::function<bool(std::uint32_t, std::uint32_t)> postRenderHook_;
 };
 

@@ -25,6 +25,7 @@
         )
         HostTools = @(
             'matc.exe'
+            'cmgen.exe'
         )
         StaticLibraries = @(
             'filament.lib'

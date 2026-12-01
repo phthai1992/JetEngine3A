@@ -13,6 +13,7 @@ struct CookContentOptions final {
     std::string platform; // "Windows" or "Android"
     std::filesystem::path materialRoot;
     std::filesystem::path shaderRoot; // optional
+    std::filesystem::path cmgenPath;  // optional override for cmgen.exe
     std::filesystem::path outputDir;
 };
 
@@ -20,6 +21,7 @@ struct CookContentReport final {
     std::size_t cookedTextures = 0;
     std::size_t cookedMaterials = 0;
     std::size_t cookedMeshes = 0;
+    std::size_t cookedEnvironments = 0;
     std::filesystem::path manifestPath;
 };
 
