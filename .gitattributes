@@ -12,6 +12,13 @@
 # Preserve exact reviewed third-party bytes and upstream notices.
 /Framework/ThirdParty/tomlplusplus/v3.4.0/include/toml++/toml.hpp -text
 /Framework/ThirdParty/tomlplusplus/v3.4.0/LICENSE -text
+/Engine/ThirdParty/cgltf/cgltf.h -text
+/Engine/ThirdParty/cgltf/LICENSE -text
+/Engine/ThirdParty/stb/stb_image.h -text
+/Engine/ThirdParty/stb/LICENSE -text
+/Engine/ThirdParty/mikktspace/mikktspace.h -text
+/Engine/ThirdParty/mikktspace/mikktspace.c -text
+/Engine/ThirdParty/mikktspace/LICENSE -text
 
 # Preserve official Spec Kit generation and manifest byte hashes.
 /.specify/scripts/** text eol=lf
