@@ -1,7 +1,7 @@
 #include "PlayComponentDispatcher.h"
 #include "PlayDispatcher.h"
+#include "PlayInternalAccess.h"
 #include "SceneComponent.h"
-#include "StaticMeshComponent.h"
 #include "EngineRuntime.h"
 #include <algorithm>
 namespace JetEngine::GameFramework::Detail {
@@ -62,22 +62,22 @@ Core::RuntimeResult PlayComponentDispatcher::Invoke(PlayWorldState& w, Component
         switch (hook) {
         case ComponentFailureStage::Prepare:
             c.flags |= ComponentPrepareEntered;
-            result = c.object->OnPrepare();
+            result = PlayInternalAccess::Prepare(*c.object);
             break;
         case ComponentFailureStage::Start:
             c.flags |= ComponentStartAttempted;
-            result = c.object->OnStart();
+            result = PlayInternalAccess::Start(*c.object);
             break;
         case ComponentFailureStage::Update:
-            result = c.object->OnUpdate(delta);
+            result = PlayInternalAccess::Update(*c.object, delta);
             break;
         case ComponentFailureStage::Stop:
             c.flags |= ComponentStopAttempted;
-            result = c.object->OnStop(c.reason);
+            result = PlayInternalAccess::Stop(*c.object, c.reason);
             break;
         case ComponentFailureStage::Release:
             c.flags |= ComponentReleaseAttempted;
-            result = c.object->OnRelease();
+            result = PlayInternalAccess::Release(*c.object);
             break;
         default:
             break;
@@ -132,7 +132,7 @@ Core::RuntimeResult PlayComponentDispatcher::PrepareOne(PlayWorldState& w, Compo
             return result;
         }
     }
-    auto result = w.PrepareAdapter(c);
+    auto result = w.NotifyDomainPrepare(c);
     if (!result) {
         w.RememberComponent(
             w.ComponentReference(static_cast<std::uint32_t>(&c - w.components_.records_.get())),
@@ -273,21 +273,17 @@ void PlayComponentDispatcher::End(PlayWorldState& w, ComponentRecord& c,
                                   PlayEndReason reason) noexcept {
     if (c.phase == ComponentPhase::Retiring)
         return;
-    if (c.phase != ComponentPhase::Ending)
+    if (c.phase != ComponentPhase::Ending) {
         w.SnapshotScene(c);
+        w.NotifyDomainEnd(c);
+    }
     c.phase = ComponentPhase::Ending;
     if (c.reason == PlayEndReason::None)
         c.reason = reason;
-    if (w.camera_.Object() == c.id)
-        w.camera_ = {};
-    if (c.entity.IsValid() &&
-        ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()))
-        (void)w.native_->SetDrawable(c.entity, false);
-    w.ReleaseMeshSelection(c);
     c.flags &= static_cast<std::uint16_t>(
         ~(ComponentUpdate | ComponentDesiredUpdate | ComponentPendingPreparation));
     if (c.object)
-        c.object->ending_ = c.reason;
+        PlayInternalAccess::Ending(*c.object) = c.reason;
     auto& mutation =
         w.components_.mutations_[static_cast<std::uint32_t>(&c - w.components_.records_.get())];
     if (mutation.retained && mutation.state == ComponentOperationState::Queued) {

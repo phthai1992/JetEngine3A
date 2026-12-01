@@ -5,6 +5,7 @@
 #include "RenderScene.h"
 #include "RenderSceneBuilder.h"
 #include "World.h"
+#include "DrawableStorage.h"
 #include "WorldTestAccess.h"
 
 #include <cmath>
@@ -54,9 +55,9 @@ JET_TEST("Extraction appends one item per alive drawable entity, in slot order")
     const EntityId doomed = world.CreateEntity(); // drawable, then released
     JET_CHECK(world.SetLocalTransform(first, MakeTranslation(1.0f, 2.0f, 3.0f)));
     JET_CHECK(world.SetLocalTransform(second, MakeTranslation(-4.0f, 5.0f, -6.0f)));
-    JET_CHECK(world.SetDrawable(first, true));
-    JET_CHECK(world.SetDrawable(second, true));
-    JET_CHECK(world.SetDrawable(doomed, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(first, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(second, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(doomed, true));
     JET_CHECK(world.DestroyEntity(doomed));
     WorldTestAccess::FlushPendingRelease(world);
     world.UpdateTransforms();
@@ -90,9 +91,9 @@ JET_TEST("A drawable mark in one world is invisible to another world's extractio
     World other(WorldId{22}, 1);
     const EntityId entity = marked.CreateEntity();
     (void)other.CreateEntity();
-    JET_CHECK(marked.SetDrawable(entity, true));
+    JET_CHECK(marked.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
     // The foreign identity cannot mark the other world's slot either.
-    JET_CHECK(!other.SetDrawable(entity, true));
+    JET_CHECK(!other.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
 
     RenderScene scene;
     RenderSceneBuilder builder(scene);
@@ -114,8 +115,8 @@ JET_TEST("Extraction leaves the world observably unchanged") {
     JET_CHECK(world.SetLocalTransform(parent, MakeTranslation(7.0f, 0.0f, 0.0f)));
     JET_CHECK(world.SetLocalTransform(child, MakeTranslation(0.0f, 2.0f, 0.0f)));
     JET_CHECK(world.SetParent(child, parent));
-    JET_CHECK(world.SetDrawable(parent, true));
-    JET_CHECK(world.SetDrawable(child, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(parent, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(child, true));
     world.UpdateTransforms();
 
     const std::size_t aliveBefore = world.AliveEntityCount();
@@ -133,8 +134,8 @@ JET_TEST("Extraction leaves the world observably unchanged") {
     JET_CHECK(world.PendingDestroyCount() == 0);
     JET_CHECK(world.IsAlive(parent));
     JET_CHECK(world.IsAlive(child));
-    JET_CHECK(world.IsDrawable(parent));
-    JET_CHECK(world.IsDrawable(child));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(parent));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(child));
     EntityId childParent{};
     JET_CHECK(world.GetParent(child, childParent));
     JET_CHECK(childParent == parent);
@@ -153,7 +154,7 @@ JET_TEST("Extraction preserves every drawable beyond one renderer upload batch")
     for (std::size_t index = 0; index < total; ++index) {
         const EntityId entity = world.CreateEntity();
         JET_CHECK(entity.IsValid());
-        JET_CHECK(world.SetDrawable(entity, true));
+        JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
     }
     world.UpdateTransforms();
 
@@ -192,17 +193,17 @@ JET_TEST("Drawable iteration preserves slot order after toggles batch release an
     World world(WorldId{81}, 1);
     const auto first = world.CreateEntity(), middle = world.CreateEntity(),
                last = world.CreateEntity();
-    JET_CHECK(world.SetDrawable(last, true));
-    JET_CHECK(world.SetDrawable(first, true));
-    JET_CHECK(world.SetDrawable(middle, true));
-    JET_CHECK(world.SetDrawable(first, false));
-    JET_CHECK(world.SetDrawable(first, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(last, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(first, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(middle, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(first, false));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(first, true));
     JET_CHECK(world.DestroyEntity(middle));
     WorldTestAccess::FlushPendingRelease(world);
     const auto reused = world.CreateEntity();
     JET_CHECK(reused.index == middle.index && reused.generation != middle.generation);
-    JET_CHECK(!world.IsDrawable(reused));
-    JET_CHECK(world.SetDrawable(reused, true));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(reused));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(reused, true));
     world.UpdateTransforms();
     RenderScene scene;
     RenderSceneBuilder builder(scene);
@@ -229,14 +230,14 @@ JET_TEST(
         parts[i] = world.CreateEntity();
         JET_CHECK(world.SetParent(parts[i], root));
         JET_CHECK(world.SetLocalTransform(parts[i], MakeTranslation(0, static_cast<float>(i), 0)));
-        JET_CHECK(world.SetRenderContent(parts[i], content) && world.SetDrawable(parts[i], true));
+        JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(parts[i], content) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(parts[i], true));
     }
     world.UpdateTransforms();
     RenderScene scene;
     RenderSceneBuilder builder(scene);
     builder.Begin();
     world.ExtractRenderScene(builder);
-    JET_CHECK(scene.items.size() == 4 && !world.IsDrawable(root));
+    JET_CHECK(scene.items.size() == 4 && !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(root));
     for (unsigned i = 0; i < parts.size(); ++i) {
         const auto& item = scene.items[i];
         JET_CHECK(static_cast<std::uint32_t>(item.objectId) == parts[i].index);
@@ -244,11 +245,11 @@ JET_TEST(
         CheckMatricesMatch(item.world,
                            Math::Mat4::Translation(Math::Vec3(10, static_cast<float>(i), 0)));
     }
-    JET_CHECK(world.SetDrawable(parts[1], false));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(parts[1], false));
     builder.Begin();
     world.ExtractRenderScene(builder);
     JET_CHECK(scene.items.size() == 3);
-    JET_CHECK(world.SetRenderContent(parts[1], content) && world.SetDrawable(parts[1], true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(parts[1], content) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(parts[1], true));
     builder.Begin();
     world.ExtractRenderScene(builder);
     JET_CHECK(scene.items.size() == 4 && scene.items[1].content.mesh == content.mesh);
@@ -267,18 +268,18 @@ JET_TEST(
     JetEngine::RenderCore::RenderContent sel{};
     sel.selection = {77ULL, 3U, 9U};
     JET_CHECK(sel.IsSelection());
-    JET_CHECK(world.SetRenderContent(sectioned, sel) && world.SetDrawable(sectioned, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(sectioned, sel) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(sectioned, true));
 
     JetEngine::RenderCore::RenderContent legacy{};
     legacy.mesh.bytes[0] = 3;
     legacy.material.bytes[0] = 4;
-    JET_CHECK(world.SetRenderContent(plain, legacy) && world.SetDrawable(plain, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(plain, legacy) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(plain, true));
 
     // Mixed/partial content must reject without clobbering existing content
     JetEngine::RenderCore::RenderContent mixed = legacy;
     mixed.selection = {1ULL, 0U, 1U};
     JET_CHECK(mixed.IsMixedOrPartial());
-    JET_CHECK(!world.SetRenderContent(sectioned, mixed));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(sectioned, mixed));
 
     world.UpdateTransforms();
     RenderScene scene;
@@ -292,7 +293,7 @@ JET_TEST(
               static_cast<std::uint32_t>(scene.items[1].objectId) == plain.index);
 
     // Nondrawable None clear must succeed cleanly and clear previous binding without dropping Entity
-    JET_CHECK(world.SetRenderContent(sectioned, JetEngine::RenderCore::RenderContent{}));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(sectioned, JetEngine::RenderCore::RenderContent{}));
     builder.Begin();
     world.ExtractRenderScene(builder);
     JET_CHECK(scene.items.size() == 2 && scene.items[0].content.IsNone() &&

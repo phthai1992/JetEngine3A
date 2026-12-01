@@ -1,5 +1,7 @@
 #include "StaticMeshComponent.h"
+#include "PlayInternalAccess.h"
 #include "PlayWorldState.h"
+#include "StaticMeshDomain.h"
 namespace JetEngine::GameFramework {
 JET_OBJECT_IMPL_NO_FACTORY(StaticMeshComponent, SceneComponent)
 namespace {
@@ -121,17 +123,26 @@ StaticMeshComponent::StaticMeshComponent(const PlayMeshSectionsSettings& section
     instanceOverrideMask_ = valid ? seenMask : 0u;
     sectionedInitInvalid_ = !valid;
 }
+namespace {
+Detail::StaticMeshDomain* MeshDomain(const StaticMeshComponent& mesh) noexcept {
+    auto* world = Detail::PlayInternalAccess::World(mesh);
+    return world ? world->Domain<Detail::StaticMeshDomain>(Detail::kStaticMeshDomainSlot) : nullptr;
+}
+}
 Core::RuntimeResult StaticMeshComponent::GetVisual(PlayVisual& out) const {
-    return world_ ? world_->ReadMesh(*this, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ReadMesh(*this, out) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::SetVisual(PlayVisual value) {
-    return world_ ? world_->SelectMesh(*this, value) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->SelectMesh(*this, value) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::SetMesh(Asset::AssetId value) {
-    if (!world_)
+    auto* domain = MeshDomain(*this);
+    if (!domain)
         return Unbound();
     if (fixedLayout_ || visualMode_ == PlayMeshVisualMode::SectionedMesh)
-        return world_->SelectMesh(*this, {});
+        return domain->SelectMesh(*this, {});
     PlayVisual visual;
     auto result = GetVisual(visual);
     if (!result)
@@ -143,12 +154,13 @@ Core::RuntimeResult StaticMeshComponent::SetMesh(Asset::AssetId value) {
     return SetVisual(visual);
 }
 Core::RuntimeResult StaticMeshComponent::SetMaterial(Asset::AssetId value) {
-    if (!world_)
+    auto* domain = MeshDomain(*this);
+    if (!domain)
         return Unbound();
     if (legacySingleton_)
-        return world_->SetMeshMaterialOverride(*this, "material", value);
+        return domain->SetMeshMaterialOverride(*this, "material", value);
     if (fixedLayout_ || visualMode_ == PlayMeshVisualMode::SectionedMesh)
-        return world_->SelectMesh(*this, {});
+        return domain->SelectMesh(*this, {});
     PlayVisual visual;
     auto result = GetVisual(visual);
     if (!result)
@@ -163,46 +175,58 @@ Core::RuntimeResult StaticMeshComponent::ClearVisual() {
     return SetVisual({});
 }
 Core::RuntimeResult StaticMeshComponent::SetVisible(bool value) {
-    return world_ ? world_->MeshVisibility(*this, value) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->MeshVisibility(*this, value) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::GetVisualStatus(PlayVisualStatus& out) const {
-    return world_ ? world_->ReadMeshStatus(*this, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ReadMeshStatus(*this, out) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::SetSectionedMesh(const PlayMeshSectionsSettings& value) {
-    return world_ ? world_->SetSectionedMesh(*this, value) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->SetSectionedMesh(*this, value) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::GetSectionedMeshStatus(PlayMeshSectionsStatus& out) const {
-    return world_ ? world_->ReadSectionedMeshStatus(*this, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ReadSectionedMeshStatus(*this, out) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::GetSlotCount(std::uint32_t& out) const {
-    return world_ ? world_->ReadMeshSlotCount(*this, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ReadMeshSlotCount(*this, out) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::GetSlotState(std::uint32_t index,
                                                       PlayMaterialSlotState& out) const {
-    return world_ ? world_->ReadMeshSlotState(*this, index, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ReadMeshSlotState(*this, index, out) : Unbound();
 }
 PlayMaterialSlotListResult StaticMeshComponent::GetSlotStates(PlayMaterialSlotState* out,
                                                               std::size_t capacity) const {
-    if (!world_)
+    auto* domain = MeshDomain(*this);
+    if (!domain)
         return {Unbound(), 0, 0};
-    return world_->ReadMeshSlotStates(*this, out, capacity);
+    return domain->ReadMeshSlotStates(*this, out, capacity);
 }
 Core::RuntimeResult StaticMeshComponent::FindSlotState(std::string_view key,
                                                        PlayMaterialSlotState& out) const {
-    return world_ ? world_->FindMeshSlotState(*this, key, out) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->FindMeshSlotState(*this, key, out) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::SetMaterialOverride(std::string_view key,
                                                              Asset::AssetId material) {
-    return world_ ? world_->SetMeshMaterialOverride(*this, key, material) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->SetMeshMaterialOverride(*this, key, material) : Unbound();
 }
 Core::RuntimeResult
 StaticMeshComponent::SetMaterialOverrides(const PlayMaterialOverrideBatch& batch) {
-    return world_ ? world_->SetMeshMaterialOverrides(*this, batch) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->SetMeshMaterialOverrides(*this, batch) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::ResetMaterialOverride(std::string_view key) {
-    return world_ ? world_->ResetMeshMaterialOverride(*this, key) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ResetMeshMaterialOverride(*this, key) : Unbound();
 }
 Core::RuntimeResult StaticMeshComponent::ClearMaterialOverrides() {
-    return world_ ? world_->ClearMeshMaterialOverrides(*this) : Unbound();
+    auto* domain = MeshDomain(*this);
+    return domain ? domain->ClearMeshMaterialOverrides(*this) : Unbound();
 }
 }

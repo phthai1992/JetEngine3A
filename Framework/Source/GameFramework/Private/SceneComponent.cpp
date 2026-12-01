@@ -1,4 +1,5 @@
 #include "SceneComponent.h"
+#include "PlayInternalAccess.h"
 #include "PlayWorldState.h"
 namespace JetEngine::GameFramework {
 JET_OBJECT_IMPL_NO_FACTORY(SceneComponent, PlayComponent)
@@ -9,29 +10,29 @@ Core::RuntimeResult Unbound() {
 }
 }
 Core::RuntimeResult SceneComponent::GetLocalTransform(Math::Transform& out) const {
-    return world_ ? world_->ReadSceneLocal(*this, out) : Unbound();
+    auto* w = Detail::PlayInternalAccess::World(*this); return w ? w->ReadSceneLocal(*this, out) : Unbound();
 }
 Core::RuntimeResult SceneComponent::SetLocalTransform(const Math::Transform& local) {
-    return world_ ? world_->WriteSceneLocal(*this, local) : Unbound();
+    auto* w = Detail::PlayInternalAccess::World(*this); return w ? w->WriteSceneLocal(*this, local) : Unbound();
 }
 Core::RuntimeResult SceneComponent::GetWorldMatrix(Math::Mat4& out) const {
-    return world_ ? world_->ReadSceneWorld(*this, out) : Unbound();
+    auto* w = Detail::PlayInternalAccess::World(*this); return w ? w->ReadSceneWorld(*this, out) : Unbound();
 }
 Core::RuntimeResult SceneComponent::GetParent(PlayComponentRef& out) const {
-    return world_ ? world_->ReadSceneParent(*this, out) : Unbound();
+    auto* w = Detail::PlayInternalAccess::World(*this); return w ? w->ReadSceneParent(*this, out) : Unbound();
 }
 ComponentOperationResult SceneComponent::AttachTo(PlayComponentRef parent,
                                                   SceneAttachmentRule rule) {
-    return world_ ? world_->AttachScene(*this, parent, rule) : ComponentOperationResult{Unbound()};
+    auto* w = Detail::PlayInternalAccess::World(*this); return w ? w->AttachScene(*this, parent, rule) : ComponentOperationResult{Unbound()};
 }
 Core::RuntimeResult SceneComponent::OperationStatus(ComponentOperationToken token,
                                                     ComponentOperationStatus& out) const {
-    if (!world_)
+    auto* w = Detail::PlayInternalAccess::World(*this); if (!w)
         return Unbound();
-    if (!world_->OnOwnerThread())
+    if (!w->OnOwnerThread())
         return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
     if (token.component != Reference())
         return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
-    return world_->QueryComponentOperation(world_->ComponentKeyFor(*this), owner_, token, out);
+    return w->QueryComponentOperation(w->ComponentKeyFor(*this), Detail::PlayInternalAccess::Owner(*this), token, out);
 }
 }

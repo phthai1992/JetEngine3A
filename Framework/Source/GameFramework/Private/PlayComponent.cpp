@@ -1,4 +1,5 @@
 #include "PlayComponent.h"
+#include "PlayInternalAccess.h"
 #include "PlayWorldState.h"
 #include "PlaySessionAdapter.h"
 namespace JetEngine::GameFramework {
@@ -38,7 +39,7 @@ PlayInspectResult PlayComponent::FindOwnerErased(const ObjectRuntime::ClassInfo&
         return {Detail::PlayAccessArena::Result(code)};
     auto found = world_->Find(owner_, type, access);
     if (found && found.state == PlayReferenceState::Ready)
-        access.key_ = key;
+        Detail::PlayInternalAccess::Key(access) = key;
     return found;
 }
 Core::RuntimeResult PlayComponent::OnPrepare() {
@@ -66,7 +67,7 @@ bool PlayComponent::AcceptAdmission(ObjectRuntime::ObjectAdmissionMode mode,
 }
 namespace JetEngine::GameFramework::Detail {
 ComponentKey PlayWorldState::CopiedComponentKey(const PlayComponent& component) const noexcept {
-    return ComponentKeyFor(component).arena ? components_.At(component.record_)->key
+    return ComponentKeyFor(component).arena ? components_.At(PlayInternalAccess::RecordIndex(component))->key
                                             : ComponentKey{};
 }
 PlayWorld PlayWorldState::ComponentView(const PlayComponent& component) const noexcept {
@@ -74,9 +75,9 @@ PlayWorld PlayWorldState::ComponentView(const PlayComponent& component) const no
     if (!issued.arena)
         return {};
     auto view = IssuedView();
-    if (view.key_.arena) {
-        view.key_.issuer = issued.issuer;
-        view.key_.epoch = issued.epoch;
+    if (PlayInternalAccess::Key(view).arena) {
+        PlayInternalAccess::Key(view).issuer = issued.issuer;
+        PlayInternalAccess::Key(view).epoch = issued.epoch;
     }
     return view;
 }
@@ -84,7 +85,7 @@ PlayLevel PlayWorldState::ComponentLevel(const PlayComponent& component) const n
     const auto issued = ComponentKeyFor(component);
     if (!issued.arena)
         return {};
-    return LevelView(records_[components_.At(component.record_)->owner].level, issued);
+    return LevelView(records_[components_.At(PlayInternalAccess::RecordIndex(component))->owner].level, issued);
 }
 PlayInputView PlayWorldState::ComponentInput(const PlayComponent& component) const noexcept {
     PlayInputView view;

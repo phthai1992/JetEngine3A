@@ -1,5 +1,5 @@
 #pragma once
-#include "RenderContent.h"
+#include "IWorldStorage.h"
 
 #include "EntityId.h"
 #include "LevelDesc.h"
@@ -46,6 +46,9 @@ enum class ReparentRule : std::uint8_t { KeepLocal, KeepWorld };
 class World final {
 public:
     World(WorldId id, WorldGeneration generation) noexcept;
+    ~World() noexcept;
+    World(const World&) = delete;
+    World& operator=(const World&) = delete;
     // ADR0021: move-only captured placement data; no reference to the live World.
     class SettlementWork final {
     public:
@@ -145,16 +148,33 @@ public:
     // Legacy SetParent/ClearParent retain their more permissive semantics.
     Core::RuntimeResult TryReparent(EntityId child, EntityId parent, ReparentRule);
 
-    // Drawable record -----------------------------------------------------
-    // The second built-in record, alongside the transform (ADR-0009). This is
-    // a special case, not a component system: ADR-0008's two-consumer
-    // condition still governs that question. An entity is invisible until a
-    // game says otherwise. Both operations reject an invalid, destroyed, or
-    // foreign identity on the same terms as every other operation, mutating
-    // and observing nothing for a rejected identity.
-    bool SetDrawable(EntityId id, bool drawable);
-    bool SetRenderContent(EntityId id, RenderCore::RenderContent content);
-    [[nodiscard]] bool IsDrawable(EntityId id) const noexcept;
+    // Technical storage channels (ADR-0035) -------------------------------
+    // Fixed-capacity O(1) array of typed storages owned by World. Channels are
+    // registered once at world/session setup and destroyed in strict reverse
+    // slot order. DrawableStorage is registered at kDrawableStorageSlot (0).
+    struct ResolvedEntitySlot final {
+        std::uint32_t index = 0;
+        std::uint32_t generation = 0;
+        LevelId level{};
+    };
+
+    bool RegisterStorage(WorldStorageSlot slot, std::unique_ptr<IWorldStorage> storage) noexcept;
+    [[nodiscard]] IWorldStorage* FindStorage(WorldStorageSlot slot) noexcept;
+    [[nodiscard]] const IWorldStorage* FindStorage(WorldStorageSlot slot) const noexcept;
+
+    template <typename T>
+    [[nodiscard]] T* Storage(WorldStorageSlot slot) noexcept {
+        return static_cast<T*>(FindStorage(slot));
+    }
+    template <typename T>
+    [[nodiscard]] const T* Storage(WorldStorageSlot slot) const noexcept {
+        return static_cast<const T*>(FindStorage(slot));
+    }
+
+    [[nodiscard]] bool ResolveAliveSlot(EntityId id, ResolvedEntitySlot& out) const noexcept;
+    [[nodiscard]] bool TryReadExtractableSlot(std::uint32_t slotIndex, std::uint32_t generation,
+                                              std::uint32_t& outLevelIndex,
+                                              Math::Mat4& outWorldMatrix) const noexcept;
 
     // World placement -----------------------------------------------------
     // Recomputes the cached world placement of every entity whose own or
@@ -232,7 +252,6 @@ private:
         std::uint32_t generation = 1;
         bool alive = false;
         bool pendingDestroy = false; // still alive until the release flush
-        bool drawable = false;       // the built-in drawable record (ADR-0009)
     };
 
     // The single liveness predicate every operation routes through: returns
@@ -260,14 +279,9 @@ private:
     std::uint32_t worldTag_ = 0;
     std::vector<EntitySlot> slots_;
     std::vector<std::uint32_t> activeIndices_;
-    std::vector<std::uint32_t> drawableIndices_;
     std::vector<std::uint32_t> freeList_;
     std::vector<std::uint32_t> pendingDestroy_;
-    struct DrawContentRecord final {
-        std::uint32_t generation = 0;
-        RenderCore::RenderContent content{};
-    };
-    std::vector<DrawContentRecord> renderContent_;
+    std::array<std::unique_ptr<IWorldStorage>, kMaxWorldStorageChannels> storages_{};
 };
 
 } // namespace JetEngine::World

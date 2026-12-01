@@ -2,6 +2,9 @@
 #include "SceneComponent.h"
 
 namespace JetEngine::GameFramework {
+namespace Detail {
+class StaticMeshDomain;
+}
 struct StaticMeshSettings final {
     PlayVisual visual{};
     bool visible = true;
@@ -36,7 +39,7 @@ public:
     Core::RuntimeResult ClearMaterialOverrides();
 
 private:
-    friend class Detail::PlayWorldState;
+    friend class Detail::StaticMeshDomain;
     PlayVisual visual_{};
     PlayVisualStatus status_{};
     PlayMeshVisualMode visualMode_ = PlayMeshVisualMode::None;

@@ -7,7 +7,8 @@
 #include "ViewMatrices.h"
 #include "EntityTransform.h"
 #include "EngineRuntime.h"
-#include "StaticMeshComponent.h"
+#include "PlayInternalAccess.h"
+#include "SceneComponent.h"
 #include <algorithm>
 #include <cstring>
 
@@ -19,6 +20,171 @@ Detail::PlayWorldState::PlayWorldState(PlayAccessArena& arena,const PlayLimits& 
      commands_(limits.maxCommands?new Command[limits.maxCommands]:nullptr),
      types_(limits.maxTypes?new const ObjectRuntime::ClassInfo*[limits.maxTypes]{}:nullptr) {
     metadataBytes_ = sizeof(*this) + ArrayBytes(limits);
+}
+Detail::PlayWorldState::~PlayWorldState() noexcept {
+    // Unbind and destroy component domains in strict reverse slot order (ADR-0035).
+    for (std::size_t i = kMaxComponentDomains; i-- > 0;) {
+        if (domains_[i]) {
+            domains_[i]->UnbindWorld();
+            domains_[i].reset();
+        }
+    }
+}
+Detail::PlayWorldState* Detail::PlayWorldState::ResolveKey(const AccessKey& key, Operation op,
+                                                           Core::RuntimeResult& result) {
+    if (!key.arena) {
+        result = PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument);
+        return nullptr;
+    }
+    ScopeSlot* slot = nullptr;
+    auto code = key.arena->CheckCode(key, op, &slot);
+    if (code != Core::RuntimeResultCode::Success) {
+        result = PlayAccessArena::Result(code);
+        return nullptr;
+    }
+    if (!slot->provider) {
+        result = PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
+        return nullptr;
+    }
+    return slot->provider;
+}
+bool Detail::PlayWorldState::RegisterDomain(ComponentDomainSlot slot,
+                                            std::unique_ptr<IComponentDomain> domain) noexcept {
+    if (slot >= kMaxComponentDomains || !domain || domains_[slot] != nullptr) {
+        return false;
+    }
+    domains_[slot] = std::move(domain);
+    if (native_) {
+        const DomainBindContext ctx{this, native_, visualStatus_, meshSelections_};
+        domains_[slot]->BindWorld(ctx);
+    }
+    return true;
+}
+Detail::IComponentDomain* Detail::PlayWorldState::FindDomain(ComponentDomainSlot slot) noexcept {
+    if (slot >= kMaxComponentDomains) {
+        return nullptr;
+    }
+    return domains_[slot].get();
+}
+const Detail::IComponentDomain*
+Detail::PlayWorldState::FindDomain(ComponentDomainSlot slot) const noexcept {
+    if (slot >= kMaxComponentDomains) {
+        return nullptr;
+    }
+    return domains_[slot].get();
+}
+Detail::ComponentDomainSlot
+Detail::PlayWorldState::ResolveDomainSlot(const ObjectRuntime::ClassInfo& type) const noexcept {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (!domains_[i]) {
+            continue;
+        }
+        const auto* handled = domains_[i]->HandledClass();
+        if (handled && ObjectRuntime::ClassDescendsFrom(&type, *handled)) {
+            return static_cast<ComponentDomainSlot>(i);
+        }
+    }
+    return kInvalidComponentDomainSlot;
+}
+void Detail::PlayWorldState::BindDomains() noexcept {
+    const DomainBindContext ctx{this, native_, visualStatus_, meshSelections_};
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            domains_[i]->BindWorld(ctx);
+        }
+    }
+}
+void Detail::PlayWorldState::UnbindDomains() noexcept {
+    for (std::size_t i = kMaxComponentDomains; i-- > 0;) {
+        if (domains_[i]) {
+            domains_[i]->UnbindWorld();
+        }
+    }
+}
+Core::RuntimeResult Detail::PlayWorldState::NotifyDomainPrepare(ComponentRecord& record) {
+    if (record.domainSlot < kMaxComponentDomains && domains_[record.domainSlot]) {
+        return domains_[record.domainSlot]->OnComponentPrepare(record);
+    }
+    return Core::RuntimeResult::Success();
+}
+void Detail::PlayWorldState::NotifyDomainEnd(ComponentRecord& record) noexcept {
+    if (record.domainSlot < kMaxComponentDomains && domains_[record.domainSlot]) {
+        domains_[record.domainSlot]->OnComponentEnd(record);
+    }
+}
+Core::RuntimeResult Detail::PlayWorldState::NotifyDomainOwnerPrepare(std::uint32_t ownerIndex) {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            auto result = domains_[i]->OnOwnerPrepare(ownerIndex);
+            if (!result) {
+                return result;
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult Detail::PlayWorldState::NotifyDomainOwnerVisibility(std::uint32_t ownerIndex,
+                                                                        bool visible) {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            auto result = domains_[i]->OnOwnerVisibilityChanged(ownerIndex, visible);
+            if (!result) {
+                return result;
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult
+Detail::PlayWorldState::NotifyDomainOwnerTransformChanging(std::uint32_t ownerIndex,
+                                                           const Math::Transform& local) const {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            auto result = domains_[i]->OnOwnerTransformChanging(ownerIndex, local);
+            if (!result) {
+                return result;
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult
+Detail::PlayWorldState::NotifyDomainOwnerValidateVisual(PlayVisual visual) const {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            auto result = domains_[i]->OnOwnerValidateVisual(visual);
+            if (!result) {
+                return result;
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult Detail::PlayWorldState::NotifyDomainOwnerReserveVisual(PlayVisual visual,
+                                                                           bool apply) {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            auto result = domains_[i]->OnOwnerReserveVisual(visual, apply);
+            if (!result) {
+                return result;
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+void Detail::PlayWorldState::NotifyDomainOwnerDetaching(std::uint32_t ownerIndex) noexcept {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            domains_[i]->OnOwnerDetaching(ownerIndex);
+        }
+    }
+}
+void Detail::PlayWorldState::NotifyDomainLevelClosing(World::LevelId level) noexcept {
+    for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
+        if (domains_[i]) {
+            domains_[i]->OnLevelClosing(level);
+        }
+    }
 }
 std::size_t Detail::PlayWorldState::ArrayBytes(const PlayLimits& limits) noexcept {
     MetadataLayout layout;
@@ -126,19 +292,6 @@ Core::RuntimeResult PlayObject::SetTransform(const Math::Transform& value) {
     return owner_ ? owner_->WriteTransform(*this, value)
                   : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
 }
-Core::RuntimeResult PlayObject::SetVisual(PlayVisual visual) {
-    return owner_ ? owner_->SelectVisual(*this, visual)
-                  : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
-}
-Core::RuntimeResult PlayObject::ClearVisual() {
-    return SetVisual({});
-}
-Core::RuntimeResult PlayObject::GetVisualStatus(PlayVisualStatus& out) const {
-    if (owner_)
-        return owner_->ReadVisualStatus(*this, out);
-    out = finalVisual_;
-    return Core::RuntimeResult::Success();
-}
 PlayInputView PlayObject::Input() const noexcept {
     return owner_ ? owner_->InputView(*this) : PlayInputView{};
 }
@@ -208,8 +361,8 @@ PlayInspectResult PlayWorld::FindErased(PlayObjectRef ref,
         return {result};
     auto found = world->Find(ref, requested, access);
     if (found && found.state == PlayReferenceState::Ready) {
-        access.key_ = key_.arena->Capture(key_);
-        access.key_.epoch = key_.arena->CurrentEpoch(key_);
+        Detail::PlayInternalAccess::Key(access) = key_.arena->Capture(key_);
+        Detail::PlayInternalAccess::Key(access).epoch = key_.arena->CurrentEpoch(key_);
     }
     return found;
 }
@@ -217,34 +370,6 @@ PlayRequestResult PlayWorld::RequestDestroy(PlayObjectRef ref) const {
     auto result = Core::RuntimeResult::Success();
     auto* world = Resolve(key_, Detail::Operation::Destroy, result);
     return world ? world->RequestDestroy(ref) : PlayRequestResult{result};
-}
-Core::RuntimeResult PlayWorld::StartupVisual(PlayVisual& out) const {
-    auto result = Core::RuntimeResult::Success();
-    auto* world = Resolve(key_, Detail::Operation::Inspect, result);
-    return world ? world->StartupVisual(out) : result;
-}
-Core::RuntimeResult PlayWorld::AvailableVisuals(PlayVisualChoices& out) const {
-    auto r = Core::RuntimeResult::Success();
-    auto* w = Resolve(key_, Detail::Operation::Inspect, r);
-    return w ? w->AvailableVisuals(out) : r;
-}
-Core::RuntimeResult PlayWorld::SetViewpoint(PlayViewpoint value) const {
-    auto result = Core::RuntimeResult::Success();
-    auto* world = Resolve(key_, Detail::Operation::Mutate, result);
-    return world ? world->SelectViewpoint(value) : result;
-}
-Core::RuntimeResult PlayWorld::ClearViewpoint() const {
-    auto result = Core::RuntimeResult::Success();
-    auto* world = Resolve(key_, Detail::Operation::Mutate, result);
-    return world ? world->ClearViewpoint() : result;
-}
-Core::RuntimeResult PlayWorld::SetCamera(PlayComponentRef ref) const {
-    auto result = Core::RuntimeResult::Success();
-    auto* world = Resolve(key_, Detail::Operation::Mutate, result);
-    return world ? world->SelectCamera(ref) : result;
-}
-Core::RuntimeResult PlayWorld::ClearCamera() const {
-    return ClearViewpoint();
 }
 Core::RuntimeResult PlayInputView::ReadSnapshot(Application::InputSnapshot& out) const {
     if (!key_.arena)
@@ -338,9 +463,9 @@ Core::RuntimeResult PlayGame::RecordDiagnostic(const char* stage, const char* me
 }
 
 PlayWorld Detail::PlayWorldState::ActorView(const PlayObject& object) const noexcept {
-    if (!arena_.OnOwnerThread() || object.record_ >= limits_.maxObjects)
+    if (!arena_.OnOwnerThread() || PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return {};
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return {};
     return IssuedView();
@@ -353,9 +478,9 @@ PlayLevel Detail::PlayWorldState::RootLevel(const AccessKey& key) const noexcept
 }
 PlayLevel Detail::PlayWorldState::ActorLevel(const PlayObject& object) const noexcept {
     auto world = ActorView(object);
-    if (!world.key_.arena)
+    if (!PlayInternalAccess::Key(world).arena)
         return {};
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     return LevelView(record.level);
 }
 Core::RuntimeResult Detail::PlayWorldState::DeclaredSlot(std::string_view name,
@@ -486,9 +611,9 @@ PlayLevel Detail::PlayWorldState::LevelView(World::LevelId id, AccessKey issued)
     return out;
 }
 Detail::AccessKey Detail::PlayWorldState::ObjectKey(const PlayObject& object) const noexcept {
-    if (!streaming_ || object.record_ >= limits_.maxObjects)
+    if (!streaming_ || PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return arena_.Capture(key_);
-    auto key = arena_.Capture(levelKeys_[records_[object.record_].level.index]);
+    auto key = arena_.Capture(levelKeys_[records_[PlayInternalAccess::RecordIndex(object)].level.index]);
     if (auto* slot = arena_.OwnedSlot(key_);
         slot && (slot->stage == Stage::GameClosing || slot->stage == Stage::Stop ||
                  slot->stage == Stage::Release)) {
@@ -538,7 +663,10 @@ Core::RuntimeResult PlayLevel::SetVisible(bool visible) const {
 Core::RuntimeResult PlayLevel::AvailableVisuals(PlayVisualChoices& out) const {
     auto r = Core::RuntimeResult::Success();
     auto* w = ResolveLevel(key_, ref_, Detail::Operation::Inspect, r);
-    return w ? w->AvailableVisuals(out) : r;
+    if (!w)
+        return r;
+    PlayWorld worldView = Detail::PlayInternalAccess::MakeWorld(key_);
+    return worldView.AvailableVisuals(out);
 }
 bool PlayLevel::IsOpen() const noexcept {
     if (!key_.arena || !key_.arena->IsOpen(key_))
@@ -581,8 +709,8 @@ PlayInspectResult PlayLevel::FindErased(PlayObjectRef ref, const ObjectRuntime::
         return {Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument)};
     auto found = world->Find(ref, type, access);
     if (found.result && found.state == PlayReferenceState::Ready) {
-        access.key_ = key_.arena->Capture(key_);
-        access.key_.epoch = key_.arena->CurrentEpoch(key_);
+        Detail::PlayInternalAccess::Key(access) = key_.arena->Capture(key_);
+        Detail::PlayInternalAccess::Key(access).epoch = key_.arena->CurrentEpoch(key_);
     }
     return found;
 }
@@ -845,10 +973,10 @@ PlayInspectResult Detail::PlayWorldState::Find(PlayObjectRef ref,
     if (!result || result.state != PlayReferenceState::Ready)
         return result;
     auto* slot = arena_.OwnedSlot(key_);
-    access.key_ = arena_.Capture(key_);
-    access.key_.epoch = slot->epoch;
-    access.object_ = ref;
-    access.requested_ = &requested;
+    PlayInternalAccess::Key(access) = arena_.Capture(key_);
+    PlayInternalAccess::Key(access).epoch = slot->epoch;
+    PlayInternalAccess::Object(access) = ref;
+    PlayInternalAccess::Requested(access) = &requested;
     return result;
 }
 Core::RuntimeResult
@@ -875,9 +1003,9 @@ Core::RuntimeResult Detail::PlayWorldState::ReadTransform(const PlayObject& obje
     auto code = arena_.CheckCode(ObjectKey(object), Operation::OwnRead);
     if (code != Core::RuntimeResultCode::Success)
         return PlayAccessArena::Result(code);
-    if (object.record_ >= limits_.maxObjects)
+    if (PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     out = record.transform;
@@ -890,33 +1018,30 @@ Core::RuntimeResult Detail::PlayWorldState::WriteTransform(PlayObject& object,
     auto code = arena_.CheckCode(ObjectKey(object), Operation::Mutate);
     if (code != Core::RuntimeResultCode::Success)
         return PlayAccessArena::Result(code);
-    if (object.record_ >= limits_.maxObjects)
+    if (PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    auto& record = records_[object.record_];
+    auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     if (record.phase == RecordPhase::Ending || record.phase == RecordPhase::Retiring)
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
     if (!PlayAdmission::ValidPlacement(local))
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument, "Play.Transform");
-    if (viewpoint_.object == Reference(record)) {
-        auto view = Math::Mat4::Identity();
-        auto inverse = RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(local), view);
-        if (!inverse)
-            return inverse;
-    }
+    auto transformCheck = NotifyDomainOwnerTransformChanging(PlayInternalAccess::RecordIndex(object), local);
+    if (!transformCheck)
+        return transformCheck;
     if (record.entity.IsValid() && !native_->SetLocalTransform(record.entity, local))
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                        "Play.Transform");
     record.transform = local;
-    object.finalTransform_ = local;
+    PlayInternalAccess::FinalTransform(object) = local;
     return Core::RuntimeResult::Success();
 }
 PlayInputView Detail::PlayWorldState::InputView(const PlayObject& object) const noexcept {
     PlayInputView view;
-    if (!arena_.OnOwnerThread() || object.record_ >= limits_.maxObjects)
+    if (!arena_.OnOwnerThread() || PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return view;
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return view;
     auto* slot = arena_.OwnedSlot(key_);
@@ -934,9 +1059,9 @@ Core::RuntimeResult Detail::PlayWorldState::MutableActor(PlayObject& object, Rec
     auto code = arena_.CheckCode(ObjectKey(object), Operation::Mutate);
     if (code != Core::RuntimeResultCode::Success)
         return PlayAccessArena::Result(code);
-    if (object.record_ >= limits_.maxObjects)
+    if (PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    auto& record = records_[object.record_];
+    auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
     if (record.phase == RecordPhase::Ending || record.phase == RecordPhase::Retiring)
@@ -951,7 +1076,7 @@ Core::RuntimeResult Detail::PlayWorldState::SetUpdate(PlayObject& object, bool v
         return result;
     if (record->desiredUpdate == value)
         return Core::RuntimeResult::Success();
-    if (!ReserveCommand(object.record_))
+    if (!ReserveCommand(PlayInternalAccess::RecordIndex(object)))
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                        "Play.SetUpdateEnabled");
     record->desiredUpdate = value;
@@ -964,7 +1089,7 @@ Core::RuntimeResult Detail::PlayWorldState::SetVisibility(PlayObject& object, bo
         return result;
     if (record->visible == value)
         return Core::RuntimeResult::Success();
-    result = ApplyOwnerVisibility(*record, value);
+    result = NotifyDomainOwnerVisibility(PlayInternalAccess::RecordIndex(object), value);
     if (!result)
         return result;
     record->visible = value;

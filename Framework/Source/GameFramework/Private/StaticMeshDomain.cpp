@@ -1,9 +1,8 @@
-#include "PlayVisuals.h"
-#include "ViewMatrices.h"
-#include "EntityTransform.h"
-#include "StaticMeshComponent.h"
-#include "CameraComponent.h"
-#include "PlaySessionAdapter.h"
+#include "StaticMeshDomain.h"
+#include "DrawableStorage.h"
+#include "PlayInternalAccess.h"
+#include "PlayWorldState.h"
+#include "World.h"
 #include <cstdio>
 
 namespace JetEngine::GameFramework::Detail {
@@ -235,309 +234,183 @@ Core::RuntimeResult TranslateObservation(const EngineRuntime::GameVisualQuery& q
 }
 } // namespace
 
-Core::RuntimeResult PlayWorldState::CheckVisual(PlayVisual visual) const {
-    if (EmptyVisual(visual))
+const ObjectRuntime::ClassInfo* StaticMeshDomain::HandledClass() const noexcept {
+    return &StaticMeshComponent::StaticClass();
+}
+
+void StaticMeshDomain::BindWorld(const DomainBindContext& context) noexcept {
+    worldState_ = context.worldState;
+    nativeWorld_ = context.nativeWorld;
+    visualStatus_ = context.visualStatus;
+    meshSelections_ = context.meshSelections;
+    tupleCount_ = 0;
+    tuples_ = {};
+}
+
+void StaticMeshDomain::UnbindWorld() noexcept {
+    worldState_ = nullptr;
+    nativeWorld_ = nullptr;
+    visualStatus_ = nullptr;
+    meshSelections_ = nullptr;
+    tupleCount_ = 0;
+    tuples_ = {};
+}
+
+World::DrawableStorage* StaticMeshDomain::Drawables() const noexcept {
+    return nativeWorld_ ? nativeWorld_->Storage<World::DrawableStorage>(World::kDrawableStorageSlot)
+                        : nullptr;
+}
+
+Core::RuntimeResult StaticMeshDomain::OnComponentPrepare(ComponentRecord& record) {
+    if (!record.object ||
+        !ObjectRuntime::ClassDescendsFrom(record.type, StaticMeshComponent::StaticClass()))
         return Core::RuntimeResult::Success();
-    if (!visual.mesh.IsValid() || !visual.material.IsValid() || !content_)
+    auto& mesh = static_cast<StaticMeshComponent&>(*record.object);
+    if (mesh.sectionedInitInvalid_)
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                       "Play.Visual.Selection");
-    bool mesh = false, material = false;
-    for (const auto& file : content_->Files()) {
-        if (file.payload.id == visual.mesh && file.payload.kind == Asset::AssetKind::Mesh)
-            mesh = true;
-        if (file.payload.id == visual.material && file.payload.kind == Asset::AssetKind::Material)
-            material = true;
+                                       "Play.Mesh.Selection");
+    if (mesh.legacySingleton_) {
+        if (!FindCatalogPayload(worldState_->content_, mesh.sectionedMesh_, Asset::AssetKind::Mesh,
+                                &mesh.sectionedMeshKey_) ||
+            !FindCatalogPayload(worldState_->content_, mesh.baseMaterials_[0],
+                                Asset::AssetKind::Material))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,
+                                           "Play.Mesh.Selection");
     }
-    return mesh && material ? Core::RuntimeResult::Success()
-                            : PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                                      "Play.Visual.Selection");
-}
-
-Core::RuntimeResult PlayWorldState::CheckLogicalTupleCap(
-    const StaticMeshComponent* skip, PlayVisual legacy, Asset::AssetId meshId,
-    Asset::ContentKey meshKey, std::uint32_t rev, std::uint32_t slotCount, std::uint32_t usedMask,
-    std::uint32_t overrideMask, const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& bases,
-    const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& overrides) const {
-    std::array<PlayVisual, 64> legacyLive{};
-    unsigned legacyCount = 0;
-    std::array<SectionedCandidate, 64> sectionedLive{};
-    unsigned sectionedCount = 0;
-    auto total = [&]() {
-        return legacyCount + sectionedCount;
-    };
-    auto addLegacy = [&](PlayVisual v) {
-        if (EmptyVisual(v))
-            return true;
-        for (unsigned j = 0; j < legacyCount; ++j)
-            if (SameVisual(legacyLive[j], v))
-                return true;
-        if (total() >= limits_.maxVisualTuples || legacyCount >= legacyLive.size())
-            return false;
-        legacyLive[legacyCount++] = v;
-        return true;
-    };
-    auto addSectioned = [&](const SectionedCandidate& cand) {
-        for (unsigned j = 0; j < sectionedCount; ++j)
-            if (SameEffectiveUsedSelection(sectionedLive[j], cand))
-                return true;
-        if (total() >= limits_.maxVisualTuples || sectionedCount >= sectionedLive.size())
-            return false;
-        sectionedLive[sectionedCount++] = cand;
-        return true;
-    };
-    for (std::uint32_t i = 0; i < orderCount_; ++i) {
-        if (!addLegacy(records_[order_[i]].visual))
-            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                           "Play.Visual.Tuples");
-    }
-    for (std::uint32_t i = 0; i < components_.orderCount_; ++i) {
-        const auto& c = components_.records_[components_.order_[i]];
-        if (!c.object || c.phase == ComponentPhase::Retiring ||
-            !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()))
-            continue;
-        const auto& m = static_cast<const StaticMeshComponent&>(*c.object);
-        if (&m == skip)
-            continue;
-        if (m.visualMode_ == PlayMeshVisualMode::SectionedMesh) {
-            const SectionedCandidate ec{
-                m.sectionedMesh_, m.sectionedMeshKey_, m.layoutRevision_,       m.slotCount_,
-                m.usedSlotMask_,  m.modelNodeMask_,    m.instanceOverrideMask_, m.slotKeys_,
-                m.baseMaterials_, m.instanceOverrides_};
-            if (!addSectioned(ec))
-                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                               "Play.Visual.Tuples");
-        } else if (!addLegacy(m.visual_)) {
-            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                           "Play.Visual.Tuples");
-        }
-    }
-    if (!EmptyVisual(legacy)) {
-        if (!addLegacy(legacy))
-            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                           "Play.Visual.Tuples");
-    }
-    if (meshId.IsValid()) {
-        const SectionedCandidate cand{meshId, meshKey,      rev, slotCount, usedMask,
-                                      0,      overrideMask, {},  bases,     overrides};
-        if (!addSectioned(cand))
-            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                           "Play.Visual.Tuples");
-    }
-    return Core::RuntimeResult::Success();
-}
-
-Core::RuntimeResult PlayWorldState::ReserveTuple(PlayVisual visual, bool) {
-    if (EmptyVisual(visual))
-        return Core::RuntimeResult::Success();
-    return CheckLogicalTupleCap(nullptr, visual, {}, {}, 0, 0, 0, 0, {}, {});
-}
-
-void PlayWorldState::ReleaseMeshSelection(ComponentRecord& c) noexcept {
-    if (!c.object || !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()))
-        return;
-    auto& mesh = static_cast<StaticMeshComponent&>(*c.object);
-    if (mesh.selectionClaimed_ && mesh.selection_.IsValid() && meshSelections_ &&
-        c.owner < limits_.maxObjects) {
-        const auto& owner = records_[c.owner];
-        const auto scope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                             ? levelAssets_[owner.level.index].Scope()
-                                             : Asset::AssetScope{})
-                                      : assets_.Scope();
-        if (scope.IsValid())
-            (void)meshSelections_->ReleaseSelection(scope, ToRenderSelection(mesh.selection_));
-    }
-    mesh.selectionClaimed_ = false;
-}
-
-Core::RuntimeResult PlayWorldState::ApplyMesh(ComponentRecord& c, StaticMeshComponent& mesh,
-                                              PlayVisual visual, bool ownerVisible,
-                                              bool localVisible) {
     if (mesh.visualMode_ == PlayMeshVisualMode::SectionedMesh) {
-        if (!c.entity.IsValid())
-            return Core::RuntimeResult::Success();
-        if (!native_->IsAlive(c.entity))
-            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                           "Play.Visual.Entity");
-        const auto& owner = records_[c.owner];
-        const auto scope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                             ? levelAssets_[owner.level.index].Scope()
-                                             : Asset::AssetScope{})
-                                      : assets_.Scope();
-        const bool wantVisible = ownerVisible && localVisible &&
-                                 c.phase != ComponentPhase::Ending &&
-                                 c.phase != ComponentPhase::Retiring;
-        if (!wantVisible) {
-            if (!native_->SetDrawable(c.entity, false))
-                return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                               "Play.Visual.Entity");
-            (void)native_->SetRenderContent(c.entity, {});
-            ReleaseMeshSelection(c);
-            return Core::RuntimeResult::Success();
-        }
-        if (mesh.selectionClaimed_ && mesh.selection_.IsValid()) {
-            try {
-                if (!native_->SetRenderContent(c.entity,
-                                               {{}, {}, ToRenderSelection(mesh.selection_)}))
-                    return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                                   "Play.Visual.Entity");
-                if (!native_->SetDrawable(c.entity, true))
-                    return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                                   "Play.Visual.Entity");
-            } catch (...) {
-                (void)native_->SetDrawable(c.entity, false);
-                (void)native_->SetRenderContent(c.entity, {});
-                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                               "Play.Visual.Entity");
-            }
-            return Core::RuntimeResult::Success();
-        }
+        const auto cand =
+            CandidateFromMesh(mesh, mesh.sectionedMesh_, mesh.sectionedMeshKey_,
+                              mesh.layoutRevision_, mesh.slotCount_, mesh.usedSlotMask_,
+                              mesh.modelNodeMask_, mesh.instanceOverrideMask_, mesh.slotKeys_,
+                              mesh.baseMaterials_, mesh.instanceOverrides_);
+        auto result = ValidateSectionedCandidate(cand, worldState_->content_);
+        if (result)
+            result = CheckLogicalTupleCap(&mesh, {}, cand.mesh, cand.meshKey,
+                                          cand.layoutRevision, cand.slotCount,
+                                          cand.usedSlotMask, cand.instanceOverrideMask,
+                                          cand.baseMaterials, cand.instanceOverrides);
+        if (!result)
+            return result;
+        mesh.fixedLayout_ = true;
         if (!meshSelections_)
             return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,
                                            "Play.Mesh.Sections");
-        EngineRuntime::GameMeshSelectionTicket ticket{};
-        RenderCore::RenderSelectionId selId{};
-        bool reacquired = false;
-        if (mesh.selection_.IsValid()) {
-            const auto rr = meshSelections_->ReacquireSelection(
-                scope, ToRenderSelection(mesh.selection_), ticket);
-            if (rr) {
-                selId = ToRenderSelection(mesh.selection_);
-                reacquired = true;
-            } else if (rr.Code() != Core::RuntimeResultCode::NotFound &&
-                       rr.Code() != Core::RuntimeResultCode::InvalidTransition) {
-                return rr;
-            }
-        }
-        if (!reacquired) {
-            const auto cand =
-                CandidateFromMesh(mesh, mesh.sectionedMesh_, mesh.sectionedMeshKey_,
-                                  mesh.layoutRevision_, mesh.slotCount_, mesh.usedSlotMask_,
-                                  mesh.modelNodeMask_, mesh.instanceOverrideMask_, mesh.slotKeys_,
-                                  mesh.baseMaterials_, mesh.instanceOverrides_);
+        const auto& owner = worldState_->records_[record.owner];
+        if (!(owner.visible && mesh.visible_)) {
+            const auto scope = worldState_->streaming_ ? (owner.level.index <
+                                                               worldState_->levelAssets_.size()
+                                                               ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                               : Asset::AssetScope{})
+                                                        : worldState_->assets_.Scope();
             const auto req = BuildSelectionRequest(scope, cand);
-            auto rr = meshSelections_->ReserveSelection(req, selId, ticket);
-            if (!rr)
-                return rr;
-        }
-        try {
-            if (!native_->SetRenderContent(c.entity, {{}, {}, selId})) {
-                (void)meshSelections_->CancelSelection(ticket);
-                (void)native_->SetDrawable(c.entity, false);
-                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                               "Play.Visual.Entity");
-            }
-            if (!native_->SetDrawable(c.entity, true)) {
-                (void)meshSelections_->CancelSelection(ticket);
-                (void)native_->SetDrawable(c.entity, false);
-                (void)native_->SetRenderContent(c.entity, {});
-                return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                               "Play.Visual.Entity");
-            }
-        } catch (...) {
-            (void)meshSelections_->CancelSelection(ticket);
-            (void)native_->SetDrawable(c.entity, false);
-            (void)native_->SetRenderContent(c.entity, {});
-            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
-                                           "Play.Visual.Entity");
-        }
-        auto commitRes = meshSelections_->CommitSelection(ticket);
-        if (!commitRes) {
-            (void)native_->SetDrawable(c.entity, false);
-            (void)native_->SetRenderContent(c.entity, {});
-            return commitRes;
-        }
-        mesh.selection_ = ToSelectionToken(selId);
-        mesh.selectionClaimed_ = true;
-        mesh.status_ = {};
-        mesh.status_.state = PlayVisualState::NotRequested;
-        return Core::RuntimeResult::Success();
-    }
-    Record lane;
-    lane.entity = c.entity;
-    lane.visual = mesh.visual_;
-    lane.visible = records_[c.owner].visible && mesh.visible_;
-    return ApplyVisual(lane, visual, ownerVisible && localVisible);
-}
-
-Core::RuntimeResult PlayWorldState::PrepareAdapter(ComponentRecord& c) {
-    if (ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass())) {
-        auto& mesh = static_cast<StaticMeshComponent&>(*c.object);
-        if (mesh.sectionedInitInvalid_)
-            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                           "Play.Mesh.Selection");
-        if (mesh.legacySingleton_) {
-            if (!FindCatalogPayload(content_, mesh.sectionedMesh_, Asset::AssetKind::Mesh,
-                                    &mesh.sectionedMeshKey_) ||
-                !FindCatalogPayload(content_, mesh.baseMaterials_[0], Asset::AssetKind::Material))
-                return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid,
-                                               "Play.Mesh.Selection");
-        }
-        if (mesh.visualMode_ == PlayMeshVisualMode::SectionedMesh) {
-            const auto cand =
-                CandidateFromMesh(mesh, mesh.sectionedMesh_, mesh.sectionedMeshKey_,
-                                  mesh.layoutRevision_, mesh.slotCount_, mesh.usedSlotMask_,
-                                  mesh.modelNodeMask_, mesh.instanceOverrideMask_, mesh.slotKeys_,
-                                  mesh.baseMaterials_, mesh.instanceOverrides_);
-            auto result = ValidateSectionedCandidate(cand, content_);
-            if (result)
-                result = CheckLogicalTupleCap(&mesh, {}, cand.mesh, cand.meshKey,
-                                              cand.layoutRevision, cand.slotCount,
-                                              cand.usedSlotMask, cand.instanceOverrideMask,
-                                              cand.baseMaterials, cand.instanceOverrides);
+            RenderCore::RenderSelectionId probeId{};
+            EngineRuntime::GameMeshSelectionTicket ticket{};
+            result = meshSelections_->ReserveSelection(req, probeId, ticket);
             if (!result)
                 return result;
-            mesh.fixedLayout_ = true;
-            if (!meshSelections_)
-                return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,
-                                               "Play.Mesh.Sections");
-            const auto& owner = records_[c.owner];
-            if (!(owner.visible && mesh.visible_)) {
-                const auto scope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                                     ? levelAssets_[owner.level.index].Scope()
-                                                     : Asset::AssetScope{})
-                                              : assets_.Scope();
-                const auto req = BuildSelectionRequest(scope, cand);
-                RenderCore::RenderSelectionId probeId{};
-                EngineRuntime::GameMeshSelectionTicket ticket{};
-                result = meshSelections_->ReserveSelection(req, probeId, ticket);
-                if (!result)
-                    return result;
-                (void)meshSelections_->CancelSelection(ticket);
-                if (c.entity.IsValid())
-                    (void)native_->SetDrawable(c.entity, false);
-                mesh.selection_ = {};
-                mesh.selectionClaimed_ = false;
-                mesh.status_ = {};
-                mesh.status_.state = PlayVisualState::NotRequested;
-                return Core::RuntimeResult::Success();
+            (void)meshSelections_->CancelSelection(ticket);
+            if (record.entity.IsValid()) {
+                auto* drawables = Drawables();
+                if (drawables)
+                    (void)drawables->SetDrawable(record.entity, false);
             }
-            result = ApplyMesh(c, mesh, {}, owner.visible, mesh.visible_);
-            return result;
-        }
-        auto result = CheckVisual(mesh.visual_);
-        if (result)
-            result = ReserveTuple(mesh.visual_, false);
-        if (!result)
-            return result;
-        result = ApplyMesh(c, mesh, mesh.visual_, records_[c.owner].visible, mesh.visible_);
-        if (result) {
-            mesh.visualMode_ = EmptyVisual(mesh.visual_) ? PlayMeshVisualMode::None
-                                                         : PlayMeshVisualMode::LegacyPair;
+            mesh.selection_ = {};
+            mesh.selectionClaimed_ = false;
             mesh.status_ = {};
-            mesh.status_.state =
-                EmptyVisual(mesh.visual_) ? PlayVisualState::None : PlayVisualState::NotRequested;
+            mesh.status_.state = PlayVisualState::NotRequested;
+            return Core::RuntimeResult::Success();
         }
+        result = ApplyMesh(record, mesh, {}, owner.visible, mesh.visible_);
         return result;
     }
-    if (ObjectRuntime::ClassDescendsFrom(c.type, CameraComponent::StaticClass()))
-        return CheckPerspective(static_cast<CameraComponent&>(*c.object).settings_);
+    auto result = CheckVisual(mesh.visual_);
+    if (result)
+        result = ReserveTuple(mesh.visual_, false);
+    if (!result)
+        return result;
+    result = ApplyMesh(record, mesh, mesh.visual_, worldState_->records_[record.owner].visible,
+                       mesh.visible_);
+    if (result) {
+        mesh.visualMode_ = EmptyVisual(mesh.visual_) ? PlayMeshVisualMode::None
+                                                     : PlayMeshVisualMode::LegacyPair;
+        mesh.status_ = {};
+        mesh.status_.state =
+            EmptyVisual(mesh.visual_) ? PlayVisualState::None : PlayVisualState::NotRequested;
+    }
+    return result;
+}
+
+void StaticMeshDomain::OnComponentEnd(ComponentRecord& record) noexcept {
+    if (record.entity.IsValid() && Drawables())
+        (void)Drawables()->SetDrawable(record.entity, false);
+    ReleaseMeshSelection(record);
+}
+
+Core::RuntimeResult StaticMeshDomain::OnOwnerPrepare(std::uint32_t ownerIndex) {
+    if (!worldState_ || ownerIndex >= worldState_->limits_.maxObjects)
+        return Core::RuntimeResult::Success();
+    auto& rec = worldState_->records_[ownerIndex];
+    return ApplyVisual(rec, rec.visual, rec.visible);
+}
+
+Core::RuntimeResult StaticMeshDomain::OnOwnerVisibilityChanged(std::uint32_t ownerIndex,
+                                                               bool visible) {
+    if (!worldState_ || ownerIndex >= worldState_->limits_.maxObjects)
+        return Core::RuntimeResult::Success();
+    auto& owner = worldState_->records_[ownerIndex];
+    auto result = ApplyVisual(owner, owner.visual, visible);
+    if (!result)
+        return result;
+    const auto* links = worldState_->components_.Owner(
+        static_cast<std::uint32_t>(&owner - worldState_->records_.get()));
+    for (auto i = links->first; i != UINT32_MAX; i = worldState_->components_.records_[i].nextOwner) {
+        auto& c = worldState_->components_.records_[i];
+        if (!c.object ||
+            !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()) ||
+            c.phase == ComponentPhase::Ending || c.phase == ComponentPhase::Retiring)
+            continue;
+        auto& mesh = static_cast<StaticMeshComponent&>(*c.object);
+        result = ApplyMesh(c, mesh, mesh.visual_, visible, mesh.visible_);
+        if (!result) {
+            // Commit the logical owner flag only after all technical lanes
+            // succeed. Roll back earlier lanes using their retained selections.
+            (void)ApplyVisual(owner, owner.visual, owner.visible);
+            for (auto j = links->first; j != i; j = worldState_->components_.records_[j].nextOwner) {
+                auto& previous = worldState_->components_.records_[j];
+                if (!previous.object || previous.phase == ComponentPhase::Ending ||
+                    previous.phase == ComponentPhase::Retiring ||
+                    !ObjectRuntime::ClassDescendsFrom(previous.type,
+                                                      StaticMeshComponent::StaticClass()))
+                    continue;
+                auto& old = static_cast<StaticMeshComponent&>(*previous.object);
+                (void)ApplyMesh(previous, old, old.visual_, owner.visible, old.visible_);
+            }
+            return result;
+        }
+    }
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::ReadMesh(const StaticMeshComponent& mesh,
-                                             PlayVisual& out) const {
+Core::RuntimeResult StaticMeshDomain::OnOwnerValidateVisual(PlayVisual visual) const {
+    return CheckVisual(visual);
+}
+
+Core::RuntimeResult StaticMeshDomain::OnOwnerReserveVisual(PlayVisual visual, bool apply) {
+    return ReserveTuple(visual, apply);
+}
+
+void StaticMeshDomain::OnOwnerDetaching(std::uint32_t ownerIndex) noexcept {
+    if (!worldState_ || ownerIndex >= worldState_->limits_.maxObjects)
+        return;
+    const auto& rec = worldState_->records_[ownerIndex];
+    if (rec.entity.IsValid() && Drawables())
+        (void)Drawables()->SetDrawable(rec.entity, false);
+}
+
+Core::RuntimeResult StaticMeshDomain::ReadMesh(const StaticMeshComponent& mesh,
+                                               PlayVisual& out) const {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
     if (mesh.visualMode_ == PlayMeshVisualMode::SectionedMesh)
@@ -546,9 +419,9 @@ Core::RuntimeResult PlayWorldState::ReadMesh(const StaticMeshComponent& mesh,
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::SelectMesh(StaticMeshComponent& mesh, PlayVisual visual) {
+Core::RuntimeResult StaticMeshDomain::SelectMesh(StaticMeshComponent& mesh, PlayVisual visual) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.fixedLayout_ || mesh.visualMode_ == PlayMeshVisualMode::SectionedMesh)
@@ -560,9 +433,9 @@ Core::RuntimeResult PlayWorldState::SelectMesh(StaticMeshComponent& mesh, PlayVi
         return Core::RuntimeResult::Success();
     result = ReserveTuple(visual, false);
     if (result)
-        result = ApplyMesh(*c, mesh, visual, records_[c->owner].visible, mesh.visible_);
+        result = ApplyMesh(*c, mesh, visual, worldState_->records_[c->owner].visible, mesh.visible_);
     if (!result) {
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
         return result;
     }
     mesh.visual_ = visual;
@@ -574,26 +447,26 @@ Core::RuntimeResult PlayWorldState::SelectMesh(StaticMeshComponent& mesh, PlayVi
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::MeshVisibility(StaticMeshComponent& mesh, bool visible) {
+Core::RuntimeResult StaticMeshDomain::MeshVisibility(StaticMeshComponent& mesh, bool visible) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visible_ == visible)
         return Core::RuntimeResult::Success();
-    result = ApplyMesh(*c, mesh, mesh.visual_, records_[c->owner].visible, visible);
+    result = ApplyMesh(*c, mesh, mesh.visual_, worldState_->records_[c->owner].visible, visible);
     if (result)
         mesh.visible_ = visible;
     return result;
 }
 
-Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& mesh,
-                                                   PlayVisualStatus& out) {
+Core::RuntimeResult StaticMeshDomain::ReadMeshStatus(const StaticMeshComponent& mesh,
+                                                     PlayVisualStatus& out) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
-    const auto* slot = arena_.OwnedSlot(key_);
+    const auto* slot = worldState_->arena_.OwnedSlot(worldState_->key_);
     const bool stopped = c->phase == ComponentPhase::Ending ||
                          c->phase == ComponentPhase::Retiring ||
                          (slot && (slot->stage == Stage::Stop || slot->stage == Stage::Release));
@@ -614,15 +487,16 @@ Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& me
             out.state = PlayVisualState::Unavailable;
             return Core::RuntimeResult::Success();
         }
-        const auto& owner = records_[c->owner];
+        const auto& owner = worldState_->records_[c->owner];
         EngineRuntime::GameVisualQuery query{};
-        query.sessionGeneration = session_;
-        query.world = World::WorldId{key_.world};
-        query.worldGeneration = key_.worldGeneration;
-        query.sceneScope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                             ? levelAssets_[owner.level.index].Scope()
-                                             : Asset::AssetScope{})
-                                      : assets_.Scope();
+        query.sessionGeneration = worldState_->session_;
+        query.world = World::WorldId{worldState_->key_.world};
+        query.worldGeneration = worldState_->key_.worldGeneration;
+        query.sceneScope = worldState_->streaming_ ? (owner.level.index <
+                                                           worldState_->levelAssets_.size()
+                                                           ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                           : Asset::AssetScope{})
+                                                    : worldState_->assets_.Scope();
         query.selection = ToRenderSelection(mesh.selection_);
         EngineRuntime::GameVisualObservation observed{};
         result = meshSelections_->QuerySelection(query, observed);
@@ -655,7 +529,7 @@ Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& me
         return Core::RuntimeResult::Success();
     }
     PlayVisualStatus status;
-    result = ObserveVisual(records_[c->owner], mesh.visual_, status);
+    result = ObserveVisual(worldState_->records_[c->owner], mesh.visual_, status);
     if (!result)
         return result;
     // The native payload owns its bounded last observation, never an Asset scope.
@@ -664,10 +538,10 @@ Core::RuntimeResult PlayWorldState::ReadMeshStatus(const StaticMeshComponent& me
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,
-                                                     const PlayMeshSectionsSettings& settings) {
+Core::RuntimeResult StaticMeshDomain::SetSectionedMesh(StaticMeshComponent& mesh,
+                                                       const PlayMeshSectionsSettings& settings) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::None)
@@ -701,7 +575,7 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,
                                   settings.slotKeys,
                                   settings.baseMaterials,
                                   overrides};
-    result = ValidateSectionedCandidate(cand, content_);
+    result = ValidateSectionedCandidate(cand, worldState_->content_);
     if (result)
         result = CheckLogicalTupleCap(&mesh, {}, cand.mesh, cand.meshKey, cand.layoutRevision,
                                       cand.slotCount, cand.usedSlotMask, cand.instanceOverrideMask,
@@ -710,17 +584,22 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,
         return result;
     if (!meshSelections_)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported, "Play.Mesh.Sections");
-    const auto& owner = records_[c->owner];
-    const auto scope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                         ? levelAssets_[owner.level.index].Scope()
-                                         : Asset::AssetScope{})
-                                  : assets_.Scope();
+    auto* drawables = Drawables();
+    if (!drawables)
+        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                       "Play.Visual.Entity");
+    const auto& owner = worldState_->records_[c->owner];
+    const auto scope = worldState_->streaming_ ? (owner.level.index <
+                                                      worldState_->levelAssets_.size()
+                                                      ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                      : Asset::AssetScope{})
+                                               : worldState_->assets_.Scope();
     const auto req = BuildSelectionRequest(scope, cand);
     RenderCore::RenderSelectionId newId{};
     EngineRuntime::GameMeshSelectionTicket ticket{};
     result = meshSelections_->ReserveSelection(req, newId, ticket);
     if (!result) {
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
         return result;
     }
     const bool needGpu = owner.visible && mesh.visible_;
@@ -747,41 +626,41 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,
     }
     try {
         if (c->entity.IsValid()) {
-            if (!native_->SetRenderContent(c->entity, {{}, {}, newId})) {
+            if (!drawables->SetRenderContent(c->entity, {{}, {}, newId})) {
                 (void)meshSelections_->CancelSelection(ticket);
                 auto err = PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                                    "Play.Visual.Entity");
-                RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+                worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
                 return err;
             }
-            if (!native_->SetDrawable(c->entity, true)) {
+            if (!drawables->SetDrawable(c->entity, true)) {
                 (void)meshSelections_->CancelSelection(ticket);
-                (void)native_->SetDrawable(c->entity, false);
-                (void)native_->SetRenderContent(c->entity, {});
+                (void)drawables->SetDrawable(c->entity, false);
+                (void)drawables->SetRenderContent(c->entity, {});
                 auto err = PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                                    "Play.Visual.Entity");
-                RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+                worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
                 return err;
             }
         }
     } catch (...) {
         (void)meshSelections_->CancelSelection(ticket);
         if (c->entity.IsValid()) {
-            (void)native_->SetDrawable(c->entity, false);
-            (void)native_->SetRenderContent(c->entity, {});
+            (void)drawables->SetDrawable(c->entity, false);
+            (void)drawables->SetRenderContent(c->entity, {});
         }
         auto err = PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                            "Play.Visual.Entity");
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
         return err;
     }
     result = meshSelections_->CommitSelection(ticket);
     if (!result) {
         if (c->entity.IsValid()) {
-            (void)native_->SetDrawable(c->entity, false);
-            (void)native_->SetRenderContent(c->entity, {});
+            (void)drawables->SetDrawable(c->entity, false);
+            (void)drawables->SetRenderContent(c->entity, {});
         }
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, result);
         return result;
     }
     mesh.visualMode_ = PlayMeshVisualMode::SectionedMesh;
@@ -804,10 +683,10 @@ Core::RuntimeResult PlayWorldState::SetSectionedMesh(StaticMeshComponent& mesh,
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::ReadSectionedMeshStatus(const StaticMeshComponent& mesh,
-                                                            PlayMeshSectionsStatus& out) {
+Core::RuntimeResult StaticMeshDomain::ReadSectionedMeshStatus(const StaticMeshComponent& mesh,
+                                                             PlayMeshSectionsStatus& out) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
     PlayMeshSectionsStatus s{};
@@ -852,10 +731,10 @@ Core::RuntimeResult PlayWorldState::ReadSectionedMeshStatus(const StaticMeshComp
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::ReadMeshSlotCount(const StaticMeshComponent& mesh,
-                                                      std::uint32_t& out) const {
+Core::RuntimeResult StaticMeshDomain::ReadMeshSlotCount(const StaticMeshComponent& mesh,
+                                                       std::uint32_t& out) const {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -864,11 +743,11 @@ Core::RuntimeResult PlayWorldState::ReadMeshSlotCount(const StaticMeshComponent&
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::ReadMeshSlotState(const StaticMeshComponent& mesh,
-                                                      std::uint32_t index,
-                                                      PlayMaterialSlotState& out) const {
+Core::RuntimeResult StaticMeshDomain::ReadMeshSlotState(const StaticMeshComponent& mesh,
+                                                       std::uint32_t index,
+                                                       PlayMaterialSlotState& out) const {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -880,11 +759,11 @@ Core::RuntimeResult PlayWorldState::ReadMeshSlotState(const StaticMeshComponent&
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::FindMeshSlotState(const StaticMeshComponent& mesh,
-                                                      std::string_view keyText,
-                                                      PlayMaterialSlotState& out) const {
+Core::RuntimeResult StaticMeshDomain::FindMeshSlotState(const StaticMeshComponent& mesh,
+                                                       std::string_view keyText,
+                                                       PlayMaterialSlotState& out) const {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -900,14 +779,14 @@ Core::RuntimeResult PlayWorldState::FindMeshSlotState(const StaticMeshComponent&
     return Core::RuntimeResult::Success();
 }
 
-PlayMaterialSlotListResult PlayWorldState::ReadMeshSlotStates(const StaticMeshComponent& mesh,
-                                                              PlayMaterialSlotState* out,
-                                                              std::size_t capacity) const {
+PlayMaterialSlotListResult StaticMeshDomain::ReadMeshSlotStates(const StaticMeshComponent& mesh,
+                                                               PlayMaterialSlotState* out,
+                                                               std::size_t capacity) const {
     if (capacity > 0 && !out)
         return {PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument, "Play.Mesh.Slot"),
                 0, 0};
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::OwnRead, c);
+    auto result = worldState_->CheckScene(mesh, Operation::OwnRead, c);
     if (!result)
         return {result, 0, 0};
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -925,7 +804,7 @@ PlayMaterialSlotListResult PlayWorldState::ReadMeshSlotStates(const StaticMeshCo
     return {Core::RuntimeResult::Success(), required, required};
 }
 
-Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
+Core::RuntimeResult StaticMeshDomain::ApplyMeshOverrides(
     StaticMeshComponent& mesh, ComponentRecord& c, std::uint32_t newMask,
     const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& newOverrides) {
     if (mesh.legacySingleton_) {
@@ -940,9 +819,10 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
         if (!SameVisual(mesh.visual_, nextVisual)) {
             r = ReserveTuple(nextVisual, false);
             if (r)
-                r = ApplyMesh(c, mesh, nextVisual, records_[c.owner].visible, mesh.visible_);
+                r = ApplyMesh(c, mesh, nextVisual, worldState_->records_[c.owner].visible,
+                              mesh.visible_);
             if (!r) {
-                RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
+                worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
                 return r;
             }
             (void)ReserveTuple(nextVisual, true);
@@ -962,11 +842,11 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
         CandidateFromMesh(mesh, mesh.sectionedMesh_, mesh.sectionedMeshKey_, mesh.layoutRevision_,
                           mesh.slotCount_, mesh.usedSlotMask_, mesh.modelNodeMask_, newMask,
                           mesh.slotKeys_, mesh.baseMaterials_, newOverrides);
-    auto r = ValidateSectionedCandidate(newCand, content_);
+    auto r = ValidateSectionedCandidate(newCand, worldState_->content_);
     if (!r)
         return r;
     const bool sameUsed = SameEffectiveUsedSelection(oldCand, newCand);
-    const bool needGpu = records_[c.owner].visible && mesh.visible_ &&
+    const bool needGpu = worldState_->records_[c.owner].visible && mesh.visible_ &&
                          c.phase != ComponentPhase::Ending && c.phase != ComponentPhase::Retiring;
     if (sameUsed && (!needGpu || (mesh.selectionClaimed_ && mesh.selection_.IsValid()))) {
         mesh.instanceOverrideMask_ = newMask;
@@ -990,48 +870,53 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
     }
     if (!meshSelections_)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported, "Play.Mesh.Sections");
-    const auto& owner = records_[c.owner];
-    const auto scope = streaming_ ? (owner.level.index < levelAssets_.size()
-                                         ? levelAssets_[owner.level.index].Scope()
-                                         : Asset::AssetScope{})
-                                  : assets_.Scope();
+    auto* drawables = Drawables();
+    if (!drawables)
+        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                       "Play.Visual.Entity");
+    const auto& owner = worldState_->records_[c.owner];
+    const auto scope = worldState_->streaming_ ? (owner.level.index <
+                                                      worldState_->levelAssets_.size()
+                                                      ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                      : Asset::AssetScope{})
+                                               : worldState_->assets_.Scope();
     const auto req = BuildSelectionRequest(scope, newCand);
     RenderCore::RenderSelectionId newId{};
     EngineRuntime::GameMeshSelectionTicket ticket{};
     r = meshSelections_->ReserveSelection(req, newId, ticket);
     if (!r) {
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
         return r;
     }
     const auto oldSel = mesh.selection_;
     const bool hadClaim = mesh.selectionClaimed_;
     auto rollbackEntity = [&]() {
-        if (c.entity.IsValid() && native_) {
+        if (c.entity.IsValid()) {
             if (hadClaim && oldSel.IsValid()) {
-                (void)native_->SetRenderContent(c.entity, {{}, {}, ToRenderSelection(oldSel)});
-                (void)native_->SetDrawable(c.entity, true);
+                (void)drawables->SetRenderContent(c.entity, {{}, {}, ToRenderSelection(oldSel)});
+                (void)drawables->SetDrawable(c.entity, true);
             } else {
-                (void)native_->SetDrawable(c.entity, false);
-                (void)native_->SetRenderContent(c.entity, {});
+                (void)drawables->SetDrawable(c.entity, false);
+                (void)drawables->SetRenderContent(c.entity, {});
             }
         }
     };
     try {
         if (c.entity.IsValid()) {
-            if (!native_->SetRenderContent(c.entity, {{}, {}, newId})) {
+            if (!drawables->SetRenderContent(c.entity, {{}, {}, newId})) {
                 (void)meshSelections_->CancelSelection(ticket);
                 rollbackEntity();
                 auto err = PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                                    "Play.Visual.Entity");
-                RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+                worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
                 return err;
             }
-            if (!native_->SetDrawable(c.entity, true)) {
+            if (!drawables->SetDrawable(c.entity, true)) {
                 (void)meshSelections_->CancelSelection(ticket);
                 rollbackEntity();
                 auto err = PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                                    "Play.Visual.Entity");
-                RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+                worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
                 return err;
             }
         }
@@ -1040,13 +925,13 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
         rollbackEntity();
         auto err = PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                            "Play.Visual.Entity");
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, err);
         return err;
     }
     r = meshSelections_->CommitSelection(ticket);
     if (!r) {
         rollbackEntity();
-        RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
+        worldState_->RememberComponent(mesh.Reference(), ComponentFailureStage::Visual, r);
         return r;
     }
     mesh.instanceOverrideMask_ = newMask;
@@ -1060,11 +945,11 @@ Core::RuntimeResult PlayWorldState::ApplyMeshOverrides(
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::SetMeshMaterialOverride(StaticMeshComponent& mesh,
-                                                            std::string_view keyText,
-                                                            Asset::AssetId material) {
+Core::RuntimeResult StaticMeshDomain::SetMeshMaterialOverride(StaticMeshComponent& mesh,
+                                                             std::string_view keyText,
+                                                             Asset::AssetId material) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -1075,7 +960,7 @@ Core::RuntimeResult PlayWorldState::SetMeshMaterialOverride(StaticMeshComponent&
     std::uint32_t idx = 0;
     if (!FindSlotIndex(mesh.slotKeys_, mesh.slotCount_, key, idx))
         return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound, "Play.Mesh.Slot");
-    if (!FindCatalogPayload(content_, material, Asset::AssetKind::Material))
+    if (!FindCatalogPayload(worldState_->content_, material, Asset::AssetKind::Material))
         return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid, "Play.Mesh.Slot");
     auto newMask = mesh.instanceOverrideMask_ | (1u << idx);
     auto newOverrides = mesh.instanceOverrides_;
@@ -1084,10 +969,10 @@ Core::RuntimeResult PlayWorldState::SetMeshMaterialOverride(StaticMeshComponent&
 }
 
 Core::RuntimeResult
-PlayWorldState::SetMeshMaterialOverrides(StaticMeshComponent& mesh,
-                                         const PlayMaterialOverrideBatch& batch) {
+StaticMeshDomain::SetMeshMaterialOverrides(StaticMeshComponent& mesh,
+                                           const PlayMaterialOverrideBatch& batch) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -1108,7 +993,7 @@ PlayWorldState::SetMeshMaterialOverrides(StaticMeshComponent& mesh,
         if ((seen & (1u << idx)) != 0u)
             return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
                                            "Play.Mesh.Slot");
-        if (!FindCatalogPayload(content_, e.material, Asset::AssetKind::Material))
+        if (!FindCatalogPayload(worldState_->content_, e.material, Asset::AssetKind::Material))
             return PlayAccessArena::Result(Core::RuntimeResultCode::DataInvalid, "Play.Mesh.Slot");
         seen |= (1u << idx);
         newMask |= (1u << idx);
@@ -1117,10 +1002,10 @@ PlayWorldState::SetMeshMaterialOverrides(StaticMeshComponent& mesh,
     return ApplyMeshOverrides(mesh, *c, newMask, newOverrides);
 }
 
-Core::RuntimeResult PlayWorldState::ResetMeshMaterialOverride(StaticMeshComponent& mesh,
-                                                              std::string_view keyText) {
+Core::RuntimeResult StaticMeshDomain::ResetMeshMaterialOverride(StaticMeshComponent& mesh,
+                                                               std::string_view keyText) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -1139,9 +1024,9 @@ Core::RuntimeResult PlayWorldState::ResetMeshMaterialOverride(StaticMeshComponen
     return ApplyMeshOverrides(mesh, *c, newMask, newOverrides);
 }
 
-Core::RuntimeResult PlayWorldState::ClearMeshMaterialOverrides(StaticMeshComponent& mesh) {
+Core::RuntimeResult StaticMeshDomain::ClearMeshMaterialOverrides(StaticMeshComponent& mesh) {
     ComponentRecord* c = nullptr;
-    auto result = CheckScene(mesh, Operation::Mutate, c);
+    auto result = worldState_->CheckScene(mesh, Operation::Mutate, c);
     if (!result)
         return result;
     if (mesh.visualMode_ != PlayMeshVisualMode::SectionedMesh && !mesh.legacySingleton_)
@@ -1151,17 +1036,245 @@ Core::RuntimeResult PlayWorldState::ClearMeshMaterialOverrides(StaticMeshCompone
     return ApplyMeshOverrides(mesh, *c, 0u, {});
 }
 
-Core::RuntimeResult PlayWorldState::ObserveVisual(const Record& record, PlayVisual visual,
-                                                  PlayVisualStatus& status) {
+Core::RuntimeResult StaticMeshDomain::CheckVisual(PlayVisual visual) const {
+    if (EmptyVisual(visual))
+        return Core::RuntimeResult::Success();
+    if (!visual.mesh.IsValid() || !visual.material.IsValid() || !worldState_->content_)
+        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                       "Play.Visual.Selection");
+    bool mesh = false, material = false;
+    for (const auto& file : worldState_->content_->Files()) {
+        if (file.payload.id == visual.mesh && file.payload.kind == Asset::AssetKind::Mesh)
+            mesh = true;
+        if (file.payload.id == visual.material && file.payload.kind == Asset::AssetKind::Material)
+            material = true;
+    }
+    return mesh && material ? Core::RuntimeResult::Success()
+                            : PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                                      "Play.Visual.Selection");
+}
+
+Core::RuntimeResult StaticMeshDomain::CheckLogicalTupleCap(
+    const StaticMeshComponent* skip, PlayVisual legacy, Asset::AssetId meshId,
+    Asset::ContentKey meshKey, std::uint32_t rev, std::uint32_t slotCount, std::uint32_t usedMask,
+    std::uint32_t overrideMask, const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& bases,
+    const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& overrides) const {
+    std::array<PlayVisual, 64> legacyLive{};
+    unsigned legacyCount = 0;
+    std::array<SectionedCandidate, 64> sectionedLive{};
+    unsigned sectionedCount = 0;
+    auto total = [&]() {
+        return legacyCount + sectionedCount;
+    };
+    auto addLegacy = [&](PlayVisual v) {
+        if (EmptyVisual(v))
+            return true;
+        for (unsigned j = 0; j < legacyCount; ++j)
+            if (SameVisual(legacyLive[j], v))
+                return true;
+        if (total() >= worldState_->limits_.maxVisualTuples || legacyCount >= legacyLive.size())
+            return false;
+        legacyLive[legacyCount++] = v;
+        return true;
+    };
+    auto addSectioned = [&](const SectionedCandidate& cand) {
+        for (unsigned j = 0; j < sectionedCount; ++j)
+            if (SameEffectiveUsedSelection(sectionedLive[j], cand))
+                return true;
+        if (total() >= worldState_->limits_.maxVisualTuples || sectionedCount >= sectionedLive.size())
+            return false;
+        sectionedLive[sectionedCount++] = cand;
+        return true;
+    };
+    for (std::uint32_t i = 0; i < worldState_->orderCount_; ++i) {
+        if (!addLegacy(worldState_->records_[worldState_->order_[i]].visual))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                           "Play.Visual.Tuples");
+    }
+    for (std::uint32_t i = 0; i < worldState_->components_.orderCount_; ++i) {
+        const auto& c = worldState_->components_.records_[worldState_->components_.order_[i]];
+        if (!c.object || c.phase == ComponentPhase::Retiring ||
+            !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()))
+            continue;
+        const auto& m = static_cast<const StaticMeshComponent&>(*c.object);
+        if (&m == skip)
+            continue;
+        if (m.visualMode_ == PlayMeshVisualMode::SectionedMesh) {
+            const SectionedCandidate ec{
+                m.sectionedMesh_, m.sectionedMeshKey_, m.layoutRevision_,       m.slotCount_,
+                m.usedSlotMask_,  m.modelNodeMask_,    m.instanceOverrideMask_, m.slotKeys_,
+                m.baseMaterials_, m.instanceOverrides_};
+            if (!addSectioned(ec))
+                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                               "Play.Visual.Tuples");
+        } else if (!addLegacy(m.visual_)) {
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                           "Play.Visual.Tuples");
+        }
+    }
+    if (!EmptyVisual(legacy)) {
+        if (!addLegacy(legacy))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                           "Play.Visual.Tuples");
+    }
+    if (meshId.IsValid()) {
+        const SectionedCandidate cand{meshId, meshKey,      rev, slotCount, usedMask,
+                                      0,      overrideMask, {},  bases,     overrides};
+        if (!addSectioned(cand))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                           "Play.Visual.Tuples");
+    }
+    return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult StaticMeshDomain::ReserveTuple(PlayVisual visual, bool) {
+    if (EmptyVisual(visual))
+        return Core::RuntimeResult::Success();
+    return CheckLogicalTupleCap(nullptr, visual, {}, {}, 0, 0, 0, 0, {}, {});
+}
+
+void StaticMeshDomain::ReleaseMeshSelection(ComponentRecord& c) noexcept {
+    if (!c.object || !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()))
+        return;
+    auto& mesh = static_cast<StaticMeshComponent&>(*c.object);
+    if (mesh.selectionClaimed_ && mesh.selection_.IsValid() && meshSelections_ &&
+        c.owner < worldState_->limits_.maxObjects) {
+        const auto& owner = worldState_->records_[c.owner];
+        const auto scope = worldState_->streaming_ ? (owner.level.index <
+                                                           worldState_->levelAssets_.size()
+                                                           ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                           : Asset::AssetScope{})
+                                                    : worldState_->assets_.Scope();
+        if (scope.IsValid())
+            (void)meshSelections_->ReleaseSelection(scope, ToRenderSelection(mesh.selection_));
+    }
+    mesh.selectionClaimed_ = false;
+}
+
+Core::RuntimeResult StaticMeshDomain::ApplyMesh(ComponentRecord& c, StaticMeshComponent& mesh,
+                                                PlayVisual visual, bool ownerVisible,
+                                                bool localVisible) {
+    if (mesh.visualMode_ == PlayMeshVisualMode::SectionedMesh) {
+        if (!c.entity.IsValid())
+            return Core::RuntimeResult::Success();
+        auto* drawables = Drawables();
+        if (!drawables || !nativeWorld_->IsAlive(c.entity))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                           "Play.Visual.Entity");
+        const auto& owner = worldState_->records_[c.owner];
+        const auto scope = worldState_->streaming_ ? (owner.level.index <
+                                                           worldState_->levelAssets_.size()
+                                                           ? worldState_->levelAssets_[owner.level.index].Scope()
+                                                           : Asset::AssetScope{})
+                                                    : worldState_->assets_.Scope();
+        const bool wantVisible = ownerVisible && localVisible &&
+                                 c.phase != ComponentPhase::Ending &&
+                                 c.phase != ComponentPhase::Retiring;
+        if (!wantVisible) {
+            if (!drawables->SetDrawable(c.entity, false))
+                return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                               "Play.Visual.Entity");
+            (void)drawables->SetRenderContent(c.entity, {});
+            ReleaseMeshSelection(c);
+            return Core::RuntimeResult::Success();
+        }
+        if (mesh.selectionClaimed_ && mesh.selection_.IsValid()) {
+            try {
+                if (!drawables->SetRenderContent(
+                        c.entity, {{}, {}, ToRenderSelection(mesh.selection_)}))
+                    return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                                   "Play.Visual.Entity");
+                if (!drawables->SetDrawable(c.entity, true))
+                    return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                                   "Play.Visual.Entity");
+            } catch (...) {
+                (void)drawables->SetDrawable(c.entity, false);
+                (void)drawables->SetRenderContent(c.entity, {});
+                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                               "Play.Visual.Entity");
+            }
+            return Core::RuntimeResult::Success();
+        }
+        if (!meshSelections_)
+            return PlayAccessArena::Result(Core::RuntimeResultCode::Unsupported,
+                                           "Play.Mesh.Sections");
+        EngineRuntime::GameMeshSelectionTicket ticket{};
+        RenderCore::RenderSelectionId selId{};
+        bool reacquired = false;
+        if (mesh.selection_.IsValid()) {
+            const auto rr = meshSelections_->ReacquireSelection(
+                scope, ToRenderSelection(mesh.selection_), ticket);
+            if (rr) {
+                selId = ToRenderSelection(mesh.selection_);
+                reacquired = true;
+            } else if (rr.Code() != Core::RuntimeResultCode::NotFound &&
+                       rr.Code() != Core::RuntimeResultCode::InvalidTransition) {
+                return rr;
+            }
+        }
+        if (!reacquired) {
+            const auto cand =
+                CandidateFromMesh(mesh, mesh.sectionedMesh_, mesh.sectionedMeshKey_,
+                                  mesh.layoutRevision_, mesh.slotCount_, mesh.usedSlotMask_,
+                                  mesh.modelNodeMask_, mesh.instanceOverrideMask_, mesh.slotKeys_,
+                                  mesh.baseMaterials_, mesh.instanceOverrides_);
+            const auto req = BuildSelectionRequest(scope, cand);
+            auto rr = meshSelections_->ReserveSelection(req, selId, ticket);
+            if (!rr)
+                return rr;
+        }
+        try {
+            if (!drawables->SetRenderContent(c.entity, {{}, {}, selId})) {
+                (void)meshSelections_->CancelSelection(ticket);
+                (void)drawables->SetDrawable(c.entity, false);
+                return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                               "Play.Visual.Entity");
+            }
+            if (!drawables->SetDrawable(c.entity, true)) {
+                (void)meshSelections_->CancelSelection(ticket);
+                (void)drawables->SetDrawable(c.entity, false);
+                (void)drawables->SetRenderContent(c.entity, {});
+                return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                               "Play.Visual.Entity");
+            }
+        } catch (...) {
+            (void)meshSelections_->CancelSelection(ticket);
+            (void)drawables->SetDrawable(c.entity, false);
+            (void)drawables->SetRenderContent(c.entity, {});
+            return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
+                                           "Play.Visual.Entity");
+        }
+        auto commitRes = meshSelections_->CommitSelection(ticket);
+        if (!commitRes) {
+            (void)drawables->SetDrawable(c.entity, false);
+            (void)drawables->SetRenderContent(c.entity, {});
+            return commitRes;
+        }
+        mesh.selection_ = ToSelectionToken(selId);
+        mesh.selectionClaimed_ = true;
+        mesh.status_ = {};
+        mesh.status_.state = PlayVisualState::NotRequested;
+        return Core::RuntimeResult::Success();
+    }
+    Record lane;
+    lane.entity = c.entity;
+    lane.visual = mesh.visual_;
+    lane.visible = worldState_->records_[c.owner].visible && mesh.visible_;
+    return ApplyVisual(lane, visual, ownerVisible && localVisible);
+}
+
+Core::RuntimeResult StaticMeshDomain::ObserveVisual(const Record& record, PlayVisual visual,
+                                                    PlayVisualStatus& status) {
     if (!visualStatus_) {
         status.state = PlayVisualState::Unavailable;
         return Core::RuntimeResult::Success();
     }
     EngineRuntime::GameVisualQuery query;
-    query.sessionGeneration = session_;
-    query.world = World::WorldId{key_.world};
-    query.worldGeneration = key_.worldGeneration;
-    query.sceneScope = streaming_ ? levelAssets_[record.level.index].Scope() : assets_.Scope();
+    query.sessionGeneration = worldState_->session_;
+    query.world = World::WorldId{worldState_->key_.world};
+    query.worldGeneration = worldState_->key_.worldGeneration;
+    query.sceneScope = worldState_->streaming_ ? worldState_->levelAssets_[record.level.index].Scope()
+                                                : worldState_->assets_.Scope();
     query.mesh = visual.mesh;
     query.material = visual.material;
     EngineRuntime::GameVisualObservation observed;
@@ -1171,22 +1284,26 @@ Core::RuntimeResult PlayWorldState::ObserveVisual(const Record& record, PlayVisu
     return TranslateObservation(query, observed, status);
 }
 
-Core::RuntimeResult PlayWorldState::ApplyVisual(Record& record, PlayVisual visual, bool visible) {
+Core::RuntimeResult StaticMeshDomain::ApplyVisual(Record& record, PlayVisual visual, bool visible) {
     if (!record.entity.IsValid())
         return Core::RuntimeResult::Success();
-    if (!native_->IsAlive(record.entity))
+    if (!nativeWorld_->IsAlive(record.entity))
+        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                       "Play.Visual.Entity");
+    auto* drawables = Drawables();
+    if (!drawables)
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                        "Play.Visual.Entity");
     try {
         if (!visible || EmptyVisual(visual)) {
-            if (!native_->SetDrawable(record.entity, false))
+            if (!drawables->SetDrawable(record.entity, false))
                 return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                                "Play.Visual.Entity");
         } else {
-            if (!native_->SetRenderContent(record.entity, {visual.mesh, visual.material}))
+            if (!drawables->SetRenderContent(record.entity, {visual.mesh, visual.material}))
                 return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                                "Play.Visual.Entity");
-            if (!native_->SetDrawable(record.entity, true))
+            if (!drawables->SetDrawable(record.entity, true))
                 return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                                "Play.Visual.Entity");
         }
@@ -1194,16 +1311,16 @@ Core::RuntimeResult PlayWorldState::ApplyVisual(Record& record, PlayVisual visua
         // A failed insertion cannot change the old visible state. Hidden
         // entities must not retain a newly staged content record on rejection.
         if (!record.visible || EmptyVisual(record.visual))
-            (void)native_->SetDrawable(record.entity, false);
+            (void)drawables->SetDrawable(record.entity, false);
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                        "Play.Visual.Entity");
     }
     return Core::RuntimeResult::Success();
 }
 
-Core::RuntimeResult PlayWorldState::SelectVisual(PlayObject& object, PlayVisual visual) {
+Core::RuntimeResult StaticMeshDomain::SelectVisual(PlayObject& object, PlayVisual visual) {
     Record* record = nullptr;
-    auto result = MutableActor(object, record);
+    auto result = worldState_->MutableActor(object, record);
     if (!result)
         return result;
     result = CheckVisual(visual);
@@ -1222,14 +1339,15 @@ Core::RuntimeResult PlayWorldState::SelectVisual(PlayObject& object, PlayVisual 
     record->visualStatus = {};
     record->visualStatus.state =
         EmptyVisual(visual) ? PlayVisualState::None : PlayVisualState::NotRequested;
-    object.finalVisual_ = record->visualStatus;
+    PlayInternalAccess::FinalVisual(object) = record->visualStatus;
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayWorldState::AvailableVisuals(PlayVisualChoices& out) const {
-    if (!content_)
+
+Core::RuntimeResult StaticMeshDomain::AvailableVisuals(PlayVisualChoices& out) const {
+    if (!worldState_->content_)
         return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound);
     PlayVisualChoices choices;
-    for (const auto& f : content_->Files()) {
+    for (const auto& f : worldState_->content_->Files()) {
         if (f.payload.kind == Asset::AssetKind::Mesh)
             choices.meshes[choices.meshCount++] = f.payload.id;
         if (f.payload.kind == Asset::AssetKind::Material)
@@ -1238,11 +1356,12 @@ Core::RuntimeResult PlayWorldState::AvailableVisuals(PlayVisualChoices& out) con
     out = choices;
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayWorldState::StartupVisual(PlayVisual& out) const {
-    if (!content_)
+
+Core::RuntimeResult StaticMeshDomain::StartupVisual(PlayVisual& out) const {
+    if (!worldState_->content_)
         return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound, "Play.StartupVisual");
     PlayVisual visual;
-    for (const auto& file : content_->Files()) {
+    for (const auto& file : worldState_->content_->Files()) {
         if (file.payload.kind == Asset::AssetKind::Mesh)
             visual.mesh = file.payload.id;
         if (file.payload.kind == Asset::AssetKind::Material)
@@ -1254,19 +1373,22 @@ Core::RuntimeResult PlayWorldState::StartupVisual(PlayVisual& out) const {
     out = visual;
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayWorldState::ReadVisualStatus(const PlayObject& object,
-                                                     PlayVisualStatus& out) {
-    if (!arena_.OnOwnerThread())
+
+Core::RuntimeResult StaticMeshDomain::ReadVisualStatus(const PlayObject& object,
+                                                       PlayVisualStatus& out) {
+    if (!worldState_->arena_.OnOwnerThread())
         return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    auto code = arena_.CheckCode(ObjectKey(object), Operation::OwnRead);
+    auto code = worldState_->arena_.CheckCode(worldState_->ObjectKey(object),
+                                              Operation::OwnRead);
     if (code != Core::RuntimeResultCode::Success)
         return PlayAccessArena::Result(code);
-    if (object.record_ >= limits_.maxObjects)
+    const std::uint32_t recordIndex = PlayInternalAccess::RecordIndex(object);
+    if (recordIndex >= worldState_->limits_.maxObjects)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    auto& record = records_[object.record_];
+    auto& record = worldState_->records_[recordIndex];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    auto* slot = arena_.OwnedSlot(key_);
+    auto* slot = worldState_->arena_.OwnedSlot(worldState_->key_);
     if (EmptyVisual(record.visual)) {
         out = {};
         return Core::RuntimeResult::Success();
@@ -1279,9 +1401,10 @@ Core::RuntimeResult PlayWorldState::ReadVisualStatus(const PlayObject& object,
     auto observed = ObserveVisual(record, record.visual, status);
     if (!observed)
         return observed;
-    if (diagnostics_ && (record.visualStatus.state != status.state ||
-                         record.visualStatus.deviceEpoch != status.deviceEpoch ||
-                         record.visualStatus.surfaceGeneration != status.surfaceGeneration)) {
+    if (worldState_->diagnostics_ && (record.visualStatus.state != status.state ||
+                                      record.visualStatus.deviceEpoch != status.deviceEpoch ||
+                                      record.visualStatus.surfaceGeneration !=
+                                          status.surfaceGeneration)) {
         std::array<char, 33> mesh{}, material{};
         const char hex[] = "0123456789abcdef";
         for (std::size_t i = 0; i < 16; ++i) {
@@ -1297,132 +1420,72 @@ Core::RuntimeResult PlayWorldState::ReadVisualStatus(const PlayObject& object,
             message.data(), message.size(),
             "obj=%llu:%u:%u;session=%llu;world=%llu:%llu;mesh=%s;material=%s;state=%s;code=%u;stage=%u;frame=%llu;device=%llu;surface=%llu",
             static_cast<unsigned long long>(record.id.domain), record.id.index,
-            record.id.generation, static_cast<unsigned long long>(session_),
-            static_cast<unsigned long long>(key_.world),
-            static_cast<unsigned long long>(key_.worldGeneration), mesh.data(), material.data(),
-            states[static_cast<unsigned>(status.state)], static_cast<unsigned>(status.code),
-            status.stage, static_cast<unsigned long long>(status.frame),
+            record.id.generation, static_cast<unsigned long long>(worldState_->session_),
+            static_cast<unsigned long long>(worldState_->key_.world),
+            static_cast<unsigned long long>(worldState_->key_.worldGeneration), mesh.data(),
+            material.data(), states[static_cast<unsigned>(status.state)],
+            static_cast<unsigned>(status.code), status.stage,
+            static_cast<unsigned long long>(status.frame),
             static_cast<unsigned long long>(status.deviceEpoch),
             static_cast<unsigned long long>(status.surfaceGeneration));
-        diagnostics_->Record("Play.Visual", message.data());
+        worldState_->diagnostics_->Record("Play.Visual", message.data());
     }
     record.visualStatus = status;
-    record.object->finalVisual_ = status;
+    PlayInternalAccess::FinalVisual(*record.object) = status;
     out = status;
     return Core::RuntimeResult::Success();
 }
-Core::RuntimeResult PlayWorldState::SelectViewpoint(PlayViewpoint value) {
-    if (!SameScope(value.object))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument, "Play.Viewpoint");
-    auto* record = Locate(value.object);
-    if (!record || record->phase == RecordPhase::Ending || record->phase == RecordPhase::Retiring)
-        return PlayAccessArena::Result(Core::RuntimeResultCode::NotFound, "Play.Viewpoint");
-    auto projection = Math::Mat4::Identity(), view = Math::Mat4::Identity();
-    auto result = RenderCore::TryMakePerspective(value.verticalFovRadians, 1, value.nearPlane,
-                                                 value.farPlane, projection);
-    if (!result)
-        return result;
-    result = RenderCore::TryMakeViewFromWorld(World::ToWorldMatrix(record->transform), view);
-    if (!result)
-        return result;
-    viewpoint_ = value;
-    camera_ = {};
-    return Core::RuntimeResult::Success();
+
+} // namespace JetEngine::GameFramework::Detail
+
+namespace JetEngine::GameFramework {
+
+Core::RuntimeResult PlayObject::SetVisual(PlayVisual visual) {
+    Detail::PlayWorldState* owner = Detail::PlayInternalAccess::Owner(*this);
+    if (!owner)
+        return Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+    auto* domain = owner->Domain<Detail::StaticMeshDomain>(Detail::kStaticMeshDomainSlot);
+    return domain ? domain->SelectVisual(*this, visual)
+                  : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
 }
-Core::RuntimeResult PlayWorldState::SelectCamera(PlayComponentRef ref) {
-    if (!SameScope(ref.Owner()))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                       "Play.Camera.Selection");
-    auto* c = LocateComponent(ref);
-    auto* owner = Locate(ref.Owner());
-    if (!c || !owner || !c->object ||
-        !ObjectRuntime::ClassDescendsFrom(c->type, CameraComponent::StaticClass()))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                       "Play.Camera.Selection");
-    if (c->phase != ComponentPhase::Ready || owner->phase != RecordPhase::Ready ||
-        !native_->IsLevelPublished(owner->level))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                       "Play.Camera.Selection");
-    auto& camera = static_cast<CameraComponent&>(*c->object);
-    auto result = CheckPerspective(camera.settings_);
-    if (!result)
-        return result;
-    auto world = Math::Mat4::Identity(), view = Math::Mat4::Identity();
-    result = ReadSceneWorld(camera, world);
-    if (result)
-        result = RenderCore::TryMakeViewFromWorld(world, view);
-    if (!result)
-        return result;
-    camera_ = ref;
-    viewpoint_ = {};
-    return Core::RuntimeResult::Success();
+
+Core::RuntimeResult PlayObject::ClearVisual() {
+    return SetVisual({});
 }
-Core::RuntimeResult PlayWorldState::StageStartupCamera(PlayComponentRef ref) {
-    if (!arena_.OnOwnerThread())
-        return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
-    if (!streaming_ || ready_ || candidate_.IsValid() || !adapter_ || !SameScope(ref.Owner()))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
-                                       "Play.Camera.Startup");
-    auto* c = LocateComponent(ref);
-    auto* owner = Locate(ref.Owner());
-    bool main = false;
-    if (owner)
-        for (const auto& info : adapter_->levelInfo_)
-            if (info.levelAsset == adapter_->activeOpening_.level &&
-                NativeLevel(info.instance) == owner->level)
-                main = true;
-    if (!main || !c || !c->object || c->phase != ComponentPhase::Ready ||
-        owner->phase != RecordPhase::Ready || !native_->IsLevelOpen(owner->level) ||
-        !ObjectRuntime::ClassDescendsFrom(c->type, CameraComponent::StaticClass()))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
-                                       "Play.Camera.Startup");
-    const auto& camera = static_cast<const CameraComponent&>(*c->object);
-    auto result = CheckPerspective(camera.settings_);
-    if (!result)
-        return result;
-    auto world = Math::Mat4::Identity(), view = Math::Mat4::Identity();
-    if (!native_->GetWorldMatrix(c->entity, world))
-        return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled, "Play.Camera.Startup");
-    result = RenderCore::TryMakeViewFromWorld(world, view);
-    if (!result)
-        return result;
-    camera_ = ref;
-    viewpoint_ = {};
-    return Core::RuntimeResult::Success();
-}
-Core::RuntimeResult PlayWorldState::ClearViewpoint() {
-    viewpoint_ = {};
-    camera_ = {};
-    return Core::RuntimeResult::Success();
-}
-EngineRuntime::ViewpointDesc PlayWorldState::NativeViewpoint() const noexcept {
-    if (!arena_.OnOwnerThread())
-        return {};
-    if (!native_ || closing_)
-        return {};
-    if (streaming_ && !ready_)
-        return {}; // retain the private main startup selection until publication
-    if (camera_.IsValid()) {
-        auto* c = LocateComponent(camera_);
-        auto* owner = Locate(camera_.Owner());
-        auto world = Math::Mat4::Identity(), view = Math::Mat4::Identity();
-        if (!c || !owner || c->phase != ComponentPhase::Ready ||
-            owner->phase != RecordPhase::Ready || !native_->IsLevelPublished(owner->level) ||
-            !native_->IsAlive(c->entity) || !native_->GetWorldMatrix(c->entity, world) ||
-            !RenderCore::TryMakeViewFromWorld(world, view)) {
-            camera_ = {};
-            return {};
-        }
-        const auto& lens = static_cast<const CameraComponent&>(*c->object).settings_;
-        return {c->entity, lens.verticalFovRadians, lens.nearPlane, lens.farPlane};
+
+Core::RuntimeResult PlayObject::GetVisualStatus(PlayVisualStatus& out) const {
+    Detail::PlayWorldState* owner = Detail::PlayInternalAccess::Owner(*this);
+    if (!owner) {
+        out = Detail::PlayInternalAccess::FinalVisual(*this);
+        return Core::RuntimeResult::Success();
     }
-    if (!viewpoint_.object.IsValid())
-        return {};
-    auto* record = Locate(viewpoint_.object);
-    if (!record || record->phase != RecordPhase::Ready || !native_->IsAlive(record->entity) ||
-        (streaming_ && !native_->IsLevelPublished(record->level)))
-        return {};
-    return {record->entity, viewpoint_.verticalFovRadians, viewpoint_.nearPlane,
-            viewpoint_.farPlane};
+    auto* domain = owner->Domain<Detail::StaticMeshDomain>(Detail::kStaticMeshDomainSlot);
+    return domain ? domain->ReadVisualStatus(*this, out)
+                  : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
 }
+
+Core::RuntimeResult PlayWorld::StartupVisual(PlayVisual& out) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* world = Detail::PlayWorldState::ResolveKey(Detail::PlayInternalAccess::Key(*this),
+                                                     Detail::Operation::Inspect, result);
+    if (!world) {
+        return result;
+    }
+    auto* domain = world->Domain<Detail::StaticMeshDomain>(Detail::kStaticMeshDomainSlot);
+    return domain ? domain->StartupVisual(out)
+                  : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
 }
+
+Core::RuntimeResult PlayWorld::AvailableVisuals(PlayVisualChoices& out) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* world = Detail::PlayWorldState::ResolveKey(Detail::PlayInternalAccess::Key(*this),
+                                                     Detail::Operation::Inspect, result);
+    if (!world) {
+        return result;
+    }
+    auto* domain = world->Domain<Detail::StaticMeshDomain>(Detail::kStaticMeshDomainSlot);
+    return domain ? domain->AvailableVisuals(out)
+                  : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
+}
+
+} // namespace JetEngine::GameFramework

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "DrawableStorage.h"
 
 #include "HeadlessHost.h"
 
@@ -49,7 +50,7 @@ public:
         const World::EntityId first = world.CreateEntity();
         const World::EntityId second = world.CreateEntity();
         if (!viewpoint_.IsValid() || !first.IsValid() || !second.IsValid() ||
-            !world.SetDrawable(first, true) || !world.SetDrawable(second, true)) {
+            !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(first, true) || !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(second, true)) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
                                                 "HeadlessDrawing.WorldOpening",
                                                 "Scene entities could not be created.");

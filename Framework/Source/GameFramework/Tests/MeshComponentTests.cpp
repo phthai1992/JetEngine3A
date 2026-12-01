@@ -1,4 +1,5 @@
 #include "PlayComponentTestFixture.h"
+#include "DrawableStorage.h"
 #include "StaticMeshComponent.h"
 #include "CameraComponent.h"
 #include "CookedCatalogFixture.h"
@@ -221,12 +222,12 @@ JET_TEST(
     auto& w = A::State(*s.receiver);
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
-        JET_CHECK(!A::Native(w).IsDrawable(A::Member(w, s.a).entity));
+        JET_CHECK(!A::Native(w).Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(A::Member(w, s.a).entity));
         Mesh(s, s.a, [&](StaticMeshComponent& m) {
             PlayVisual out;
             JET_CHECK(m.GetVisual(out) && out.mesh == visual.mesh &&
                       out.material == visual.material);
-            JET_CHECK(m.SetVisible(true) && A::Native(w).IsDrawable(A::Member(w, s.a).entity));
+            JET_CHECK(m.SetVisible(true) && A::Native(w).Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(A::Member(w, s.a).entity));
             Core::RuntimeResultCode code = Core::RuntimeResultCode::Success;
             std::thread t([&] {
                 PlayVisual copied;
@@ -329,9 +330,9 @@ JET_TEST(
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
         const auto removed = A::Member(w, assembly.parts[0]).entity;
         JET_CHECK(s.receiver->RequestRemoveComponent(assembly.parts[0]));
-        JET_CHECK(!A::Native(w).IsDrawable(removed));
+        JET_CHECK(!A::Native(w).Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(removed));
         JET_CHECK(s.receiver->SetVisible(false) && s.receiver->SetVisible(true));
-        JET_CHECK(!A::Native(w).IsDrawable(removed));
+        JET_CHECK(!A::Native(w).Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(removed));
     }
     JET_CHECK(f.Host().Tick(0));
     JET_CHECK(!f.Host().RenderFrame() && f.Host().Runtime().LastExtractedItemCount() == 3);

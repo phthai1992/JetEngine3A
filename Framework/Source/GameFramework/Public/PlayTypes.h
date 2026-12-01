@@ -13,6 +13,7 @@ namespace Detail {
 class PlayAccessArena;
 class PlayWorldState;
 class PlaySessionAdapter;
+struct PlayInternalAccess;
 }
 class PlayWorld;
 class PlayLevel;

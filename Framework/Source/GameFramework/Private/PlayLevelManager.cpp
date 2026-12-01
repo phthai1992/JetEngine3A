@@ -1,4 +1,5 @@
 #include "PlayLevelManager.h"
+#include "PlayInternalAccess.h"
 #include "PlaySessionAdapter.h"
 #include "EngineRuntime.h"
 namespace JetEngine::GameFramework {
@@ -52,10 +53,10 @@ Detail::PlaySessionAdapter::IssuedManager(ObjectRuntime::ObjectId extra) const n
     return out;
 }
 PlayLevelManager Detail::PlayWorldState::ActorManager(const PlayObject& object) const noexcept {
-    if (!arena_.OnOwnerThread() || !arena_.Origin().key.arena || object.owner_ != this ||
-        object.record_ >= limits_.maxObjects)
+    if (!arena_.OnOwnerThread() || !arena_.Origin().key.arena || PlayInternalAccess::Owner(object) != this ||
+        PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return {};
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     return adapter_->IssuedManager(record.id);
 }
 PlayLevelRef

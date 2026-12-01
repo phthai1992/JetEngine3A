@@ -1,4 +1,5 @@
 #include "PlayWorldState.h"
+#include "PlayInternalAccess.h"
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
 #include "PlayComponentDispatcher.h"
@@ -100,6 +101,7 @@ PlayComponentCreateResult PlayWorldState::CreateComponent(PlayObjectRef owner,
     c.owner = index;
     c.ownerGeneration = actor->id.generation;
     c.type = &type;
+    c.domainSlot = ResolveDomainSlot(type);
     c.bytes = static_cast<std::uint32_t>(bytes);
     c.key = key;
     c.sequence = nextSequence_++;
@@ -161,10 +163,10 @@ bool PlayWorldState::BindComponent(ObjectRuntime::Object& o, ObjectRuntime::Obje
     auto& component = static_cast<PlayComponent&>(o);
     c->object = &component;
     c->id = id;
-    component.world_ = this;
-    component.record_ = ci;
-    component.owner_ = Reference(actor);
-    component.candidate_ = id;
+    PlayInternalAccess::World(component) = this;
+    PlayInternalAccess::RecordIndex(component) = ci;
+    PlayInternalAccess::Owner(component) = Reference(actor);
+    PlayInternalAccess::Candidate(component) = id;
     return true;
 }
 bool PlayWorldState::ComponentAdmissionAllowed(const PlayComponent& o,
@@ -172,15 +174,15 @@ bool PlayWorldState::ComponentAdmissionAllowed(const PlayComponent& o,
     if (!arena_.OnOwnerThread())
         return false;
     auto* slot = arena_.OwnedSlot(key_);
-    auto* c = components_.At(o.record_);
+    auto* c = components_.At(PlayInternalAccess::RecordIndex(o));
     if (!slot ||
         (slot->stage != Stage::NativeConstruction && slot->stage != Stage::NativeBinding) || !c ||
-        !(c->flags & ComponentOccupied) || c->object != &o || c->id != id || o.candidate_ != id ||
+        !(c->flags & ComponentOccupied) || c->object != &o || c->id != id || PlayInternalAccess::Candidate(o) != id ||
         o.Id().IsValid() || c->type != &o.GetClass() || c->owner >= limits_.maxObjects)
         return false;
     const auto& actor = records_[c->owner];
     return actor.occupied && actor.id.generation == c->ownerGeneration &&
-           Reference(actor) == o.owner_ && objects_->Resolve(actor.id) == actor.object;
+           Reference(actor) == PlayInternalAccess::Owner(o) && objects_->Resolve(actor.id) == actor.object;
 }
 PlayRequestResult PlayWorldState::RemoveComponent(const AccessKey& key, PlayObjectRef owner,
                                                   PlayComponentRef ref,

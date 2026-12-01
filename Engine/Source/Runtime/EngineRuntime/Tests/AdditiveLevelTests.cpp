@@ -1,4 +1,5 @@
 #include "EngineRuntime.h"
+#include "DrawableStorage.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include "RenderSceneBuilder.h"
@@ -56,8 +57,8 @@ class AdditiveGame final : public EngineRuntime::IGameInstance {
         RenderCore::RenderContent content;
         content.mesh.bytes[0] = 1;
         content.material.bytes[0] = 2;
-        JET_CHECK(w.SetRenderContent(additiveProbe->room, content));
-        JET_CHECK(w.SetDrawable(additiveProbe->room, true));
+        JET_CHECK(w.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(additiveProbe->room, content));
+        JET_CHECK(w.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(additiveProbe->room, true));
         RenderCore::RenderScene scene;
         RenderCore::RenderSceneBuilder builder(scene);
         builder.Begin();

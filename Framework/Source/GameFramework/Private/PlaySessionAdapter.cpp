@@ -1,6 +1,9 @@
 #include "PlaySessionAdapter.h"
+#include "CameraDomain.h"
 #include "PlayDispatcher.h"
 #include "PlayComponentDispatcher.h"
+#include "PlayInternalAccess.h"
+#include "StaticMeshDomain.h"
 #include "ClassRegistry.h"
 #include "SceneComponent.h"
 #include "EngineRuntime.h"
@@ -91,9 +94,6 @@ Core::RuntimeResult PlayWorldState::Bind(World::World& world, Asset::AssetAccess
     ready_ = false;
     closing_ = false;
     closingHookAttempted_ = false;
-    tupleCount_ = 0;
-    viewpoint_ = {};
-    camera_ = {};
     failure_ = {};
     cleanupFailure_ = {};
     componentFailure_ = {};
@@ -104,9 +104,11 @@ Core::RuntimeResult PlayWorldState::Bind(World::World& world, Asset::AssetAccess
     slot->nativeWorld = &world;
     levelKeys_ = {};
     closeRank_ = {};
+    BindDomains();
     return Core::RuntimeResult::Success();
 }
 void PlayWorldState::Unbind() noexcept {
+    UnbindDomains();
     if (records_) {
         for (std::uint32_t i = 0; i < limits_.maxObjects; ++i)
             if (records_[i].occupied) {
@@ -141,13 +143,13 @@ PlayWorld PlayWorldState::IssuedView() const noexcept {
     case Stage::Start:
     case Stage::GameFrame:
     case Stage::Update:
-        result.key_ = arena_.Capture(key_);
+        PlayInternalAccess::Key(result) = arena_.Capture(key_);
         return result;
     case Stage::GameClosing:
     case Stage::Stop:
-        result.key_ = arena_.Capture(key_);
-        result.key_.cleanup = true;
-        result.key_.epoch = slot->epoch;
+        PlayInternalAccess::Key(result) = arena_.Capture(key_);
+        PlayInternalAccess::Key(result).cleanup = true;
+        PlayInternalAccess::Key(result).epoch = slot->epoch;
         return result;
     default:
         return result;
@@ -190,6 +192,12 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
     slot->domain = context.objectDomain;
     sessionKey_.domain = context.objectDomain;
     (void)world_.Initialize(context);
+    (void)world_.RegisterDomain(
+        kStaticMeshDomainSlot,
+        std::unique_ptr<IComponentDomain>(new (std::nothrow) StaticMeshDomain()));
+    (void)world_.RegisterDomain(
+        kCameraDomainSlot,
+        std::unique_ptr<IComponentDomain>(new (std::nothrow) CameraDomain()));
     entered_ = true;
     auto result = Invoke(sessionKey_, Stage::Configure, [&] {
         PlayTypeRegistry types;
@@ -208,6 +216,18 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
         return result;
     }
     return Core::RuntimeResult::Success();
+}
+EngineRuntime::ViewpointDesc PlaySessionAdapter::CurrentViewpoint() const {
+    const auto* cameraDomain = world_.Domain<CameraDomain>(kCameraDomainSlot);
+    return cameraDomain ? cameraDomain->NativeViewpoint() : EngineRuntime::ViewpointDesc{};
+}
+bool PlaySessionAdapter::IsMainOpeningLevel(World::LevelId level) const noexcept {
+    for (const auto& info : levelInfo_) {
+        if (info.levelAsset == activeOpening_.level && world_.NativeLevel(info.instance) == level) {
+            return true;
+        }
+    }
+    return false;
 }
 World::WorldDesc PlaySessionAdapter::StartupWorld() const {
     World::WorldDesc result;
@@ -511,7 +531,12 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationPrepared(World::World
         if (!startupViewpoint_.component.Empty())
             return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
                                            "Play.Startup.Selection");
-        auto selected = world_.SelectViewpoint(startupViewpoint_.viewpoint);
+        auto* cameraDomain = world_.Domain<CameraDomain>(kCameraDomainSlot);
+        auto selected =
+            cameraDomain
+                ? cameraDomain->SelectViewpoint(startupViewpoint_.viewpoint)
+                : PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                          "Play.Startup.Selection");
         if (!selected)
             return selected;
     } else if (startupViewpoint_.kind == StartupViewKind::ComponentKey) {
@@ -534,8 +559,12 @@ Core::RuntimeResult PlaySessionAdapter::OnInitialPopulationReady(World::World& n
         PlayComponentRef camera;
         auto r = world_.ReferenceByKey(startupViewpoint_.viewpoint.object,
                                        startupViewpoint_.component.View(), camera);
-        if (r)
-            r = world_.StageStartupCamera(camera);
+        if (r) {
+            auto* cameraDomain = world_.Domain<CameraDomain>(kCameraDomainSlot);
+            r = cameraDomain ? cameraDomain->StageStartupCamera(camera)
+                             : PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
+                                                       "Play.Camera.Startup");
+        }
         if (!r)
             return r;
     }

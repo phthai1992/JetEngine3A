@@ -97,9 +97,7 @@ protected:
     }
 
 private:
-    friend class Detail::PlayWorldState;
-    friend class Detail::PlayDispatcher;
-    friend class Detail::PlaySessionAdapter;
+    friend struct Detail::PlayInternalAccess;
     friend struct Detail::PlayComponentTestAccess;
     friend class IPlayLevelContentSession;
     using ComponentFactory = Core::Owned<ObjectRuntime::Object> (*)(void*);

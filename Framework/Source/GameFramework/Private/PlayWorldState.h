@@ -6,13 +6,10 @@
 #include "IGameInstance.h"
 #include "GameContentStatus.h"
 #include "PlayComponentState.h"
+#include <array>
+#include <memory>
 #include <optional>
 
-namespace JetEngine::GameFramework {
-class StaticMeshComponent;
-class CameraComponent;
-struct CameraSettings;
-}
 namespace JetEngine::GameFramework::Detail {
 class PlayDispatcher;
 class PlayAdmission;
@@ -85,16 +82,12 @@ inline bool ReserveWork(Command* commands, std::uint32_t& count, std::uint32_t c
     return true;
 }
 class PlayWorldState final {
-    friend class PlayDispatcher;
-    friend class PlaySessionAdapter;
-    friend class PlayAdmission;
-    friend class ::JetEngine::GameFramework::PlayLevelManager;
-    friend struct PlayComponentTestAccess;
-    friend struct ComponentDiagnosticTestAccess;
-    friend class PlayComponentDispatcher;
+    friend struct PlayInternalAccess;
 
 public:
     PlayWorldState(PlayAccessArena&, const PlayLimits&);
+    ~PlayWorldState() noexcept;
+    static PlayWorldState* ResolveKey(const AccessKey&, Operation, Core::RuntimeResult&);
     static std::size_t ArrayBytes(const PlayLimits&) noexcept;
     std::size_t MetadataBytes() const noexcept {
         return metadataBytes_;
@@ -204,61 +197,41 @@ public:
     bool AcceptDestroy(PlayObject&) noexcept;
     Core::RuntimeResult SetUpdate(PlayObject&, bool);
     Core::RuntimeResult SetVisibility(PlayObject&, bool);
-    Core::RuntimeResult SelectVisual(PlayObject&, PlayVisual);
-    Core::RuntimeResult ReadVisualStatus(const PlayObject&, PlayVisualStatus&);
-    Core::RuntimeResult ReadMesh(const StaticMeshComponent&, PlayVisual&) const;
-    Core::RuntimeResult SelectMesh(StaticMeshComponent&, PlayVisual);
-    Core::RuntimeResult MeshVisibility(StaticMeshComponent&, bool);
-    Core::RuntimeResult ReadMeshStatus(const StaticMeshComponent&, PlayVisualStatus&);
-    Core::RuntimeResult SetSectionedMesh(StaticMeshComponent&, const PlayMeshSectionsSettings&);
-    Core::RuntimeResult ReadSectionedMeshStatus(const StaticMeshComponent&,
-                                                PlayMeshSectionsStatus&);
-    Core::RuntimeResult ReadMeshSlotCount(const StaticMeshComponent&, std::uint32_t&) const;
-    Core::RuntimeResult ReadMeshSlotState(const StaticMeshComponent&, std::uint32_t,
-                                          PlayMaterialSlotState&) const;
-    PlayMaterialSlotListResult ReadMeshSlotStates(const StaticMeshComponent&,
-                                                  PlayMaterialSlotState*, std::size_t) const;
-    Core::RuntimeResult FindMeshSlotState(const StaticMeshComponent&, std::string_view,
-                                          PlayMaterialSlotState&) const;
-    Core::RuntimeResult SetMeshMaterialOverride(StaticMeshComponent&, std::string_view,
-                                                Asset::AssetId);
-    Core::RuntimeResult SetMeshMaterialOverrides(StaticMeshComponent&,
-                                                 const PlayMaterialOverrideBatch&);
-    Core::RuntimeResult ResetMeshMaterialOverride(StaticMeshComponent&, std::string_view);
-    Core::RuntimeResult ClearMeshMaterialOverrides(StaticMeshComponent&);
-    void ReleaseMeshSelection(ComponentRecord&) noexcept;
-    Core::RuntimeResult PrepareAdapter(ComponentRecord&);
-    Core::RuntimeResult CheckPerspective(const CameraSettings&) const;
-    Core::RuntimeResult SelectCamera(PlayComponentRef);
-    Core::RuntimeResult StartupVisual(PlayVisual&) const;
-    Core::RuntimeResult AvailableVisuals(PlayVisualChoices&) const;
-    Core::RuntimeResult SelectViewpoint(PlayViewpoint);
-    Core::RuntimeResult ClearViewpoint();
-    EngineRuntime::ViewpointDesc NativeViewpoint() const noexcept;
     PlayInspectResult Find(PlayObjectRef, const ObjectRuntime::ClassInfo&, PlayBorrowAccess&);
     Core::RuntimeResult Visit(PlayObjectRef, const ObjectRuntime::ClassInfo&,
                               Core::RuntimeResult (*)(ObjectRuntime::Object&, void*), void*);
 
-private:
-    Core::RuntimeResult CheckVisual(PlayVisual) const;
-    Core::RuntimeResult ReserveTuple(PlayVisual, bool commit);
-    Core::RuntimeResult
-    CheckLogicalTupleCap(const StaticMeshComponent* skip, PlayVisual legacy, Asset::AssetId meshId,
-                         Asset::ContentKey meshKey, std::uint32_t rev, std::uint32_t slotCount,
-                         std::uint32_t usedMask, std::uint32_t overrideMask,
-                         const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& bases,
-                         const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& overrides) const;
-    Core::RuntimeResult
-    ApplyMeshOverrides(StaticMeshComponent&, ComponentRecord&, std::uint32_t newMask,
-                       const std::array<Asset::AssetId, Asset::kMaxMeshSlots>& newOverrides);
-    Core::RuntimeResult ApplyVisual(Record&, PlayVisual, bool);
-    Core::RuntimeResult ApplyOwnerVisibility(Record&, bool);
-    Core::RuntimeResult ApplyMesh(ComponentRecord&, StaticMeshComponent&, PlayVisual,
-                                  bool ownerVisible, bool localVisible);
-    Core::RuntimeResult ObserveVisual(const Record&, PlayVisual, PlayVisualStatus&);
-    // Host-only main startup bridge, resolved after the complete Start pass.
-    // The public World facade never calls this before-publication path.
-    Core::RuntimeResult StageStartupCamera(PlayComponentRef);
+    // Fixed-slot component domain registry (ADR-0035) ---------------------
+    bool RegisterDomain(ComponentDomainSlot slot,
+                        std::unique_ptr<IComponentDomain> domain) noexcept;
+    [[nodiscard]] IComponentDomain* FindDomain(ComponentDomainSlot slot) noexcept;
+    [[nodiscard]] const IComponentDomain* FindDomain(ComponentDomainSlot slot) const noexcept;
+
+    template <typename T>
+    [[nodiscard]] T* Domain(ComponentDomainSlot slot) noexcept {
+        return static_cast<T*>(FindDomain(slot));
+    }
+    template <typename T>
+    [[nodiscard]] const T* Domain(ComponentDomainSlot slot) const noexcept {
+        return static_cast<const T*>(FindDomain(slot));
+    }
+
+    [[nodiscard]] ComponentDomainSlot
+    ResolveDomainSlot(const ObjectRuntime::ClassInfo& type) const noexcept;
+    void BindDomains() noexcept;
+    void UnbindDomains() noexcept;
+    Core::RuntimeResult NotifyDomainPrepare(ComponentRecord& record);
+    void NotifyDomainEnd(ComponentRecord& record) noexcept;
+    Core::RuntimeResult NotifyDomainOwnerPrepare(std::uint32_t ownerIndex);
+    Core::RuntimeResult NotifyDomainOwnerVisibility(std::uint32_t ownerIndex, bool visible);
+    Core::RuntimeResult NotifyDomainOwnerTransformChanging(std::uint32_t ownerIndex,
+                                                           const Math::Transform& local) const;
+    Core::RuntimeResult NotifyDomainOwnerValidateVisual(PlayVisual visual) const;
+    Core::RuntimeResult NotifyDomainOwnerReserveVisual(PlayVisual visual, bool apply);
+    void NotifyDomainOwnerDetaching(std::uint32_t ownerIndex) noexcept;
+    void NotifyDomainLevelClosing(World::LevelId level) noexcept;
+
+    // Internal to GameFramework/Private coordinators and domains only -----
     bool ReserveCommand(std::uint32_t) noexcept;
     bool ReserveComponentCommand(std::uint32_t) noexcept;
     Core::RuntimeResult MutableActor(PlayObject&, Record*&);
@@ -292,10 +265,7 @@ private:
     std::array<Asset::AssetAccess, 16> levelAssets_{};
     AccessKey key_{};
     EngineRuntime::RuntimeSessionGeneration session_ = 0;
-    std::array<PlayVisual, 64> tuples_{};
-    std::uint32_t tupleCount_ = 0;
-    mutable PlayViewpoint viewpoint_{};
-    mutable PlayComponentRef camera_{};
+    std::array<std::unique_ptr<IComponentDomain>, kMaxComponentDomains> domains_{};
     FailureSummary failure_{};
     FailureSummary cleanupFailure_{};
     ComponentFailureWitness componentFailure_{}, componentCleanupFailure_{};

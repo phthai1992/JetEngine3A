@@ -14,10 +14,7 @@ class PlayComponentRef;
 // never extends World lifetime or rebinds to a replacement. Use after complete
 // application-root destruction is outside the supported native borrow scope.
 class PlayWorld final {
-    friend class PlayObject;
-    friend class PlayGame;
-    friend class Detail::PlayWorldState;
-    friend class Detail::PlaySessionAdapter;
+    friend struct Detail::PlayInternalAccess;
 
 public:
     PlayWorld() = default;

@@ -1,4 +1,5 @@
 #include "PlayObject.h"
+#include "PlayInternalAccess.h"
 #include "PlayAdmission.h"
 #include "PlayDispatcher.h"
 #include "EntityTransform.h"
@@ -57,12 +58,12 @@ bool Detail::PlayWorldState::BindCandidate(ObjectRuntime::Object& object,
     auto& play = static_cast<PlayObject&>(object);
     record.id = candidate;
     record.object = &play;
-    play.owner_ = this;
-    play.record_ = index;
-    play.candidate_ = candidate;
-    play.nativeReleaseReady_ = false;
-    play.finalTransform_ = record.transform;
-    play.ending_ = PlayEndReason::None;
+    PlayInternalAccess::Owner(play) = this;
+    PlayInternalAccess::RecordIndex(play) = index;
+    PlayInternalAccess::Candidate(play) = candidate;
+    PlayInternalAccess::NativeReleaseReady(play) = false;
+    PlayInternalAccess::FinalTransform(play) = record.transform;
+    PlayInternalAccess::Ending(play) = PlayEndReason::None;
     return true;
 }
 bool Detail::PlayWorldState::AdmissionAllowed(const PlayObject& object,
@@ -72,10 +73,10 @@ bool Detail::PlayWorldState::AdmissionAllowed(const PlayObject& object,
     auto* slot = arena_.OwnedSlot(key_);
     if (!slot || slot->provider != this ||
         (slot->stage != Stage::NativeConstruction && slot->stage != Stage::NativeBinding) ||
-        object.record_ >= limits_.maxObjects || candidate.domain != key_.domain ||
-        object.candidate_ != candidate)
+        PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects || candidate.domain != key_.domain ||
+        PlayInternalAccess::Candidate(object) != candidate)
         return false;
-    const auto& record = records_[object.record_];
+    const auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     return record.occupied && record.object == &object && record.id == candidate &&
            record.type == &object.GetClass() && !object.Id().IsValid();
 }
@@ -116,10 +117,10 @@ PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& 
         }
     if (!registered && !allowDefaultModelOwner)
         return failure(Code::NotFound);
-    auto visual = CheckVisual(desc.visual);
+    auto visual = NotifyDomainOwnerValidateVisual(desc.visual);
     if (!visual)
         return {visual};
-    visual = ReserveTuple(desc.visual, false);
+    visual = NotifyDomainOwnerReserveVisual(desc.visual, false);
     if (!visual)
         return {visual};
     auto* slot = arena_.OwnedSlot(key_);
@@ -175,7 +176,7 @@ PlayCreateResult Detail::PlayWorldState::Create(const ObjectRuntime::ClassInfo& 
     }
     record.id = id;
     order_[orderCount_++] = index;
-    (void)ReserveTuple(desc.visual, true);
+    (void)NotifyDomainOwnerReserveVisual(desc.visual, true);
     // The native binder has returned. Root admission is a second, sequential
     // transaction; neither constructor can enter gameplay or recurse admission.
     ComponentSpawnDesc rootDesc;
@@ -243,14 +244,14 @@ bool Detail::PlayWorldState::AcceptDestroy(PlayObject& object) noexcept {
         return false;
     if (arena_.CheckCode(ObjectKey(object), Operation::Destroy) !=
             Core::RuntimeResultCode::Success ||
-        object.record_ >= limits_.maxObjects)
+        PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return false;
-    auto& record = records_[object.record_];
+    auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return false;
     if (record.phase == RecordPhase::Ending)
         return true;
-    if (record.phase == RecordPhase::Retiring || !ReserveCommand(object.record_))
+    if (record.phase == RecordPhase::Retiring || !ReserveCommand(PlayInternalAccess::RecordIndex(object)))
         return false;
     PlayDispatcher::End(*this, record, PlayEndReason::Removed);
     return true;
@@ -276,9 +277,9 @@ PlayRequestResult Detail::PlayWorldState::RequestSelf(PlayObject& object) {
     auto code = arena_.CheckCode(ObjectKey(object), Operation::Destroy);
     if (code != Core::RuntimeResultCode::Success)
         return {PlayAccessArena::Result(code)};
-    if (object.record_ >= limits_.maxObjects)
+    if (PlayInternalAccess::RecordIndex(object) >= limits_.maxObjects)
         return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};
-    auto& record = records_[object.record_];
+    auto& record = records_[PlayInternalAccess::RecordIndex(object)];
     if (!record.occupied || record.object != &object || record.id != object.Id())
         return {PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled)};
     return RequestDestroy(Reference(record));

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "DrawableStorage.h"
 #include <chrono>
 #include <array>
 #include <cstdio>
@@ -145,7 +146,7 @@ public:
             JET_CHECK(entity.IsValid());
             const float offset = static_cast<float>(index + 1);
             JET_CHECK(world.SetLocalTransform(entity, MakeTranslation(offset, -offset, 5.0f)));
-            JET_CHECK(world.SetDrawable(entity, true));
+            JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
         }
         Script().extra = world.CreateEntity();
         JET_CHECK(world.SetLocalTransform(Script().extra, MakeTranslation(9.0f, 9.0f, 9.0f)));
@@ -157,7 +158,7 @@ public:
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         if (Script().markExtraOnTick && context.world != nullptr) {
             Script().markExtraOnTick = false;
-            JET_CHECK(context.world->SetDrawable(Script().extra, true));
+            JET_CHECK(context.world->Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(Script().extra, true));
         }
         return Core::RuntimeResult::Success();
     }
@@ -426,7 +427,7 @@ JET_TEST(
         const auto entity = world.CreateEntity();
         JET_CHECK(world.SetParent(entity, camera) &&
                   world.SetLocalTransform(entity, MakeTranslation(static_cast<float>(i), 0, 5)));
-        JET_CHECK(world.SetRenderContent(entity, content) && world.SetDrawable(entity, true));
+        JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(entity, content) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
     }
     // Synthetic content has no catalog/upload backing: rendering rejects it,
     // while extraction must still preserve every technical item/value.
@@ -487,7 +488,7 @@ JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next val
     auto zero = Math::Transform::Identity();
     zero.scale = Math::Vec3(0, 0, 0);
     JET_CHECK(runtime.CurrentWorld()->SetLocalTransform(Script().extra, zero));
-    JET_CHECK(runtime.CurrentWorld()->SetDrawable(Script().extra, true));
+    JET_CHECK(runtime.CurrentWorld()->Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(Script().extra, true));
     graphics.recording.Reset();
     JET_CHECK(runtime.Tick(0.01, Application::InputSnapshot{}));
     JET_CHECK(runtime.RenderFrame());

@@ -1,4 +1,5 @@
 #include "PlayComponentTestFixture.h"
+#include "../Private/CameraDomain.h"
 #include "CameraComponent.h"
 #include "TestFramework.h"
 #include <limits>
@@ -36,7 +37,7 @@ JET_TEST(
     auto& w = A::State(*s.receiver);
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
-        JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(!w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
         Camera(s, s.a, [&](CameraComponent& c) {
             CameraSettings before;
             JET_CHECK(c.GetPerspective(before));
@@ -73,7 +74,7 @@ JET_TEST(
             return Core::RuntimeResult::Success();
         });
         JET_CHECK(s.world.SetCamera(s.a));
-        JET_CHECK(w.NativeViewpoint().entity == A::Member(w, s.a).entity);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Member(w, s.a).entity);
     }
     JET_CHECK(f.Close());
 }
@@ -86,24 +87,24 @@ JET_TEST(
     auto& w = A::State(*s.receiver);
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
-        JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(!w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
         JET_CHECK(s.world.SetViewpoint({s.owner}));
-        JET_CHECK(w.NativeViewpoint().entity == A::Owner(w, s.owner).entity);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Owner(w, s.owner).entity);
         Camera(s, s.b, [](CameraComponent& c) { return c.SetPerspective({.8f, .2f, 80.f}); });
-        JET_CHECK(w.NativeViewpoint().entity == A::Owner(w, s.owner).entity);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Owner(w, s.owner).entity);
         JET_CHECK(s.world.SetCamera(s.a));
         JET_CHECK(s.world.SetCamera(s.b));
-        JET_CHECK(w.NativeViewpoint().entity == A::Member(w, s.b).entity &&
-                  w.NativeViewpoint().farPlane == 80.f);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Member(w, s.b).entity &&
+                  w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().farPlane == 80.f);
         JET_CHECK(!s.world.SetCamera(s.receiver->GetRootComponent()));
-        JET_CHECK(w.NativeViewpoint().entity == A::Member(w, s.b).entity);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Member(w, s.b).entity);
         JET_CHECK(s.receiver->RequestRemoveComponent(s.b));
-        JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(!w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
         JET_CHECK(s.world.SetCamera(s.a));
-        JET_CHECK(s.world.ClearCamera() && !w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(s.world.ClearCamera() && !w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
         JET_CHECK(s.world.SetCamera(s.a) && s.world.SetViewpoint({s.owner}));
-        JET_CHECK(w.NativeViewpoint().entity == A::Owner(w, s.owner).entity);
-        JET_CHECK(s.world.ClearViewpoint() && !w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Owner(w, s.owner).entity);
+        JET_CHECK(s.world.ClearViewpoint() && !w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
     }
     JET_CHECK(f.Close());
 }
@@ -133,7 +134,7 @@ JET_TEST(
         std::thread t([&] { code = s.world.SetCamera(s.b).Code(); });
         t.join();
         JET_CHECK(code == Core::RuntimeResultCode::ThreadViolation);
-        JET_CHECK(w.NativeViewpoint().entity == A::Member(w, s.a).entity);
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Member(w, s.a).entity);
     }
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::Stop, nullptr, true);
@@ -153,19 +154,19 @@ JET_TEST(
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
         JET_CHECK(s.world.SetCamera(ref));
         JET_CHECK(s.receiver->SetVisible(false));
-        JET_CHECK(w.NativeViewpoint().entity.IsValid());
+        JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
         auto local = Math::Transform::Identity();
         local.scale = Math::Vec3(0, 1, 1);
         JET_CHECK(s.receiver->SetTransform(local));
     }
     JET_CHECK(f.Host().Tick(0));
-    JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+    JET_CHECK(!w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
         JET_CHECK(s.receiver->SetTransform(Math::Transform::Identity()));
     }
     JET_CHECK(f.Host().Tick(0));
-    JET_CHECK(!w.NativeViewpoint().entity.IsValid());
+    JET_CHECK(!w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity.IsValid());
     {
         Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
         JET_CHECK(s.world.SetCamera(ref));
@@ -178,7 +179,7 @@ JET_TEST(
     JET_CHECK(f.Host().UnloadRenderSurface(Application::ReloadReason::Resize));
     surface.generation = 2;
     JET_CHECK(f.Host().LoadRenderSurface(Application::ReloadReason::Resize, surface));
-    JET_CHECK(w.NativeViewpoint().entity == A::Member(w, ref).entity && s.ownerStarts == 1);
+    JET_CHECK(w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint().entity == A::Member(w, ref).entity && s.ownerStarts == 1);
     JET_CHECK(f.Close());
 }
 JET_TEST("Camera invalid constructor lens fails before owner Prepare and never publishes a view") {

@@ -314,7 +314,8 @@
             'Framework/Source/GameFramework/Private/PlayComponentDiagnostics.cpp', 'Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp',
             'Framework/Source/GameFramework/Private/PlayLevelManager.cpp', 'Framework/Source/GameFramework/Private/PlayApplication.cpp',
             'Framework/Source/GameFramework/Private/PlayAdmission.cpp', 'Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp',
-            'Framework/Source/GameFramework/Private/PlayDispatcher.cpp', 'Framework/Source/GameFramework/Private/PlayVisuals.cpp')
+            'Framework/Source/GameFramework/Private/PlayDispatcher.cpp', 'Framework/Source/GameFramework/Private/StaticMeshDomain.cpp',
+            'Framework/Source/GameFramework/Private/CameraDomain.cpp')
             }
             Platform=@{Windows=@{};Android=@{}}
         }
@@ -365,6 +366,7 @@
                     'Framework/Source/GameFramework/Tests/PlayCloseFailureTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp'
                     'Framework/Source/GameFramework/Tests/PreparedModelTests.cpp'
+                    'Framework/Source/GameFramework/Tests/ComponentDomainTests.cpp'
                 )
             }
             Platform=@{
@@ -578,7 +580,7 @@
             'Common' = @{
                 'Includes' = @('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Application/Public', 'Engine/Source/Runtime/World/Public',
             'Engine/Source/Runtime/RenderCore/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/RenderBackend/Public')
-                'Sources' = @('Engine/Source/Runtime/World/Private/World.cpp', 'Engine/Source/Runtime/World/Private/PlacementReparent.cpp')
+                'Sources' = @('Engine/Source/Runtime/World/Private/World.cpp', 'Engine/Source/Runtime/World/Private/DrawableStorage.cpp', 'Engine/Source/Runtime/World/Private/PlacementReparent.cpp')
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'World'
@@ -856,7 +858,8 @@
                     'Sources' = @('Engine/Tests/TestMain.cpp', 'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp', 'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp',
             'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp', 'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp',
             'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp', 'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp',
-            'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp', 'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp')
+            'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp', 'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp',
+            'Engine/Source/Runtime/World/Tests/WorldStorageTests.cpp')
                     'Type' = 'Application'
                 }
             }
@@ -962,7 +965,8 @@
                     'Sources' = @('Engine/Tests/TestMain.cpp', 'Engine/Source/Runtime/World/Tests/WorldLifetimeTests.cpp', 'Engine/Source/Runtime/World/Tests/EntityIdTests.cpp',
             'Engine/Source/Runtime/World/Tests/EntityLifetimeTests.cpp', 'Engine/Source/Runtime/World/Tests/LevelLifetimeTests.cpp',
             'Engine/Source/Runtime/World/Tests/EntityTransformTests.cpp', 'Engine/Source/Runtime/World/Tests/EntityHierarchyTests.cpp',
-            'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp', 'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp')
+            'Engine/Source/Runtime/World/Tests/EntityReparentTests.cpp', 'Engine/Source/Runtime/World/Tests/ExtractRenderSceneTests.cpp',
+            'Engine/Source/Runtime/World/Tests/WorldStorageTests.cpp')
                     'StableOutputKey' = 'WorldTests'
                     'Type' = 'NativeExecutable'
                 }

@@ -6,6 +6,7 @@
 #include "InputSnapshot.h"
 #include "ObjectTable.h"
 #include "World.h"
+#include "DrawableStorage.h"
 
 #include <cstdio>
 #include <memory>
@@ -187,8 +188,8 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
             secondDrawable_,
             TranslationPlacement(kSecondDrawableX, kSecondDrawableY, kSecondDrawableZ)) &&
         world.SetLocalTransform(viewpointEntity_, Math::Transform::Identity());
-    if (!placed || !world.SetDrawable(firstDrawable_, true) ||
-        !world.SetDrawable(secondDrawable_, true)) {
+    if (!placed || !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(firstDrawable_, true) ||
+        !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(secondDrawable_, true)) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
                                             "Sandbox.WorldOpening",
                                             "Sandbox scene placements could not be stored.");
@@ -196,8 +197,8 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
     if (startupContent_) {
         const RenderCore::RenderContent content{startupContent_->Files()[0].payload.id,
                                                 startupContent_->Files()[2].payload.id};
-        if (!world.SetRenderContent(firstDrawable_, content) ||
-            !world.SetRenderContent(secondDrawable_, content))
+        if (!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(firstDrawable_, content) ||
+            !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(secondDrawable_, content))
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
                                                 "Sandbox.Content",
                                                 "Drawable content references failed.");
@@ -207,8 +208,8 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
             local.translation = Math::Vec3((static_cast<float>(index % 16) - 7.5f) * 0.16f,
                                            (static_cast<float>(index / 16) - 5.5f) * 0.13f, -2.0f);
             local.scale = Math::Vec3(0.08f, 0.08f, 0.08f);
-            if (!world.SetLocalTransform(entity, local) || !world.SetDrawable(entity, true) ||
-                !world.SetRenderContent(entity, content))
+            if (!world.SetLocalTransform(entity, local) || !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true) ||
+                !world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(entity, content))
                 return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
                                                     "Sandbox.Content",
                                                     "Content population failed.");
@@ -300,9 +301,9 @@ void SandboxGameInstance::RecordMarker(World::World& world,
     // actually drawn, reported by the only party that can name it.
     Math::Mat4 firstWorld = Math::Mat4::Identity();
     Math::Mat4 secondWorld = Math::Mat4::Identity();
-    const bool firstAlive = world.IsAlive(firstDrawable_) && world.IsDrawable(firstDrawable_) &&
+    const bool firstAlive = world.IsAlive(firstDrawable_) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(firstDrawable_) &&
                             world.GetWorldMatrix(firstDrawable_, firstWorld);
-    const bool secondAlive = world.IsAlive(secondDrawable_) && world.IsDrawable(secondDrawable_) &&
+    const bool secondAlive = world.IsAlive(secondDrawable_) && world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(secondDrawable_) &&
                              world.GetWorldMatrix(secondDrawable_, secondWorld);
     char sceneMessage[512] = {};
     // NOLINTNEXTLINE(cert-err33-c) -- truncation is not possible for this

@@ -1,4 +1,5 @@
 #include "PlayComponentState.h"
+#include "PlayInternalAccess.h"
 #include "PlayWorldState.h"
 #include "PlayAdmission.h"
 #include "SceneComponent.h"
@@ -34,38 +35,6 @@ void PlayWorldState::ComponentStatistics(PlayContentStatistics& out) const noexc
     for (std::uint32_t i = 0; i < commandCount_; ++i)
         if (commands_[i].kind == WorkKind::Component)
             ++out.componentCommands;
-}
-Core::RuntimeResult PlayWorldState::ApplyOwnerVisibility(Record& owner, bool visible) {
-    auto result = ApplyVisual(owner, owner.visual, visible);
-    if (!result)
-        return result;
-    const auto* links = components_.Owner(static_cast<std::uint32_t>(&owner - records_.get()));
-    for (auto i = links->first; i != UINT32_MAX; i = components_.records_[i].nextOwner) {
-        auto& c = components_.records_[i];
-        if (!c.object ||
-            !ObjectRuntime::ClassDescendsFrom(c.type, StaticMeshComponent::StaticClass()) ||
-            c.phase == ComponentPhase::Ending || c.phase == ComponentPhase::Retiring)
-            continue;
-        auto& mesh = static_cast<StaticMeshComponent&>(*c.object);
-        result = ApplyMesh(c, mesh, mesh.visual_, visible, mesh.visible_);
-        if (!result) {
-            // Commit the logical owner flag only after all technical lanes
-            // succeed. Roll back earlier lanes using their retained selections.
-            (void)ApplyVisual(owner, owner.visual, owner.visible);
-            for (auto j = links->first; j != i; j = components_.records_[j].nextOwner) {
-                auto& previous = components_.records_[j];
-                if (!previous.object || previous.phase == ComponentPhase::Ending ||
-                    previous.phase == ComponentPhase::Retiring ||
-                    !ObjectRuntime::ClassDescendsFrom(previous.type,
-                                                      StaticMeshComponent::StaticClass()))
-                    continue;
-                auto& old = static_cast<StaticMeshComponent&>(*previous.object);
-                (void)ApplyMesh(previous, old, old.visual_, owner.visible, old.visible_);
-            }
-            return result;
-        }
-    }
-    return Core::RuntimeResult::Success();
 }
 namespace {
 // Same-owner scene ancestry is bounded by the existing 64-member ceiling.
@@ -251,8 +220,8 @@ void PlayWorldState::ApplySceneMutation(std::uint32_t index) {
     auto result = PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled, "Play.Scene.Apply");
     const auto ref = ComponentReference(index);
     auto parent = ref;
-    parent.object_ = m.parent;
-    parent.hint_ = UINT32_MAX;
+    PlayInternalAccess::Object(parent) = m.parent;
+    PlayInternalAccess::Hint(parent) = UINT32_MAX;
     auto* p = LocateComponent(parent);
     const auto& owner = records_[c.owner];
     if (c.object && p && p->object && c.entity.IsValid() && p->entity.IsValid() &&
@@ -303,9 +272,9 @@ PlayComponentRef PlayWorldState::ComponentReference(std::uint32_t i) const noexc
     const auto& o = records_[c->owner];
     if (!o.occupied || o.id.generation != c->ownerGeneration)
         return ref;
-    ref.object_ = c->id;
-    ref.owner_ = Reference(o);
-    ref.hint_ = i;
+    PlayInternalAccess::Object(ref) = c->id;
+    PlayInternalAccess::Owner(ref) = Reference(o);
+    PlayInternalAccess::Hint(ref) = i;
     return ref;
 }
 ComponentRecord* PlayWorldState::LocateComponent(PlayComponentRef ref) const noexcept {
@@ -321,8 +290,8 @@ ComponentRecord* PlayWorldState::LocateComponent(PlayComponentRef ref) const noe
                Reference(o) == owner && o.level.index == owner.levelIndex_ &&
                o.level.generation == owner.levelGeneration_;
     };
-    if (matches(components_.At(ref.hint_)))
-        return const_cast<ComponentRecord*>(components_.At(ref.hint_));
+    if (matches(components_.At(PlayInternalAccess::Hint(ref))))
+        return const_cast<ComponentRecord*>(components_.At(PlayInternalAccess::Hint(ref)));
     for (std::uint32_t i = 0; i < components_.orderCount_; ++i) {
         auto* c = components_.At(components_.order_[i]);
         if (matches(c))
@@ -345,17 +314,17 @@ PlayComponentRef PlayWorldState::RootComponent(PlayObjectRef owner) const noexce
     return {};
 }
 PlayComponentRef PlayWorldState::RootComponentFor(const PlayObject& o) const noexcept {
-    if (!arena_.OnOwnerThread() || o.record_ >= limits_.maxObjects)
+    if (!arena_.OnOwnerThread() || PlayInternalAccess::RecordIndex(o) >= limits_.maxObjects)
         return {};
-    const auto& r = records_[o.record_];
+    const auto& r = records_[PlayInternalAccess::RecordIndex(o)];
     if (!r.occupied || r.object != &o || r.id != o.Id())
         return {};
     return RootComponent(Reference(r));
 }
 AccessKey PlayWorldState::OwnerComponentKey(const PlayObject& o) const noexcept {
-    if (!arena_.OnOwnerThread() || o.record_ >= limits_.maxObjects)
+    if (!arena_.OnOwnerThread() || PlayInternalAccess::RecordIndex(o) >= limits_.maxObjects)
         return {};
-    const auto& r = records_[o.record_];
+    const auto& r = records_[PlayInternalAccess::RecordIndex(o)];
     if (!r.occupied || r.object != &o || r.id != o.Id())
         return {};
     return ObjectKey(o);
@@ -363,23 +332,23 @@ AccessKey PlayWorldState::OwnerComponentKey(const PlayObject& o) const noexcept 
 AccessKey PlayWorldState::ComponentKeyFor(const PlayComponent& c) const noexcept {
     if (!arena_.OnOwnerThread())
         return {};
-    auto* r = components_.At(c.record_);
+    auto* r = components_.At(PlayInternalAccess::RecordIndex(c));
     if (!r || !(r->flags & ComponentOccupied) || r->object != &c || r->id != c.Id() ||
         r->owner >= limits_.maxObjects)
         return {};
     const auto& owner = records_[r->owner];
     if (!owner.occupied || !owner.object || owner.id.generation != r->ownerGeneration ||
-        Reference(owner) != c.owner_)
+        Reference(owner) != PlayInternalAccess::Owner(c))
         return {};
     auto key = ObjectKey(*owner.object);
     key.epoch = arena_.CurrentEpoch(key);
     // The receiver and current outer issuer are separate validation inputs.
     // A nested B facade must retain B even when the outer callback belongs to A.
     key.issuer.kind = IssuerKind::Component;
-    key.issuer.owner = c.owner_.Object();
+    key.issuer.owner = PlayInternalAccess::Owner(c).Object();
     key.issuer.component = c.Id();
     key.issuer.ownerHint = r->owner;
-    key.issuer.componentHint = c.record_;
+    key.issuer.componentHint = PlayInternalAccess::RecordIndex(c);
     return key;
 }
 PlayComponentInspectResult
@@ -636,7 +605,7 @@ Core::RuntimeResult PlayWorldState::Compose(Record& owner) {
             result = adapter_->content_->ComposeObject(LevelView(owner.level), Reference(owner),
                                                        builder);
         if (result)
-            result = owner.object->OnCompose(builder);
+            result = PlayInternalAccess::Compose(*owner.object, builder);
     } catch (...) {
         result = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Play.Compose",
                                               "Compose callback threw.");
@@ -717,18 +686,19 @@ Core::RuntimeResult PlayWorldState::DetachComponents(Record& owner) {
             return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                            "Play.Component.Detach.Entity");
         }
-        ReleaseMeshSelection(c);
+        if (c.phase != ComponentPhase::Ending)
+            NotifyDomainEnd(c);
         c.entity = {};
         if (c.object) {
-            c.object->nativeReleaseReady_ = true;
-            c.object->ending_ = c.reason;
+            PlayInternalAccess::NativeReleaseReady(*c.object) = true;
+            PlayInternalAccess::Ending(*c.object) = c.reason;
         }
         if (!objects_->Destroy(c.id))
             return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                            "Play.Component.Detach");
         c.flags |= ComponentNativeReleaseReady;
         c.phase = ComponentPhase::Retiring;
-        c.object->world_ = nullptr;
+        PlayInternalAccess::World(*c.object) = nullptr;
         c.object = nullptr;
     }
     return Core::RuntimeResult::Success();
@@ -790,11 +760,11 @@ Core::RuntimeResult PlayWorldState::SetComponentUpdate(PlayComponent& component,
     auto code = arena_.CheckCode(key, Operation::Mutate);
     if (code != Core::RuntimeResultCode::Success)
         return PlayAccessArena::Result(code);
-    auto* c = components_.At(component.record_);
+    auto* c = components_.At(PlayInternalAccess::RecordIndex(component));
     if (!c || c->object != &component || c->phase == ComponentPhase::Ending ||
         c->phase == ComponentPhase::Retiring)
         return PlayAccessArena::Result(Core::RuntimeResultCode::Cancelled);
-    if (!ReserveComponentCommand(component.record_))
+    if (!ReserveComponentCommand(PlayInternalAccess::RecordIndex(component)))
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded);
     if (enabled)
         c->flags |= ComponentDesiredUpdate;

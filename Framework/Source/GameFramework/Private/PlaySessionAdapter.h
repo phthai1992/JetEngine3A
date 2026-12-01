@@ -74,12 +74,11 @@ public:
     OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCloseAccess,
                           EngineRuntime::WorldCloseReason) override;
     EngineRuntime::GameCleanupResult OnShutdownChecked() override;
-    EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
-        return world_.NativeViewpoint();
-    }
+    EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
     PlayWorld IssuedWorld() const noexcept {
         return world_.IssuedView();
     }
+    bool IsMainOpeningLevel(World::LevelId level) const noexcept;
     PlayLevelManager IssuedManager(ObjectRuntime::ObjectId extra = {}) const noexcept;
     Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo& info, bool component = false) {
         return world_.RegisterType(info, component);

@@ -1,4 +1,5 @@
 #include "TestFramework.h"
+#include "DrawableStorage.h"
 #include "EngineRuntime.h"
 #include "GameContentStatus.h"
 #include "AssetSessionService.h"
@@ -155,8 +156,8 @@ public:
         EngineRuntime::GameMeshSelectionTicket tk{};
         JET_CHECK(probe_.selections->ReserveSelection(req, probe_.selId, tk));
         JET_CHECK(probe_.selections->CommitSelection(tk));
-        JET_CHECK(w.SetRenderContent(mesh, {{}, {}, probe_.selId}));
-        JET_CHECK(w.SetDrawable(mesh, true));
+        JET_CHECK(w.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetRenderContent(mesh, {{}, {}, probe_.selId}));
+        JET_CHECK(w.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(mesh, true));
         probe_.commitDone = true;
         viewpointOwner_ = vp;
         return Core::RuntimeResult::Success();

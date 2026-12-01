@@ -9,18 +9,17 @@
 namespace JetEngine::GameFramework {
 namespace Detail {
 class PlayBorrowAccess {
-    friend class ::JetEngine::GameFramework::PlayWorld;
-    friend class ::JetEngine::GameFramework::PlayLevel;
-    friend class ::JetEngine::GameFramework::PlayComponent;
-    friend class PlayWorldState;
+    friend struct PlayInternalAccess;
 
-protected:
-    using Visitor = Core::RuntimeResult (*)(ObjectRuntime::Object&, void*);
+public:
     PlayBorrowAccess() = default;
     PlayBorrowAccess(PlayBorrowAccess&&) noexcept;
     PlayBorrowAccess& operator=(PlayBorrowAccess&&) noexcept;
     PlayBorrowAccess(const PlayBorrowAccess&) = delete;
     PlayBorrowAccess& operator=(const PlayBorrowAccess&) = delete;
+
+protected:
+    using Visitor = Core::RuntimeResult (*)(ObjectRuntime::Object&, void*);
     Core::RuntimeResult UseErased(Visitor, void*) const;
     bool HasReference() const noexcept {
         return object_.IsValid();

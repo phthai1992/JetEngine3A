@@ -39,10 +39,10 @@ Machine-queryable (`python Tools/Agent/je-query.py cap <keyword>`) and human-rea
 
 ## 6. World, Entities & Extraction
 - **Status**: `[Implemented]` — Layer `L5` (`World`)
-- **Public Entry**: `Engine/Source/Runtime/World/Public/World.h`, `Engine/Source/Runtime/World/Public/EntityId.h`, `Engine/Source/Runtime/World/Public/EntityTransform.h`, `Engine/Source/Runtime/World/Public/LevelId.h`
-- **Governing Docs**: [rendering.md](Contracts/rendering.md), [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md), [ADR-0008](Decisions/0008-handle-based-entity-core.md), [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md)
-- **Capabilities**: 12-byte generational `EntityId` slots, parent-child transform hierarchy (`SetParent` + checked `KeepWorld`), technical `LevelId` population groups, settled drawable extraction to `RenderSceneBuilder`.
-- **Extension Points**: Spatial bounding volumes / frustum culling index, light & camera technical slots, visibility layers.
+- **Public Entry**: `Engine/Source/Runtime/World/Public/World.h`, `Engine/Source/Runtime/World/Public/IWorldStorage.h`, `Engine/Source/Runtime/World/Public/DrawableStorage.h`, `Engine/Source/Runtime/World/Public/EntityId.h`, `Engine/Source/Runtime/World/Public/EntityTransform.h`, `Engine/Source/Runtime/World/Public/LevelId.h`
+- **Governing Docs**: [rendering.md](Contracts/rendering.md), [ADR-0007](Decisions/0007-engine-owned-world-lifetime.md), [ADR-0008](Decisions/0008-handle-based-entity-core.md), [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), [ADR-0035](Decisions/0035-horizontal-component-domains-and-world-storages.md)
+- **Capabilities**: 12-byte generational `EntityId` slots, parent-child transform hierarchy (`SetParent` + checked `KeepWorld`), technical `LevelId` population groups, fixed-slot O(1) `IWorldStorage` channels (`DrawableStorage` at slot 0) with reverse-slot teardown and extraction to `RenderSceneBuilder`.
+- **Extension Points**: Spatial bounding volumes / frustum culling index, additional `IWorldStorage` channels (`LightStorage`, `SkyLightStorage`, `PhysicsBodyStorage`, `AudioEmitterStorage`), visibility layers.
 
 ## 7. Engine Runtime & Session Lifecycle
 - **Status**: `[Implemented]` — Layer `L4` (`EngineRuntime`)
@@ -56,7 +56,8 @@ Machine-queryable (`python Tools/Agent/je-query.py cap <keyword>`) and human-rea
 - **Public Entry**: `Framework/Source/GameFramework/Public/PlayGame.h`, `Framework/Source/GameFramework/Public/PlayLevelManager.h`, `Framework/Source/GameFramework/Public/PlayObject.h`, `Framework/Source/GameFramework/Public/PlayComponent.h`, `Framework/Source/GameFramework/Public/StaticMeshComponent.h`, `Framework/Source/GameFramework/Public/CameraComponent.h`, `Framework/Source/GameFramework/Public/PreparedModel.h`, `Framework/Source/SceneFramework/Public/LevelDocument.h`, `Framework/Source/SceneFramework/Public/ModelDocument.h`
 - **Governing Docs**: [gameplay-lifecycle.md](Contracts/gameplay-lifecycle.md), [level-management.md](Contracts/level-management.md), [components.md](Contracts/components.md), [ADR-0024](Decisions/0024-playobject-and-playworld-gameplay-layer.md), [ADR-0025](Decisions/0025-authored-worlds-and-additive-levels.md), [ADR-0026](Decisions/0026-level-centric-management.md), [ADR-0027](Decisions/0027-extensible-playobject-components.md), [ADR-0028](Decisions/0028-mesh-sections-and-model-composition.md)
 - **Capabilities**: Checked `PlayObject`/`PlayComponent` borrows, `@root` + `SceneComponent` + `StaticMeshComponent` (whole-mesh & sectioned `JETMESH2` slot overrides) + `CameraComponent`, single-owner `.jetmodel` (`CreateModel`), direct `.jetlevel` (v2/v3/v4) streaming/preloading via `PlayLevelManager`, host authoring & validation via `WorldLevelTool`.
-- **Extension Points**: Light components (`DirectionalLightComponent`, `PointLightComponent`), prefab/archetype serialization extensions, spatial streaming volumes.
+- **Component Domains**: Fixed-slot `IComponentDomain` registry in `PlayWorldState` (`kStaticMeshDomainSlot=0`, `kCameraDomainSlot=1`); `StaticMeshDomain` owns visual/material-slot selection + tuple accounting (migrated from `PlayVisuals.cpp`), `CameraDomain` owns camera/viewpoint state; internal cross-class access consolidated through `PlayInternalAccess` (ADR-0035).
+- **Extension Points**: Light components (`DirectionalLightComponent`, `PointLightComponent`), prefab/archetype serialization extensions, spatial streaming volumes, new component domains via `IComponentDomain` + fixed slot registration.
 
 ## 9. Planned Unscheduled Subsystems
 - **Status**: `[Planned]` — Reserved boundaries awaiting ADR before implementation

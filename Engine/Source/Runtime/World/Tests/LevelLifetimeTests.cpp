@@ -1,4 +1,5 @@
 #include "WorldTestAccess.h"
+#include "DrawableStorage.h"
 #include "LevelDesc.h"
 #include "TestFramework.h"
 #include "RenderSceneBuilder.h"
@@ -20,7 +21,7 @@ JET_TEST("Level candidates publish as a group and cannot parent across groups") 
     auto x = w.CreateEntity(a), y = w.CreateEntity(b), z = w.CreateEntity(a);
     JET_CHECK(!w.SetParent(x, y));
     JET_CHECK(w.SetParent(z, x));
-    JET_CHECK(w.SetDrawable(x, true));
+    JET_CHECK(w.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(x, true));
     w.UpdateTransforms();
     RenderCore::RenderScene scene;
     RenderCore::RenderSceneBuilder builder(scene);

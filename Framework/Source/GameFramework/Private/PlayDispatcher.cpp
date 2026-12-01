@@ -1,4 +1,5 @@
 #include "PlayDispatcher.h"
+#include "PlayInternalAccess.h"
 #include "PlayComponentDispatcher.h"
 #include <algorithm>
 #include <cstdio>
@@ -86,7 +87,7 @@ void PlayDispatcher::End(PlayWorldState& world, Record& record, PlayEndReason re
     if (record.reason == PlayEndReason::None) {
         record.reason = reason;
         if (record.object)
-            record.object->ending_ = reason;
+            PlayInternalAccess::Ending(*record.object) = reason;
     }
     record.phase = RecordPhase::Ending;
     PlayComponentDispatcher::End(world, record, record.reason);
@@ -150,18 +151,18 @@ Core::RuntimeResult PlayDispatcher::Invoke(PlayWorldState& world, Record& record
                 record.pendingPreparation = false;
                 --world.pendingCount_;
             }
-            return record.object->OnPrepare();
+            return PlayInternalAccess::Prepare(*record.object);
         case Hook::Start:
             record.startAttempted = true;
-            return record.object->OnStart();
+            return PlayInternalAccess::Start(*record.object);
         case Hook::Update:
-            return record.object->OnUpdate(delta);
+            return PlayInternalAccess::Update(*record.object, delta);
         case Hook::Stop:
             record.stopAttempted = true;
-            return record.object->OnStop(record.reason);
+            return PlayInternalAccess::Stop(*record.object, record.reason);
         case Hook::Release:
             record.releaseAttempted = true;
-            return record.object->OnRelease();
+            return PlayInternalAccess::Release(*record.object);
         default:
             return Core::RuntimeResult::Success();
         }
@@ -205,7 +206,8 @@ Core::RuntimeResult PlayDispatcher::Prepare(PlayWorldState& world, bool initial,
                 result = PlayAccessArena::Result(Core::RuntimeResultCode::GameFailure,
                                                  "Play.Prepare.Entity");
             if (result)
-                result = world.ApplyVisual(record, record.visual, record.visible);
+                result = world.NotifyDomainOwnerPrepare(
+                    static_cast<std::uint32_t>(&record - world.records_.get()));
         } catch (...) {
             result = PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                              "Play.Prepare.Entity");
@@ -325,10 +327,9 @@ Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world, Record& record
         return components;
     try {
         if (record.entity.IsValid()) {
-            if (world.viewpoint_.object == world.Reference(record))
-                world.viewpoint_ = {};
+            const auto ownerIndex = static_cast<std::uint32_t>(&record - world.records_.get());
+            world.NotifyDomainOwnerDetaching(ownerIndex);
             if (world.native_->IsAlive(record.entity)) {
-                (void)world.native_->SetDrawable(record.entity, false);
                 if (!world.native_->DestroyEntity(record.entity))
                     return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition,
                                                    "Play.Detach");
@@ -339,11 +340,11 @@ Core::RuntimeResult PlayDispatcher::Detach(PlayWorldState& world, Record& record
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded, "Play.Detach");
     }
     if (record.object) {
-        record.object->finalTransform_ = record.transform;
-        record.object->ending_ = record.reason;
-        record.object->finalVisual_ = record.visualStatus;
-        record.object->nativeReleaseReady_ = true;
-        record.object->owner_ = nullptr;
+        PlayInternalAccess::FinalTransform(*record.object) = record.transform;
+        PlayInternalAccess::Ending(*record.object) = record.reason;
+        PlayInternalAccess::FinalVisual(*record.object) = record.visualStatus;
+        PlayInternalAccess::NativeReleaseReady(*record.object) = true;
+        PlayInternalAccess::Owner(*record.object) = nullptr;
         record.object = nullptr;
     }
     record.phase = RecordPhase::Retiring;
@@ -439,11 +440,10 @@ void PlayDispatcher::BeginLevelClose(PlayWorldState& world, World::LevelId id,
                                      PlayEndReason reason) noexcept {
     if (auto* slot = world.arena_.OwnedSlot(world.levelKeys_[id.index]))
         slot->state = ScopeState::Closing;
+    world.NotifyDomainLevelClosing(id);
     for (std::uint32_t i = 0; i < world.orderCount_; ++i) {
         auto& record = world.records_[world.order_[i]];
         if (record.level == id) {
-            if (world.viewpoint_.object == world.Reference(record))
-                world.viewpoint_ = {};
             End(world, record, reason);
         }
     }

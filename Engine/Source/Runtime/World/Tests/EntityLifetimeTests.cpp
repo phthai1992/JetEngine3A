@@ -3,6 +3,7 @@
 #include "EntityId.h"
 #include "FrameTime.h"
 #include "World.h"
+#include "DrawableStorage.h"
 #include "WorldTestAccess.h"
 
 #include <cmath>
@@ -41,8 +42,8 @@ void CheckRejectedByEveryOperation(World& world, EntityId rejected) {
     JET_CHECK(!world.IsAlive(rejected));
     JET_CHECK(!world.DestroyEntity(rejected));
     JET_CHECK(!world.SetLocalTransform(rejected, MakeTransform(99.0f, 99.0f, 99.0f)));
-    JET_CHECK(!world.SetDrawable(rejected, true));
-    JET_CHECK(!world.IsDrawable(rejected));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(rejected, true));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(rejected));
 
     Math::Transform out = MakeTransform(-1.0f, -2.0f, -3.0f);
     JET_CHECK(!world.GetLocalTransform(rejected, out));
@@ -242,35 +243,35 @@ JET_TEST(
     // Invisible until a game says otherwise: the record is the second
     // built-in, not a component system (ADR-0008's two-consumer condition).
     const EntityId entity = world.CreateEntity();
-    JET_CHECK(!world.IsDrawable(entity));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
 
-    JET_CHECK(world.SetDrawable(entity, true));
-    JET_CHECK(world.IsDrawable(entity));
-    JET_CHECK(world.SetDrawable(entity, false));
-    JET_CHECK(!world.IsDrawable(entity));
-    JET_CHECK(world.SetDrawable(entity, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, false));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
 
     // A foreign identity with the same index and generation is rejected
     // before it can observe or change this world's record.
     World other(WorldId{12}, 1);
     const EntityId foreign = other.CreateEntity();
     JET_CHECK(foreign.index == entity.index && foreign.generation == entity.generation);
-    JET_CHECK(!world.SetDrawable(foreign, false));
-    JET_CHECK(!world.IsDrawable(foreign));
-    JET_CHECK(world.IsDrawable(entity));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(foreign, false));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(foreign));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
 
     // An entity pending destruction is still alive, so the record stays
     // readable and writable until the release flush applies.
     JET_CHECK(world.DestroyEntity(entity));
-    JET_CHECK(world.IsDrawable(entity));
+    JET_CHECK(world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
     WorldTestAccess::FlushPendingRelease(world);
-    JET_CHECK(!world.IsDrawable(entity));
-    JET_CHECK(!world.SetDrawable(entity, true));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(entity));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->SetDrawable(entity, true));
 
     // The recycled slot does not inherit the previous occupant's mark.
     const EntityId successor = world.CreateEntity();
     JET_CHECK(successor.index == entity.index);
-    JET_CHECK(!world.IsDrawable(successor));
+    JET_CHECK(!world.Storage<JetEngine::World::DrawableStorage>(JetEngine::World::kDrawableStorageSlot)->IsDrawable(successor));
 }
 
 JET_TEST("A placement write and a destruction request in one update both take effect") {

@@ -1,5 +1,6 @@
 #include "World.h"
 
+#include "DrawableStorage.h"
 #include "FrameTime.h"
 #include "RenderSceneBuilder.h"
 
@@ -15,14 +16,13 @@ struct World::SettlementWork::Data final {
     struct Row final {
         std::uint32_t source = 0, parent = UINT32_MAX, generation = 0;
         TransformRecord transform{};
-        bool drawable = false;
     };
     WorldId id{};
     WorldGeneration generation = 0;
     std::uint64_t revision = 0;
     std::vector<Row> rows;
     std::vector<DirtyState> state;
-    std::vector<std::uint32_t> path, drawables;
+    std::vector<std::uint32_t> path;
     std::atomic<bool> prepared{false};
 };
 World::SettlementWork::SettlementWork() = default;
@@ -40,8 +40,6 @@ std::array<World::SettlementWork::MemoryRange, 8> World::SettlementWork::Access(
                  data_->state.capacity() * sizeof(DirtyState), true};
     ranges[3] = {reinterpret_cast<std::uintptr_t>(data_->path.data()),
                  data_->path.capacity() * sizeof(std::uint32_t), true};
-    ranges[4] = {reinterpret_cast<std::uintptr_t>(data_->drawables.data()),
-                 data_->drawables.capacity() * sizeof(std::uint32_t), true};
     return ranges;
 }
 Core::RuntimeResult World::CaptureSettlement(SettlementWork& output) {
@@ -49,7 +47,7 @@ Core::RuntimeResult World::CaptureSettlement(SettlementWork& output) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
                                             "World.Capture", "Settlement already outstanding.");
     constexpr auto rowBytes =
-        sizeof(SettlementWork::Data::Row) + sizeof(DirtyState) + 2 * sizeof(std::uint32_t);
+        sizeof(SettlementWork::Data::Row) + sizeof(DirtyState) + sizeof(std::uint32_t);
     if (revision_ == UINT64_MAX ||
         activeIndices_.size() > (4 * 1024 * 1024 - sizeof(SettlementWork::Data)) / rowBytes)
         return Core::RuntimeResult::Failure(
@@ -64,7 +62,6 @@ Core::RuntimeResult World::CaptureSettlement(SettlementWork& output) {
         captured->rows.reserve(count);
         captured->state.resize(count, DirtyState::Unresolved);
         captured->path.reserve(count);
-        captured->drawables.reserve(count);
         // Compact live rows avoid copying sparse high-water slots or unrelated
         // render content. Parent indices refer only to this immutable capture.
         for (const auto source : activeIndices_) {
@@ -75,8 +72,7 @@ Core::RuntimeResult World::CaptureSettlement(SettlementWork& output) {
                                                                      activeIndices_.end(),
                                                                      slot.transform.parent.index) -
                                                     activeIndices_.begin());
-            captured->rows.push_back(
-                {source, parent, slot.generation, slot.transform, slot.drawable});
+            captured->rows.push_back({source, parent, slot.generation, slot.transform});
         }
         output.data_ = std::move(captured);
         settlementInFlight_ = true;
@@ -118,9 +114,6 @@ void World::Prepare(SettlementWork& work) {
             row.transform.dirty = false;
         }
     }
-    for (const auto& row : data.rows)
-        if (row.drawable)
-            data.drawables.push_back(row.source);
     data.prepared.store(true, std::memory_order_release);
 }
 Core::RuntimeResult World::ApplySettlement(SettlementWork& work) {
@@ -152,7 +145,6 @@ Core::RuntimeResult World::ApplySettlement(SettlementWork& work) {
             target.world = data.rows[row].transform.world;
         target.dirty = false;
     }
-    drawableIndices_.swap(data.drawables);
     work.data_.reset();
     Touch();
     return Core::RuntimeResult::Success();
@@ -169,6 +161,70 @@ World::World(WorldId id, WorldGeneration generation) noexcept
     levels_[0].active = true;
     levels_[0].published = true;
     assert(worldTag_ != 0 && "A World's WorldId must have non-zero low 32 bits.");
+    RegisterStorage(kDrawableStorageSlot,
+                    std::unique_ptr<IWorldStorage>(new (std::nothrow) DrawableStorage()));
+}
+
+World::~World() noexcept {
+    // Destroy storages in strict reverse slot order (ADR-0035).
+    for (std::size_t i = kMaxWorldStorageChannels; i-- > 0;) {
+        if (storages_[i]) {
+            storages_[i]->ClearAll();
+            storages_[i].reset();
+        }
+    }
+}
+
+bool World::RegisterStorage(WorldStorageSlot slot,
+                            std::unique_ptr<IWorldStorage> storage) noexcept {
+    if (slot >= kMaxWorldStorageChannels || !storage || storages_[slot] != nullptr) {
+        return false;
+    }
+    storage->OnBind(*this);
+    storages_[slot] = std::move(storage);
+    return true;
+}
+
+IWorldStorage* World::FindStorage(WorldStorageSlot slot) noexcept {
+    if (slot >= kMaxWorldStorageChannels) {
+        return nullptr;
+    }
+    return storages_[slot].get();
+}
+
+const IWorldStorage* World::FindStorage(WorldStorageSlot slot) const noexcept {
+    if (slot >= kMaxWorldStorageChannels) {
+        return nullptr;
+    }
+    return storages_[slot].get();
+}
+
+bool World::ResolveAliveSlot(EntityId id, ResolvedEntitySlot& out) const noexcept {
+    const EntitySlot* slot = FindAliveSlot(id);
+    if (!slot) {
+        return false;
+    }
+    out = ResolvedEntitySlot{id.index, slot->generation, slot->level};
+    return true;
+}
+
+bool World::TryReadExtractableSlot(std::uint32_t slotIndex, std::uint32_t generation,
+                                   std::uint32_t& outLevelIndex,
+                                   Math::Mat4& outWorldMatrix) const noexcept {
+    if (slotIndex >= slots_.size()) {
+        return false;
+    }
+    const EntitySlot& slot = slots_[slotIndex];
+    if (!slot.alive || slot.generation != generation) {
+        return false;
+    }
+    const auto* group = FindLevel(slot.level);
+    if (!group || !group->published || group->closing || !group->visible) {
+        return false;
+    }
+    outLevelIndex = slot.level.index;
+    outWorldMatrix = slot.transform.world;
+    return true;
 }
 
 namespace {
@@ -272,6 +328,11 @@ Core::RuntimeResult World::ReleaseLevel(LevelId id) {
     for (auto index : activeIndices_)
         if (slots_[index].level == id)
             return LevelFailure(Core::RuntimeResultCode::InvalidTransition);
+    for (auto& storage : storages_) {
+        if (storage) {
+            storage->OnLevelClosing(id);
+        }
+    }
     auto& s = levels_[id.index];
     s.active = false;
     s.closing = false;
@@ -354,7 +415,6 @@ EntityId World::CreateEntity(LevelId level) {
     // Explicit identity placement: a recycled slot must not inherit anything
     // from its previous occupant, and the math types do not zero themselves.
     slot.transform = TransformRecord{};
-    slot.drawable = false;
     // The generation is whatever this slot already carries -- 1 for a freshly
     // appended slot, or the value its release assigned. Creation never bumps it.
     return EntityId{worldTag_, index, slot.generation};
@@ -452,44 +512,6 @@ bool World::GetParent(EntityId child, EntityId& out) const {
     return true;
 }
 
-bool World::SetDrawable(EntityId id, bool drawable) {
-    EntitySlot* slot = FindAliveSlot(id);
-    if (slot == nullptr) {
-        return false;
-    }
-    Touch();
-    if (drawable != slot->drawable) {
-        const auto position =
-            std::lower_bound(drawableIndices_.begin(), drawableIndices_.end(), id.index);
-        if (drawable)
-            drawableIndices_.insert(position, id.index);
-        else
-            drawableIndices_.erase(position);
-    }
-    slot->drawable = drawable;
-    if (!drawable && id.index < renderContent_.size())
-        renderContent_[id.index] = {};
-    return true;
-}
-bool World::SetRenderContent(EntityId id, RenderCore::RenderContent content) {
-    if (!FindAliveSlot(id) || content.IsMixedOrPartial())
-        return false;
-    try {
-        if (renderContent_.size() < slots_.size())
-            renderContent_.resize(slots_.size());
-    } catch (const std::bad_alloc&) {
-        return false;
-    }
-    Touch();
-    renderContent_[id.index] = {id.generation, content};
-    return true;
-}
-
-bool World::IsDrawable(EntityId id) const noexcept {
-    const EntitySlot* slot = FindAliveSlot(id);
-    return slot != nullptr && slot->drawable;
-}
-
 bool World::GetWorldMatrix(EntityId id, Math::Mat4& out) const {
     const EntitySlot* slot = FindAliveSlot(id);
     if (slot == nullptr) {
@@ -547,25 +569,11 @@ void World::UpdateTransforms() {
 }
 
 void World::ExtractRenderScene(RenderCore::RenderSceneBuilder& builder) const {
-    for (const auto index : drawableIndices_) {
-        const EntitySlot& slot = slots_[index];
-        const auto* group = FindLevel(slot.level);
-        if (!slot.alive || !slot.drawable || !group || !group->published || group->closing ||
-            !group->visible) {
-            continue;
+    const WorldExtractContext context{this};
+    for (const auto& storage : storages_) {
+        if (storage) {
+            storage->ExtractRenderScene(context, builder);
         }
-        // Index in the low 32 bits, generation in the high 32 (research R5).
-        // The world tag is dropped: a snapshot never spans two Worlds. The
-        // value is opaque and one-way -- no inverse exists, and none may be
-        // added, because resolving an item back to an entity is exactly what
-        // the value-snapshot rule forbids.
-        const std::uint64_t objectId = (static_cast<std::uint64_t>(slot.generation) << 32U) | index;
-        const auto content =
-            index < renderContent_.size() && renderContent_[index].generation == slot.generation
-                ? renderContent_[index].content
-                : RenderCore::RenderContent{};
-        if (!builder.AddScopedItem(slot.level.index, objectId, slot.transform.world, content))
-            break;
     }
 }
 
@@ -599,12 +607,16 @@ void World::FlushPendingRelease() {
             continue;
         }
 
+        const std::uint32_t destroyedGen = slot.generation;
+        for (auto& storage : storages_) {
+            if (storage) {
+                storage->OnEntityDestroyed(index, destroyedGen);
+            }
+        }
+
         slot.alive = false;
         slot.pendingDestroy = false;
         slot.transform = TransformRecord{};
-        slot.drawable = false;
-        if (index < renderContent_.size())
-            renderContent_[index] = {};
         // The generation advances here and only here: every identity issued for
         // this occupancy is now permanently rejectable (FR-006).
         if (slot.generation != std::numeric_limits<std::uint32_t>::max()) {
@@ -617,8 +629,6 @@ void World::FlushPendingRelease() {
     };
     activeIndices_.erase(std::remove_if(activeIndices_.begin(), activeIndices_.end(), dead),
                          activeIndices_.end());
-    drawableIndices_.erase(std::remove_if(drawableIndices_.begin(), drawableIndices_.end(), dead),
-                           drawableIndices_.end());
     pendingDestroy_.clear();
 }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "IComponentDomain.h"
 #include "PlayComponentTypes.h"
 #include "EntityId.h"
 #include <limits>
@@ -40,6 +41,7 @@ struct ComponentRecord final {
     ComponentPhase phase = ComponentPhase::Pending;
     PlayEndReason reason = PlayEndReason::None;
     ComponentFailureStage failureStage = ComponentFailureStage::None;
+    ComponentDomainSlot domainSlot = kInvalidComponentDomainSlot;
 };
 // Target owner is necessarily the source's exact qualified owner. Store the
 // parent's complete ObjectId; revalidate it and the owner at apply, never a pointer.
@@ -102,6 +104,7 @@ bool TerminalInvocationReserve(std::uint64_t objects, std::uint64_t components,
 class PlayComponentState final {
     friend class PlayWorldState;
     friend class PlayComponentDispatcher;
+    friend class StaticMeshDomain;
 
 public:
     explicit PlayComponentState(const PlayLimits&);

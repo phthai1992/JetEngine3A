@@ -2,6 +2,9 @@
 #include "SceneComponent.h"
 
 namespace JetEngine::GameFramework {
+namespace Detail {
+class CameraDomain;
+}
 struct CameraSettings final {
     float verticalFovRadians = 1.0f, nearPlane = 0.1f, farPlane = 1000.0f;
 };
@@ -17,7 +20,7 @@ public:
     Core::RuntimeResult SetPerspective(const CameraSettings&);
 
 private:
-    friend class Detail::PlayWorldState;
+    friend class Detail::CameraDomain;
     CameraSettings settings_{};
 };
 }

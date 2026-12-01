@@ -67,21 +67,20 @@ public:
     PlayObjectRef Owner() const noexcept {
         return owner_;
     }
-    friend bool operator==(PlayComponentRef a, PlayComponentRef b) noexcept {
-        return a.object_ == b.object_ && a.owner_ == b.owner_;
-    }
-    friend bool operator!=(PlayComponentRef a, PlayComponentRef b) noexcept {
-        return !(a == b);
-    }
 
 private:
-    friend class Detail::PlayComponentState;
-    friend class Detail::PlayWorldState;
+    friend struct Detail::PlayInternalAccess;
     friend struct Detail::PlayComponentTestAccess;
     ObjectRuntime::ObjectId object_{};
     PlayObjectRef owner_{};
     std::uint32_t hint_ = UINT32_MAX;
 };
+inline bool operator==(PlayComponentRef a, PlayComponentRef b) noexcept {
+    return a.Object() == b.Object() && a.Owner() == b.Owner();
+}
+inline bool operator!=(PlayComponentRef a, PlayComponentRef b) noexcept {
+    return !(a == b);
+}
 enum class ComponentRemovalPolicy : std::uint8_t { RejectChildren, Cascade };
 enum class SceneAttachmentRule : std::uint8_t { KeepLocal, KeepWorld };
 enum class ComponentOperationState : std::uint8_t { Queued, Succeeded, Failed, Cancelled };
