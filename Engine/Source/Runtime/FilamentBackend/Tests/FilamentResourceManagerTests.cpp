@@ -67,18 +67,18 @@ JET_TEST(
 
     // Wrong epoch ticket must fail PollUpload.
     RenderBackend::UploadStatus wrongStatus{};
-    JET_CHECK(!backend->Resources().PollUpload({99, meshTicket.serial}, wrongStatus));
+    JET_CHECK(!backend->Uploads().PollUpload({99, meshTicket.serial}, wrongStatus));
 
     // Poll until upload completes (flush in NOOP completes staging callbacks).
     RenderBackend::UploadStatus meshStatus{};
     for (int i = 0; i < 16; ++i) {
-        JET_CHECK(backend->Resources().PollUpload(meshTicket, meshStatus));
+        JET_CHECK(backend->Uploads().PollUpload(meshTicket, meshStatus));
         if (meshStatus.state == RenderBackend::UploadState::Completed)
             break;
         JET_CHECK(backend->Device().WaitIdle());
     }
     JET_CHECK(meshStatus.state == RenderBackend::UploadState::Completed);
-    JET_CHECK(backend->Resources().ReleaseUpload(meshTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(meshTicket));
 
     // Create RGBA8 2D texture and verify upload completion.
     const std::array<std::uint8_t, 16> pixels{255, 0, 0,   255, 0,   255, 0,   255,
@@ -98,13 +98,13 @@ JET_TEST(
 
     RenderBackend::UploadStatus texStatus{};
     for (int i = 0; i < 16; ++i) {
-        JET_CHECK(backend->Resources().PollUpload(texTicket, texStatus));
+        JET_CHECK(backend->Uploads().PollUpload(texTicket, texStatus));
         if (texStatus.state == RenderBackend::UploadState::Completed)
             break;
         JET_CHECK(backend->Device().WaitIdle());
     }
     JET_CHECK(texStatus.state == RenderBackend::UploadState::Completed);
-    JET_CHECK(backend->Resources().ReleaseUpload(texTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(texTicket));
 
     // Budget ledger invariant: residentBytes > 0, retiringBytes <= allocatedBytes.
     RenderBackend::RenderResourceStats stats{};
@@ -135,12 +135,12 @@ JET_TEST(
     RenderBackend::MeshHandle cancelMesh{};
     RenderBackend::UploadTicket cancelTicket{};
     JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, cancelMesh, cancelTicket));
-    JET_CHECK(backend->Resources().CancelUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().CancelUpload(cancelTicket));
     JET_CHECK(backend->Device().WaitIdle());
     RenderBackend::UploadStatus cancelStatus{};
-    JET_CHECK(backend->Resources().PollUpload(cancelTicket, cancelStatus));
+    JET_CHECK(backend->Uploads().PollUpload(cancelTicket, cancelStatus));
     JET_CHECK(cancelStatus.state == RenderBackend::UploadState::Cancelled);
-    JET_CHECK(backend->Resources().ReleaseUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(cancelTicket));
     backend->Resources().DestroyMesh(cancelMesh);
     JET_CHECK(backend->Device().WaitIdle());
 
@@ -173,7 +173,7 @@ JET_TEST(
     RenderBackend::UploadTicket pendingTicket{};
     JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, pendingMesh, pendingTicket));
     backend->Resources().DestroyMesh(pendingMesh);
-    JET_CHECK(backend->Resources().ReleaseUpload(pendingTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(pendingTicket));
     JET_CHECK(backend->Device().WaitIdle());
 
     RenderBackend::RenderResourceStats stats{};
@@ -283,13 +283,13 @@ JET_TEST(
     JET_CHECK(pbrMesh.IsValid() && pbrTicket.IsValid());
     RenderBackend::UploadStatus meshStatus{};
     for (int i = 0; i < 16; ++i) {
-        JET_CHECK(backend->Resources().PollUpload(pbrTicket, meshStatus));
+        JET_CHECK(backend->Uploads().PollUpload(pbrTicket, meshStatus));
         if (meshStatus.state == RenderBackend::UploadState::Completed)
             break;
         JET_CHECK(backend->Device().WaitIdle());
     }
     JET_CHECK(meshStatus.state == RenderBackend::UploadState::Completed);
-    JET_CHECK(backend->Resources().ReleaseUpload(pbrTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(pbrTicket));
 
     RenderBackend::RenderResourceStats stats{};
     JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
@@ -323,7 +323,7 @@ JET_TEST(
     JET_CHECK(stats.allocatedBytes == bigPixels.size()); // Full GPU bytes reserved atomically
 
     RenderBackend::UploadStatus bigStatus{};
-    JET_CHECK(backend->Resources().PollUpload(bigTicket, bigStatus));
+    JET_CHECK(backend->Uploads().PollUpload(bigTicket, bigStatus));
     JET_CHECK(bigStatus.state == RenderBackend::UploadState::Pending);
 
     // Advance frames until complete (each frame resets uploadBytesThisFrame_ and pumps FIFO)
@@ -332,10 +332,10 @@ JET_TEST(
         JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
         JET_CHECK(stats.uploadBytesThisFrame <= kPerFrameCap);
         JET_CHECK(backend->Device().WaitIdle());
-        JET_CHECK(backend->Resources().PollUpload(bigTicket, bigStatus));
+        JET_CHECK(backend->Uploads().PollUpload(bigTicket, bigStatus));
     }
     JET_CHECK(bigStatus.state == RenderBackend::UploadState::Completed);
-    JET_CHECK(backend->Resources().ReleaseUpload(bigTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(bigTicket));
     JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
     JET_CHECK(stats.residentBytes == bigPixels.size());
     JET_CHECK(stats.cpuUploadCopyBytes == 0);
@@ -373,12 +373,12 @@ JET_TEST(
     RenderBackend::TextureHandle cancelTex{};
     RenderBackend::UploadTicket cancelTicket{};
     JET_CHECK(backend->Resources().CreateTexture2DAsync(bigTexDesc, cancelTex, cancelTicket));
-    JET_CHECK(backend->Resources().CancelUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().CancelUpload(cancelTicket));
     JET_CHECK(backend->Device().WaitIdle());
     RenderBackend::UploadStatus cancelStatus{};
-    JET_CHECK(backend->Resources().PollUpload(cancelTicket, cancelStatus));
+    JET_CHECK(backend->Uploads().PollUpload(cancelTicket, cancelStatus));
     JET_CHECK(cancelStatus.state == RenderBackend::UploadState::Cancelled);
-    JET_CHECK(backend->Resources().ReleaseUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(cancelTicket));
     backend->Resources().DestroyTexture2D(cancelTex);
     JET_CHECK(backend->Device().WaitIdle());
 
@@ -442,8 +442,8 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
 
     // Set MobileDefault (4 MiB/frame cap) and test multi-frame face-by-face upload with a 512 skybox
     // (each 512x512 R11G11B10F face = 1 MiB, 6 faces = 6 MiB -> > 1 frame at 4 MiB/frame!).
-    backend->Resources().SetQualityProfile(RenderBackend::RenderQualityProfile::MobileDefault);
-    JET_CHECK(backend->Resources().QualityProfile() ==
+    backend->Uploads().SetQualityProfile(RenderBackend::RenderQualityProfile::MobileDefault);
+    JET_CHECK(backend->Uploads().QualityProfile() ==
               RenderBackend::RenderQualityProfile::MobileDefault);
 
     constexpr std::uint32_t kIblSize = 16;
@@ -488,7 +488,7 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
 
     // Frame 0: capped at 4 MiB, so 6 MiB skybox + IBL must still be Pending!
     RenderBackend::UploadStatus status{};
-    JET_CHECK(backend->Resources().PollUpload(envTicket, status));
+    JET_CHECK(backend->Uploads().PollUpload(envTicket, status));
     JET_CHECK(status.state == RenderBackend::UploadState::Pending);
     RenderBackend::RenderResourceStats midStats{};
     JET_CHECK(backend->Diagnostics().QueryResourceStats(midStats));
@@ -513,11 +513,11 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
         std::uint64_t serial = 0;
         JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, serial).status ==
                   RenderBackend::SubmitStatus::Submitted);
-        JET_CHECK(backend->Resources().PollUpload(envTicket, status));
+        JET_CHECK(backend->Uploads().PollUpload(envTicket, status));
     }
     JET_CHECK(status.state == RenderBackend::UploadState::Completed);
     JET_CHECK(frames >= 1); // Frame 0 (CreateEnvironmentAsync) + >=1 SubmitScene frame = multi-frame!
-    JET_CHECK(backend->Resources().ReleaseUpload(envTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(envTicket));
 
     // Submit one more frame with resident Environment active, then DestroyEnvironment -> fence retire
     frameView.frameNumber = static_cast<std::uint64_t>(++frames);
@@ -537,12 +537,12 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
     RenderBackend::EnvironmentHandle cancelEnv{};
     RenderBackend::UploadTicket cancelTicket{};
     JET_CHECK(backend->Resources().CreateEnvironmentAsync(envDesc, cancelEnv, cancelTicket));
-    JET_CHECK(backend->Resources().CancelUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().CancelUpload(cancelTicket));
     JET_CHECK(backend->Device().WaitIdle());
     RenderBackend::UploadStatus cancelStatus{};
-    JET_CHECK(backend->Resources().PollUpload(cancelTicket, cancelStatus));
+    JET_CHECK(backend->Uploads().PollUpload(cancelTicket, cancelStatus));
     JET_CHECK(cancelStatus.state == RenderBackend::UploadState::Cancelled);
-    JET_CHECK(backend->Resources().ReleaseUpload(cancelTicket));
+    JET_CHECK(backend->Uploads().ReleaseUpload(cancelTicket));
     backend->Resources().DestroyEnvironment(cancelEnv);
     JET_CHECK(backend->Device().WaitIdle());
 

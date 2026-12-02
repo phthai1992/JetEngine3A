@@ -25,7 +25,13 @@ struct CookContentReport final {
     std::filesystem::path manifestPath;
 };
 
+class AssetCookerRegistry;
+
 [[nodiscard]] Core::RuntimeResult CookProjectContent(const CookContentOptions& options,
+                                                     CookContentReport& outReport);
+
+[[nodiscard]] Core::RuntimeResult CookProjectContent(const CookContentOptions& options,
+                                                     const AssetCookerRegistry& registry,
                                                      CookContentReport& outReport);
 
 } // namespace JetEngine::AssetCooker

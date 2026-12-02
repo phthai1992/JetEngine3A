@@ -101,6 +101,12 @@ public:
     const RenderBackend::IRenderResourceService& Resources() const noexcept override {
         return inner_.Resources();
     }
+    RenderBackend::IRenderUploadService& Uploads() noexcept override {
+        return inner_.Uploads();
+    }
+    const RenderBackend::IRenderUploadService& Uploads() const noexcept override {
+        return inner_.Uploads();
+    }
     RenderBackend::ISceneSubmitter& Submitter() noexcept override {
         return *this;
     }
@@ -561,7 +567,7 @@ JET_TEST("Packet shutdown waits for leases and owner collection releases residen
     JET_CHECK(assets.Initialize());
     Asset::AssetScope scope;
     JET_CHECK(assets.OpenScope(scope));
-    RenderCore::GpuContentStorePool stores(graphics, assets);
+    RenderCore::GpuContentStorePool stores(graphics.Resources(), graphics.Uploads(), assets);
     RenderCore::GpuContentStore* store = nullptr;
     JET_CHECK(stores.Select(scope, store));
     RenderCore::ContentPin pins;

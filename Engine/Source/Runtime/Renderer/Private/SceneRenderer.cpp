@@ -160,7 +160,7 @@ Core::RuntimeResult SceneRenderer::Initialize(RenderBackend::IRenderBackend& bac
     initialized_ = true;
     if (assets_ && !contentStores_)
         contentStores_ = std::make_unique<RenderCore::GpuContentStorePool>(
-            backend.Resources(), *assets_, &backend.Diagnostics());
+            backend.Resources(), backend.Uploads(), *assets_, &backend.Diagnostics());
     contentStore_ = nullptr;
 
     auto result = LoadSurface(surface);
@@ -312,7 +312,7 @@ Core::RuntimeResult SceneRenderer::SelectContentScope(Asset::AssetScope scope,
                                              "Renderer.Scope");
     if (!contentStores_)
         contentStores_ = std::make_unique<RenderCore::GpuContentStorePool>(
-            backend_->Resources(), *assets_, &backend_->Diagnostics());
+            backend_->Resources(), backend_->Uploads(), *assets_, &backend_->Diagnostics());
     const bool changed = contentScope_.domain != scope.domain ||
                          contentScope_.index != scope.index ||
                          contentScope_.generation != scope.generation;
@@ -609,7 +609,7 @@ Core::RuntimeResult SceneRenderer::ReserveSelection(const RenderCore::GpuSelecti
                                              "Renderer.Selection");
     if (!contentStores_)
         contentStores_ = std::make_unique<RenderCore::GpuContentStorePool>(
-            backend_->Resources(), *assets_, &backend_->Diagnostics());
+            backend_->Resources(), backend_->Uploads(), *assets_, &backend_->Diagnostics());
     RenderCore::GpuContentStore* store = nullptr;
     auto r = contentStores_->Select(scope, store);
     if (!r)
@@ -653,7 +653,7 @@ Core::RuntimeResult SceneRenderer::ReacquireSelection(RenderCore::RenderSelectio
                                              "Renderer.Selection");
     if (!contentStores_)
         contentStores_ = std::make_unique<RenderCore::GpuContentStorePool>(
-            backend_->Resources(), *assets_, &backend_->Diagnostics());
+            backend_->Resources(), backend_->Uploads(), *assets_, &backend_->Diagnostics());
     RenderCore::GpuContentStore* store = nullptr;
     auto r = contentStores_->Select(scope, store);
     if (!r)

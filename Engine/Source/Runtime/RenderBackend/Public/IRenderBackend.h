@@ -3,6 +3,7 @@
 #include "IRenderDevice.h"
 #include "IRenderDiagnostics.h"
 #include "IRenderResourceService.h"
+#include "IRenderUploadService.h"
 #include "ISceneSubmitter.h"
 
 namespace JetEngine::RenderBackend {
@@ -19,6 +20,9 @@ public:
 
     [[nodiscard]] virtual IRenderResourceService& Resources() noexcept = 0;
     [[nodiscard]] virtual const IRenderResourceService& Resources() const noexcept = 0;
+
+    [[nodiscard]] virtual IRenderUploadService& Uploads() noexcept = 0;
+    [[nodiscard]] virtual const IRenderUploadService& Uploads() const noexcept = 0;
 
     [[nodiscard]] virtual ISceneSubmitter& Submitter() noexcept = 0;
     [[nodiscard]] virtual const ISceneSubmitter& Submitter() const noexcept = 0;

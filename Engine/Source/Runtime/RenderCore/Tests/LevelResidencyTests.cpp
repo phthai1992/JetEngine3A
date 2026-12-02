@@ -8,7 +8,8 @@ struct ResidencyFixture {
     Tests::CookedFixtureSource bytes;
     Asset::AssetSessionService assets{&bytes, 22000, &catalog.descriptor};
     Tests::ResidencyTestBackend backend;
-    RenderCore::GpuContentStore store{backend.Resources(), &backend.Diagnostics()};
+    RenderCore::GpuContentStore store{backend.Resources(), backend.Uploads(),
+                                      &backend.Diagnostics()};
     Asset::AssetScope a{}, b{};
     ResidencyFixture() {
         JET_CHECK(assets.Initialize() && assets.OpenScope(a) && assets.OpenScope(b));
@@ -459,7 +460,8 @@ JET_TEST("GpuContentStore manages Environment residency, pinning, fence obligati
     JET_CHECK(assets.Initialize() && assets.OpenScope(scope));
 
     Tests::ResidencyTestBackend backend;
-    RenderCore::GpuContentStore store(backend.Resources(), &backend.Diagnostics());
+    RenderCore::GpuContentStore store(backend.Resources(), backend.Uploads(),
+                                      &backend.Diagnostics());
     JET_CHECK(store.InitializeLifetime(assets));
 
     RenderCore::GpuEnvironmentView envView{};

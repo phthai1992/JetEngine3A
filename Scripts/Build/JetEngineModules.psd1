@@ -427,7 +427,10 @@
             'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp',
             'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp', 'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp')}
+            'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp', 'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/CookedEnvelopeWriter.cpp', 'Engine/Source/Programs/AssetCooker/Private/AssetCookerRegistry.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/TextureCookerHandler.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialCookerHandler.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/MeshCookerHandler.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvCookerHandler.cpp')}
             Platform=@{Windows=@{}}
         }
         @{
@@ -440,7 +443,10 @@
             'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp', 'Engine/Source/Programs/AssetCooker/Private/CookedEnvelopeWriter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/AssetCookerRegistry.cpp', 'Engine/Source/Programs/AssetCooker/Private/TextureCookerHandler.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/MaterialCookerHandler.cpp', 'Engine/Source/Programs/AssetCooker/Private/MeshCookerHandler.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/EnvCookerHandler.cpp', 'Engine/Source/Programs/AssetCooker/Tests/HostTestMain.cpp',
             'Engine/Source/Programs/AssetCooker/Tests/AssetCookerTests.cpp')}
             Platform=@{Windows=@{}}
         }
@@ -620,7 +626,9 @@
             'Common' = @{
                 'Includes' = @('Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/RenderBackend/Public', 'Engine/Source/Runtime/Core/Public',
             'Engine/Source/Runtime/RenderCore/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/RenderBackend/Public')
-                'Sources' = @('Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp', 'Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp',
+                'Sources' = @('Engine/Source/Runtime/RenderCore/Private/GpuContentStore.cpp', 'Engine/Source/Runtime/RenderCore/Private/GpuResidencyLedger.cpp',
+            'Engine/Source/Runtime/RenderCore/Private/GpuTextureMaterialPool.cpp', 'Engine/Source/Runtime/RenderCore/Private/GpuMeshPool.cpp',
+            'Engine/Source/Runtime/RenderCore/Private/GpuEnvironmentPool.cpp', 'Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp',
             'Engine/Source/Runtime/RenderCore/Private/ViewMatrices.cpp')
                 'Type' = 'StaticLibrary'
             }
@@ -980,7 +988,7 @@
             'Common' = @{
                 'Includes' = @('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public')
                 'References' = @('JetEngineCore')
-                'Sources' = @('Engine/Source/Runtime/Asset/Private/AssetId.cpp', 'Engine/Source/Runtime/Asset/Private/CookedPayload.cpp',
+                'Sources' = @('Engine/Source/Runtime/Asset/Private/AssetId.cpp', 'Engine/Source/Runtime/Asset/Private/AssetPayloadRegistry.cpp', 'Engine/Source/Runtime/Asset/Private/CookedPayload.cpp',
             'Engine/Source/Runtime/Asset/Private/ProjectContent.cpp', 'Engine/Source/Runtime/Asset/Private/PayloadPages.cpp',
             'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp')
                 'Type' = 'StaticLibrary'
@@ -997,7 +1005,7 @@
             'Common' = @{
                 'Includes' = @('Engine/Tests', 'Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Asset/Public')
                 'References' = @('JetEngineCore', 'Asset')
-                'Sources' = @('Engine/Tests/TestMain.cpp', 'Engine/Source/Runtime/Asset/Tests/CookedPayloadTests.cpp', 'Engine/Source/Runtime/Asset/Tests/MeshSectionsTests.cpp',
+                'Sources' = @('Engine/Tests/TestMain.cpp', 'Engine/Source/Runtime/Asset/Tests/AssetPayloadRegistryTests.cpp', 'Engine/Source/Runtime/Asset/Tests/CookedPayloadTests.cpp', 'Engine/Source/Runtime/Asset/Tests/MeshSectionsTests.cpp',
             'Engine/Source/Runtime/Asset/Tests/WorldLevelEnvelopeTests.cpp', 'Engine/Source/Runtime/Asset/Tests/ProjectContentLoaderTests.cpp',
             'Engine/Source/Runtime/Asset/Tests/AssetSessionServiceTests.cpp', 'Engine/Source/Runtime/Asset/Tests/LevelAssetScopeTests.cpp',
             'Engine/Source/Runtime/Asset/Tests/MaterialPackageTests.cpp')
@@ -1027,8 +1035,10 @@
                 UsesFilamentFoundation=$true
                 Includes=@('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/RenderBackend/Public', 'Engine/Source/Runtime/FilamentBackend/Public', 'Engine/Source/Runtime/FilamentBackend/Private')
                 Sources=@('Engine/Source/Runtime/FilamentBackend/Private/FilamentDevice.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentResourceManager.cpp',
-            'Engine/Source/Runtime/FilamentBackend/Private/FilamentSceneSync.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentDiagnostics.cpp',
-            'Engine/Source/Runtime/FilamentBackend/Private/FilamentRenderBackend.cpp')
+            'Engine/Source/Runtime/FilamentBackend/Private/FilamentUploadScheduler.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentFenceRetirer.cpp',
+            'Engine/Source/Runtime/FilamentBackend/Private/FilamentMeshPool.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentTextureMaterialPool.cpp',
+            'Engine/Source/Runtime/FilamentBackend/Private/FilamentEnvironmentPool.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentSceneSync.cpp',
+            'Engine/Source/Runtime/FilamentBackend/Private/FilamentDiagnostics.cpp', 'Engine/Source/Runtime/FilamentBackend/Private/FilamentRenderBackend.cpp')
             }
             Platform=@{
                 Windows=@{}

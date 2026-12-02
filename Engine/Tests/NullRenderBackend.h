@@ -15,6 +15,7 @@ namespace JetEngine::Tests {
 class NullRenderBackend final : public RenderBackend::IRenderBackend,
                                 public RenderBackend::IRenderDevice,
                                 public RenderBackend::IRenderResourceService,
+                                public RenderBackend::IRenderUploadService,
                                 public RenderBackend::ISceneSubmitter,
                                 public RenderBackend::IRenderDiagnostics {
 public:
@@ -37,6 +38,12 @@ public:
         return *this;
     }
     const RenderBackend::IRenderResourceService& Resources() const noexcept override {
+        return *this;
+    }
+    RenderBackend::IRenderUploadService& Uploads() noexcept override {
+        return *this;
+    }
+    const RenderBackend::IRenderUploadService& Uploads() const noexcept override {
         return *this;
     }
     RenderBackend::ISceneSubmitter& Submitter() noexcept override {

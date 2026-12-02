@@ -90,7 +90,7 @@ JET_TEST(
               serial2 > serialAfterBadLoad);
 
     JET_CHECK(backend->Device().WaitIdle());
-    JET_CHECK(backend->Resources().CompletedSubmissionSerial() >= serial2);
+    JET_CHECK(backend->Uploads().CompletedSubmissionSerial() >= serial2);
 
     backend->Device().UnloadRenderSurface(2);
     backend->Device().Shutdown();

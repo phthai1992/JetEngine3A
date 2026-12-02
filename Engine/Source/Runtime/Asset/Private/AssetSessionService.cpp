@@ -38,60 +38,66 @@ bool LessByIdKey(const CookedPayloadDesc& a, const CookedPayloadDesc& b) noexcep
 bool LessByAssetId(const AssetId& a, const AssetId& b) noexcept {
     return a.bytes < b.bytes;
 }
-bool DefinitionDependencies(const CookedPayloadView& view, const CookedPayloadDesc* sortedEntries,
-                            std::size_t count) {
-    if (view.descriptor.kind == AssetKind::Mesh) {
-        if (view.chunkCount != 5 || view.chunks[4].tag != kChunkTagDeps)
-            return view.chunkCount == 2;
-        const auto& deps = view.chunks[4];
-        if (deps.stride != 48 || deps.length != std::uint64_t(deps.count) * 48)
-            return false;
-        for (std::uint32_t i = 0; i < deps.count; ++i) {
-            const auto* row = view.bytes.data + deps.offset + std::uint64_t(i) * 48;
-            CookedPayloadDesc needle{};
-            std::copy_n(row, 16, needle.id.bytes.begin());
-            std::copy_n(row + 16, 32, needle.key.bytes.begin());
-            bool matched = false;
-            for (const auto* it =
-                     std::lower_bound(sortedEntries, sortedEntries + count, needle, LessByIdKey);
-                 it != sortedEntries + count && it->id == needle.id && it->key == needle.key;
-                 ++it) {
-                if (it->kind == AssetKind::Material) {
-                    matched = true;
-                    break;
-                }
-            }
-            if (!matched)
-                return false;
-        }
-        return true;
-    }
-    if (view.descriptor.kind != AssetKind::WorldDocument &&
-        view.descriptor.kind != AssetKind::LevelDocument &&
-        view.descriptor.kind != AssetKind::ModelDocument)
-        return true;
-    const auto& deps = view.chunks[1];
+bool DependencyAllowedForType(AssetTypeId ownerType, AssetTypeId targetType) noexcept {
+    if (ownerType == kAssetTypeMesh)
+        return targetType == kAssetTypeMaterial;
+    if (ownerType == kAssetTypeWorldDoc)
+        return targetType == kAssetTypeLevelDoc;
+    if (ownerType == kAssetTypeLevelDoc)
+        return targetType == kAssetTypeMesh || targetType == kAssetTypeTexture ||
+               targetType == kAssetTypeMaterial || targetType == kAssetTypeLevelDoc ||
+               targetType == kAssetTypeModelDoc;
+    if (ownerType == kAssetTypeModelDoc)
+        return targetType == kAssetTypeMesh || targetType == kAssetTypeMaterial;
+    return targetType.IsValid();
+}
+bool CheckDependencyTable(const CookedPayloadView& view, const CookedChunk& deps,
+                          const CookedPayloadDesc* sortedEntries, std::size_t count) {
+    if (deps.stride != 48 || deps.length != std::uint64_t(deps.count) * 48)
+        return false;
+    const AssetTypeId ownerType = view.descriptor.ResolvedTypeId();
     for (std::uint32_t i = 0; i < deps.count; ++i) {
         const auto* row = view.bytes.data + deps.offset + std::uint64_t(i) * 48;
         CookedPayloadDesc needle{};
         std::copy_n(row, 16, needle.id.bytes.begin());
         std::copy_n(row + 16, 32, needle.key.bytes.begin());
-        bool found = false;
+        bool matched = false;
         for (const auto* it =
                  std::lower_bound(sortedEntries, sortedEntries + count, needle, LessByIdKey);
              it != sortedEntries + count && it->id == needle.id && it->key == needle.key; ++it) {
-            const auto kind = static_cast<std::uint32_t>(it->kind);
-            if (view.descriptor.kind == AssetKind::WorldDocument)
-                found = (kind == 5);
-            else if (view.descriptor.kind == AssetKind::LevelDocument)
-                found = ((kind >= 1 && kind <= 3) || kind == 5 || kind == 6);
-            else
-                found = (kind == 1 || kind == 3);
-            if (found)
+            if (DependencyAllowedForType(ownerType, it->ResolvedTypeId())) {
+                matched = true;
                 break;
+            }
         }
-        if (!found)
+        if (!matched)
             return false;
+    }
+    return true;
+}
+bool DefinitionDependencies(const CookedPayloadView& view, const CookedPayloadDesc* sortedEntries,
+                            std::size_t count) {
+    const AssetTypeId ownerType = view.descriptor.ResolvedTypeId();
+    if (ownerType == kAssetTypeMesh) {
+        if (view.chunkCount == 2)
+            return true;
+        if (view.chunkCount != 5 || view.chunks[4].tag != kChunkTagDeps)
+            return false;
+        return CheckDependencyTable(view, view.chunks[4], sortedEntries, count);
+    }
+    if (ownerType == kAssetTypeWorldDoc || ownerType == kAssetTypeLevelDoc ||
+        ownerType == kAssetTypeModelDoc) {
+        return CheckDependencyTable(view, view.chunks[1], sortedEntries, count);
+    }
+    if (ownerType == kAssetTypeMaterial) {
+        return true;
+    }
+    // Type-agnostic dependency closure for any other asset carrying a kChunkTagDeps chunk.
+    for (std::uint32_t c = 0; c < view.chunkCount; ++c) {
+        if (view.chunks[c].tag == kChunkTagDeps) {
+            if (!CheckDependencyTable(view, view.chunks[c], sortedEntries, count))
+                return false;
+        }
     }
     return true;
 }
@@ -767,9 +773,10 @@ Core::RuntimeResult AssetSessionService::Initialize() {
             entry.path = {};
             std::strcpy(entry.path.data(), file.path);
             entry.descriptor = file.payload;
-            self.sortedCatalog[idx] = file.payload;
+            entry.descriptor.typeId = entry.descriptor.ResolvedTypeId();
+            self.sortedCatalog[idx] = entry.descriptor;
             self.idIndex[idx] = {file.payload.id, idx};
-            if (file.payload.kind == AssetKind::Texture) {
+            if (entry.descriptor.typeId == kAssetTypeTexture) {
                 self.sortedTextures[self.textureCount++] = file.payload.id;
             }
         }

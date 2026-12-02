@@ -90,9 +90,9 @@ JET_TEST(
         JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, mesh, ticket));
         JET_CHECK(backend->Device().WaitIdle());
         RenderBackend::UploadStatus st{};
-        JET_CHECK(backend->Resources().PollUpload(ticket, st));
+        JET_CHECK(backend->Uploads().PollUpload(ticket, st));
         JET_CHECK(st.state == RenderBackend::UploadState::Completed);
-        JET_CHECK(backend->Resources().ReleaseUpload(ticket));
+        JET_CHECK(backend->Uploads().ReleaseUpload(ticket));
 
         RenderBackend::MaterialTemplateHandle tmpl{};
         JET_CHECK(backend->Resources().CreateMaterialTemplate(filamatBytes.data(),

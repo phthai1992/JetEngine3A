@@ -1,5 +1,5 @@
 # ADR-0036: Pluggable Runtime Subsystem Registry and ISP-Segregated Game Contracts
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Owners: `EngineRuntime`, `Launcher`, `GameFramework`, `Sandbox`
 - Supersedes: partially ADR-0007 (decomposes `EngineRuntime` internal session/world/content orchestration), ADR-0024 (narrows `IGameInstance` to core lifecycle hooks), ADR-0025 (moves level-preparation and additive-level hooks off `IGameInstance` onto optional capability interfaces), ADR-0029 (extends `Launcher` Composition Root wiring to `SubsystemRegistry`)

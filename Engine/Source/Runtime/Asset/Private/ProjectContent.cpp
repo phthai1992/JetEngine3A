@@ -179,7 +179,7 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
         struct PayloadIndexEntry final {
             AssetId id{};
             ContentKey key{};
-            AssetKind kind = AssetKind::Mesh;
+            AssetTypeId typeId{};
         };
         auto lessByIdKey = [](const PayloadIndexEntry& a, const PayloadIndexEntry& b) noexcept {
             if (a.id.bytes != b.id.bytes)
@@ -195,8 +195,9 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
             byIdKey.reserve(candidate.count);
             for (std::size_t j = 0; j < candidate.count; ++j) {
                 const auto& desc = candidate.payloads[j].View().descriptor;
-                byIdKey.push_back({desc.id, desc.key, desc.kind});
-                if (desc.kind == AssetKind::Texture) {
+                const AssetTypeId tid = desc.ResolvedTypeId();
+                byIdKey.push_back({desc.id, desc.key, tid});
+                if (tid == kAssetTypeTexture) {
                     textureIds.push_back(desc.id);
                 }
             }
@@ -206,68 +207,71 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
         if (result) {
             std::sort(byIdKey.begin(), byIdKey.end(), lessByIdKey);
             std::sort(textureIds.begin(), textureIds.end(), lessByAssetId);
+            auto verifyDepChunk = [&](AssetTypeId ownerType, const CookedPayloadView& view,
+                                      const CookedChunk& deps) -> bool {
+                for (std::uint32_t d = 0; d < deps.count; ++d) {
+                    const auto* row = view.bytes.data + deps.offset + std::uint64_t(d) * 48;
+                    PayloadIndexEntry needle{};
+                    std::memcpy(needle.id.bytes.data(), row, 16);
+                    std::memcpy(needle.key.bytes.data(), row + 16, 32);
+                    bool matched = false;
+                    for (auto it = std::lower_bound(byIdKey.begin(), byIdKey.end(), needle,
+                                                    lessByIdKey);
+                         it != byIdKey.end() && it->id == needle.id && it->key == needle.key;
+                         ++it) {
+                        if (ownerType == kAssetTypeMesh)
+                            matched = (it->typeId == kAssetTypeMaterial);
+                        else if (ownerType == kAssetTypeWorldDoc)
+                            matched = (it->typeId == kAssetTypeLevelDoc);
+                        else if (ownerType == kAssetTypeLevelDoc)
+                            matched = (it->typeId == kAssetTypeMesh ||
+                                       it->typeId == kAssetTypeTexture ||
+                                       it->typeId == kAssetTypeMaterial ||
+                                       it->typeId == kAssetTypeLevelDoc ||
+                                       it->typeId == kAssetTypeModelDoc);
+                        else if (ownerType == kAssetTypeModelDoc)
+                            matched = (it->typeId == kAssetTypeMesh ||
+                                       it->typeId == kAssetTypeMaterial);
+                        else
+                            matched = it->typeId.IsValid();
+                        if (matched)
+                            break;
+                    }
+                    if (!matched) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             for (std::size_t i = 0; i < candidate.count; ++i) {
                 const auto& view = candidate.payloads[i].View();
-                if (view.descriptor.kind == AssetKind::Mesh && view.chunkCount == 5 &&
+                const AssetTypeId ownerType = view.descriptor.ResolvedTypeId();
+                if (ownerType == kAssetTypeMesh && view.chunkCount == 5 &&
                     view.chunks[4].tag == kChunkTagDeps) {
-                    const auto& deps = view.chunks[4];
-                    for (std::uint32_t d = 0; d < deps.count; ++d) {
-                        const auto* row = view.bytes.data + deps.offset + std::uint64_t(d) * 48;
-                        PayloadIndexEntry needle{};
-                        std::memcpy(needle.id.bytes.data(), row, 16);
-                        std::memcpy(needle.key.bytes.data(), row + 16, 32);
-                        bool matched = false;
-                        for (auto it = std::lower_bound(byIdKey.begin(), byIdKey.end(), needle,
-                                                        lessByIdKey);
-                             it != byIdKey.end() && it->id == needle.id && it->key == needle.key;
-                             ++it) {
-                            if (it->kind == AssetKind::Material) {
-                                matched = true;
+                    if (!verifyDepChunk(ownerType, view, view.chunks[4])) {
+                        result = Fail(Core::RuntimeResultCode::DataInvalid);
+                        break;
+                    }
+                } else if (ownerType == kAssetTypeWorldDoc || ownerType == kAssetTypeLevelDoc ||
+                           ownerType == kAssetTypeModelDoc) {
+                    if (!verifyDepChunk(ownerType, view, view.chunks[1])) {
+                        result = Fail(Core::RuntimeResultCode::DataInvalid);
+                        break;
+                    }
+                } else if (ownerType != kAssetTypeMaterial) {
+                    for (std::uint32_t c = 0; c < view.chunkCount; ++c) {
+                        if (view.chunks[c].tag == kChunkTagDeps) {
+                            if (!verifyDepChunk(ownerType, view, view.chunks[c])) {
+                                result = Fail(Core::RuntimeResultCode::DataInvalid);
                                 break;
                             }
-                        }
-                        if (!matched) {
-                            result = Fail(Core::RuntimeResultCode::DataInvalid);
-                            break;
-                        }
-                    }
-                    if (!result)
-                        break;
-                }
-                if (view.descriptor.kind == AssetKind::WorldDocument ||
-                    view.descriptor.kind == AssetKind::LevelDocument ||
-                    view.descriptor.kind == AssetKind::ModelDocument) {
-                    const auto& deps = view.chunks[1];
-                    for (std::uint32_t d = 0; d < deps.count; ++d) {
-                        const auto* row = view.bytes.data + deps.offset + std::uint64_t(d) * 48;
-                        PayloadIndexEntry needle{};
-                        std::memcpy(needle.id.bytes.data(), row, 16);
-                        std::memcpy(needle.key.bytes.data(), row + 16, 32);
-                        bool matched = false;
-                        for (auto it = std::lower_bound(byIdKey.begin(), byIdKey.end(), needle,
-                                                        lessByIdKey);
-                             it != byIdKey.end() && it->id == needle.id && it->key == needle.key;
-                             ++it) {
-                            const auto tk = static_cast<std::uint32_t>(it->kind);
-                            if (view.descriptor.kind == AssetKind::WorldDocument)
-                                matched = (tk == 5);
-                            else if (view.descriptor.kind == AssetKind::LevelDocument)
-                                matched = ((tk >= 1 && tk <= 3) || tk == 5 || tk == 6);
-                            else
-                                matched = (tk == 1 || tk == 3);
-                            if (matched)
-                                break;
-                        }
-                        if (!matched) {
-                            result = Fail(Core::RuntimeResultCode::DataInvalid);
-                            break;
                         }
                     }
                     if (!result)
                         break;
                 }
                 const auto& material = view;
-                if (material.descriptor.kind != AssetKind::Material)
+                if (ownerType != kAssetTypeMaterial)
                     continue;
                 const auto& chunk = material.chunks[0];
                 if (chunk.length != 64)

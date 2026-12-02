@@ -48,6 +48,13 @@ public:
         return resources_;
     }
 
+    RenderBackend::IRenderUploadService& Uploads() noexcept override {
+        return resources_.Uploads();
+    }
+    const RenderBackend::IRenderUploadService& Uploads() const noexcept override {
+        return resources_.Uploads();
+    }
+
     RenderBackend::ISceneSubmitter& Submitter() noexcept override {
         return sceneSync_;
     }

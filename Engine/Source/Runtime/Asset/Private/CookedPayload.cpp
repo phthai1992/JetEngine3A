@@ -1,4 +1,5 @@
 #include "CookedPayload.h"
+#include "AssetPayloadRegistry.h"
 #include "MeshSections.h"
 #include <algorithm>
 #include <cmath>
@@ -687,10 +688,43 @@ bool ParseEnvironment(const CookedPayloadView& view, CookedEnvironmentDesc* out)
     }
     return true;
 }
+Core::RuntimeResult ValidateMeshPayload(const CookedPayloadView& candidate,
+                                        const CookedValidationLimits& limits) {
+    return Mesh(candidate, limits) ? Core::RuntimeResult::Success() : Invalid("Asset.Cooked.Mesh");
+}
+Core::RuntimeResult ValidateTexturePayload(const CookedPayloadView& candidate,
+                                           const CookedValidationLimits& limits) {
+    return Texture(candidate, limits) ? Core::RuntimeResult::Success()
+                                      : Invalid("Asset.Cooked.Texture");
+}
+Core::RuntimeResult ValidateMaterialPayload(const CookedPayloadView& candidate,
+                                            const CookedValidationLimits&) {
+    return Material(candidate) ? Core::RuntimeResult::Success() : Invalid("Asset.Cooked.Material");
+}
+Core::RuntimeResult ValidateDocumentPayload(const CookedPayloadView& candidate,
+                                            const CookedValidationLimits&) {
+    return Document(candidate) ? Core::RuntimeResult::Success() : Invalid("Asset.Cooked.Document");
+}
+Core::RuntimeResult ValidateEnvironmentPayload(const CookedPayloadView& candidate,
+                                               const CookedValidationLimits&) {
+    return ParseEnvironment(candidate, nullptr) ? Core::RuntimeResult::Success()
+                                                : Invalid("Asset.Cooked.Environment");
+}
 } // namespace
+
+void RegisterBuiltInAssetPayloadValidators(AssetPayloadRegistry& registry) noexcept {
+    (void)registry.Register(kAssetTypeMesh, &ValidateMeshPayload);
+    (void)registry.Register(kAssetTypeTexture, &ValidateTexturePayload);
+    (void)registry.Register(kAssetTypeMaterial, &ValidateMaterialPayload);
+    (void)registry.Register(kAssetTypeWorldDoc, &ValidateDocumentPayload);
+    (void)registry.Register(kAssetTypeLevelDoc, &ValidateDocumentPayload);
+    (void)registry.Register(kAssetTypeModelDoc, &ValidateDocumentPayload);
+    (void)registry.Register(kAssetTypeEnvironment, &ValidateEnvironmentPayload);
+}
 
 Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDesc& expected,
                                           const CookedValidationLimits& limits,
+                                          const AssetPayloadRegistry& registry,
                                           CookedPayloadView& output) {
     if (bytes.size > limits.maxPayloadBytes) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,
@@ -703,29 +737,45 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
         !expected.digest.IsValid()) {
         return Invalid("Asset.Cooked.Header");
     }
+    const AssetTypeId resolvedTypeId = expected.ResolvedTypeId();
+    if (!resolvedTypeId.IsValid()) {
+        return Invalid("Asset.Cooked.Header");
+    }
+    AssetKind builtInKind = expected.kind;
+    const bool isBuiltIn = FromAssetTypeId(resolvedTypeId, builtInKind);
+    if (isBuiltIn && expected.typeId.IsValid() && builtInKind != expected.kind) {
+        return Invalid("Asset.Cooked.Header");
+    }
+
     const auto* header = bytes.data;
-    const auto kind = Read32(header + 84);
+    const auto wireKind = Read32(header + 84);
     const bool v1 = std::memcmp(header, "JETCOOK1", 8) == 0 && Read32(header + 8) == 1;
     const bool v2 = std::memcmp(header, "JETCOOK2", 8) == 0 && Read32(header + 8) == 2;
     const bool v3 =
         std::memcmp(header, "JETCOOK3", 8) == 0 && Read32(header + 8) == kCookedEnvelopeVersion3;
+    const bool wireTypeValid =
+        isBuiltIn
+            ? ((v1 ? (wireKind >= 1 && wireKind <= 3)
+                   : (v2 ? (wireKind >= 4 && wireKind <= 6) : (wireKind == 1 || wireKind == 7))) &&
+               wireKind == static_cast<std::uint32_t>(builtInKind))
+            : (v3 && wireKind == resolvedTypeId.value);
     if ((!v1 && !v2 && !v3) || Read32(header + 12) != 96 ||
         !std::equal(expected.id.bytes.begin(), expected.id.bytes.end(), header + 16) ||
         !std::equal(expected.key.bytes.begin(), expected.key.bytes.end(), header + 32) ||
-        Read64(header + 64) != bytes.size ||
-        (v1 ? (kind < 1 || kind > 3) : (v2 ? (kind < 4 || kind > 6) : (kind != 1 && kind != 7))) ||
-        kind != static_cast<std::uint32_t>(expected.kind) || Read64(header + 88) != 0) {
+        Read64(header + 64) != bytes.size || !wireTypeValid || Read64(header + 88) != 0) {
         return Invalid("Asset.Cooked.Header");
     }
     CookedPayloadView candidate;
     candidate.bytes = bytes;
     candidate.descriptor = expected;
+    candidate.descriptor.typeId = resolvedTypeId;
     candidate.chunkCount = Read32(header + 80);
     if (Read64(header + 72) != 96 || candidate.chunkCount == 0 ||
         candidate.chunkCount > candidate.chunks.size() ||
         candidate.chunkCount > (bytes.size - 96) / 32 ||
-        (v3 && ((kind == 1 && candidate.chunkCount != 5) ||
-                (kind == 7 && candidate.chunkCount != 4)))) {
+        (v3 && isBuiltIn &&
+         ((wireKind == 1 && candidate.chunkCount != 5) ||
+          (wireKind == 7 && candidate.chunkCount != 4)))) {
         return Invalid("Asset.Cooked.Bounds");
     }
     const auto tableEnd = 96 + std::uint64_t(candidate.chunkCount) * 32;
@@ -735,8 +785,9 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
         chunk = {Read32(encoded),      Read32(encoded + 4),  Read64(encoded + 8),
                  Read64(encoded + 16), Read32(encoded + 24), Read32(encoded + 28)};
         if (chunk.offset < tableEnd || chunk.offset > bytes.size ||
-            (chunk.length == 0 && !(v2 && index == 1) && !(v3 && kind == 1 && index == 4) &&
-             !(v1 && kind == 3 && index == 1 && chunk.tag == kChunkTagDeps)) ||
+            (chunk.length == 0 && !(v2 && index == 1) && !(v3 && isBuiltIn && wireKind == 1 && index == 4) &&
+             !(v1 && isBuiltIn && wireKind == 3 && index == 1 && chunk.tag == kChunkTagDeps) &&
+             !(v3 && !isBuiltIn && chunk.tag == kChunkTagDeps)) ||
             chunk.length > bytes.size - chunk.offset) {
             return Invalid("Asset.Cooked.Bounds");
         }
@@ -751,22 +802,22 @@ Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDes
     if (ComputeSha256(bytes) != expected.digest) {
         return Invalid("Asset.Cooked.Hash");
     }
-    if (kind == 1 && !Mesh(candidate, limits)) {
-        return Invalid("Asset.Cooked.Mesh");
+    const ValidatePayloadFn validator = registry.Find(resolvedTypeId);
+    if (!validator) {
+        return Invalid("Asset.Cooked.Type");
     }
-    if (kind == 2 && !Texture(candidate, limits)) {
-        return Invalid("Asset.Cooked.Texture");
-    }
-    if (kind == 3 && !Material(candidate)) {
-        return Invalid("Asset.Cooked.Material");
-    }
-    if (v2 && !Document(candidate))
-        return Invalid("Asset.Cooked.Document");
-    if (kind == 7 && !ParseEnvironment(candidate, nullptr)) {
-        return Invalid("Asset.Cooked.Environment");
+    auto bodyResult = validator(candidate, limits);
+    if (!bodyResult) {
+        return bodyResult;
     }
     output = candidate;
     return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDesc& expected,
+                                          const CookedValidationLimits& limits,
+                                          CookedPayloadView& output) {
+    return ValidateCookedPayload(bytes, expected, limits, DefaultAssetPayloadRegistry(), output);
 }
 Core::RuntimeResult DecodeMeshSections(const CookedPayloadView& payload,
                                        MeshSectionsView& output) noexcept {

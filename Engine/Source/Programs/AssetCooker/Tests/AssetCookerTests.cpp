@@ -1,3 +1,4 @@
+#include "AssetCookerRegistry.h"
 #include "ContentCooker.h"
 #include "CookedPayload.h"
 #include "EnvCooker.h"
@@ -1348,4 +1349,49 @@ JET_TEST("AssetCooker two-pass cmgen cooks Windows/Android environments and roll
         JET_CHECK(!AC::CookEnvironmentFileToJec(badEnvPath, failedJec, failOpts, failOut));
         JET_CHECK(!fs::exists(failedJec));
     }
+}
+
+JET_TEST("AssetCookerRegistry_OrderLookupAndCustomHandler") {
+    const auto& defaults = AC::DefaultAssetCookerRegistry();
+    JET_CHECK(defaults.Count() == 4);
+    JET_CHECK(defaults.FindByExtension(".jettex") != nullptr);
+    JET_CHECK(defaults.FindByExtension(".jetmat") != nullptr);
+    JET_CHECK(defaults.FindByExtension(".jetmesh") != nullptr);
+    JET_CHECK(defaults.FindByExtension(".jetenv") != nullptr);
+    JET_CHECK(defaults.FindByTypeId(A::kAssetTypeTexture) != nullptr);
+    JET_CHECK(defaults.FindByTypeId(A::kAssetTypeMaterial) != nullptr);
+    JET_CHECK(defaults.FindByTypeId(A::kAssetTypeMesh) != nullptr);
+    JET_CHECK(defaults.FindByTypeId(A::kAssetTypeEnvironment) != nullptr);
+
+    const auto ordered = defaults.OrderedHandlers();
+    JET_CHECK(ordered.size() == 4);
+    JET_CHECK(ordered[0]->TypeId() == A::kAssetTypeTexture);
+    JET_CHECK(ordered[1]->TypeId() == A::kAssetTypeMaterial);
+    JET_CHECK(ordered[2]->TypeId() == A::kAssetTypeMesh);
+    JET_CHECK(ordered[3]->TypeId() == A::kAssetTypeEnvironment);
+
+    class DummyAudioHandler final : public AC::IAssetCookerHandler {
+    public:
+        const char* SourceExtension() const noexcept override { return ".jetaudio"; }
+        A::AssetTypeId TypeId() const noexcept override {
+            return A::MakeAssetTypeId('A', 'U', 'D', 'I');
+        }
+        std::uint32_t CookOrder() const noexcept override { return 50; }
+        JetEngine::Core::RuntimeResult CookFile(const std::string&,
+                                                AC::CookContext&) const override {
+            return JetEngine::Core::RuntimeResult::Success();
+        }
+    };
+
+    AC::AssetCookerRegistry custom;
+    AC::RegisterBuiltInCookerHandlers(custom);
+    DummyAudioHandler audioHandler;
+    JET_CHECK(custom.Register(&audioHandler));
+    JET_CHECK(!custom.Register(&audioHandler)); // duplicate rejected
+    JET_CHECK(!custom.Register(nullptr));       // null rejected
+    JET_CHECK(custom.Count() == 5);
+    const auto customOrdered = custom.OrderedHandlers();
+    JET_CHECK(customOrdered.size() == 5);
+    JET_CHECK(customOrdered[0]->TypeId() == A::MakeAssetTypeId('A', 'U', 'D', 'I'));
+    JET_CHECK(customOrdered[1]->TypeId() == A::kAssetTypeTexture);
 }

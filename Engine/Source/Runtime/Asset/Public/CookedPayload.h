@@ -1,5 +1,6 @@
 #pragma once
 #include "AssetId.h"
+#include "AssetTypeId.h"
 #include "RuntimeResult.h"
 #include <array>
 #include <cstddef>
@@ -9,15 +10,6 @@ namespace JetEngine::Asset {
 struct ByteView final {
     const std::uint8_t* data = nullptr;
     std::size_t size = 0;
-};
-enum class AssetKind : std::uint32_t {
-    Mesh = 1,
-    Texture = 2,
-    Material = 3,
-    WorldDocument = 4,
-    LevelDocument = 5,
-    ModelDocument = 6,
-    Environment = 7
 };
 inline constexpr std::uint32_t kCookedEnvelopeVersion3 = 3;
 inline constexpr std::uint32_t kChunkTagMeshSlots = 6;
@@ -78,6 +70,11 @@ struct CookedPayloadDesc final {
     ContentKey digest; // SHA256 of the complete encoded file, from the manifest
     AssetKind kind = AssetKind::Mesh;
     std::uint64_t byteSize = 0;
+    AssetTypeId typeId{};
+
+    [[nodiscard]] constexpr AssetTypeId ResolvedTypeId() const noexcept {
+        return typeId.IsValid() ? typeId : ToAssetTypeId(kind);
+    }
 };
 struct CookedValidationLimits final {
     std::uint64_t maxPayloadBytes = 64ULL * 1024 * 1024;

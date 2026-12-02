@@ -154,6 +154,12 @@ public:
     const RenderBackend::IRenderResourceService& Resources() const noexcept override {
         return inner_.Resources();
     }
+    RenderBackend::IRenderUploadService& Uploads() noexcept override {
+        return inner_.Uploads();
+    }
+    const RenderBackend::IRenderUploadService& Uploads() const noexcept override {
+        return inner_.Uploads();
+    }
     RenderBackend::ISceneSubmitter& Submitter() noexcept override {
         return *this;
     }

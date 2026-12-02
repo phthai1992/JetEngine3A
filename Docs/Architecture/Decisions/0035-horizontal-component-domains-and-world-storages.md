@@ -1,5 +1,5 @@
 # ADR-0035: Horizontal Component Domains and Fixed-Slot Typed World Storages
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Owners: `World`, `GameFramework`, `SceneFramework`
 - Supersedes: partially ADR-0008 (removes the two-consumer deferral for additional technical entity storages in `World`), ADR-0009 (moves drawable storage onto the first typed `WorldStorage` channel), ADR-0024 (narrows `PlayWorldState` to a generic lifecycle/domain coordinator), ADR-0027 (replaces concrete component special-casing in `PlayWorldState` and `PlayComponentDispatcher` with `IComponentDomain` registration)

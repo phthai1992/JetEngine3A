@@ -63,19 +63,6 @@ public:
         (void)environment;
     }
 
-    virtual void SetQualityProfile(RenderQualityProfile profile) noexcept {
-        (void)profile;
-    }
-    [[nodiscard]] virtual RenderQualityProfile QualityProfile() const noexcept {
-        return RenderQualityProfile::DesktopDefault;
-    }
-
-    virtual Core::RuntimeResult PollUpload(UploadTicket ticket, UploadStatus& outStatus) = 0;
-    virtual Core::RuntimeResult CancelUpload(UploadTicket ticket) = 0;
-    virtual Core::RuntimeResult ReleaseUpload(UploadTicket ticket) = 0;
-
-    [[nodiscard]] virtual std::uint64_t CompletedSubmissionSerial() const noexcept = 0;
-
 protected:
     IRenderResourceService() = default;
     IRenderResourceService(const IRenderResourceService&) = default;

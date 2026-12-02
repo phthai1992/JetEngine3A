@@ -100,7 +100,8 @@ struct SelectionStoreFixture final {
     SectionsCatalogFixture catalog;
     Asset::AssetSessionService assets{&bytes, 81510, &catalog.descriptor};
     Tests::ResidencyTestBackend device;
-    RenderCore::GpuContentStore store{device.Resources(), &device.Diagnostics()};
+    RenderCore::GpuContentStore store{device.Resources(), device.Uploads(),
+                                      &device.Diagnostics()};
     Asset::AssetScope a{}, b{};
 
     SelectionStoreFixture() {

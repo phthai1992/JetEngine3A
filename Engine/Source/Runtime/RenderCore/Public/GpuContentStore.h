@@ -5,6 +5,7 @@
 #include "AssetSessionService.h"
 #include "IRenderDiagnostics.h"
 #include "IRenderResourceService.h"
+#include "IRenderUploadService.h"
 #include "RenderContentObservation.h"
 #include <array>
 #include <memory>
@@ -111,8 +112,8 @@ struct GpuRetentionObservation final {
 // device/fence lifetimes.
 class GpuContentStore final {
 public:
-    explicit GpuContentStore(RenderBackend::IRenderResourceService&,
-                             const RenderBackend::IRenderDiagnostics* = nullptr);
+    GpuContentStore(RenderBackend::IRenderResourceService&, RenderBackend::IRenderUploadService&,
+                    const RenderBackend::IRenderDiagnostics* = nullptr);
     ~GpuContentStore();
     Core::RuntimeResult InitializeLifetime(Asset::AssetSessionService&);
     std::uint64_t DeviceEpoch() const noexcept;
@@ -152,7 +153,7 @@ public:
 
 private:
     friend class GpuContentStorePool;
-    GpuContentStore(RenderBackend::IRenderResourceService&,
+    GpuContentStore(RenderBackend::IRenderResourceService&, RenderBackend::IRenderUploadService&,
                     const RenderBackend::IRenderDiagnostics*, std::size_t& aggregateTuples);
     Core::RuntimeResult EnsureInternal(RenderContent, Asset::AssetAccess, GpuContentView&);
     struct Impl;
@@ -162,7 +163,8 @@ private:
 // Claims and packet obligations are explicit; pins never own this service.
 class GpuContentStorePool final {
 public:
-    GpuContentStorePool(RenderBackend::IRenderResourceService&, Asset::AssetSessionService&,
+    GpuContentStorePool(RenderBackend::IRenderResourceService&, RenderBackend::IRenderUploadService&,
+                        Asset::AssetSessionService&,
                         const RenderBackend::IRenderDiagnostics* = nullptr);
     ~GpuContentStorePool();
     Core::RuntimeResult Select(Asset::AssetScope, GpuContentStore*&);
@@ -185,6 +187,7 @@ public:
 
 private:
     RenderBackend::IRenderResourceService& resources_;
+    RenderBackend::IRenderUploadService& uploads_;
     Asset::AssetSessionService& assets_;
     const RenderBackend::IRenderDiagnostics* diagnostics_ = nullptr;
     std::unique_ptr<GpuContentStore> store_;

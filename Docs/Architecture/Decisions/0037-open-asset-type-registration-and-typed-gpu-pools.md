@@ -1,5 +1,5 @@
 # ADR-0037: Open Asset Type Registration and Decoupled Typed GPU Resource Pools
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-01
 - Owners: `Asset`, `AssetCooker`, `RenderBackend`, `RenderCore`, `FilamentBackend`
 - Supersedes: partially ADR-0015 (splits shared GPU residency/retirement ledgers from per-resource-type pools), ADR-0016 (replaces closed `AssetKind` dispatch at residency/cooking layers with open `AssetTypeId` FourCC tags), ADR-0033 (replaces centralized cooker switch dispatch with `IAssetCookerRegistry`)
