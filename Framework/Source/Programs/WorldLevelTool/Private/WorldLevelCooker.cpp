@@ -665,6 +665,24 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot, std::string_view pl
                                     throw std::runtime_error("jet.mesh v2 override material kind");
                             }
                         }
+                    } else if (comp.type == "jet.mesh" && comp.dataVersion == 1) {
+                        if (comp.data.Kind() == WorldValueKind::Table) {
+                            std::string_view meshText;
+                            Asset::AssetId meshId{};
+                            if (comp.data.Get("mesh").String(meshText) &&
+                                CanonicalId(meshText, meshId)) {
+                                auto meshRec = records.find(Asset::ToString(meshId));
+                                if (meshRec != records.end() &&
+                                    meshRec->second.desc.kind == Asset::AssetKind::Mesh &&
+                                    meshRec->second.bytes.size() >= 8 &&
+                                    std::memcmp(meshRec->second.bytes.data(), "JETCOOK3", 8) == 0) {
+                                    throw std::runtime_error(
+                                        "jet.mesh dataVersion 1 cannot reference sectioned "
+                                        "JETCOOK3 mesh; use dataVersion 2 with [materials] "
+                                        "overrides");
+                                }
+                            }
+                        }
                     }
                 }
             }

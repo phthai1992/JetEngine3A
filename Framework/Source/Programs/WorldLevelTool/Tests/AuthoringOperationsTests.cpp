@@ -944,6 +944,14 @@ JET_TEST(
             camObj +
             "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90903'\ntype='jet.scene.object'\ndataVersion=1\nname='V3'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,3]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='body'\ntype='jet.mesh'\ndataVersion=1\n[objects.components.data]\nmesh='Content/Meshes/LegacyMesh.jetmesh'\nmaterial='Content/Materials/MatC.jetmat'\n[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ncomponent='camera'\n"));
     JET_CHECK(Host::CookProject(proj, "Windows", manPath, work / "Saved/cookV3"));
+
+    // Negative case: sectioned JETCOOK3 mesh on jet.mesh dataVersion=1 must fail fast at cook
+    JET_CHECK(Host::WriteChanged(
+        proj / "Content/Levels/Main.jetlevel",
+        "format='jetlevel'\nversion=4\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90901'\nname='Main'\n" +
+            camObj +
+            "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90903'\ntype='jet.scene.object'\ndataVersion=1\nname='BadV1'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,3]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='body'\ntype='jet.mesh'\ndataVersion=1\n[objects.components.data]\nmesh='Content/Meshes/MeshValid.jetmesh'\nmaterial='Content/Materials/MatC.jetmat'\n[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ncomponent='camera'\n"));
+    JET_CHECK(!Host::CookProject(proj, "Windows", manPath, work / "Saved/badV1Sectioned"));
 }
 
 JET_TEST("Move of .jetenv asset rewrites dependencies and jet.skyLight environment field in Schema 5 level") {
