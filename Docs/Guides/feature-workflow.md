@@ -25,6 +25,18 @@ Mọi quyết định thiết kế đều tuân theo **5 thứ tự ưu tiên b�
 [Nhịp 3: Review & Ship] Session mới -> Prompt 3 (Review git diff -> Fix -> -Tier PR/Release -> Close docs)
 ```
 
+### Bảng Tra Nhanh 3 Trục Mở Rộng Ngang (Extension Cookbook — `ADR-0035`–`0037`)
+
+Mọi tính năng mới **BẮT BUỘC** đi qua đúng seam thay vì đắp method/branch vào coordinator cũ (`PlayWorldState`, `PlayComponentDispatcher`, `World`, `EngineRuntime`, `IGameInstance`, `GpuContentStore`, `FilamentResourceManager`):
+
+| Nhu cầu mở rộng | Công thức 3 bước chuẩn (0 sửa lây lan core) | ADR |
+| :--- | :--- | :--- |
+| **Thêm Component mới** (`Light`, `Physics`, `Audio`...) | 1) Tạo `XxxStorage` (`IWorldStorage`, fixed-slot `O(1)` dense pool ở L5) nếu có dữ liệu World/Extract → 2) Tạo `XxxDomain` (`IComponentDomain` ở L6) + public facade component (chỉ `friend` domain của nó) → 3) Đăng ký slot tại init. **0 sửa `World` / `PlayWorldState` / `PlayComponentDispatcher`.** | [ADR-0035](../Architecture/Decisions/0035-horizontal-component-domains-and-world-storages.md) |
+| **Thêm Runtime Subsystem mới** (`PhysicsCore`, `AudioCore`, `Animation`...) | 1) Implement `IEngineSubsystem` (`PhaseMask`, `Initialize`/`Shutdown`, `OnPhase`) → 2) Đăng ký slot cố định trong `SubsystemRegistry` tại `Launcher` → 3) Game/Framework lấy qua `context.Subsystem<T>(slot)`. **0 sửa `EngineRuntime.cpp` / `IGameInstance.h`.** | [ADR-0036](../Architecture/Decisions/0036-runtime-subsystem-registry-and-narrow-game-contracts.md) |
+| **Thêm Asset / GPU Resource mới** (`AudioClip`, `AnimClip`, `SkeletalMesh`...) | 1) Đăng ký `AssetTypeId` (FourCC) + `AssetPayloadRegistry` + `IAssetCookerHandler` (`AssetCookerRegistry`) → 2) Nếu là tài nguyên GPU thuần, thêm cặp `Gpu*Pool` (`IGpuResourcePool`) + `Filament*Pool` dùng chung Ledger / `FilamentUploadScheduler` / `FilamentFenceRetirer`. **0 sửa `ContentCooker.cpp` / `AssetSessionService.cpp`.** | [ADR-0037](../Architecture/Decisions/0037-open-asset-type-registration-and-typed-gpu-pools.md) |
+
+> **Blast-Radius Stop Rule**: Nếu thêm 1 Component / Subsystem / Asset mới mà plan phải sửa **> 2–3 file core/framework cũ** hoặc thêm nhánh `if`/`switch` theo concrete type vào coordinator → **DỪNG LẠI**, thiết kế/tách extension seam bằng ADR trước thay vì vá chắp.
+
 ---
 
 ## 2. Bộ 4 Prompt Cốt Lõi (Copy & Edit)
@@ -56,12 +68,13 @@ Tôi muốn làm: <Feature hoặc M# trong Docs/ROADMAP.md>.
 
 Dùng `Tools/Agent/je-query.py` khảo sát nhanh module/contract liên quan, rồi phỏng vấn tôi để khóa quyết định trước khi thiết kế.
 
-Tập trung chốt 5 trục theo `Docs/Architecture/DESIGN-GUIDELINES.md`:
+Tập trung chốt 6 trục theo `Docs/Architecture/DESIGN-GUIDELINES.md`:
 1. Layer & DAG: thuộc module nào, có thêm cạnh mới trong `Scripts/Build/JetEngineModules.psd1` hay đổi format/contract cần ADR không?
-2. Ownership & Lifecycle: single owner, thứ tự teardown, atomic rollback khi init/load lỗi.
-3. Memory & Budget: cap tối đa (pool/queue/cache) theo `Docs/Validation/resource-budgets.md` và xử lý khi chạm cap.
-4. Threading & Hot-Path: main thread vs worker, zero-alloc per-frame, GPU fence retirement.
-5. Scope & Platform: Windows only hay Win64 + Android, tiêu chí Done/smoke check.
+2. Extension Seam & Blast-Radius: cắm vào trục nào (`ADR-0035` Component Domain/`WorldStorage`, `ADR-0036` `SubsystemRegistry`/ISP, `ADR-0037` `AssetTypeId`/`IAssetCookerHandler`/Typed Pool)? Có phải sửa > 2–3 file coordinator cũ không (nếu có -> dừng thiết kế seam trước)?
+3. Ownership & Lifecycle: single owner, thứ tự teardown, atomic rollback khi init/load lỗi.
+4. Memory & Budget: cap tối đa (pool/queue/cache) theo `Docs/Validation/resource-budgets.md` và xử lý khi chạm cap.
+5. Threading & Hot-Path: main thread vs worker, zero-alloc per-frame, zero `virtual` trong inner loop, GPU fence retirement.
+6. Scope & Platform: Windows only hay Win64 + Android, tiêu chí Done/smoke check.
 
 Hỏi ngắn gọn từng lượt, luôn kèm phương án khuyến nghị + lý do. Dừng khi đã chốt hết để tôi chạy `/plan`.
 ```
@@ -75,7 +88,7 @@ Dựa trên các quyết định vừa chốt cho `<Feature>`:
 
 1. Tạo nhánh `<branch>` từ nhánh gốc (nếu chưa có).
 2. [CÔNG TẮC TIER L] Viết 1 ADR ngắn (<=1 trang) tại `Docs/Architecture/Decisions/NNNN-<slug>.md` (`Status: Proposed`) và đồng bộ `Docs/Architecture/Decisions/README.md`.
-3. Viết 1 Design Note gọn (1–2 trang) tại `Docs/Designs/<slug>.md` theo template mục 3.1, bám `Docs/Architecture/DESIGN-GUIDELINES.md` và chia thành 2–4 Vertical Slices độc lập (mỗi slice ghi rõ: file dự kiến sửa gồm cả `Public/` nếu có, test đi kèm, lệnh `Verify.ps1 -Tier Fast -Module <Module>`).
+3. Viết 1 Design Note gọn (1–2 trang) tại `Docs/Designs/<slug>.md` theo template mục 3.1 (bắt buộc điền đầy đủ mục **Extension Seam & Blast-Radius Audit**), bám `Docs/Architecture/DESIGN-GUIDELINES.md` và chia thành 2–4 Vertical Slices độc lập (mỗi slice ghi rõ: file dự kiến tạo/sửa gồm cả `Public/` và `Scripts/Build/JetEngineModules.psd1` nếu có, test đi kèm, lệnh `Verify.ps1 -Tier Fast -Module <Module>`).
 4. Chưa viết code C++. Tóm tắt để tôi duyệt rồi commit tài liệu.
 ```
 
@@ -89,10 +102,10 @@ Dựa trên các quyết định vừa chốt cho `<Feature>`:
 Thực hiện **Slice <k>** trong `Docs/Designs/<slug>.md` trên nhánh `<branch>` (tham chiếu `<ADR-NNNN>` nếu có).
 
 Quy tắc:
-- Tuân thủ Query-First (`Tools/Agent/je-query.py`), `AGENTS.md` và checklist Memory/Hot-Path của `Docs/Architecture/DESIGN-GUIDELINES.md`.
-- Chỉ làm đúng phạm vi Slice <k> (gồm `Public/` nếu slice yêu cầu, `Private/`, và unit/contract test cho happy path + rollback + capacity cap). Không refactor ngoài phạm vi.
-- Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Fast -Module <Module>` đến khi PASS (báo cáo trung thực).
-- Tóm tắt file đã đổi + kết quả test và chờ tôi xác nhận để commit Slice <k>.
+- Tuân thủ Query-First (`Tools/Agent/je-query.py`), Local Bonsai Offload (`Tools/Agent/ask-bonsai.ps1`), `AGENTS.md` (cấm đắp concrete type / `friend` / default-stub vào coordinator cũ) và checklist Memory/Hot-Path của `Docs/Architecture/DESIGN-GUIDELINES.md`.
+- Chỉ làm đúng phạm vi Slice <k> (gồm `Public/` nếu slice yêu cầu, `Private/`, cập nhật `Sources` trong `Scripts/Build/JetEngineModules.psd1`, và unit/contract test cho happy path + rollback + capacity cap). Không refactor ngoài phạm vi.
+- Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Fast -Module <Module>` và `powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-structural-health.ps1` đến khi PASS và xác nhận **0 coupling warning mới** (báo cáo trung thực).
+- Tóm tắt file đã đổi + kết quả test + coupling warnings và chờ tôi xác nhận để commit Slice <k>.
 ```
 
 ---
@@ -106,11 +119,11 @@ Quy tắc:
 Đóng vai Senior C++ Game Engine Reviewer, review độc lập toàn bộ thay đổi của `<Feature>` (`git diff <base>...HEAD`), đối chiếu `Docs/Designs/<slug>.md`, `AGENTS.md` và `Docs/Architecture/DESIGN-GUIDELINES.md`.
 
 Soi theo đúng 5 tầng ưu tiên:
-1. Boundaries: DAG (`JetEngineModules.psd1`), rò Filament/Vulkan/Win32/NDK ra `Public/`, `Core` thuần STL, include chéo `Private/`.
+1. Boundaries & Horizontal Seams: DAG (`JetEngineModules.psd1`), rò Filament/Vulkan/Win32/NDK ra `Public/`, `Core` thuần STL, include chéo `Private/`, tuân thủ `ADR-0035`/`0036`/`0037` (không hardcode concrete leaf type vào coordinator, chạy `Tests/Architecture/verify-structural-health.ps1` xác nhận 0 coupling warning mới).
 2. Memory Safety: single owner, RAII/no cycle, atomic failure rollback, GPU fence / worker cancel retirement, bounded capacity.
-3. Performance & Hot-Path: heap alloc ẩn mỗi frame, `virtual`/pointer-chasing trong inner loop, blocking I/O hoặc `WaitIdle`.
-4. SOLID & Patterns: God interface, pattern thừa, singleton ẩn.
-5. Tests & Hygiene: thiếu error-path test, sai tọa độ RH/column-major, file rác/generated.
+3. Performance & Hot-Path: heap alloc ẩn mỗi frame, `std::unordered_map`/`virtual`/pointer-chasing trong inner loop, blocking I/O hoặc `WaitIdle`.
+4. SOLID & Patterns: Fat interface (`I* > 15` virtuals), mạng nhện `friend > 3`, pattern GoF thừa, singleton ẩn.
+5. Tests & Hygiene: thiếu error-path/rollback/cap test, sai tọa độ RH/column-major, file rác/generated.
 
 Phân loại: **Blocker** / **Should Fix** / **Nit** kèm file & dòng code. Chưa sửa code cho đến khi tôi chọn mục cần sửa.
 ```
@@ -152,20 +165,26 @@ Hoàn tất kiểm chứng và đóng `<Feature>` trên nhánh `<branch>`:
 - **Ownership**: <Single owner của state/pool/GPU resource; quy tắc borrow/invalidation>.
 - **Teardown & Rollback**: <Thứ tự shutdown và rollback nguyên tử khi init/load lỗi>.
 
-## 3. Public API & Format Changes (Priority 4 & 5)
+## 3. Extension Seam & Blast-Radius Audit (Anti-Patchwork Gate)
+- **Extension Axis**: Component Domain / `WorldStorage` (`ADR-0035`) | `SubsystemRegistry` (`ADR-0036`) | `AssetTypeId` / Cooker / Typed Pool (`ADR-0037`) | Internal Feature.
+- **New files created**: <danh sách file mới>.
+- **Existing core/framework files modified**: <danh sách cụ thể + lý do; nếu thêm Component/Subsystem/Asset mà phải sửa > 2–3 file coordinator cũ -> STOP và thiết kế seam bằng ADR trước>.
+- **Coordinator Coupling Check**: Xác nhận 0 nhánh concrete leaf type, `friend <= 3`, `I* <= 15` virtuals, `Public/*.h <= 12` includes.
+
+## 4. Public API & Format Changes (Priority 4 & 5)
 - **Public headers**: <Types/handles/narrow interfaces; không lộ Filament/Vulkan/Win32/NDK>.
 - **Schema / Cooked format**: <Không đổi | mô tả ngắn>.
-- **Patterns**: <Plain structs + free functions | chỉ ghi tên pattern nếu thật sự cần>.
+- **Patterns**: <Engine-idiomatic: Dense Pool / Fixed-Slot Storage / Narrow Interface / Registry; không GoF thừa>.
 
-## 4. Memory, Threading, Hot-Path & Budgets (Priority 2 & 3)
+## 5. Memory, Threading, Hot-Path & Budgets (Priority 2 & 3)
 - **Caps**: <Cap cứng cho pool/queue/cache theo `Docs/Validation/resource-budgets.md`; lỗi trả về khi đầy>.
 - **Threading & Retirement**: <Main vs worker; worker cancel / GPU fence trước khi free>.
 - **Hot-Path**: <Zero per-frame alloc, contiguous layout, không `virtual` trong inner loop, không `WaitIdle`>.
 
-## 5. Vertical Slices & Verification
+## 6. Vertical Slices & Verification
 - **Slice 1**: <Mô tả> — Files: `<...>` — Verify: `Scripts/Verify.ps1 -Tier Fast -Module <Mod>`
 - **Slice 2**: <Mô tả> — Files: `<...>` — Verify: `Scripts/Verify.ps1 -Tier Fast -Module <Mod>`
-- **Final Gate**: `Scripts/Verify.ps1 -Tier PR` *(hoặc `-Tier Release`)* + <smoke check>.
+- **Final Gate**: `Tests/Architecture/verify-architecture.ps1` (0 coupling warning mới) + `Scripts/Verify.ps1 -Tier PR` *(hoặc `-Tier Release`)* + <smoke check>.
 ```
 
 ---
@@ -200,7 +219,7 @@ Hoàn tất kiểm chứng và đóng `<Feature>` trên nhánh `<branch>`:
 
 ### 3.3. Checklist chốt hạ trước khi Merge (8 điểm)
 
-- [ ] **Boundaries**: `verify-architecture` PASS (DAG chuẩn, không rò Filament/Vulkan/Win32/NDK ra `Public/`, `Core` thuần STL).
+- [ ] **Boundaries & Seams**: `verify-architecture` PASS (DAG chuẩn, không rò Filament/Vulkan/Win32/NDK ra `Public/`, `Core` thuần STL, tuân thủ `ADR-0035`–`0037`, 0 coupling warning mới từ `verify-structural-health.ps1`).
 - [ ] **Memory**: Single owner, RAII/no cycle, atomic rollback, GPU fence / worker cancel retirement.
 - [ ] **Budgets**: Mọi pool/queue/cache đều có cap cứng và có test chạm cap.
 - [ ] **Hot-Path**: Không heap alloc ẩn mỗi frame, không `WaitIdle`, không `virtual` trong inner loop.
