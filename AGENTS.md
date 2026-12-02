@@ -50,6 +50,7 @@ When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is runn
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode read -Task "<slug>" -Prompt "<follow-up>"`
 - **Tool / build / test execution & light edits** (`--agent build`):
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode exec -Prompt "<command + summary rules>"`
+- **No subagents & single-task execution**: send **one standalone, cohesive task per call** sequentially (1 local GPU — do NOT wrap Bonsai in `invoke_subagent` or fan out parallel `ask-bonsai.ps1` calls). Bonsai may freely use its own tools (file read/search, shell/build/test), but **must never spawn subagents** (enforced by prompt and `opencode.json` `subagent: deny`).
 - **Wait discipline (strict)**: always pass `NotificationTimeoutSeconds: 1800` (30 minutes) when invoking `ask-bonsai.ps1` and **wait for Bonsai to finish**. Do NOT duplicate its work (do NOT call `read_file`, grep, or run parallel checks on the same files while Bonsai is still running); only intervene if the command exits non-zero or is genuinely stuck after the timeout.
 - If local server is offline (exit code `3`), fall back cleanly to `Tools/Agent/je-query.py` and direct targeted reads.
 

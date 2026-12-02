@@ -86,7 +86,7 @@ $modelSpec = "$Model#$Effort"
 # 3. Build compact output instruction unless -Raw
 $finalPrompt = $Prompt
 if (-not $Raw) {
-    $suffix = "`n`n[Output rules for parent agent: Be concise and dense. Cite exact relative paths with line ranges (path:start-end). Do not paste full files; include only essential signatures/snippets/errors. Environment is Windows PowerShell: prefer built-in Read/Grep/Glob tools; if running shell commands, use PowerShell syntax only (never Unix grep/head/tail/&&).]"
+    $suffix = "`n`n[Output rules for parent agent: Be concise and dense. Cite exact relative paths with line ranges (path:start-end). Do not paste full files; include only essential signatures/snippets/errors. Do NOT spawn subagents (no task/explore/general delegation); execute directly with your own tools. Environment is Windows PowerShell: prefer built-in Read/Grep/Glob tools; if running shell commands, use PowerShell syntax only (never Unix grep/head/tail/&&).]"
     $finalPrompt = $Prompt + $suffix
 }
 
