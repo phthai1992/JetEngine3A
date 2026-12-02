@@ -105,7 +105,8 @@ public:
         if (gSubsystemTrace &&
             gSubsystemTrace->observedSlot != EngineRuntime::kInvalidSubsystemSlot) {
             auto* sub = ctx.Subsystem<RecordingSubsystem>(gSubsystemTrace->observedSlot);
-            if (sub != nullptr && sub->Tag() == 42) {
+            auto* byName = ctx.FindSubsystem<RecordingSubsystem>("Physics");
+            if (sub != nullptr && sub->Tag() == 42 && (byName == nullptr || byName == sub)) {
                 gSubsystemTrace->observedNameFromGame = sub->Name();
             }
         }
@@ -121,6 +122,13 @@ public:
     Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&,
                                        Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
+    }
+
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+        if (gSubsystemTrace) {
+            gSubsystemTrace->events.push_back("game:shutdown");
+        }
+        return {};
     }
 };
 
@@ -254,10 +262,24 @@ JET_TEST("SubsystemRegistry filters PhaseMask, exposes GameInstanceContext::Subs
     JET_CHECK(runtime.BeginShutdown());
     JET_CHECK(runtime.FinalizeShutdown());
 
-    // Verify strict reverse shutdown order: Audio before Physics
+    // Verify OnWorldClosing fired on shutdown for both subsystems in reverse order,
+    // followed by Game::OnShutdown, followed by Subsystem::Shutdown in reverse order.
+    JET_CHECK(trace.worldClosing == 2);
+    std::size_t audioCloseIdx = trace.events.size();
+    std::size_t physicsCloseIdx = trace.events.size();
+    std::size_t gameShutdownIdx = trace.events.size();
     std::size_t audioShutdownIdx = trace.events.size();
     std::size_t physicsShutdownIdx = trace.events.size();
     for (std::size_t i = 0; i < trace.events.size(); ++i) {
+        if (trace.events[i] == "world_close:Audio") {
+            audioCloseIdx = i;
+        }
+        if (trace.events[i] == "world_close:Physics") {
+            physicsCloseIdx = i;
+        }
+        if (trace.events[i] == "game:shutdown") {
+            gameShutdownIdx = i;
+        }
         if (trace.events[i] == "shutdown:Audio") {
             audioShutdownIdx = i;
         }
@@ -265,8 +287,76 @@ JET_TEST("SubsystemRegistry filters PhaseMask, exposes GameInstanceContext::Subs
             physicsShutdownIdx = i;
         }
     }
-    JET_CHECK(audioShutdownIdx < trace.events.size());
-    JET_CHECK(physicsShutdownIdx < trace.events.size());
+    JET_CHECK(audioCloseIdx < physicsCloseIdx);
+    JET_CHECK(physicsCloseIdx < gameShutdownIdx);
+    JET_CHECK(gameShutdownIdx < audioShutdownIdx);
     JET_CHECK(audioShutdownIdx < physicsShutdownIdx);
+    JET_CHECK(physicsShutdownIdx < trace.events.size());
     gSubsystemTrace = nullptr;
+}
+
+JET_TEST("SubsystemRegistry FindSlot lookup, post-init guards, and shared-phase dispatch order") {
+    SubsystemTrace trace;
+    auto registry = std::make_unique<EngineRuntime::SubsystemRegistry>();
+    EngineRuntime::SubsystemSlotId firstSlot = EngineRuntime::kInvalidSubsystemSlot;
+    EngineRuntime::SubsystemSlotId secondSlot = EngineRuntime::kInvalidSubsystemSlot;
+
+    const auto tickMask = EngineRuntime::FramePhaseBit(EngineRuntime::FramePhase::Tick);
+    JET_CHECK(registry->Register(
+        std::make_unique<RecordingSubsystem>("FirstTick", tickMask, &trace), &firstSlot));
+    JET_CHECK(registry->Register(
+        std::make_unique<RecordingSubsystem>("SecondTick", tickMask, &trace), &secondSlot));
+
+    JET_CHECK(registry->FindSlot("FirstTick") == firstSlot);
+    JET_CHECK(registry->FindSlot("SecondTick") == secondSlot);
+    JET_CHECK(registry->FindSlot("Missing") == EngineRuntime::kInvalidSubsystemSlot);
+    JET_CHECK(registry->FindSlot("") == EngineRuntime::kInvalidSubsystemSlot);
+    JET_CHECK(registry->Find<RecordingSubsystem>("SecondTick") ==
+              registry->Get<RecordingSubsystem>(secondSlot));
+
+    // Safe no-op shutdown when uninitialized.
+    registry->ShutdownAllReverse();
+    JET_CHECK(!registry->IsInitialized());
+
+    Tests::NullRenderBackend graphics;
+    EngineRuntime::EngineRuntimeConfig config{};
+    config.renderBackend = &graphics;
+    config.gameFactory = CreateSubsystemObservingGame;
+    config.sessionGeneration = 88;
+    config.subsystems = std::move(registry);
+
+    EngineRuntime::EngineRuntime runtime(std::move(config));
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+
+    // Post-init Register and double InitializeAll are rejected on an initialized registry.
+    EngineRuntime::SubsystemRegistry standalone;
+    JET_CHECK(standalone.Register(std::make_unique<RecordingSubsystem>("Solo", tickMask, &trace)));
+    const EngineRuntime::SubsystemInitContext initCtx{88, runtime, standalone};
+    JET_CHECK(standalone.InitializeAll(initCtx));
+    auto doubleInit = standalone.InitializeAll(initCtx);
+    JET_CHECK(!doubleInit);
+    JET_CHECK(doubleInit.Code() == Core::RuntimeResultCode::InvalidTransition);
+    auto lateReg = standalone.Register(
+        std::make_unique<RecordingSubsystem>("Late", tickMask, &trace));
+    JET_CHECK(!lateReg);
+    JET_CHECK(lateReg.Code() == Core::RuntimeResultCode::InvalidTransition);
+    standalone.ShutdownAllReverse();
+
+    Application::InputSnapshot input{};
+    JET_CHECK(runtime.Tick(0.016, input));
+
+    std::size_t firstTickIdx = trace.events.size();
+    std::size_t secondTickIdx = trace.events.size();
+    for (std::size_t i = 0; i < trace.events.size(); ++i) {
+        if (trace.events[i] == "phase:FirstTick:Tick") {
+            firstTickIdx = i;
+        }
+        if (trace.events[i] == "phase:SecondTick:Tick") {
+            secondTickIdx = i;
+        }
+    }
+    JET_CHECK(firstTickIdx < secondTickIdx);
+    JET_CHECK(secondTickIdx < trace.events.size());
+
+    JET_CHECK(runtime.FinalizeShutdown());
 }

@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 
 namespace JetEngine::EngineRuntime {
@@ -36,6 +37,13 @@ public:
             return nullptr;
         }
         return static_cast<T*>(slots_[slot].get());
+    }
+
+    [[nodiscard]] SubsystemSlotId FindSlot(std::string_view name) const noexcept;
+
+    template <typename T>
+    [[nodiscard]] T* Find(std::string_view name) const noexcept {
+        return Get<T>(FindSlot(name));
     }
 
     [[nodiscard]] IEngineSubsystem* GetRaw(SubsystemSlotId slot) const noexcept {

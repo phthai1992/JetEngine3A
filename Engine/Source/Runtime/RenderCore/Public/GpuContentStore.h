@@ -153,8 +153,6 @@ public:
 
 private:
     friend class GpuContentStorePool;
-    GpuContentStore(RenderBackend::IRenderResourceService&, RenderBackend::IRenderUploadService&,
-                    const RenderBackend::IRenderDiagnostics*, std::size_t& aggregateTuples);
     Core::RuntimeResult EnsureInternal(RenderContent, Asset::AssetAccess, GpuContentView&);
     struct Impl;
     std::unique_ptr<Impl> impl_;

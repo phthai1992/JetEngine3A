@@ -171,9 +171,9 @@ JET_TEST("Custom IComponentDomain registers and receives lifecycle hooks without
     JET_CHECK(fx.Host().Tick(1.0 / 60.0));
     JET_CHECK(counters.endCount == 1u);
 
-    // Shutdown -> domain receives UnbindWorld.
+    // Shutdown -> domain receives UnbindWorld strictly once per bind (no double-unbind on dtor).
     JET_CHECK(fx.Close());
-    JET_CHECK(counters.unbindCount >= 1u);
+    JET_CHECK(counters.unbindCount == 1u);
     gActiveCounters = nullptr;
 }
 

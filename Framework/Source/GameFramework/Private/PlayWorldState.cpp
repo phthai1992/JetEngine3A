@@ -22,12 +22,10 @@ Detail::PlayWorldState::PlayWorldState(PlayAccessArena& arena,const PlayLimits& 
     metadataBytes_ = sizeof(*this) + ArrayBytes(limits);
 }
 Detail::PlayWorldState::~PlayWorldState() noexcept {
-    // Unbind and destroy component domains in strict reverse slot order (ADR-0035).
+    // Unbind (if still bound) and destroy component domains in strict reverse slot order (ADR-0035).
+    UnbindDomains();
     for (std::size_t i = kMaxComponentDomains; i-- > 0;) {
-        if (domains_[i]) {
-            domains_[i]->UnbindWorld();
-            domains_[i].reset();
-        }
+        domains_[i].reset();
     }
 }
 Detail::PlayWorldState* Detail::PlayWorldState::ResolveKey(const AccessKey& key, Operation op,
@@ -54,7 +52,7 @@ bool Detail::PlayWorldState::RegisterDomain(ComponentDomainSlot slot,
         return false;
     }
     domains_[slot] = std::move(domain);
-    if (native_) {
+    if (domainsBound_ && native_) {
         const DomainBindContext ctx{this, native_, visualStatus_, meshSelections_};
         domains_[slot]->BindWorld(ctx);
     }
@@ -87,6 +85,10 @@ Detail::PlayWorldState::ResolveDomainSlot(const ObjectRuntime::ClassInfo& type) 
     return kInvalidComponentDomainSlot;
 }
 void Detail::PlayWorldState::BindDomains() noexcept {
+    if (domainsBound_) {
+        return;
+    }
+    domainsBound_ = true;
     const DomainBindContext ctx{this, native_, visualStatus_, meshSelections_};
     for (std::size_t i = 0; i < kMaxComponentDomains; ++i) {
         if (domains_[i]) {
@@ -95,6 +97,10 @@ void Detail::PlayWorldState::BindDomains() noexcept {
     }
 }
 void Detail::PlayWorldState::UnbindDomains() noexcept {
+    if (!domainsBound_) {
+        return;
+    }
+    domainsBound_ = false;
     for (std::size_t i = kMaxComponentDomains; i-- > 0;) {
         if (domains_[i]) {
             domains_[i]->UnbindWorld();

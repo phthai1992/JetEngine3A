@@ -42,6 +42,19 @@ Core::RuntimeResult SubsystemRegistry::Register(std::unique_ptr<IEngineSubsystem
     return Core::RuntimeResult::Success();
 }
 
+SubsystemSlotId SubsystemRegistry::FindSlot(std::string_view name) const noexcept {
+    if (name.empty()) {
+        return kInvalidSubsystemSlot;
+    }
+    for (std::uint32_t i = 0; i < count_; ++i) {
+        const char* subName = slots_[i] ? slots_[i]->Name() : nullptr;
+        if (subName != nullptr && name == subName) {
+            return i;
+        }
+    }
+    return kInvalidSubsystemSlot;
+}
+
 Core::RuntimeResult SubsystemRegistry::InitializeAll(const SubsystemInitContext& ctx) {
     if (initialized_) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,

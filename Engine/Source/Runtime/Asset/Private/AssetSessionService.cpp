@@ -44,9 +44,7 @@ bool DependencyAllowedForType(AssetTypeId ownerType, AssetTypeId targetType) noe
     if (ownerType == kAssetTypeWorldDoc)
         return targetType == kAssetTypeLevelDoc;
     if (ownerType == kAssetTypeLevelDoc)
-        return targetType == kAssetTypeMesh || targetType == kAssetTypeTexture ||
-               targetType == kAssetTypeMaterial || targetType == kAssetTypeLevelDoc ||
-               targetType == kAssetTypeModelDoc;
+        return targetType.IsValid() && targetType != kAssetTypeWorldDoc;
     if (ownerType == kAssetTypeModelDoc)
         return targetType == kAssetTypeMesh || targetType == kAssetTypeMaterial;
     return targetType.IsValid();

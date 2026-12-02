@@ -3,6 +3,7 @@
 #include "RenderBackendTypes.h"
 #include "RuntimeResult.h"
 
+#include <cassert>
 #include <cstdint>
 
 namespace JetEngine::FilamentBackend::Private {
@@ -98,6 +99,7 @@ public:
     }
 
     void AccountUploadCompleted(std::uint64_t gpuBytes) noexcept {
+        assert(uploadingBytes_ >= gpuBytes && "FilamentBudgetGuard uploadingBytes_ underflow");
         if (uploadingBytes_ >= gpuBytes) {
             uploadingBytes_ -= gpuBytes;
         } else {
@@ -109,12 +111,14 @@ public:
 
     void AccountResourceRetired(std::uint64_t gpuBytes, bool wasResident) noexcept {
         if (wasResident) {
+            assert(residentBytes_ >= gpuBytes && "FilamentBudgetGuard residentBytes_ underflow");
             if (residentBytes_ >= gpuBytes) {
                 residentBytes_ -= gpuBytes;
             } else {
                 residentBytes_ = 0;
             }
         } else {
+            assert(uploadingBytes_ >= gpuBytes && "FilamentBudgetGuard uploadingBytes_ underflow");
             if (uploadingBytes_ >= gpuBytes) {
                 uploadingBytes_ -= gpuBytes;
             } else {
@@ -127,6 +131,7 @@ public:
     }
 
     void AccountRetiringFreed(std::uint64_t gpuBytes) noexcept {
+        assert(retiringBytes_ >= gpuBytes && "FilamentBudgetGuard retiringBytes_ underflow");
         if (retiringBytes_ >= gpuBytes) {
             retiringBytes_ -= gpuBytes;
         } else {

@@ -224,11 +224,7 @@ Core::RuntimeResult ProjectContentLoader::LoadProject(const ProjectContentDesc& 
                         else if (ownerType == kAssetTypeWorldDoc)
                             matched = (it->typeId == kAssetTypeLevelDoc);
                         else if (ownerType == kAssetTypeLevelDoc)
-                            matched = (it->typeId == kAssetTypeMesh ||
-                                       it->typeId == kAssetTypeTexture ||
-                                       it->typeId == kAssetTypeMaterial ||
-                                       it->typeId == kAssetTypeLevelDoc ||
-                                       it->typeId == kAssetTypeModelDoc);
+                            matched = (it->typeId.IsValid() && it->typeId != kAssetTypeWorldDoc);
                         else if (ownerType == kAssetTypeModelDoc)
                             matched = (it->typeId == kAssetTypeMesh ||
                                        it->typeId == kAssetTypeMaterial);

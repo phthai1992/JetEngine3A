@@ -24,6 +24,7 @@ void CameraDomain::BindWorld(const DomainBindContext& context) noexcept {
 void CameraDomain::UnbindWorld() noexcept {
     viewpoint_ = {};
     camera_ = {};
+    worldState_ = nullptr;
     nativeWorld_ = nullptr;
 }
 

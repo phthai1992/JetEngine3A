@@ -56,7 +56,7 @@ DrawableStorage::Record* DrawableStorage::EnsureRecord(std::uint32_t slotIndex,
             Record& record = records_[existing];
             if (record.generation != generation) {
                 if (record.drawable) {
-                    EraseOrderedDrawable(slotIndex);
+                    orderDirty_ = true;
                 }
                 record = Record{slotIndex, generation, level, false, {}};
             } else {
@@ -73,12 +73,24 @@ DrawableStorage::Record* DrawableStorage::EnsureRecord(std::uint32_t slotIndex,
     }
 }
 
-void DrawableStorage::EraseOrderedDrawable(std::uint32_t slotIndex) noexcept {
-    const auto it =
-        std::lower_bound(orderedDrawableSlots_.begin(), orderedDrawableSlots_.end(), slotIndex);
-    if (it != orderedDrawableSlots_.end() && *it == slotIndex) {
-        orderedDrawableSlots_.erase(it);
+void DrawableStorage::RebuildOrderedDrawableSlots() const noexcept {
+    orderedDrawableSlots_.clear();
+    try {
+        if (orderedDrawableSlots_.capacity() < records_.size()) {
+            orderedDrawableSlots_.reserve(records_.size());
+        }
+        for (const Record& record : records_) {
+            if (record.drawable) {
+                orderedDrawableSlots_.push_back(record.slotIndex);
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        // Keep whatever slots fit; orderDirty_ stays true so next extraction retries.
+        std::sort(orderedDrawableSlots_.begin(), orderedDrawableSlots_.end());
+        return;
     }
+    std::sort(orderedDrawableSlots_.begin(), orderedDrawableSlots_.end());
+    orderDirty_ = false;
 }
 
 void DrawableStorage::RemoveRecordAtDense(std::uint32_t denseIndex) noexcept {
@@ -87,7 +99,7 @@ void DrawableStorage::RemoveRecordAtDense(std::uint32_t denseIndex) noexcept {
     }
     const Record removed = records_[denseIndex];
     if (removed.drawable) {
-        EraseOrderedDrawable(removed.slotIndex);
+        orderDirty_ = true;
     }
     if (removed.slotIndex < sparse_.size()) {
         sparse_[removed.slotIndex] = kInvalidDenseIndex;
@@ -125,16 +137,8 @@ bool DrawableStorage::SetDrawable(EntityId id, bool drawable) {
         return false;
     }
     if (!record->drawable) {
-        try {
-            const auto pos = std::lower_bound(orderedDrawableSlots_.begin(),
-                                              orderedDrawableSlots_.end(), resolved.index);
-            if (pos == orderedDrawableSlots_.end() || *pos != resolved.index) {
-                orderedDrawableSlots_.insert(pos, resolved.index);
-            }
-        } catch (const std::bad_alloc&) {
-            return false;
-        }
         record->drawable = true;
+        orderDirty_ = true;
     }
     return true;
 }
@@ -196,12 +200,16 @@ void DrawableStorage::ClearAll() noexcept {
     records_.clear();
     sparse_.clear();
     orderedDrawableSlots_.clear();
+    orderDirty_ = false;
 }
 
 void DrawableStorage::ExtractRenderScene(const WorldExtractContext& context,
                                          RenderCore::RenderSceneBuilder& builder) const {
     if (!context.world) {
         return;
+    }
+    if (orderDirty_) {
+        RebuildOrderedDrawableSlots();
     }
     for (const std::uint32_t slotIndex : orderedDrawableSlots_) {
         if (slotIndex >= sparse_.size()) {

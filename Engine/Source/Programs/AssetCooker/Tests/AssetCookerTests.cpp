@@ -1,5 +1,6 @@
 #include "AssetCookerRegistry.h"
 #include "ContentCooker.h"
+#include "CookedEnvelopeWriter.h"
 #include "CookedPayload.h"
 #include "EnvCooker.h"
 #include "EnvImporter.h"
@@ -1394,4 +1395,46 @@ JET_TEST("AssetCookerRegistry_OrderLookupAndCustomHandler") {
     JET_CHECK(customOrdered.size() == 5);
     JET_CHECK(customOrdered[0]->TypeId() == A::MakeAssetTypeId('A', 'U', 'D', 'I'));
     JET_CHECK(customOrdered[1]->TypeId() == A::kAssetTypeTexture);
+}
+
+JET_TEST("CookedEnvelopeWriter_CustomFourCCRoundTrip") {
+    const auto kAudioType = A::MakeAssetTypeId('A', 'U', 'D', 'I');
+    A::AssetPayloadRegistry customRegistry;
+    A::RegisterBuiltInAssetPayloadValidators(customRegistry);
+    JET_CHECK(customRegistry.Register(
+        kAudioType,
+        [](const A::CookedPayloadView& view, const A::CookedValidationLimits&)
+            -> JetEngine::Core::RuntimeResult {
+            if (view.chunkCount != 1 || view.chunks[0].tag != 0x41554431u ||
+                view.chunks[0].length < 4) {
+                return JetEngine::Core::RuntimeResult::Failure(
+                    JetEngine::Core::RuntimeResultCode::DataInvalid, "Audio.Validate",
+                    "Invalid audio chunk.");
+            }
+            return JetEngine::Core::RuntimeResult::Success();
+        }));
+
+    const A::AssetId audioId{
+        {0xA1, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+         0x10}};
+    AC::CookedChunkInput audioChunk{};
+    audioChunk.tag = 0x41554431u; // 'AUD1'
+    audioChunk.count = 1;
+    audioChunk.stride = 4;
+    audioChunk.bytes = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+
+    AC::CookedAssetRecord rec{};
+    JET_CHECK(AC::EncodeEnvelope("audio-cooker-v1", "JETCOOK3", A::kCookedEnvelopeVersion3, audioId,
+                                 kAudioType, {audioChunk}, {}, customRegistry, rec));
+    JET_CHECK(rec.typeId == kAudioType);
+    JET_CHECK(rec.kind == kAudioType.value);
+
+    // Default registry rejects unregistered custom FourCC.
+    A::CookedPayloadDesc expected{rec.id, rec.key, rec.digest, A::AssetKind::Mesh, rec.byteSize};
+    expected.typeId = kAudioType;
+    A::CookedPayloadView view{};
+    JET_CHECK(!A::ValidateCookedPayload({rec.bytes.data(), rec.bytes.size()}, expected, {}, view));
+    JET_CHECK(A::ValidateCookedPayload({rec.bytes.data(), rec.bytes.size()}, expected, {},
+                                       customRegistry, view));
+    JET_CHECK(view.descriptor.ResolvedTypeId() == kAudioType);
 }

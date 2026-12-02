@@ -172,15 +172,25 @@ Asset::ContentKey HashBytes(const Bytes& bytes) noexcept {
 }
 
 Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::uint32_t version,
-                                   Asset::AssetId id, std::uint32_t kind,
+                                   Asset::AssetId id, Asset::AssetTypeId typeId,
                                    const std::vector<CookedChunkInput>& chunks,
                                    const Bytes& dependency,
+                                   const Asset::AssetPayloadRegistry& registry,
                                    CookedAssetRecord& outRecord) {
+    if (!typeId.IsValid()) {
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "EncodeEnvelope requires a valid AssetTypeId.");
+    }
+    Asset::AssetKind builtInKind = Asset::AssetKind::Mesh;
+    const bool isBuiltIn = Asset::FromAssetTypeId(typeId, builtInKind);
+    const std::uint32_t wireKind =
+        isBuiltIn ? static_cast<std::uint32_t>(builtInKind) : typeId.value;
+
     Bytes canonical;
     const std::string tool = toolTag;
     AppendRaw(canonical, tool);
     AppendRaw(canonical, id.bytes);
-    AppendU32(canonical, kind);
+    AppendU32(canonical, wireKind);
     for (const auto& chunk : chunks) {
         AppendU32(canonical, chunk.tag);
         AppendU32(canonical, chunk.count);
@@ -194,8 +204,8 @@ Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::
     CookedAssetRecord out{};
     out.id = id;
     out.key = HashBytes(canonical);
-    out.kind = kind;
-    out.typeId = Asset::ToAssetTypeId(static_cast<Asset::AssetKind>(kind));
+    out.kind = wireKind;
+    out.typeId = typeId;
 
     const std::string hdrMagic = magic;
     AppendRaw(out.bytes, hdrMagic);
@@ -211,7 +221,7 @@ Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::
     AppendU64(out.bytes, length);
     AppendU64(out.bytes, 96);
     AppendU32(out.bytes, static_cast<std::uint32_t>(chunks.size()));
-    AppendU32(out.bytes, kind);
+    AppendU32(out.bytes, wireKind);
     AppendU64(out.bytes, 0);
 
     std::uint64_t offset = 96 + 32 * chunks.size();
@@ -231,17 +241,27 @@ Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::
     out.digest = HashBytes(out.bytes);
     out.byteSize = out.bytes.size();
 
-    const A::CookedPayloadDesc expected{out.id, out.key, out.digest,
-                                        static_cast<A::AssetKind>(kind), out.byteSize};
+    A::CookedPayloadDesc expected{out.id, out.key, out.digest, builtInKind, out.byteSize};
+    expected.typeId = typeId;
     A::CookedPayloadView view{};
-    if (const auto r =
-            A::ValidateCookedPayload({out.bytes.data(), out.bytes.size()}, expected, {}, view);
+    if (const auto r = A::ValidateCookedPayload({out.bytes.data(), out.bytes.size()}, expected, {},
+                                                registry, view);
         !r) {
         return Fail(r.Code(), "Generated cooked payload failed validation: " + r.Message());
     }
 
     outRecord = std::move(out);
     return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult EncodeEnvelope(const char* toolTag, const char* magic, std::uint32_t version,
+                                   Asset::AssetId id, std::uint32_t kind,
+                                   const std::vector<CookedChunkInput>& chunks,
+                                   const Bytes& dependency,
+                                   CookedAssetRecord& outRecord) {
+    return EncodeEnvelope(toolTag, magic, version, id,
+                          Asset::ToAssetTypeId(static_cast<Asset::AssetKind>(kind)), chunks,
+                          dependency, Asset::DefaultAssetPayloadRegistry(), outRecord);
 }
 
 const char* VariantNameForId(std::uint32_t variantId) noexcept {

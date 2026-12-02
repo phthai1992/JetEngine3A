@@ -210,13 +210,17 @@ JET_TEST(
         JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
         JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
 
-        // Leave active mesh + template + instance at Shutdown.
+        // Leave active mesh + template + live instance + pending-retired instance at Shutdown
+        // (regression check: retired MaterialInstance must be destroyed before live MaterialTemplate).
         RenderBackend::MeshHandle activeMesh{};
         RenderBackend::UploadTicket activeTicket{};
         JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, activeMesh, activeTicket));
         JET_CHECK(backend->Resources().CreateMaterialTemplate(filamatBytes.data(),
                                                               filamatBytes.size(), tmpl));
         JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
+        RenderBackend::MaterialInstanceHandle retiredInst{};
+        JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, retiredInst));
+        backend->Resources().DestroyMaterialInstance(retiredInst);
     }
 
     backend->Device().UnloadRenderSurface(1);

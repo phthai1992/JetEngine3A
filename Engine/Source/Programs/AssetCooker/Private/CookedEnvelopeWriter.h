@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AssetId.h"
+#include "AssetPayloadRegistry.h"
 #include "AssetTypeId.h"
 #include "CookedPayload.h"
 #include "RuntimeResult.h"
@@ -90,6 +91,11 @@ struct CookedMaterialPackageRecord final {
                                                  const std::vector<CookedChunkInput>& chunks,
                                                  const Bytes& dependency,
                                                  CookedAssetRecord& outRecord);
+
+[[nodiscard]] Core::RuntimeResult EncodeEnvelope(
+    const char* toolTag, const char* magic, std::uint32_t version, Asset::AssetId id,
+    Asset::AssetTypeId typeId, const std::vector<CookedChunkInput>& chunks, const Bytes& dependency,
+    const Asset::AssetPayloadRegistry& registry, CookedAssetRecord& outRecord);
 
 [[nodiscard]] const char* VariantNameForId(std::uint32_t variantId) noexcept;
 

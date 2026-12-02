@@ -360,8 +360,6 @@ public:
             if (!result)
                 return result;
         }
-        if (subsystems_)
-            subsystems_->ShutdownAllReverse();
         if (gameInitialized_ && gameInstance_) {
             auto closed = CloseWorldOutsideTheFrame();
             RememberCleanupFailure(worldContext_.LastCleanupFailure());
@@ -437,6 +435,8 @@ public:
         gameInitialized_ = false;
         objectTable_.Control().DestroyAll();
         objectTable_.Control().CloseRegistrations();
+        if (subsystems_)
+            subsystems_->ShutdownAllReverse();
         if (graphicsInitialized_) {
             sceneRenderer_.CollectContent();
             if (!sceneRenderer_.Shutdown()) {
@@ -799,8 +799,6 @@ private:
                failure.Message().c_str());
         publicationAllowed_ = false;
         content_.BeginShutdownAssets();
-        if (subsystems_)
-            subsystems_->ShutdownAllReverse();
         if (gameInitialized_ && gameInstance_) {
             if (worldContext_.HasRetainedWorld()) {
                 sessionState_ = SessionState::ShuttingDown;
@@ -838,6 +836,8 @@ private:
             objectTable_.Control().CloseRegistrations();
         }
         gameInitialized_ = false;
+        if (subsystems_)
+            subsystems_->ShutdownAllReverse();
         if (!sceneRenderer_.Shutdown()) {
             sessionState_ = SessionState::ShuttingDown;
             RememberCleanupFailure(failure);
@@ -889,17 +889,18 @@ private:
     bool gameShutdownReady_ = false;
     bool shutdownBeginReady_ = false;
     bool publicationAllowed_ = false;
-    // Declared BEFORE WorldContext, GameInstance, Subsystems, and Coordinators
-    // so C++ reverse member destruction destroys objectTable_ LAST.
+    // Declared BEFORE Subsystems, GameInstance, WorldContext, and Coordinators
+    // so C++ reverse member destruction destroys World/Game before Subsystems,
+    // and destroys objectTable_ LAST.
     ObjectRuntime::ObjectTable objectTable_;
     ObjectRuntime::ClassRegistry classRegistry_;
     RuntimeContentCoordinator content_;
+    std::unique_ptr<SubsystemRegistry> subsystems_;
     GameInstancePtr gameInstance_;
     WorldContext worldContext_;
     Renderer::SceneRenderer sceneRenderer_;
     RuntimeLevelCoordinator levels_;
     RuntimeFramePipeline framePipeline_;
-    std::unique_ptr<SubsystemRegistry> subsystems_;
     RenderCore::RenderScene renderScene_;
     Private::FramePacketPool framePackets_;
     RenderBackend::RenderSurfaceDesc surface_{};

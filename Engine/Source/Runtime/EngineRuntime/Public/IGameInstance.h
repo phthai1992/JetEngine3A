@@ -69,6 +69,11 @@ struct GameInstanceContext final {
     [[nodiscard]] T* Subsystem(SubsystemSlotId slot) const noexcept {
         return subsystems != nullptr ? subsystems->Get<T>(slot) : nullptr;
     }
+
+    template <typename T>
+    [[nodiscard]] T* FindSubsystem(std::string_view name) const noexcept {
+        return subsystems != nullptr ? subsystems->Find<T>(name) : nullptr;
+    }
 };
 
 // Narrow, graphics-free seat for game-authored diagnostic events.

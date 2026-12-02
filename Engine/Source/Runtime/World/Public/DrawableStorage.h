@@ -46,12 +46,13 @@ private:
     const Record* FindRecord(std::uint32_t slotIndex, std::uint32_t generation) const noexcept;
     Record* EnsureRecord(std::uint32_t slotIndex, std::uint32_t generation, LevelId level) noexcept;
     void RemoveRecordAtDense(std::uint32_t denseIndex) noexcept;
-    void EraseOrderedDrawable(std::uint32_t slotIndex) noexcept;
+    void RebuildOrderedDrawableSlots() const noexcept;
 
     const World* world_ = nullptr;
     std::vector<Record> records_;
     std::vector<std::uint32_t> sparse_;
-    std::vector<std::uint32_t> orderedDrawableSlots_;
+    mutable std::vector<std::uint32_t> orderedDrawableSlots_;
+    mutable bool orderDirty_ = false;
 };
 
 } // namespace JetEngine::World

@@ -161,7 +161,7 @@ public:
     }
 };
 
-// Core play-level content session composing preparation & prepared-model contracts (<= 10 virtuals).
+// Core play-level content session (10 own virtuals; composes narrow preparation and prepared-model bases).
 class IPlayLevelContentSession : public IPlayLevelPreparationSession,
                                  public IPlayPreparedModelSession {
 public:

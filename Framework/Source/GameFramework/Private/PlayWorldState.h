@@ -266,6 +266,7 @@ public:
     AccessKey key_{};
     EngineRuntime::RuntimeSessionGeneration session_ = 0;
     std::array<std::unique_ptr<IComponentDomain>, kMaxComponentDomains> domains_{};
+    bool domainsBound_ = false;
     FailureSummary failure_{};
     FailureSummary cleanupFailure_{};
     ComponentFailureWitness componentFailure_{}, componentCleanupFailure_{};

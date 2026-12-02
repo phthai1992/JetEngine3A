@@ -686,8 +686,6 @@ Core::RuntimeResult PlayWorldState::DetachComponents(Record& owner) {
             return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded,
                                            "Play.Component.Detach.Entity");
         }
-        if (c.phase != ComponentPhase::Ending)
-            NotifyDomainEnd(c);
         c.entity = {};
         if (c.object) {
             PlayInternalAccess::NativeReleaseReady(*c.object) = true;

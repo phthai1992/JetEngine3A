@@ -141,13 +141,17 @@ void FilamentResourceManager::DrainAllRetired() noexcept {
 
 void FilamentResourceManager::DestroyAllForShutdown() noexcept {
     filament::Engine* engine = device_.Engine();
-    // Exact teardown order: instances -> environments -> meshes -> textures -> templates -> fallbacks.
+    // Exact teardown order:
+    // 1. Live MaterialInstances first (clears HasLiveInstancesForMaterial for retired templates).
+    // 2. Drain retired GPU resources while live MaterialTemplates/Textures still exist so retired
+    //    MaterialInstances / IndirectLights / Skyboxes are never destroyed after their parents.
+    // 3. Remaining live environments -> meshes -> textures -> templates -> fallbacks.
     texMatPool_.DestroyInstancesForShutdown(engine);
+    fenceRetirer_.DrainAllRetired();
     envPool_.DestroyAllForShutdown(engine);
     meshPool_.DestroyAllForShutdown(engine);
     texMatPool_.DestroyTexturesTemplatesFallbacksForShutdown(engine);
     uploadScheduler_.ClearAllForShutdown();
-    fenceRetirer_.DrainAllRetired();
     budget_.ResetAllCounters();
 }
 

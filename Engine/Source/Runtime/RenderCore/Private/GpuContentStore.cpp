@@ -40,12 +40,6 @@ GpuContentStore::GpuContentStore(RenderBackend::IRenderResourceService& resource
         this, +[](void* p) noexcept { static_cast<GpuContentStore*>(p)->Collect(); });
 }
 
-GpuContentStore::GpuContentStore(RenderBackend::IRenderResourceService& r,
-                                 RenderBackend::IRenderUploadService& u,
-                                 const RenderBackend::IRenderDiagnostics* d, std::size_t&)
-    : GpuContentStore(r, u, d) {
-}
-
 GpuContentStore::~GpuContentStore() {
     Close();
     if (HasPins() || Stats().tuples || Stats().environments)
