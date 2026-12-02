@@ -1104,9 +1104,11 @@ JET_TEST(
                                {"color", WireArray({wireF32(1.0f), wireF32(1.0f), wireF32(0.5f)})},
                                {"intensityLux", wireF32(100000.0f)},
                                {"priority", WireInt(5)},
-                               {"shadowDistance", wireF32(60.0f)}});
+                               {"shadowDistance", wireF32(35.0f)}});
     JET_CHECK(decodeComp("jet.directionalLight", dirBytes, codec, cfg));
-    JET_CHECK(static_cast<const GameFramework::DirectionalLightSettings*>(cfg)->priority == 5);
+    const auto* dirCfg = static_cast<const GameFramework::DirectionalLightSettings*>(cfg);
+    JET_CHECK(dirCfg->priority == 5);
+    JET_CHECK(dirCfg->shadowDistance == 35.0f);
 
     // jet.pointLight: castShadows=false accepted, castShadows=true rejected (reserved M8)
     auto ptOk = WireTable({{"castShadows", wireBool(false)},

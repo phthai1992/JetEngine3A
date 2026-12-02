@@ -204,6 +204,7 @@ void LightStorage::ExtractRenderScene(const WorldExtractContext& context,
         light.outerConeRadians = record.desc.outerConeRadians;
         light.priority = record.desc.priority;
         light.castShadows = record.desc.castShadows;
+        light.shadowDistance = record.desc.shadowDistance;
         (void)builder.AddLight(light);
     }
 }

@@ -306,6 +306,7 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
         dst.outerConeRadians = src.outerConeRadians;
         dst.priority = src.priority;
         dst.castShadows = src.castShadows;
+        dst.shadowDistance = src.shadowDistance;
     }
 
     RenderBackend::RenderSceneSubmission submission{};

@@ -61,7 +61,13 @@ Core::RuntimeResult LightDomain::BuildAndValidate(const LightComponent& componen
         desc.type = RenderBackend::RenderLightType::Directional;
         if (ObjectRuntime::ClassDescendsFrom(&component.GetClass(),
                                              DirectionalLightComponent::StaticClass())) {
-            desc.castShadows = static_cast<const DirectionalLightComponent&>(component).castShadows_;
+            const auto& directional = static_cast<const DirectionalLightComponent&>(component);
+            desc.castShadows = directional.castShadows_;
+            desc.shadowDistance = directional.shadowDistance_;
+        }
+        if (!std::isfinite(desc.shadowDistance) || desc.shadowDistance <= 0.0F) {
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                           "Play.Light.Directional");
         }
         break;
     }

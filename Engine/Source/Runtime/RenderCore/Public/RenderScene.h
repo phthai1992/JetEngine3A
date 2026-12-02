@@ -46,6 +46,7 @@ struct RenderSceneLight final {
     float outerConeRadians = 0.65F;
     std::int32_t priority = 0;
     bool castShadows = false;
+    float shadowDistance = 60.0F;
 };
 
 struct RenderSceneSkyLight final {

@@ -8,6 +8,7 @@ struct DirectionalLightSettings final {
     float intensityLux = 100000.0F;
     std::int32_t priority = 0;
     bool castShadows = true;
+    float shadowDistance = 60.0F;
     bool enabled = true;
 };
 
@@ -18,7 +19,8 @@ public:
         : LightComponent(LightKind::Directional,
                          LightBaseSettings{settings.color, settings.intensityLux,
                                            settings.priority, settings.enabled}),
-          castShadows_(settings.castShadows) {
+          castShadows_(settings.castShadows),
+          shadowDistance_(settings.shadowDistance) {
     }
 
     Core::RuntimeResult GetSettings(DirectionalLightSettings& out) const;
@@ -27,6 +29,7 @@ public:
 private:
     friend class Detail::LightDomain;
     bool castShadows_ = true;
+    float shadowDistance_ = 60.0F;
 };
 
 } // namespace JetEngine::GameFramework

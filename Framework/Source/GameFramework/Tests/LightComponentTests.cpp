@@ -37,6 +37,7 @@ JET_TEST("LightComponent hierarchy routes to LightDomain and syncs World::LightS
         dirSettings.intensityLux = 85000.0F;
         dirSettings.priority = 3;
         dirSettings.castShadows = true;
+        dirSettings.shadowDistance = 35.0F;
         auto d = b.AddComponent<DirectionalLightComponent>({"sun"}, dirSettings);
         if (!d)
             return d.result;
@@ -77,7 +78,8 @@ JET_TEST("LightComponent hierarchy routes to LightDomain and syncs World::LightS
     World::WorldLightDesc desc{};
     JET_CHECK(lightStorage->TryGetLight(A::Member(w, s.a).entity, desc));
     JET_CHECK(desc.type == RenderBackend::RenderLightType::Directional &&
-              std::fabs(desc.intensity - 85000.0F) < 1e-3F && desc.castShadows && desc.enabled);
+              std::fabs(desc.intensity - 85000.0F) < 1e-3F && desc.castShadows &&
+              std::fabs(desc.shadowDistance - 35.0F) < 1e-3F && desc.enabled);
 
     JET_CHECK(lightStorage->TryGetLight(A::Member(w, s.b).entity, desc));
     JET_CHECK(desc.type == RenderBackend::RenderLightType::Point &&

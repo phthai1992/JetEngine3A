@@ -355,7 +355,7 @@ if ($Tier -eq 'Fast') {
         Write-Host ("[INFO] Build-only / host-helper targets verified via build & fixture prep: {0}" -f ($skippedNonRunnable -join ', ')) -ForegroundColor DarkGray
     }
 
-    Invoke-ScriptStep -Label 'Architecture Verification (10 gates)' `
+    Invoke-ScriptStep -Label 'Architecture Verification (11 gates)' `
         -ScriptPath (Join-Path $repoRoot 'Tests\Architecture\verify-architecture.ps1')
 
     Invoke-ScriptStep -Label 'Windows Vulkan Live Smoke' `

@@ -169,8 +169,10 @@ struct SelectedPunctual final {
     if (a.item->priority != b.item->priority) {
         return a.item->priority > b.item->priority;
     }
-    if (a.distSq != b.distSq) {
-        return a.distSq < b.distSq;
+    const float distA = std::isfinite(a.distSq) ? a.distSq : 1e30F;
+    const float distB = std::isfinite(b.distSq) ? b.distSq : 1e30F;
+    if (distA != distB) {
+        return distA < distB;
     }
     return a.item->objectId < b.item->objectId;
 }
@@ -294,12 +296,15 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
             if (item.objectId == retainedLights_[i].objectId) {
                 const bool wantShadows =
                     (item.type == RenderBackend::RenderLightType::Directional) && item.castShadows;
+                const float effectiveCsmFar =
+                    wantShadows ? (std::min)(SanitizePositive(item.shadowDistance, csmFar), csmFar)
+                                : 0.0F;
                 const bool configMatches =
                     retainedLights_[i].type == item.type &&
                     retainedLights_[i].castShadows == wantShadows &&
                     (!wantShadows || (retainedLights_[i].csmCascades == csmCascades &&
                                       retainedLights_[i].csmMapSize == csmMapSize &&
-                                      retainedLights_[i].csmFar == csmFar));
+                                      retainedLights_[i].csmFar == effectiveCsmFar));
                 keep = configMatches;
                 break;
             }
@@ -344,6 +349,8 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
             std::clamp(SanitizePositive(item.innerConeRadians, 0.35F), 0.001F, outerCone);
         const bool wantShadows =
             (item.type == RenderBackend::RenderLightType::Directional) && item.castShadows;
+        const float effectiveCsmFar =
+            wantShadows ? (std::min)(SanitizePositive(item.shadowDistance, csmFar), csmFar) : 0.0F;
 
         std::size_t idx = findRetained(item.objectId);
         if (idx == retainedLightCount_) {
@@ -357,8 +364,7 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
             entry.castShadows = wantShadows;
             entry.csmCascades = wantShadows ? csmCascades : 0U;
             entry.csmMapSize = wantShadows ? csmMapSize : 0U;
-            entry.csmFar = wantShadows ? csmFar : 0.0F;
-            entry.lastSeenTick = syncTick_;
+            entry.csmFar = effectiveCsmFar;
 
             filament::LightManager::Builder builder(ToFilamentLightType(item.type));
             builder.color(color).intensity(intensity);
@@ -368,11 +374,12 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
                     filament::LightManager::ShadowOptions shadowOptions{};
                     shadowOptions.mapSize = csmMapSize;
                     shadowOptions.shadowCascades = csmCascades;
-                    shadowOptions.shadowFar = csmFar;
+                    shadowOptions.shadowFar = effectiveCsmFar;
                     if (csmCascades == 3U) {
                         shadowOptions.cascadeSplitPositions[0] = 0.125F;
                         shadowOptions.cascadeSplitPositions[1] = 0.40F;
                     } else {
+                        // Filament reads only the first (shadowCascades - 1) split entries.
                         shadowOptions.cascadeSplitPositions[0] = 0.25F;
                     }
                     builder.shadowOptions(shadowOptions);
@@ -391,7 +398,6 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
             retainedLights_[retainedLightCount_++] = entry;
         } else {
             RetainedLight& entry = retainedLights_[idx];
-            entry.lastSeenTick = syncTick_;
             const auto li = lm.getInstance(entry.entity);
             if (li) {
                 lm.setColor(li, color);
@@ -416,7 +422,7 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
                 activeCsmShadows_ = true;
                 activeCsmCascades_ = csmCascades;
                 activeCsmMapSize_ = csmMapSize;
-                activeCsmFar_ = csmFar;
+                activeCsmFar_ = effectiveCsmFar;
             }
         } else {
             ++activePunctualLightCount_;
@@ -658,7 +664,9 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
     camera->setCustomProjection(projMat, nearPlane, farPlane);
 
     // Apply physical exposure: EV100 -> linear exposure = 1 / (1.2 * 2^EV100).
-    const float ev100 = std::isfinite(view.exposureEv100) ? view.exposureEv100 : 13.5F;
+    // Clamp finite extremes to [-10, 30] so 2^EV100 never underflows to 0 or overflows to +inf.
+    const float rawEv100 = std::isfinite(view.exposureEv100) ? view.exposureEv100 : 13.5F;
+    const float ev100 = std::clamp(rawEv100, -10.0F, 30.0F);
     const float linearExposure = 1.0F / (1.2F * std::pow(2.0F, ev100));
     camera->setExposure(linearExposure);
     lastLinearExposure_ = linearExposure;

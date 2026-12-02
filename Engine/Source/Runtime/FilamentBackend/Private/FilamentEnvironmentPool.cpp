@@ -156,8 +156,12 @@ Core::RuntimeResult FilamentEnvironmentPool::CreateEnvironmentAsync(
 
     std::deque<UploadStep> steps;
     std::uint64_t totalCpuBytes = 0;
+    std::shared_ptr<UploadCallbackState> cb;
     try {
         scheduler_.ReserveTicketCapacity();
+        cb = std::make_shared<UploadCallbackState>();
+        cb->remainingBuffers.store(0, std::memory_order_release);
+        cb->cpuBytes = 0;
         auto copyFace = [&](filament::Texture* tex, std::uint32_t mip, std::uint32_t face,
                             std::uint32_t dim, const RenderBackend::CubemapFaceMipData& src) {
             const std::size_t tightRow = std::size_t(dim) * 4u;
@@ -209,10 +213,6 @@ Core::RuntimeResult FilamentEnvironmentPool::CreateEnvironmentAsync(
     slot.defaultIntensityLux = desc.defaultIntensityLux;
     slot.gpuBytes = totalBytes;
     slot.resident = false;
-
-    auto cb = std::make_shared<UploadCallbackState>();
-    cb->remainingBuffers.store(0, std::memory_order_release);
-    cb->cpuBytes = 0;
 
     UploadTicketSlot ticketSlot{};
     ticketSlot.gpuBytes = totalBytes;

@@ -5,8 +5,8 @@ namespace JetEngine::GameFramework {
 
 struct SpotLightSettings final {
     Math::Vec3 color{1.0F, 1.0F, 1.0F};
-    float intensityLumens = 1000.0F;
-    float falloffRadius = 10.0F;
+    float intensityLumens = 1500.0F;
+    float falloffRadius = 15.0F;
     float innerConeRadians = 0.35F;
     float outerConeRadians = 0.65F;
     std::int32_t priority = 0;
@@ -30,7 +30,7 @@ public:
 
 private:
     friend class Detail::LightDomain;
-    float falloffRadius_ = 10.0F;
+    float falloffRadius_ = 15.0F;
     float innerConeRadians_ = 0.35F;
     float outerConeRadians_ = 0.65F;
 };

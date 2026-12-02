@@ -102,7 +102,6 @@ private:
         std::uint8_t csmCascades = 0;
         std::uint32_t csmMapSize = 0;
         float csmFar = 0.0F;
-        std::uint64_t lastSeenTick = 0;
     };
 
     void DestroyEntity(RetainedEntity& entry) noexcept;

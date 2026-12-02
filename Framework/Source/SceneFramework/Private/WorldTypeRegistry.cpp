@@ -185,8 +185,7 @@ Core::RuntimeResult DecodeDirectionalLight(WorldValue v, PlanDecodeContext& cont
         if (!cs.Boolean(settings.castShadows))
             return DocumentError("jet.directionalLight castShadows");
     if (auto sd = v.Get("shadowDistance")) {
-        float shadowDistance = 60.0f;
-        if (!Detail::Float(sd, shadowDistance) || shadowDistance <= 0.0f)
+        if (!Detail::Float(sd, settings.shadowDistance) || settings.shadowDistance <= 0.0f)
             return DocumentError("jet.directionalLight shadowDistance");
     }
     if (auto en = v.Get("enabled"))
