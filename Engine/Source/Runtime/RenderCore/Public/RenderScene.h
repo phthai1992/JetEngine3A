@@ -1,9 +1,11 @@
 #pragma once
 
 #include "Core/Public/Math.h"
+#include "RenderBackendTypes.h"
 #include "RenderContent.h"
 #include "AssetSessionService.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -19,6 +21,8 @@ namespace JetEngine::RenderCore {
 struct RenderView final {
     Math::Mat4 view = Math::Mat4::Identity();
     Math::Mat4 projection = Math::Mat4::Identity();
+    float exposureEv100 = 13.5F;
+    RenderBackend::ToneMappingMode toneMapping = RenderBackend::ToneMappingMode::AcesFilmic;
 };
 
 // One thing to draw. objectId is opaque: it orders and names the item for
@@ -28,6 +32,31 @@ struct RenderItem final {
     Math::Mat4 world = Math::Mat4::Identity();
     RenderContent content{};
     Asset::AssetScope scope{}; // exact lower-service content demand; no native Level identity
+};
+
+struct RenderSceneLight final {
+    std::uint64_t objectId = 0;
+    RenderBackend::RenderLightType type = RenderBackend::RenderLightType::Point;
+    Math::Vec3 position{0.0F, 0.0F, 0.0F};
+    Math::Vec3 direction{0.0F, 0.0F, -1.0F};
+    Math::Vec3 color{1.0F, 1.0F, 1.0F};
+    float intensity = 1000.0F;
+    float falloffRadius = 10.0F;
+    float innerConeRadians = 0.35F;
+    float outerConeRadians = 0.65F;
+    std::int32_t priority = 0;
+    bool castShadows = false;
+};
+
+struct RenderSceneSkyLight final {
+    Asset::AssetId environmentAsset{};
+    float intensityLux = 30000.0F;
+    float yawRadians = 0.0F;
+    RenderBackend::Color solidColor{0.025F, 0.045F, 0.09F, 1.0F};
+    bool showSkybox = true;
+    std::int32_t priority = 0;
+    std::uint64_t objectId = 0;
+    bool enabled = false;
 };
 
 // Immutable per-frame snapshot. Owned by EngineRuntime for the whole session
@@ -40,6 +69,9 @@ struct RenderScene final {
     RenderView view{};
     std::vector<RenderItem> items{};
     Asset::AssetScope scope{};
+    std::array<RenderSceneLight, RenderBackend::kMaxSceneLights> lights{};
+    std::size_t lightCount = 0;
+    RenderSceneSkyLight skyLight{};
 };
 
 // Upload batch size, never a scene population cap. The renderer splits a full

@@ -2,6 +2,7 @@
 #include "../Private/CameraDomain.h"
 #include "CameraComponent.h"
 #include "TestFramework.h"
+#include <cmath>
 #include <limits>
 #include <thread>
 using namespace JetEngine;
@@ -196,6 +197,41 @@ JET_TEST("Camera invalid constructor lens fails before owner Prepare and never p
     auto result = OpenComponents(f, s);
     JET_CHECK(!result && result.Code() == Core::RuntimeResultCode::InvalidArgument &&
               s.ownerPrepares == 0 && s.ownerStarts == 0);
+    JET_CHECK(f.Close());
+}
+JET_TEST("Camera exposureEv100 validates finiteness and propagates through CameraDomain::NativeViewpoint") {
+    ComponentScenario s;
+    s.configure = +[](PlayTypeRegistry& t) {
+        return t.RegisterComponent<CameraComponent>();
+    };
+    s.compose = +[](ComponentBuilder& b, ComponentScenario& s) {
+        CameraSettings settings{1.0f, 0.1f, 1000.0f, 11.25f};
+        auto made = b.AddComponent<CameraComponent>({"cam"}, settings);
+        s.a = made.component;
+        return made.result;
+    };
+    GameFrameworkFixture f;
+    JET_CHECK(OpenComponents(f, s));
+    auto& w = A::State(*s.receiver);
+    {
+        Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
+        JET_CHECK(s.world.SetCamera(s.a));
+    }
+    const auto vp = w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint();
+    JET_CHECK(vp.entity.IsValid() && std::fabs(vp.exposureEv100 - 11.25f) < 1e-4f);
+
+    // Reject non-finite exposureEv100 without mutating stored settings.
+    auto* cam = static_cast<CameraComponent*>(A::Member(w, s.a).object);
+    {
+        Invocation call(A::Arena(w), A::Key(w), Stage::GameFrame);
+        CameraSettings bad{1.0f, 0.1f, 1000.0f, std::numeric_limits<float>::quiet_NaN()};
+        auto res = cam->SetPerspective(bad);
+        JET_CHECK(!res && res.Code() == Core::RuntimeResultCode::InvalidArgument);
+        CameraSettings updated{1.0f, 0.1f, 1000.0f, 14.75f};
+        JET_CHECK(cam->SetPerspective(updated));
+    }
+    const auto vp2 = w.Domain<Detail::CameraDomain>(Detail::kCameraDomainSlot)->NativeViewpoint();
+    JET_CHECK(std::fabs(vp2.exposureEv100 - 14.75f) < 1e-4f);
     JET_CHECK(f.Close());
 }
 }

@@ -41,14 +41,16 @@ JET_TEST(
     frameView.deviceEpoch = 42;
 
     std::uint64_t serial1 = 0;
-    const auto sub1 = backend->Submitter().SubmitScene(frameView, nullptr, 0, serial1);
+    const auto sub1 = backend->Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0}, serial1);
     JET_CHECK(sub1.status == RenderBackend::SubmitStatus::Submitted && sub1.result);
     JET_CHECK(serial1 == 1);
 
     // Wrong device epoch fails without fabricating a serial.
     frameView.deviceEpoch = 99;
     std::uint64_t badSerial = 77;
-    const auto badEpoch = backend->Submitter().SubmitScene(frameView, nullptr, 0, badSerial);
+    const auto badEpoch = backend->Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0}, badSerial);
     JET_CHECK(badEpoch.status == RenderBackend::SubmitStatus::Failed &&
               badEpoch.result.Code() == Core::RuntimeResultCode::Cancelled && badSerial == 0);
 
@@ -56,7 +58,8 @@ JET_TEST(
     frameView.deviceEpoch = 42;
     frameView.viewportWidth = 0;
     std::uint64_t skipSerial = 88;
-    const auto skipped = backend->Submitter().SubmitScene(frameView, nullptr, 0, skipSerial);
+    const auto skipped = backend->Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0}, skipSerial);
     JET_CHECK(skipped.status == RenderBackend::SubmitStatus::Skipped && skipSerial == 0);
 
     // Diagnostics on NOOP.
@@ -74,8 +77,10 @@ JET_TEST(
     JET_CHECK(!backend->Device().LoadRenderSurface(badSurface));
     frameView.viewportWidth = 640;
     std::uint64_t serialAfterBadLoad = 0;
-    JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, serialAfterBadLoad).status ==
-              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(backend->Submitter().SubmitScene(
+                  RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0},
+                  serialAfterBadLoad)
+                  .status == RenderBackend::SubmitStatus::Submitted);
 
     backend->Device().UnloadRenderSurface(1);
     surface.generation = 2;
@@ -85,7 +90,8 @@ JET_TEST(
     frameView.surfaceGeneration = 2;
     frameView.frameNumber = 2;
     std::uint64_t serial2 = 0;
-    const auto sub2 = backend->Submitter().SubmitScene(frameView, nullptr, 0, serial2);
+    const auto sub2 = backend->Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0}, serial2);
     JET_CHECK(sub2.status == RenderBackend::SubmitStatus::Submitted &&
               serial2 > serialAfterBadLoad);
 

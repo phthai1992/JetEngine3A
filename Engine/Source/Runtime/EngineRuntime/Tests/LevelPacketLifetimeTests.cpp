@@ -87,7 +87,9 @@ JET_TEST(
                   "PacketBytes must remain 8 MiB.");
     static_assert(3u * FramePacketPool::PacketBytes <= 24u * 1024u * 1024u,
                   "Three-slot FramePacketPool ceiling must remain <= 24 MiB.");
-    static_assert(sizeof(FramePacketPool) <= 1024u,
+    // M8 Slice 3 embeds inline fixed-capacity lights[33] + skyLight per RenderScene (3 slots)
+    // for zero-heap per-frame light extraction.
+    static_assert(sizeof(FramePacketPool) <= 16u * 1024u,
                   "Unpopulated FramePacketPool metadata remains compact.");
     FramePacketPool pool;
     std::printf(

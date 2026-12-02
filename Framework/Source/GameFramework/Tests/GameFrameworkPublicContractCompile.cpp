@@ -1,7 +1,13 @@
+#include "CameraComponent.h"
+#include "DirectionalLightComponent.h"
+#include "LightComponent.h"
 #include "PlayGame.h"
 #include "PlayInput.h"
 #include "PlayLevel.h"
 #include "PlayLevelManager.h"
+#include "PointLightComponent.h"
+#include "SkyLightComponent.h"
+#include "SpotLightComponent.h"
 
 #if __has_include("LevelId.h") ||                                                                  \
                   __has_include("LevelTransitionTypes.h") ||                                       \

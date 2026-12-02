@@ -218,12 +218,12 @@ public:
         inner_.UnloadRenderSurface(generation);
     }
 
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
-                                            const RenderBackend::RenderDrawItem*, std::size_t,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
                                             std::uint64_t& outSerial) override {
         outSerial = 0;
         ++acquireCalls;
-        if (acquireGenerationOverride != 0 && acquireGenerationOverride != view.surfaceGeneration) {
+        if (acquireGenerationOverride != 0 &&
+            acquireGenerationOverride != submission.view.surfaceGeneration) {
             ++discardCalls;
             return {RenderBackend::SubmitStatus::Failed,
                     Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,

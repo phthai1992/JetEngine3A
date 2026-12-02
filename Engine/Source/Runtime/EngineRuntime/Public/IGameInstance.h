@@ -101,6 +101,7 @@ struct ViewpointDesc final {
     float verticalFovRadians = 1.0F;
     float nearPlane = 0.1F;
     float farPlane = 1000.0F;
+    float exposureEv100 = 13.5F;
 };
 
 // Borrowed for one OnTick callback only.

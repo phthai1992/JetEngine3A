@@ -78,6 +78,7 @@ public:
 
     RenderBackend::RenderFrameView lastView{};
     std::vector<CapturedDraw> lastDraws;
+    std::vector<RenderBackend::RenderLightItem> lastSubmittedLights;
     unsigned submitCount = 0;
 
     // IRenderBackend facade
@@ -436,9 +437,7 @@ public:
     }
 
     // ISceneSubmitter
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
-                                            const RenderBackend::RenderDrawItem* items,
-                                            std::size_t itemCount,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
                                             std::uint64_t& outSubmissionSerial) override {
         outSubmissionSerial = 0;
         if (health == RenderBackend::DeviceHealth::Lost) {
@@ -446,28 +445,38 @@ public:
                     RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
                                                   "ResidencyTestBackend.SubmitScene")};
         }
-        if (view.deviceEpoch != 0 && view.deviceEpoch != epoch) {
+        if (submission.view.deviceEpoch != 0 && submission.view.deviceEpoch != epoch) {
             return {RenderBackend::SubmitStatus::Failed,
                     RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
                                                   "ResidencyTestBackend.SubmitScene")};
         }
-        if (!submitReady || !surfaceGeneration_ || view.viewportWidth == 0 ||
-            view.viewportHeight == 0) {
+        if (!submitReady || !surfaceGeneration_ || submission.view.viewportWidth == 0 ||
+            submission.view.viewportHeight == 0) {
             return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};
         }
-        lastView = view;
+        lastView = submission.view;
         lastDraws.clear();
-        lastDraws.reserve(itemCount);
-        for (std::size_t i = 0; i < itemCount; ++i) {
-            CapturedDraw draw{};
-            draw.objectId = items[i].objectId;
-            draw.worldTransform = items[i].worldTransform;
-            draw.mesh = items[i].mesh;
-            if (items[i].materials && items[i].materialCount > 0) {
-                draw.materials.assign(items[i].materials,
-                                      items[i].materials + items[i].materialCount);
+        if (submission.items && submission.itemCount > 0) {
+            lastDraws.reserve(submission.itemCount);
+            for (std::size_t i = 0; i < submission.itemCount; ++i) {
+                CapturedDraw draw{};
+                draw.objectId = submission.items[i].objectId;
+                draw.worldTransform = submission.items[i].worldTransform;
+                draw.mesh = submission.items[i].mesh;
+                if (submission.items[i].materials && submission.items[i].materialCount > 0) {
+                    draw.materials.assign(submission.items[i].materials,
+                                          submission.items[i].materials +
+                                              submission.items[i].materialCount);
+                }
+                lastDraws.push_back(std::move(draw));
             }
-            lastDraws.push_back(std::move(draw));
+        }
+        lastSubmittedLights.clear();
+        if (submission.lights && submission.lightCount > 0) {
+            lastSubmittedLights.reserve(submission.lightCount);
+            for (std::size_t i = 0; i < submission.lightCount; ++i) {
+                lastSubmittedLights.push_back(submission.lights[i]);
+            }
         }
         ++submitCount;
         ++submitted;

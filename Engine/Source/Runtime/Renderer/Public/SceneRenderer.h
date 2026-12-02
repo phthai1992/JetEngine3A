@@ -114,6 +114,8 @@ private:
     }
     Core::RuntimeResult PrepareDrawItems(const RenderCore::RenderScene& scene,
                                          std::uint64_t frameNumber);
+    void PinEnvironmentForFrame(const RenderCore::RenderScene& scene) noexcept;
+    void ClearActiveEnvironment() noexcept;
     void CloseContent() noexcept;
     Core::RuntimeResult SelectContentScope(Asset::AssetScope,
                                            const RenderCore::ContentPin* pins = nullptr);
@@ -134,6 +136,12 @@ private:
     std::vector<RenderBackend::RenderDrawItem> drawItems_;
     std::vector<RenderBackend::MaterialInstanceHandle> materialInstances_;
     std::vector<std::uint32_t> drawItemMaterialOffsets_;
+    std::array<RenderBackend::RenderLightItem, RenderBackend::kMaxSceneLights> lightItems_{};
+    RenderCore::ContentPin activeEnvironmentPin_{};
+    Asset::AssetId activeEnvironmentAsset_{};
+    RenderBackend::EnvironmentHandle activeEnvironmentHandle_{};
+    RenderCore::ContentPin pendingEnvironmentPin_{};
+    Asset::AssetId pendingEnvironmentAsset_{};
     std::array<ResolvedGroup, 64> resolvedGroups_{};
     const std::thread::id observationThread_ = std::this_thread::get_id();
     std::array<RenderCore::RenderContentObservation, 64> observations_{};

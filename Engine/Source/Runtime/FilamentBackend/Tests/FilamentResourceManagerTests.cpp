@@ -247,7 +247,8 @@ JET_TEST(
         view.frameNumber = frameNumber;
         view.deviceEpoch = backend->Resources().DeviceEpoch();
         std::uint64_t serial = 0;
-        const auto submit = backend->Submitter().SubmitScene(view, nullptr, 0, serial);
+        const auto submit = backend->Submitter().SubmitScene(
+            RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0}, serial);
         JET_CHECK(submit.status == RenderBackend::SubmitStatus::Submitted);
     };
 
@@ -515,8 +516,10 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
     while (status.state == RenderBackend::UploadState::Pending && frames < 16) {
         frameView.frameNumber = static_cast<std::uint64_t>(++frames);
         std::uint64_t serial = 0;
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, serial).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0},
+                      serial)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(backend->Uploads().PollUpload(envTicket, status));
     }
     JET_CHECK(status.state == RenderBackend::UploadState::Completed);
@@ -526,8 +529,10 @@ JET_TEST("FilamentResourceManager uploads Environment cubemap face-by-face acros
     // Submit one more frame with resident Environment active, then DestroyEnvironment -> fence retire
     frameView.frameNumber = static_cast<std::uint64_t>(++frames);
     std::uint64_t activeSerial = 0;
-    JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, activeSerial).status ==
-              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(backend->Submitter().SubmitScene(
+                  RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0},
+                  activeSerial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
 
     backend->Resources().DestroyEnvironment(envHandle);
     JET_CHECK(backend->Device().WaitIdle());

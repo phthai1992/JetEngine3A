@@ -43,12 +43,26 @@ public:
         }
         return AddItem(objectId, world, content, scopes_[scopeIndex]);
     }
+    // Appends a scene light into the inline fixed-capacity buffer (zero heap
+    // allocation). Multiple Directional lights resolve deterministically by
+    // (priority desc, objectId asc). Punctual lights are bounded by
+    // kMaxScenePunctualLights using the same deterministic tie-break.
+    bool AddLight(const RenderSceneLight& light) noexcept;
+
+    // Selects the active SkyLight deterministically by (priority desc, objectId asc)
+    // among enabled submissions.
+    void SetSkyLight(const RenderSceneSkyLight& skyLight) noexcept;
+
     [[nodiscard]] std::size_t ItemCount() const noexcept;
+    [[nodiscard]] std::size_t LightCount() const noexcept;
     [[nodiscard]] std::size_t DroppedCount() const noexcept;
 
 private:
     RenderScene& target_;
     std::size_t droppedCount_ = 0;
+    std::size_t punctualLightCount_ = 0;
+    std::size_t directionalLightIndex_ = 0;
+    bool hasDirectionalLight_ = false;
     std::array<Asset::AssetScope, 16> scopes_{};
 };
 

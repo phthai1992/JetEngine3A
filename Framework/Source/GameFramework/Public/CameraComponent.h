@@ -7,6 +7,7 @@ class CameraDomain;
 }
 struct CameraSettings final {
     float verticalFovRadians = 1.0f, nearPlane = 0.1f, farPlane = 1000.0f;
+    float exposureEv100 = 13.5f;
 };
 // Perspective settings are copied at construction, checked before Prepare and
 // on every write. Configuration never selects a view. Checked operations share

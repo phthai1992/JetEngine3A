@@ -26,6 +26,8 @@ public:
     RenderBackend::DeviceHealth health = RenderBackend::DeviceHealth::Ready;
     std::uint64_t submittedSerial = 0;
     std::uint64_t completedSerial = 0;
+    RenderBackend::RenderFrameView lastView{};
+    std::vector<RenderBackend::RenderLightItem> lastSubmittedLights;
 
     // IRenderBackend facade
     RenderBackend::IRenderDevice& Device() noexcept override {
@@ -173,8 +175,7 @@ public:
     }
 
     // ISceneSubmitter
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
-                                            const RenderBackend::RenderDrawItem*, std::size_t,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
                                             std::uint64_t& outSubmissionSerial) override {
         outSubmissionSerial = 0;
         if (health == RenderBackend::DeviceHealth::Lost) {
@@ -183,12 +184,14 @@ public:
                                                  "NullRenderBackend.SubmitScene",
                                                  "Device is lost.")};
         }
-        if (deviceEpoch != 0 && view.deviceEpoch != 0 && view.deviceEpoch != deviceEpoch) {
+        if (deviceEpoch != 0 && submission.view.deviceEpoch != 0 &&
+            submission.view.deviceEpoch != deviceEpoch) {
             return {RenderBackend::SubmitStatus::Failed,
                     RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
                                                   "NullRenderBackend.SubmitScene")};
         }
-        if (loadedGeneration_ == 0 || view.viewportWidth == 0 || view.viewportHeight == 0) {
+        if (loadedGeneration_ == 0 || submission.view.viewportWidth == 0 ||
+            submission.view.viewportHeight == 0) {
             return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};
         }
         switch (submitStatus) {
@@ -196,6 +199,14 @@ public:
             ++submittedSerial;
             completedSerial = submittedSerial;
             outSubmissionSerial = submittedSerial;
+            lastView = submission.view;
+            lastSubmittedLights.clear();
+            if (submission.lights && submission.lightCount > 0) {
+                lastSubmittedLights.reserve(submission.lightCount);
+                for (std::size_t i = 0; i < submission.lightCount; ++i) {
+                    lastSubmittedLights.push_back(submission.lights[i]);
+                }
+            }
             return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
         case RenderBackend::SubmitStatus::Failed:
             return {RenderBackend::SubmitStatus::Failed,

@@ -30,6 +30,8 @@ using ComponentDomainSlot = std::uint8_t;
 inline constexpr ComponentDomainSlot kInvalidComponentDomainSlot = 0xFFu;
 inline constexpr ComponentDomainSlot kStaticMeshDomainSlot = 0;
 inline constexpr ComponentDomainSlot kCameraDomainSlot = 1;
+inline constexpr ComponentDomainSlot kLightDomainSlot = 2;
+inline constexpr ComponentDomainSlot kSkyLightDomainSlot = 3;
 
 struct DomainBindContext final {
     PlayWorldState* worldState = nullptr;

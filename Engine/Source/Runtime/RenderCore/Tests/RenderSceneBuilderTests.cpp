@@ -144,3 +144,93 @@ JET_TEST(
     badDomain.selection = JetEngine::RenderCore::RenderSelectionId{0u, 2u, 1u};
     JET_CHECK(!badDomain.IsValid() && badDomain.IsMixedOrPartial());
 }
+
+JET_TEST("RenderSceneBuilder defaults exposure/toneMapping and resolves lights & SkyLight deterministically") {
+    using JetEngine::RenderCore::RenderSceneLight;
+    using JetEngine::RenderCore::RenderSceneSkyLight;
+    RenderScene scene;
+    RenderSceneBuilder builder(scene);
+    builder.Begin();
+
+    JET_CHECK(std::fabs(scene.view.exposureEv100 - 13.5F) <= kEpsilon);
+    JET_CHECK(scene.view.toneMapping == JetEngine::RenderBackend::ToneMappingMode::AcesFilmic);
+    JET_CHECK(scene.lightCount == 0 && !scene.skyLight.enabled);
+
+    // Multiple Directional lights: deterministic (priority desc, objectId asc).
+    RenderSceneLight dirLow{};
+    dirLow.objectId = 10;
+    dirLow.type = JetEngine::RenderBackend::RenderLightType::Directional;
+    dirLow.priority = 1;
+    JET_CHECK(builder.AddLight(dirLow));
+
+    RenderSceneLight dirHighB{};
+    dirHighB.objectId = 20;
+    dirHighB.type = JetEngine::RenderBackend::RenderLightType::Directional;
+    dirHighB.priority = 5;
+    JET_CHECK(builder.AddLight(dirHighB));
+
+    RenderSceneLight dirHighA{};
+    dirHighA.objectId = 15;
+    dirHighA.type = JetEngine::RenderBackend::RenderLightType::Directional;
+    dirHighA.priority = 5;
+    JET_CHECK(builder.AddLight(dirHighA));
+
+    JET_CHECK(builder.LightCount() == 1);
+    JET_CHECK(scene.lights[0].objectId == 15);
+
+    // 32 punctual lights + 1 overflow with higher priority replaces worst punctual light.
+    for (std::uint64_t i = 0; i < JetEngine::RenderBackend::kMaxScenePunctualLights; ++i) {
+        RenderSceneLight pt{};
+        pt.objectId = 100 + i;
+        pt.type = JetEngine::RenderBackend::RenderLightType::Point;
+        pt.priority = static_cast<std::int32_t>(i);
+        JET_CHECK(builder.AddLight(pt));
+    }
+    JET_CHECK(builder.LightCount() == JetEngine::RenderBackend::kMaxSceneLights);
+
+    RenderSceneLight highPt{};
+    highPt.objectId = 999;
+    highPt.type = JetEngine::RenderBackend::RenderLightType::Spot;
+    highPt.priority = 500;
+    JET_CHECK(builder.AddLight(highPt));
+    JET_CHECK(builder.LightCount() == JetEngine::RenderBackend::kMaxSceneLights);
+
+    bool found999 = false;
+    bool found100 = false;
+    for (std::size_t i = 0; i < scene.lightCount; ++i) {
+        if (scene.lights[i].objectId == 999)
+            found999 = true;
+        if (scene.lights[i].objectId == 100)
+            found100 = true;
+    }
+    JET_CHECK(found999 && !found100);
+
+    // SkyLight deterministic selection (priority desc, objectId asc) and disabled ignored.
+    RenderSceneSkyLight sky1{};
+    sky1.objectId = 50;
+    sky1.priority = 2;
+    sky1.intensityLux = 20000.0F;
+    sky1.enabled = true;
+    builder.SetSkyLight(sky1);
+    JET_CHECK(scene.skyLight.enabled && scene.skyLight.objectId == 50);
+
+    RenderSceneSkyLight skyDisabled{};
+    skyDisabled.objectId = 1;
+    skyDisabled.priority = 99;
+    skyDisabled.enabled = false;
+    builder.SetSkyLight(skyDisabled);
+    JET_CHECK(scene.skyLight.objectId == 50);
+
+    RenderSceneSkyLight sky2{};
+    sky2.objectId = 40;
+    sky2.priority = 2;
+    sky2.intensityLux = 40000.0F;
+    sky2.enabled = true;
+    builder.SetSkyLight(sky2);
+    JET_CHECK(scene.skyLight.objectId == 40 &&
+              std::fabs(scene.skyLight.intensityLux - 40000.0F) <= kEpsilon);
+
+    // Begin resets lights and skyLight without heap churn.
+    builder.Begin();
+    JET_CHECK(scene.lightCount == 0 && !scene.skyLight.enabled);
+}

@@ -1,8 +1,10 @@
 #include "PlaySessionAdapter.h"
 #include "CameraDomain.h"
+#include "LightDomain.h"
 #include "PlayDispatcher.h"
 #include "PlayComponentDispatcher.h"
 #include "PlayInternalAccess.h"
+#include "SkyLightDomain.h"
 #include "StaticMeshDomain.h"
 #include "ClassRegistry.h"
 #include "SceneComponent.h"
@@ -198,6 +200,12 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
     (void)world_.RegisterDomain(
         kCameraDomainSlot,
         std::unique_ptr<IComponentDomain>(new (std::nothrow) CameraDomain()));
+    (void)world_.RegisterDomain(
+        kLightDomainSlot,
+        std::unique_ptr<IComponentDomain>(new (std::nothrow) LightDomain()));
+    (void)world_.RegisterDomain(
+        kSkyLightDomainSlot,
+        std::unique_ptr<IComponentDomain>(new (std::nothrow) SkyLightDomain()));
     entered_ = true;
     auto result = Invoke(sessionKey_, Stage::Configure, [&] {
         PlayTypeRegistry types;

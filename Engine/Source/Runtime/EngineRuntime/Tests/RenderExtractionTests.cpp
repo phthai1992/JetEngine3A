@@ -120,15 +120,16 @@ public:
         return inner_.Diagnostics();
     }
 
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
-                                            const RenderBackend::RenderDrawItem*, std::size_t,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
                                             std::uint64_t& outSerial) override {
+        lastSubmittedView = submission.view;
         recording.commands.push_back("Clear");
         outSerial = ++serial_;
         return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
     }
 
     Recording recording;
+    RenderBackend::RenderFrameView lastSubmittedView{};
 
 private:
     Tests::NullRenderBackend inner_;
@@ -142,6 +143,7 @@ struct ExtractScript final {
     bool reportViewpoint = true;
     float fov = 1.0f;
     float nearPlane = 0.1f;
+    float exposureEv100 = 13.5f;
     bool failNextWorldOpen = false;
     std::size_t drawableCount = 2;
     bool markExtraOnTick = false;
@@ -210,6 +212,7 @@ public:
         EngineRuntime::ViewpointDesc viewpoint{};
         viewpoint.verticalFovRadians = Script().fov;
         viewpoint.nearPlane = Script().nearPlane;
+        viewpoint.exposureEv100 = Script().exposureEv100;
         if (Script().reportViewpoint) {
             viewpoint.entity = Script().viewpoint;
         }
@@ -708,4 +711,22 @@ JET_TEST("Slow concurrent packet consumer preserves all values and returns every
     JET_CHECK(pool.Drain() && pool.StorageBytes() < 24 * 1024 * 1024);
     std::printf("P2LeaseStress packets=%u backpressure=%llu maxAge_us=%llu oracle=passed\n", count,
                 (unsigned long long)pool.Backpressure(), (unsigned long long)age);
+}
+
+JET_TEST("ViewpointDesc exposureEv100 flows through RuntimeFramePipeline to RenderFrameView") {
+    Script() = ExtractScript{};
+    Script().exposureEv100 = 10.75f;
+    RecordingGraphics graphics;
+    EngineRuntime::EngineRuntime runtime(
+        MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 77));
+    JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
+    JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
+
+    JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
+    JET_CHECK(runtime.RenderFrame());
+    JET_CHECK(std::fabs(graphics.lastSubmittedView.exposureEv100 - 10.75f) < 1e-4f);
+    JET_CHECK(graphics.lastSubmittedView.toneMapping ==
+              RenderBackend::ToneMappingMode::AcesFilmic);
+
+    JET_CHECK(runtime.FinalizeShutdown());
 }

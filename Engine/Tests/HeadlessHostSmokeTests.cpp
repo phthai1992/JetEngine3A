@@ -136,7 +136,8 @@ JET_TEST("The no-GPU host completes frames and shuts down with no depth resource
     frameView.frameNumber = 11;
     frameView.deviceEpoch = host.Graphics().DeviceEpoch();
     std::uint64_t serial = 0;
-    const auto submitted = host.Graphics().Submitter().SubmitScene(frameView, nullptr, 0, serial);
+    const auto submitted = host.Graphics().Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0}, serial);
     JET_CHECK(submitted.status == RenderBackend::SubmitStatus::Submitted);
     JET_CHECK(submitted.result);
     JET_CHECK(serial > 0);

@@ -159,8 +159,7 @@ public:
         inner_.UnloadRenderSurface(surfaceGeneration);
     }
 
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView&,
-                                            const RenderBackend::RenderDrawItem*, std::size_t,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission&,
                                             std::uint64_t& outSerial) override {
         observation_.events.emplace_back("Graphics.SubmitScene");
         outSerial = ++serial_;

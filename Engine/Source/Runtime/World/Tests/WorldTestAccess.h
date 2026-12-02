@@ -24,6 +24,9 @@ struct WorldTestAccess final {
     static Core::RuntimeResult ReleaseLevel(World& w, LevelId id) {
         return w.ReleaseLevel(id);
     }
+    static void CommitLevelVisibility(World& w) noexcept {
+        w.CommitLevelVisibility();
+    }
     static LevelId SaturateLevel(World& w, LevelId id) {
         w.levels_[id.index].generation = UINT32_MAX;
         id.generation = UINT32_MAX;

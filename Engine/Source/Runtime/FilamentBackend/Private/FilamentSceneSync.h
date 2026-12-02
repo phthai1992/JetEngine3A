@@ -6,6 +6,7 @@
 
 #include <utils/Entity.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
@@ -28,9 +29,7 @@ public:
     }
 
     // ISceneSubmitter
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& view,
-                                            const RenderBackend::RenderDrawItem* items,
-                                            std::size_t itemCount,
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
                                             std::uint64_t& outSubmissionSerial) override;
 
     void ClearAllEntities() noexcept;
@@ -57,6 +56,33 @@ public:
     [[nodiscard]] bool HasSolidSkybox() const noexcept {
         return solidSkybox_ != nullptr;
     }
+    [[nodiscard]] std::size_t RetainedLightCount() const noexcept {
+        return retainedLightCount_;
+    }
+    [[nodiscard]] std::size_t ActiveDirectionalLightCount() const noexcept {
+        return activeDirectionalLightCount_;
+    }
+    [[nodiscard]] std::size_t ActivePunctualLightCount() const noexcept {
+        return activePunctualLightCount_;
+    }
+    [[nodiscard]] std::size_t LastClampedPunctualLightCount() const noexcept {
+        return lastClampedPunctualLights_;
+    }
+    [[nodiscard]] bool HasActiveCsmShadows() const noexcept {
+        return activeCsmShadows_;
+    }
+    [[nodiscard]] std::uint8_t ActiveCsmCascadeCount() const noexcept {
+        return activeCsmCascades_;
+    }
+    [[nodiscard]] std::uint32_t ActiveCsmMapSize() const noexcept {
+        return activeCsmMapSize_;
+    }
+    [[nodiscard]] float ActiveCsmFarDistance() const noexcept {
+        return activeCsmFar_;
+    }
+    [[nodiscard]] std::uint64_t RetainedLightObjectId(std::size_t index) const noexcept {
+        return index < retainedLightCount_ ? retainedLights_[index].objectId : 0;
+    }
 
 private:
     struct RetainedEntity final {
@@ -68,12 +94,37 @@ private:
         bool hasTransform = false;
     };
 
+    struct RetainedLight final {
+        std::uint64_t objectId = 0;
+        utils::Entity entity{};
+        RenderBackend::RenderLightType type = RenderBackend::RenderLightType::Point;
+        bool castShadows = false;
+        std::uint8_t csmCascades = 0;
+        std::uint32_t csmMapSize = 0;
+        float csmFar = 0.0F;
+        std::uint64_t lastSeenTick = 0;
+    };
+
     void DestroyEntity(RetainedEntity& entry) noexcept;
+    void DestroyLight(RetainedLight& entry) noexcept;
+    void ClearAllLights() noexcept;
+    void ReconcileLights(filament::Engine* engine, filament::Scene* scene,
+                         const RenderBackend::RenderSceneSubmission& submission,
+                         const Math::Vec3& cameraWorldPos) noexcept;
     filament::Skybox* EnsureSolidSkybox(filament::Engine* engine) noexcept;
 
     FilamentDevice& device_;
     FilamentResourceManager& resources_;
     std::unordered_map<std::uint64_t, RetainedEntity> entities_;
+    std::array<RetainedLight, RenderBackend::kMaxSceneLights> retainedLights_{};
+    std::size_t retainedLightCount_ = 0;
+    std::size_t activeDirectionalLightCount_ = 0;
+    std::size_t activePunctualLightCount_ = 0;
+    std::size_t lastClampedPunctualLights_ = 0;
+    bool activeCsmShadows_ = false;
+    std::uint8_t activeCsmCascades_ = 0;
+    std::uint32_t activeCsmMapSize_ = 0;
+    float activeCsmFar_ = 0.0F;
     std::uint64_t syncTick_ = 0;
     std::uint64_t submissionSerial_ = 0;
     std::uint64_t transformUpdates_ = 0;

@@ -17,6 +17,8 @@ class World;
 inline constexpr std::size_t kMaxWorldStorageChannels = 32;
 using WorldStorageSlot = std::uint32_t;
 inline constexpr WorldStorageSlot kDrawableStorageSlot = 0;
+inline constexpr WorldStorageSlot kLightStorageSlot = 1;
+inline constexpr WorldStorageSlot kSkyLightStorageSlot = 2;
 
 struct WorldExtractContext final {
     const World* world = nullptr;

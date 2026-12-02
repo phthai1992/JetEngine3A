@@ -57,7 +57,8 @@ JET_TEST(
     RenderBackend::RenderDrawItem badItem{};
     badItem.objectId = 100;
     std::uint64_t serial = 99;
-    const auto badRes = backend->Submitter().SubmitScene(frameView, &badItem, 1, serial);
+    const auto badRes = backend->Submitter().SubmitScene(
+        RenderBackend::RenderSceneSubmission{frameView, &badItem, 1, nullptr, 0}, serial);
     JET_CHECK(badRes.status == RenderBackend::SubmitStatus::Failed && serial == 0);
 
     // If compiled UnlitColor.filamat is present in Intermediate/, test full retained-sync submission!
@@ -109,21 +110,24 @@ JET_TEST(
         item.materialCount = 1;
 
         std::uint64_t s1 = 0, s2 = 0, s3 = 0, s4 = 0;
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, &item, 1, s1).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, &item, 1, nullptr, 0}, s1)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(s1 == 1);
 
         // Frame 2: same objectId, unchanged transform (retained entity reused)
         frameView.frameNumber = 2;
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, &item, 1, s2).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, &item, 1, nullptr, 0}, s2)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(s2 == 2);
 
         // Frame 3: same objectId, moved transform
         frameView.frameNumber = 3;
         item.worldTransform = Math::Mat4::Translation(Math::Vec3(4.0F, 5.0F, -6.0F));
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, &item, 1, s3).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, &item, 1, nullptr, 0}, s3)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(s3 == 3);
 
         // Invalid MaterialInstanceHandle on an existing retained entity must fail atomically
@@ -133,8 +137,9 @@ JET_TEST(
         RenderBackend::RenderDrawItem badMatItem = item;
         badMatItem.materials = &badInst;
         std::uint64_t badMatSerial = 88;
-        const auto badMatRes =
-            backend->Submitter().SubmitScene(frameView, &badMatItem, 1, badMatSerial);
+        const auto badMatRes = backend->Submitter().SubmitScene(
+            RenderBackend::RenderSceneSubmission{frameView, &badMatItem, 1, nullptr, 0},
+            badMatSerial);
         JET_CHECK(badMatRes.status == RenderBackend::SubmitStatus::Failed && badMatSerial == 0);
 
         RenderBackend::MaterialInstanceHandle overrideInst{};
@@ -151,14 +156,18 @@ JET_TEST(
         frameView.projection = rhProj;
 
         std::uint64_t sOverride = 0;
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, &item, 1, sOverride).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, &item, 1, nullptr, 0},
+                      sOverride)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(sOverride == 4);
 
         // Frame 5: empty scene removes retained entity cleanly
         frameView.frameNumber = 5;
-        JET_CHECK(backend->Submitter().SubmitScene(frameView, nullptr, 0, s4).status ==
-                  RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Submitter().SubmitScene(
+                      RenderBackend::RenderSceneSubmission{frameView, nullptr, 0, nullptr, 0},
+                      s4)
+                      .status == RenderBackend::SubmitStatus::Submitted);
         JET_CHECK(s4 == 5);
 
         backend->Resources().DestroyMaterialInstance(overrideInst);
@@ -196,8 +205,9 @@ JET_TEST("FilamentSceneSync applies ACES ColorGrading, EV100 exposure, and reuse
 
     std::uint64_t serial = 0;
     view.frameNumber = 1;
-    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
-              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(backend->Submitter().SubmitScene(
+                  RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0}, serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
     JET_CHECK(serial == 1);
 
     // Frame 2: different solidColor + Linear tone mapping + EV100=10 -> solidSkybox_ reused
@@ -205,16 +215,18 @@ JET_TEST("FilamentSceneSync applies ACES ColorGrading, EV100 exposure, and reuse
     view.exposureEv100 = 10.0F;
     view.toneMapping = RenderBackend::ToneMappingMode::Linear;
     view.skyLight.solidColor = {0.4F, 0.5F, 0.6F, 1.0F};
-    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
-              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(backend->Submitter().SubmitScene(
+                  RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0}, serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
     JET_CHECK(serial == 2);
 
     // Frame 3: SkyLight disabled (levels without SkyLight must not inject any default environment)
     view.frameNumber = 3;
     view.skyLight.enabled = false;
     view.toneMapping = RenderBackend::ToneMappingMode::AcesFilmic;
-    JET_CHECK(backend->Submitter().SubmitScene(view, nullptr, 0, serial).status ==
-              RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(backend->Submitter().SubmitScene(
+                  RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0}, serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
     JET_CHECK(serial == 3);
 
     JET_CHECK(backend->Device().WaitIdle());
@@ -223,6 +235,102 @@ JET_TEST("FilamentSceneSync applies ACES ColorGrading, EV100 exposure, and reuse
     JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
 
     // Clean teardown order: SceneSync detaches/destroys solidSkybox_ -> ResourceManager -> Device ColorGrading
+    backend->Device().UnloadRenderSurface(1);
+    backend->Device().Shutdown();
+}
+
+JET_TEST("FilamentSceneSync reconciles Directional CSM, Point/Spot, profile clamping, and clean teardown") {
+    auto backend = FilamentBackend::CreateFilamentRenderBackend(44, true);
+    JET_CHECK(backend != nullptr);
+    JET_CHECK(backend->Device().Initialize());
+
+    RenderBackend::RenderSurfaceDesc surface{};
+    surface.generation = 1;
+    surface.width = 64;
+    surface.height = 64;
+    JET_CHECK(backend->Device().LoadRenderSurface(surface));
+
+    RenderBackend::RenderFrameView view{};
+    view.viewportWidth = 64;
+    view.viewportHeight = 64;
+    view.surfaceGeneration = 1;
+    view.deviceEpoch = 44;
+
+    // 1. DesktopDefault: 1 Directional CSM (3x2048, 60m) + 36 punctual lights (clamped to 32).
+    backend->Uploads().SetQualityProfile(RenderBackend::RenderQualityProfile::DesktopDefault);
+    std::vector<RenderBackend::RenderLightItem> lights;
+    RenderBackend::RenderLightItem sun{};
+    sun.objectId = 1;
+    sun.type = RenderBackend::RenderLightType::Directional;
+    sun.direction = {0.0F, -1.0F, 0.0F};
+    sun.intensity = 100000.0F;
+    sun.castShadows = true;
+    lights.push_back(sun);
+
+    for (std::uint64_t i = 0; i < 36; ++i) {
+        RenderBackend::RenderLightItem l{};
+        l.objectId = 100 + i;
+        l.type = (i % 2 == 0) ? RenderBackend::RenderLightType::Point
+                              : RenderBackend::RenderLightType::Spot;
+        l.position = {static_cast<float>(i), 0.0F, 0.0F};
+        l.intensity = 1500.0F;
+        l.falloffRadius = 12.0F;
+        l.priority = (i == 35) ? 10 : 0;
+        lights.push_back(l);
+    }
+
+    std::uint64_t serial = 0;
+    view.frameNumber = 1;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0,
+                                                                    lights.data(), lights.size()},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 1);
+
+    // 2. MobileDefault: Directional CSM switches to 2x1024/45m, punctual clamped to 16.
+    backend->Uploads().SetQualityProfile(RenderBackend::RenderQualityProfile::MobileDefault);
+    view.frameNumber = 2;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0,
+                                                                    lights.data(), lights.size()},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 2);
+
+    // 3. Remove DirectionalLight and all punctual lights -> clean CSM teardown.
+    view.frameNumber = 3;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
+    JET_CHECK(serial == 3);
+
+    // 4. Null lights pointer with non-zero count is rejected.
+    view.frameNumber = 4;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 2},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Failed);
+
+    // 5. Re-submit Directional CSM then reject stale deviceEpoch cleanly.
+    view.frameNumber = 5;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0, &sun, 1},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Submitted);
+    RenderBackend::RenderFrameView staleView = view;
+    staleView.deviceEpoch = 999;
+    JET_CHECK(backend->Submitter()
+                  .SubmitScene(RenderBackend::RenderSceneSubmission{staleView, nullptr, 0, &sun, 1},
+                               serial)
+                  .status == RenderBackend::SubmitStatus::Failed);
+
+    JET_CHECK(backend->Device().WaitIdle());
+    RenderBackend::RenderResourceStats stats{};
+    JET_CHECK(backend->Diagnostics().QueryResourceStats(stats));
+    JET_CHECK(stats.allocatedBytes == 0 && stats.retiringBytes == 0);
+
     backend->Device().UnloadRenderSurface(1);
     backend->Device().Shutdown();
 }

@@ -75,8 +75,8 @@ protected:
     Core::RuntimeResult OnCompose(ComponentBuilder& builder) override {
         if (counters_) {
             auto& state = Detail::PlayComponentTestAccess::State(*this);
-            // Register custom mock domain at slot 2 with zero edits to PlayWorldState.
-            (void)state.RegisterDomain(2, std::make_unique<MockComponentDomain>(*counters_));
+            // Register custom mock domain at slot 4 with zero edits to PlayWorldState.
+            (void)state.RegisterDomain(4, std::make_unique<MockComponentDomain>(*counters_));
         }
         ComponentSpawnDesc desc{};
         desc.key = "custom";

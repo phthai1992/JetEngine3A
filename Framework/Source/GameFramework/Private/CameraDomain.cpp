@@ -87,9 +87,9 @@ void CameraDomain::OnLevelClosing(World::LevelId level) noexcept {
 
 Core::RuntimeResult CameraDomain::CheckPerspective(const CameraSettings& value) const {
     if (!std::isfinite(value.verticalFovRadians) || !std::isfinite(value.nearPlane) ||
-        !std::isfinite(value.farPlane) || value.verticalFovRadians <= 0 ||
-        value.verticalFovRadians >= 3.14159265358979323846 || value.nearPlane <= 0 ||
-        value.farPlane <= value.nearPlane) {
+        !std::isfinite(value.farPlane) || !std::isfinite(value.exposureEv100) ||
+        value.verticalFovRadians <= 0 || value.verticalFovRadians >= 3.14159265358979323846 ||
+        value.nearPlane <= 0 || value.farPlane <= value.nearPlane) {
         return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
                                        "Play.Camera.Lens");
     }
@@ -220,7 +220,8 @@ EngineRuntime::ViewpointDesc CameraDomain::NativeViewpoint() const noexcept {
             return {};
         }
         const auto& lens = static_cast<const CameraComponent&>(*c->object).settings_;
-        return {c->entity, lens.verticalFovRadians, lens.nearPlane, lens.farPlane};
+        return {c->entity, lens.verticalFovRadians, lens.nearPlane, lens.farPlane,
+                lens.exposureEv100};
     }
     if (!viewpoint_.object.IsValid()) {
         return {};

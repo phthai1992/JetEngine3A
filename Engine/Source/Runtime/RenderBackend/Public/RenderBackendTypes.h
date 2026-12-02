@@ -330,6 +330,29 @@ struct RenderSkyLightState final {
     bool enabled = false;
 };
 
+enum class RenderLightType : std::uint8_t {
+    Directional = 0,
+    Point = 1,
+    Spot = 2,
+};
+
+inline constexpr std::size_t kMaxScenePunctualLights = 32;
+inline constexpr std::size_t kMaxSceneLights = 33;
+
+struct RenderLightItem final {
+    std::uint64_t objectId = 0;
+    RenderLightType type = RenderLightType::Point;
+    Math::Vec3 position{0.0F, 0.0F, 0.0F};
+    Math::Vec3 direction{0.0F, 0.0F, -1.0F};
+    Math::Vec3 color{1.0F, 1.0F, 1.0F};
+    float intensity = 1000.0F;
+    float falloffRadius = 10.0F;
+    float innerConeRadians = 0.35F;
+    float outerConeRadians = 0.65F;
+    std::int32_t priority = 0;
+    bool castShadows = false;
+};
+
 // One drawable submission item consumed by ISceneSubmitter::SubmitScene.
 // `materials` is a borrowed slice of `materialCount` handles paired 1:1 with
 // the mesh's section ranges for the duration of SubmitScene.
@@ -353,6 +376,16 @@ struct RenderFrameView final {
     float exposureEv100 = 13.5F;
     ToneMappingMode toneMapping = ToneMappingMode::AcesFilmic;
     RenderSkyLightState skyLight{};
+};
+
+// Immutable per-frame scene submission descriptor passed to ISceneSubmitter::SubmitScene.
+// `items` and `lights` slices are borrowed for the duration of SubmitScene only.
+struct RenderSceneSubmission final {
+    RenderFrameView view{};
+    const RenderDrawItem* items = nullptr;
+    std::size_t itemCount = 0;
+    const RenderLightItem* lights = nullptr;
+    std::size_t lightCount = 0;
 };
 
 enum class SubmitStatus : std::uint8_t {

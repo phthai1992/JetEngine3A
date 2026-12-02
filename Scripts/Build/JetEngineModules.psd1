@@ -309,13 +309,17 @@
                 Includes=@('Framework/Source/GameFramework/Public', 'Framework/Source/GameFramework/Private')
                 Sources=@('Framework/Source/GameFramework/Private/PlayWorldState.cpp', 'Framework/Source/GameFramework/Private/PlayComponent.cpp',
             'Framework/Source/GameFramework/Private/SceneComponent.cpp', 'Framework/Source/GameFramework/Private/StaticMeshComponent.cpp',
-            'Framework/Source/GameFramework/Private/CameraComponent.cpp', 'Framework/Source/GameFramework/Private/PlayComponentState.cpp',
+            'Framework/Source/GameFramework/Private/CameraComponent.cpp', 'Framework/Source/GameFramework/Private/LightComponent.cpp',
+            'Framework/Source/GameFramework/Private/DirectionalLightComponent.cpp', 'Framework/Source/GameFramework/Private/PointLightComponent.cpp',
+            'Framework/Source/GameFramework/Private/SpotLightComponent.cpp', 'Framework/Source/GameFramework/Private/SkyLightComponent.cpp',
+            'Framework/Source/GameFramework/Private/PlayComponentState.cpp',
             'Framework/Source/GameFramework/Private/PlayComponentAdmission.cpp', 'Framework/Source/GameFramework/Private/PlayComponentBorrow.cpp',
             'Framework/Source/GameFramework/Private/PlayComponentDiagnostics.cpp', 'Framework/Source/GameFramework/Private/PlayComponentDispatcher.cpp',
             'Framework/Source/GameFramework/Private/PlayLevelManager.cpp', 'Framework/Source/GameFramework/Private/PlayApplication.cpp',
             'Framework/Source/GameFramework/Private/PlayAdmission.cpp', 'Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp',
             'Framework/Source/GameFramework/Private/PlayDispatcher.cpp', 'Framework/Source/GameFramework/Private/StaticMeshDomain.cpp',
-            'Framework/Source/GameFramework/Private/CameraDomain.cpp')
+            'Framework/Source/GameFramework/Private/CameraDomain.cpp', 'Framework/Source/GameFramework/Private/LightDomain.cpp',
+            'Framework/Source/GameFramework/Private/SkyLightDomain.cpp')
             }
             Platform=@{Windows=@{};Android=@{}}
         }
@@ -343,6 +347,7 @@
                     'Framework/Source/GameFramework/Tests/MeshComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/MeshSlotOverrideTests.cpp'
                     'Framework/Source/GameFramework/Tests/CameraComponentTests.cpp'
+                    'Framework/Source/GameFramework/Tests/LightComponentTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentAccessTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentDiagnosticTests.cpp'
                     'Framework/Source/GameFramework/Tests/PlayComponentInitialTests.cpp'
@@ -586,7 +591,9 @@
             'Common' = @{
                 'Includes' = @('Engine/Source/Runtime/Core/Public', 'Engine/Source/Runtime/Application/Public', 'Engine/Source/Runtime/World/Public',
             'Engine/Source/Runtime/RenderCore/Public', 'Engine/Source/Runtime/Asset/Public', 'Engine/Source/Runtime/RenderBackend/Public')
-                'Sources' = @('Engine/Source/Runtime/World/Private/World.cpp', 'Engine/Source/Runtime/World/Private/DrawableStorage.cpp', 'Engine/Source/Runtime/World/Private/PlacementReparent.cpp')
+                'Sources' = @('Engine/Source/Runtime/World/Private/World.cpp', 'Engine/Source/Runtime/World/Private/DrawableStorage.cpp',
+            'Engine/Source/Runtime/World/Private/LightStorage.cpp', 'Engine/Source/Runtime/World/Private/SkyLightStorage.cpp',
+            'Engine/Source/Runtime/World/Private/PlacementReparent.cpp')
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'World'

@@ -269,11 +269,65 @@ RenderBackend::SubmitResult SceneRenderer::Render(const RenderCore::RenderScene&
     frameView.frameNumber = frameNumber;
     frameView.deviceEpoch = epoch;
     frameView.clearColor = ClearColor;
+    frameView.exposureEv100 = scene.view.exposureEv100;
+    frameView.toneMapping = scene.view.toneMapping;
 
-    auto submitted = backend_->Submitter().SubmitScene(frameView, drawItems_.data(),
-                                                       drawItems_.size(), outSubmissionSerial);
-    if (submitted.status == RenderBackend::SubmitStatus::Submitted && !drawItems_.empty()) {
-        contentStats_.batches = 1;
+    if (scene.skyLight.enabled) {
+        frameView.skyLight.enabled = true;
+        frameView.skyLight.intensityLux = scene.skyLight.intensityLux;
+        frameView.skyLight.yawRadians = scene.skyLight.yawRadians;
+        frameView.skyLight.solidColor = scene.skyLight.solidColor;
+        frameView.skyLight.showSkybox = scene.skyLight.showSkybox;
+        if (scene.skyLight.environmentAsset.IsValid() && activeEnvironmentHandle_.IsValid() &&
+            activeEnvironmentPin_ &&
+            (activeEnvironmentAsset_ == scene.skyLight.environmentAsset ||
+             pendingEnvironmentAsset_ == scene.skyLight.environmentAsset)) {
+            frameView.skyLight.environment = activeEnvironmentHandle_;
+        } else {
+            frameView.skyLight.environment = {};
+        }
+    } else {
+        frameView.skyLight = {};
+    }
+
+    const std::size_t lightCount =
+        (std::min)(scene.lightCount, RenderBackend::kMaxSceneLights);
+    for (std::size_t i = 0; i < lightCount; ++i) {
+        const RenderCore::RenderSceneLight& src = scene.lights[i];
+        RenderBackend::RenderLightItem& dst = lightItems_[i];
+        dst.objectId = src.objectId;
+        dst.type = src.type;
+        dst.position = src.position;
+        dst.direction = src.direction;
+        dst.color = src.color;
+        dst.intensity = src.intensity;
+        dst.falloffRadius = src.falloffRadius;
+        dst.innerConeRadians = src.innerConeRadians;
+        dst.outerConeRadians = src.outerConeRadians;
+        dst.priority = src.priority;
+        dst.castShadows = src.castShadows;
+    }
+
+    RenderBackend::RenderSceneSubmission submission{};
+    submission.view = frameView;
+    submission.items = drawItems_.data();
+    submission.itemCount = drawItems_.size();
+    submission.lights = lightCount > 0 ? lightItems_.data() : nullptr;
+    submission.lightCount = lightCount;
+
+    auto submitted = backend_->Submitter().SubmitScene(submission, outSubmissionSerial);
+    if (submitted.status == RenderBackend::SubmitStatus::Submitted) {
+        if (contentStore_) {
+            if (activeEnvironmentPin_) {
+                (void)contentStore_->Submitted(activeEnvironmentPin_, outSubmissionSerial);
+            }
+            if (pendingEnvironmentPin_) {
+                (void)contentStore_->Submitted(pendingEnvironmentPin_, outSubmissionSerial);
+            }
+        }
+        if (!drawItems_.empty()) {
+            contentStats_.batches = 1;
+        }
     }
     return submitted;
 }
@@ -294,9 +348,87 @@ bool SceneRenderer::Shutdown() noexcept {
     return true;
 }
 
+void SceneRenderer::ClearActiveEnvironment() noexcept {
+    activeEnvironmentPin_.reset();
+    activeEnvironmentAsset_ = {};
+    activeEnvironmentHandle_ = {};
+    pendingEnvironmentPin_.reset();
+    pendingEnvironmentAsset_ = {};
+}
+
+void SceneRenderer::PinEnvironmentForFrame(const RenderCore::RenderScene& scene) noexcept {
+    if (!scene.skyLight.enabled || !scene.skyLight.environmentAsset.IsValid()) {
+        ClearActiveEnvironment();
+        return;
+    }
+    if (!backend_ || !assets_ || !scene.scope.IsValid()) {
+        ClearActiveEnvironment();
+        return;
+    }
+    if (!contentStore_ || contentScope_.domain != scene.scope.domain ||
+        contentScope_.index != scene.scope.index ||
+        contentScope_.generation != scene.scope.generation) {
+        if (!SelectContentScope(scene.scope)) {
+            ClearActiveEnvironment();
+            return;
+        }
+    }
+
+    RenderCore::GpuEnvironmentView envView{};
+    const auto ensureResult = contentStore_->EnsureEnvironment(
+        scene.skyLight.environmentAsset, assets_->Access(scene.scope), envView);
+    if (!ensureResult) {
+        // Admission/decode failure: non-blocking solidColor fallback.
+        ClearActiveEnvironment();
+        return;
+    }
+
+    if (envView.state == RenderCore::GpuResidency::Resident && envView.environment.IsValid()) {
+        RenderCore::ContentPin newPin;
+        if (contentStore_->PinEnvironment(scene.skyLight.environmentAsset, scene.scope, newPin) &&
+            newPin) {
+            activeEnvironmentPin_ = std::move(newPin);
+            activeEnvironmentAsset_ = scene.skyLight.environmentAsset;
+            activeEnvironmentHandle_ = envView.environment;
+            pendingEnvironmentPin_.reset();
+            pendingEnvironmentAsset_ = {};
+        } else {
+            ClearActiveEnvironment();
+        }
+        return;
+    }
+
+    // Uploading across frames: keep pending environment pinned, and retain the
+    // previous ready environment pinned (fence-safe swap fallback) until ready.
+    RenderCore::ContentPin pendingPin;
+    if (contentStore_->PinEnvironment(scene.skyLight.environmentAsset, scene.scope, pendingPin) &&
+        pendingPin) {
+        pendingEnvironmentPin_ = std::move(pendingPin);
+        pendingEnvironmentAsset_ = scene.skyLight.environmentAsset;
+    } else {
+        pendingEnvironmentPin_.reset();
+        pendingEnvironmentAsset_ = {};
+    }
+
+    if (activeEnvironmentAsset_.IsValid() && activeEnvironmentHandle_.IsValid() &&
+        activeEnvironmentPin_) {
+        RenderCore::GpuEnvironmentView prevView{};
+        if (contentStore_->ResolveEnvironment(activeEnvironmentAsset_, prevView) &&
+            prevView.state == RenderCore::GpuResidency::Resident &&
+            prevView.environment.IsValid()) {
+            activeEnvironmentHandle_ = prevView.environment;
+            return;
+        }
+    }
+    activeEnvironmentPin_.reset();
+    activeEnvironmentAsset_ = {};
+    activeEnvironmentHandle_ = {};
+}
+
 void SceneRenderer::CloseContent() noexcept {
     if (!backend_)
         return;
+    ClearActiveEnvironment();
     contentStore_ = nullptr;
     if (contentStores_)
         contentStores_->DropScope(contentScope_);
@@ -356,11 +488,13 @@ Core::RuntimeResult SceneRenderer::PinFrame(const RenderCore::RenderScene& scene
         if (contentStore_)
             contentStore_->Reconcile(nullptr, nullptr, 0);
         output.reset();
+        PinEnvironmentForFrame(scene);
         return Core::RuntimeResult::Success();
     }
     auto selected = SelectContentScope(scene.scope);
     if (!selected)
         return selected;
+    PinEnvironmentForFrame(scene);
     std::array<RenderCore::RenderContent, 64> seen{};
     std::array<Asset::AssetScope, 64> scopes{};
     std::size_t count = 0;

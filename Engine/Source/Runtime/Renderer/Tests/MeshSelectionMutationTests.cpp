@@ -148,10 +148,9 @@ public:
         return inner.CompletedSubmissionSerial();
     }
 
-    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderFrameView& v,
-                                            const RenderBackend::RenderDrawItem* items,
-                                            std::size_t n, std::uint64_t& serial) override {
-        return inner.SubmitScene(v, items, n, serial);
+    RenderBackend::SubmitResult SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
+                                            std::uint64_t& serial) override {
+        return inner.SubmitScene(submission, serial);
     }
 
     Core::RuntimeResult QueryResourceStats(RenderBackend::RenderResourceStats& out) const override {

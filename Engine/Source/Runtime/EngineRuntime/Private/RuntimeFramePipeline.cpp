@@ -37,6 +37,7 @@ Core::RuntimeResult RuntimeFramePipeline::RunExtractPhase(
                     cb.record(cb.context, "Extract.InvalidView", Core::DiagnosticOutcome::Skipped,
                               "Viewpoint failed numerical validation (NV1).", false);
                 } else {
+                    view.exposureEv100 = viewpoint.exposureEv100;
                     builder.SetView(view);
                     builder.SetContentScopes(worldContext.ContentScopes());
                     world->ExtractRenderScene(builder);
@@ -93,8 +94,9 @@ Core::RuntimeResult RuntimeFramePipeline::RunRenderPresentPhase(
             emptyView.frameNumber = frameIndex;
             emptyView.deviceEpoch = backend.Device().DeviceEpoch();
             std::uint64_t ignoredSerial = 0;
-            const auto probe =
-                backend.Submitter().SubmitScene(emptyView, nullptr, 0, ignoredSerial);
+            RenderBackend::RenderSceneSubmission probeSubmission{};
+            probeSubmission.view = emptyView;
+            const auto probe = backend.Submitter().SubmitScene(probeSubmission, ignoredSerial);
             if (probe.status == RenderBackend::SubmitStatus::Skipped) {
                 cb.enterPhase(cb.context, FramePhase::Present);
                 cb.record(cb.context, "FrameAcquire.Skipped", Core::DiagnosticOutcome::Skipped,

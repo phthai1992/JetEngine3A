@@ -2,7 +2,9 @@
 
 #include "DrawableStorage.h"
 #include "FrameTime.h"
+#include "LightStorage.h"
 #include "RenderSceneBuilder.h"
+#include "SkyLightStorage.h"
 
 #include <cassert>
 #include <algorithm>
@@ -163,6 +165,10 @@ World::World(WorldId id, WorldGeneration generation) noexcept
     assert(worldTag_ != 0 && "A World's WorldId must have non-zero low 32 bits.");
     RegisterStorage(kDrawableStorageSlot,
                     std::unique_ptr<IWorldStorage>(new (std::nothrow) DrawableStorage()));
+    RegisterStorage(kLightStorageSlot,
+                    std::unique_ptr<IWorldStorage>(new (std::nothrow) LightStorage()));
+    RegisterStorage(kSkyLightStorageSlot,
+                    std::unique_ptr<IWorldStorage>(new (std::nothrow) SkyLightStorage()));
 }
 
 World::~World() noexcept {
