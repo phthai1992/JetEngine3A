@@ -86,12 +86,12 @@ flowchart LR
 
 ---
 
-### M8 — Rendering 3D PBR + Ánh sáng (Lights, Shadows) + SkyLight / IBL kiểu Unreal `[Đã triển khai — chờ duyệt visual smoke check ADR-0034]`
+### M8 — Rendering 3D PBR + Ánh sáng (Lights, Shadows) + SkyLight / IBL kiểu Unreal `[Hoàn thành — ADR-0034 Accepted]`
 
 **Mục tiêu**: Biến cảnh từ "hình phẳng unlit trên nền đen" thành cảnh 3D chuẩn PBR có ánh sáng vật lý, đổ bóng, bầu trời/IBL và trải nghiệm đặt đèn/môi trường trực quan như Unreal Outliner.
 
 - **Nguyên tắc UX kiểu Unreal đã chốt**:
-  1. **Mọi thứ trong cảnh đều là Node/Component trong `.jetlevel`**: Không giấu thiết lập ánh sáng môi trường vào tab ẩn; `DirectionalLight`, `PointLight`, `SpotLight`, và **`SkyLight`** đều nằm chung trên cây `[[nodes]]` của `.jetlevel`. Xoay hướng nắng hay xoay nền trời/IBL bằng chính `Transform.rotation` của node đó.
+  1. **Mọi thứ trong cảnh đều là Object/Component trong `.jetlevel`**: Không giấu thiết lập ánh sáng môi trường vào tab ẩn; `DirectionalLight`, `PointLight`, `SpotLight`, và **`SkyLight`** đều nằm chung trên cây `[[objects]]` của `.jetlevel`. Xoay hướng nắng hay xoay nền trời/IBL bằng chính `Transform.rotation` của object đó.
   2. **Master Material -> Material Instance**: Engine biên dịch sẵn Master Material bằng `matc`; file `.jetmat` của user đóng vai trò **Material Instance** (chỉ giữ thông số + đường dẫn `.jettex`, không cần biên dịch lại shader).
   3. **Mặc định sáng đẹp ngay khi tạo Level mới**: Engine kèm sẵn `Engine/Content/Environments/DefaultDaylight.jetenv` + bật sẵn **ACES Filmic Tone Mapping** và `exposureEv100` mặc định trên `CameraComponent`.
   4. **Đơn vị ánh sáng vật lý nhất quán (Unreal + Filament)**: `DirectionalLight` dùng **Lux** (có CSM shadow), `PointLight`/`SpotLight` dùng **Lumens** + `falloffRadius` (+ `innerConeDeg`/`outerConeDeg` cho Spot).
@@ -117,7 +117,7 @@ flowchart LR
   4. **Gameplay & Level Integration (`World`, `GameFramework`, `SceneFramework`, `WorldLevelTool`)**:
      - Thêm light & skylight technical slots trong `World` / extraction sạch sang `RenderSceneBuilder`.
      - Thêm `DirectionalLightComponent`, `PointLightComponent`, `SpotLightComponent`, `SkyLightComponent` trong `GameFramework`, và `exposureEv100` trên `CameraComponent`.
-     - Mở rộng `.jetlevel` (Schema 5) cho phép khai báo trực tiếp các component ánh sáng & `SkyLight` trên `[[nodes]]`.
+     - Mở rộng `.jetlevel` (Schema 5) cho phép khai báo trực tiếp các component ánh sáng & `SkyLight` trên `[[objects]]`.
 - **Cố ý chưa làm ở M8 (Non-goals để giữ gọn & mượt trên Mobile)**:
   - Chưa làm Baked Lightmap / Lumen GI động, Material Node Graph, Procedural `SkyAtmosphere`, Volumetric Fog, hay chuỗi Post-Processing nặng (Bloom/SSAO/SSR).
 - **Modules chạm tới**: `AssetCooker`, `Asset`, `RenderBackend`, `RenderCore`, `Renderer`, `FilamentBackend`, `World`, `GameFramework`, `SceneFramework`, `WorldLevelTool`.

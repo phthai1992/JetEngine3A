@@ -17,7 +17,7 @@ Concise reference for C++ gameplay components, self-contained 3D assets (`.jetme
 
 Every authored asset under `Content/` embeds its own stable `assetId` — **zero `.meta` sidecar files** are allowed (stray `.meta` files fail `WorldLevelTool validate`). All cross-asset references use portable `Content/...` paths.
 
-- **Binary `.jetmesh` (`JETMESH1` v1)**: 48-byte interleaved vertices (`pos3 + normal3 + tangent4 + uv2`), AABB, `sourceMeshIndex`, `1..32` sorted material slots (`slotKey` + `Content/.../*.jetmat` default path), and `1..32` contiguous triangle sections. Cooks to `JETCOOK3` (32-byte `pos3 + normal3 + uv2` in M7).
+- **Binary `.jetmesh` (`JETMESH1` v1)**: 48-byte interleaved vertices (`pos3 + normal3 + tangent4 + uv2`), AABB, `sourceMeshIndex`, `1..32` sorted material slots (`slotKey` + `Content/.../*.jetmat` default path), and `1..32` contiguous triangle sections. Cooks to `JETCOOK3` (48-byte PBR vertex stride; 32-byte legacy unlit fallback retained).
 - **Binary `.jettex` (`JETTEX01` v1)**: embedded `assetId`, dimensions (`1..16384`), `colorSpace` (`Linear`/`sRGB`), mipmap/sampler settings, and original PNG/JPEG/RGBA8 payload. Cook decodes and generates sRGB-aware mipmap chains.
 - **TOML `.jetmat` (v1 PBR schema)**: embedded `assetId`, `masterMaterial` (`StandardPbr` | `Unlit`), `alphaMode` (`OPAQUE` | `MASK` | `BLEND`), `[parameters]` (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `normalScale`, `occlusionStrength`, `emissiveFactor`), and `[textures]` (`Content/.../*.jettex` paths). Cooks to `JMAT` v2 with offline `matc`-compiled `.filamat` binaries (`ADR-0032`).
 - **Binary `.jetenv` (`JETENV01` v1)**: embedded `assetId`, `importSource`, `sourceEncoding` (`Hdr`/`Exr`), per-profile IBL/skybox sizes (`128` IBL, `1024` Desktop / `512` Mobile skybox), and raw `.hdr`/`.exr` payload. `AssetCooker` runs `cmgen` in two passes per `-Profile Desktop|Mobile` (Desktop ~24.5 MiB skybox; Mobile ~6.5 MiB within the 16 MiB Android cap). Default environment ships at `Engine/Content/Environments/DefaultDaylight.jetenv`.
@@ -37,10 +37,10 @@ Author `.jetlevel` TOML 1.0 with an embedded top-level `assetId = '<uuid>'` and 
 - **Schema 3** (`--schema 3`): explicit `[[objects.components]]` (`key`, `type`, `dataVersion`, optional `updateEnabled`/`data`/`scene`) with built-ins `jet.scene`, `jet.mesh`, `jet.camera`; viewpoints reference `(object, componentKey)`.
 - **Schema 4** (`--schema 4`, opt-in): adds `preparedModels`, `runtimeMaterials` (`Content/.../*.jetmat`, packaged with zero eager residency demand), `[objects.model]`, and `[[objects.model.nodeOverrides]]`.
 - **Schema 5** (`--schema 5`): backward-compatible with Schemas 3 & 4; adds optional `exposureEv100` (default `13.5`) on `jet.camera` and four lighting components registered via `WorldTypeRegistry`:
-  - `jet.directionalLight`: `color[3]`, `intensityLux`, `priority`, `castShadows`, `shadowDistance`
+  - `jet.directionalLight`: `color[3]`, `intensityLux`, `priority`, `castShadows`, `shadowDistance` (clamped by profile CSM ceiling: `60m` Desktop / `45m` Mobile)
   - `jet.pointLight`: `color[3]`, `intensityLumens`, `falloffRadius`, `priority`, `castShadows` (reserved `false`)
   - `jet.spotLight`: `color[3]`, `intensityLumens`, `falloffRadius`, `innerConeRadians`, `outerConeRadians`, `priority`, `castShadows` (reserved `false`)
-  - `jet.skyLight`: `environment` (`Content/.../*.jetenv`, auto-inferred into level `dependencies` within the 64-dep cap and rewritten on `WorldLevelTool move`), `intensityLux`, `yawRadians`, `showSkybox`, `solidColor[4]`, `priority`. Levels without `jet.skyLight` never implicitly load `DefaultDaylight.jetenv`.
+  - `jet.skyLight`: `environment` (`Content/.../*.jetenv`, auto-inferred into level `dependencies` within the 64-dep cap and rewritten on `WorldLevelTool move`), `intensityLux`, `yawRadians`, `showSkybox`, `solidColor[4]` (linear RGBA; opaque skybox pins alpha to `1.0`), `priority`. Levels without `jet.skyLight` never implicitly load `DefaultDaylight.jetenv`.
   - See PBR showcase example at `Projects/Sandbox/Content/Levels/PbrShowcaseEntry.jetlevel`.
 
 Project entry levels are configured in `Config/DefaultEngine.ini` (`[Levels] GameDefaultLevel`) and `Project.psd1` (`AdditionalLevelRoots`, `OptInSectionedLevelRoots`, `OptInModelLevelRoots` — no manual cook source lists required).

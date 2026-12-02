@@ -1,9 +1,9 @@
 # Design Note: M8 — 3D PBR Rendering, Lights/CSM Shadows & SkyLight/IBL
 
-- **Status**: In Progress *(Slices 1–2 Done; Slices 3–4 Remaining)*
+- **Status**: Shipped *(Slices 1–4 Done — Verified)*
 - **Date**: 2026-12-02
 - **Owning Module(s) & Layer**: `Asset` (L3), `RenderBackend` (L1), `RenderCore` (L4), `World` (L4), `Renderer` (L5), `EngineRuntime` (L5), `FilamentBackend` (L3/Private), `GameFramework` (L6), `SceneFramework` (L6), `HostAssetFormat` (Engine Host), `AssetCooker` (Engine Host), `WorldLevelTool` (Framework Host), `Sandbox` (Project)
-- **Related ADRs / Contracts**: [ADR-0034](../Architecture/Decisions/0034-pbr-lighting-and-environment-pipeline.md) *(Proposed)*, [ADR-0031](../Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), [ADR-0032](../Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md), [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md), [ADR-0035](../Architecture/Decisions/0035-horizontal-component-domains-and-world-storages.md), [ADR-0036](../Architecture/Decisions/0036-runtime-subsystem-registry-and-narrow-game-contracts.md), [ADR-0037](../Architecture/Decisions/0037-open-asset-type-registration-and-typed-gpu-pools.md), [rendering.md](../Architecture/Contracts/rendering.md), [assets-and-resources.md](../Architecture/Contracts/assets-and-resources.md), [resource-budgets.md](../Validation/resource-budgets.md)
+- **Related ADRs / Contracts**: [ADR-0034](../Architecture/Decisions/0034-pbr-lighting-and-environment-pipeline.md) *(Accepted)*, [ADR-0031](../Architecture/Decisions/0031-scene-resource-render-backend-and-filament.md), [ADR-0032](../Architecture/Decisions/0032-filament-material-pipeline-and-derived-build-cache.md), [ADR-0033](../Architecture/Decisions/0033-self-contained-assets-and-gltf-pipeline.md), [ADR-0035](../Architecture/Decisions/0035-horizontal-component-domains-and-world-storages.md), [ADR-0036](../Architecture/Decisions/0036-runtime-subsystem-registry-and-narrow-game-contracts.md), [ADR-0037](../Architecture/Decisions/0037-open-asset-type-registration-and-typed-gpu-pools.md), [rendering.md](../Architecture/Contracts/rendering.md), [assets-and-resources.md](../Architecture/Contracts/assets-and-resources.md), [resource-budgets.md](../Validation/resource-budgets.md)
 
 ---
 
@@ -59,7 +59,7 @@
     - `jet.directionalLight`: `color[3]` (linear RGB, default `[1,1,1]`), `intensityLux` (float, default `100000`), `priority` (int32, default `0`), `castShadows` (bool, default `true`), `shadowDistance` (float, default `60.0`, clamped by profile).
     - `jet.pointLight`: `color[3]`, `intensityLumens` (float, default `1000`), `falloffRadius` (float, default `10.0`), `priority` (int32, default `0`), `castShadows` (bool, default `false`, reserved in M8).
     - `jet.spotLight`: `color[3]`, `intensityLumens` (float, default `1500`), `falloffRadius` (float, default `15.0`), `innerConeRadians` (float, default `0.35`), `outerConeRadians` (float, default `0.65`), `priority` (int32, default `0`), `castShadows` (bool, default `false`, reserved in M8).
-    - `jet.skyLight`: `environment` (`"Content/.../*.jetenv"` asset path, resolved & rewritten on `move`, declared in codec `dependencies` callback), `intensityLux` (float, default `30000`), `yawRadians` (float, default `0`), `showSkybox` (bool, default `true`), `solidColor[4]` (linear RGBA), `priority` (int32, default `0`).
+    - `jet.skyLight`: `environment` (`"Content/.../*.jetenv"` asset path, resolved & rewritten on `move`, declared in codec `dependencies` callback), `intensityLux` (float, default `30000`), `yawRadians` (float, default `0`), `showSkybox` (bool, default `true`), `solidColor[4]` (linear RGBA validated `>= 0`; runtime opaque skybox pins alpha to `1.0`), `priority` (int32, default `0`).
 
 ### 3.2 Public Header Extensions (Slice 3 Contract Lock)
 - **`RenderBackend/Public/RenderBackendTypes.h` & `ISceneSubmitter.h`**:
@@ -102,8 +102,8 @@
 | Per-Frame GPU Upload Allowance | `8 MiB/frame` *(unchanged)* | `4 MiB/frame` *(unchanged)* | Multi-frame split via `FilamentUploadScheduler` |
 | Max Single Cooked Payload | `64 MiB` *(unchanged)* | `16 MiB` *(unchanged)* | `CapacityExceeded` before upload |
 | `.jetenv` Cooked Cubemap (per-profile) | Skybox `1024` + IBL `128` (`~24.5 MiB`, 3–4f) | Skybox `512` + IBL `128` (`~6.5 MiB`, 2f) | Cooked per `-Profile Desktop|Mobile` & validated at admission |
-| CSM Shadow Map (Transient RT) | `1` dir, `3×2048` (`~24 MiB`, `60m`) | `1` dir, `2×1024` (`~4 MiB`, `45m`) | Transient RT outside asset pool (`resource-budgets.md` §1); destroyed on dir-light removal / level close / epoch reset |
-| Punctual Lights (Point + Spot) | `32` (`maxSpotLightShadows = 0`) | `16` (`maxSpotLightShadows = 0`) | Enforced by `FilamentSceneSync` from `QualityProfile()`; deterministic sort `(priority desc, distSq asc, objectId asc)` + diag |
+| CSM Shadow Map (Transient RT) | `1` dir, `3×2048` (`~24 MiB`, `<= 60m`) | `1` dir, `2×1024` (`~4 MiB`, `<= 45m`) | `shadowDistance` clamped to profile max; transient RT outside asset pool (`resource-budgets.md`); destroyed on dir-light removal / level close / epoch reset |
+| Punctual Lights (Point + Spot) | `32` (`maxSpotLightShadows = 0`) | `16` (`maxSpotLightShadows = 0`) | Two-stage deterministic cap: `RenderSceneBuilder` keeps top-32 by `(priority desc, objectId asc)`, then `FilamentSceneSync` ranks by `(priority desc, distSq asc, objectId asc)` and clamps to `32`/`16` from `QualityProfile()` + diag |
 | Active `SkyLight` | `1` | `1` | Deterministic pick `(priority desc, objectId asc)` + diag |
 
 - **Generalized Multi-Frame GPU Upload Scheduler (`FilamentUploadScheduler`)**: Bounded queue (`kMaxPendingUploads = 64`), atomic total-byte reservation via `FilamentBudgetGuard`, multi-frame `Texture2D`/`Cubemap` step uploads `<= maxPerFrameUploadBytes_`, fence-safe retirement via `FilamentFenceRetirer` *(implemented & verified in Slices 1–2 + `ADR-0037`)*.
@@ -119,7 +119,7 @@
 ### Slice 2 — `.jetenv` Asset Pipeline (`cmgen`), `SkyLight`/IBL GPU Pools & ACES Tone Mapping *(Done — Verified; runtime scene consumer wired in Slice 3)*
 - **Implemented**: `AssetKind::Environment = 7` / FourCC `'ENV1'` + chunk tags `8–11` (`Engine/Source/Runtime/Asset/Public/CookedPayload.h`, `AssetTypeId.h`); `JETENV01` codec (`HostAssetFormat`); `EnvImporter`/`EnvCooker` registered via `IAssetCookerRegistry` (`AssetCooker`); deterministic `Engine/Content/Environments/DefaultDaylight.jetenv`; `EnvironmentHandle` + `RenderQualityProfile` + `RenderSkyLightState` + `RenderFrameView::{exposureEv100, toneMapping, skyLight}` (`RenderBackend`); `GpuEnvironmentPool` + `GpuContentStore::{Ensure,Resolve,Pin}Environment` (`RenderCore`); `FilamentEnvironmentPool`, ACES `ColorGrading` (`FilamentDevice`), and `exposureEv100 -> linear` + `solidSkybox_` (`FilamentSceneSync`).
 
-### Slice 3 — Dynamic Lights, CSM Shadows & `World` / `GameFramework` Components (`ADR-0035` Seam Proof) *(Next)*
+### Slice 3 — Dynamic Lights, CSM Shadows & `World` / `GameFramework` Components (`ADR-0035` Seam Proof) *(Done — Verified)*
 - **Files**:
   - `Engine/Source/Runtime/RenderBackend/Public/RenderBackendTypes.h` (`RenderLightType`, `kMaxScenePunctualLights = 32`, `kMaxSceneLights = 33`, `RenderLightItem`, `RenderSceneSubmission`) & `Engine/Source/Runtime/RenderBackend/Public/ISceneSubmitter.h` (`SubmitScene(const RenderSceneSubmission&, std::uint64_t&)`) + update existing test backends/callers (`NullRenderBackend.h`, `ResidencyTestBackend.h`, `HeadlessHostSmokeTests.cpp`, `MeshSelectionMutationTests.cpp`, etc.)
   - `Engine/Source/Runtime/RenderCore/Public/RenderScene.h`, `Engine/Source/Runtime/RenderCore/Public/RenderSceneBuilder.h`, `Engine/Source/Runtime/RenderCore/Private/RenderSceneBuilder.cpp`, and RenderCore tests (`RenderView::{exposureEv100, toneMapping}`, `RenderSceneLight`, `RenderSceneSkyLight`, fixed `std::array<RenderSceneLight, 33>`, `AddLight`/`SetSkyLight`)
@@ -146,7 +146,7 @@
   powershell -NoProfile -ExecutionPolicy Bypass -File Tests/Architecture/verify-architecture.ps1
   ```
 
-### Slice 4 — `.jetlevel` Schema 5, Per-Profile `.jetenv` Cook, PBR Showcase Level & Win64/Android Vulkan Verification
+### Slice 4 — `.jetlevel` Schema 5, Per-Profile `.jetenv` Cook, PBR Showcase Level & Win64/Android Vulkan Verification *(Done — Verified)*
 - **Files**:
   - `Framework/Source/SceneFramework/Public/LevelDocument.h`, `Framework/Source/SceneFramework/Private/CookedLevelDocument.cpp`, `Framework/Source/SceneFramework/Private/WorldTypeRegistry.cpp`, `Framework/Source/SceneFramework/Private/LevelContentSession.cpp`, and SceneFramework tests *(register 4 light/skyLight codecs via `WorldTypeRegistry::RegisterComponent` + `dependencies` callback for `.jetenv` within the 64-dependency level cap; add optional `exposureEv100` to `jet.camera`; preload `.jetenv` in `LevelContentSession` from dependency closure; **zero edits to `PreparedLevel.cpp`**)*
   - `Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp`, `WorldLevelCooker.cpp`, `StartupConfigParser.cpp`, `AuthoringOperations.cpp`, and WorldLevelTool tests *(accept Schema `{3, 4, 5}`, resolve & rewrite `.jetenv` path on `move`)*

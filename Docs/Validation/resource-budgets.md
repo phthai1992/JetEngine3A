@@ -1,7 +1,7 @@
 # Resource admission and memory profile
 
 Scope: asset admission and allocator accounting for PC and Android.
-Owner: Asset, rendering and Launcher maintainers. Reviewed: 2026-11-12.
+Owner: Asset, rendering and Launcher maintainers. Reviewed: 2026-12-02.
 
 These engineering defaults cap the two sample consumers. They do not claim achieved
 performance or universal device capacity. Hardware selection and available headroom
@@ -93,3 +93,17 @@ observations in the feature evidence; editing this profile establishes none of t
 All numeric tables and pool limits above are unchanged. Feature 015 stays strictly inside the existing ceilings (`<= 32` sections/slots per mesh, `<= 63` model nodes + `@root = 64` components/owner, `<= 64` retained model/layout records in the shared `4 MiB` `PlanPool`, `4 MiB` Framework metadata with `ComponentRecord = 160 B`, `StaticMeshComponent = 3616 B <= 4096 B`, `PlaySessionAdapter = 10800 B` Win / `10784 B` And, `AdapterRequestedBytes = 2960944 B` Win / `2960928 B` And, `LevelContentSession = 100600 B` Win / `100568 B` And, `8 MiB` native object pool, `FramePacketPool = 784 B` inside the `4 MiB` packet pool with `RenderSelectionId = 16 B`, `RenderContent = 48 B`, `RenderItem = 144 B`, and `PreparedModelStore` saturation peak `173056 B` / retained `49432 B` Win / `49440 B` And). Production runs bind the SHA-256 hash of this file directly.
 
 Authority: [ADR-0028](../Architecture/Decisions/0028-mesh-sections-and-model-composition.md). Historical feature evidence is archived under git tag `archive/pre-streamline-filament-m6`.
+
+## Lighting, CSM shadows and environment IBL (ADR-0034, M8)
+
+[ADR-0034](../Architecture/Decisions/0034-pbr-lighting-and-environment-pipeline.md) stays strictly inside the existing `256/128 MiB` GPU asset pool, `8/4 MiB/frame` upload allowance, and `64/16 MiB` single-cooked-payload ceilings above (via multi-frame upload scheduling and per-profile `.jetenv` cooking):
+
+| Limit | Windows (`DesktopDefault`) | Android (`MobileDefault`) | Notes |
+| --- | ---: | ---: | --- |
+| Resident environments per content scope (`kMaxEnvironments`) | 16 | 16 | Claims retained until scope close; GPU bytes accounted inside the `256/128 MiB` asset pool |
+| Cooked `.jetenv` payload (IBL `128` + Skybox `1024`/`512`) | `<= 64 MiB` (`~24.5 MiB` typical) | `<= 16 MiB` (`~6.5 MiB` typical) | Enforced by `EnvCooker` (`-Profile Desktop\|Mobile`) and asset admission |
+| Active directional CSM light | 1 (`3×2048`, `<= 60 m`) | 1 (`2×1024`, `<= 45 m`) | `shadowDistance` clamped to profile max; transient RT outside asset pool (destroyed on light removal / level close / epoch reset) |
+| Active punctual lights (Point + Spot) | 32 (`maxSpotLightShadows = 0`) | 16 (`maxSpotLightShadows = 0`) | Deterministic selection + profile clamp in `FilamentSceneSync` |
+| Active `SkyLight` | 1 | 1 | Deterministic pick `(priority desc, objectId asc)` |
+
+Transient CSM shadow-map render targets are Filament frame-rendering attachments outside the `256/128 MiB` asset-specific GPU pool (same category as frame buffers above) and are released immediately when the directional light is removed, the level closes, or `deviceEpoch` resets.

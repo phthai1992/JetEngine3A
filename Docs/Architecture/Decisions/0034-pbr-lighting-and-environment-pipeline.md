@@ -1,5 +1,5 @@
 # ADR-0034: PBR Material/Mesh Wire Upgrade, Lights & CSM Shadows, SkyLight/IBL `.jetenv`, and Multi-Frame GPU Upload
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Owners: `Asset`, `HostAssetFormat`, `AssetCooker`, `RenderBackend`, `RenderCore`, `Renderer`, `EngineRuntime`, `FilamentBackend`, `World`, `GameFramework`, `SceneFramework`, `WorldLevelTool`
 - Supersedes: partially ADR-0009 (RenderScene/RenderView lights, skylight, and exposure), ADR-0015 (multi-frame GPU upload scheduling for resources exceeding single-frame upload allowance), ADR-0016 (AssetKind::Environment and cooked Material v2), ADR-0025 (Level Schema 5 and Environment dependencies), ADR-0028 (Level Schema 5 dependency closure), ADR-0031 (EnvironmentHandle, RenderQualityProfile, and RenderSceneSubmission), ADR-0032 (PBR .mat master set and cmgen host staging), ADR-0033 (48B cooked JETCOOK3 mesh vertices and .jetenv authored asset)
