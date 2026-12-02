@@ -49,7 +49,7 @@ inline Core::RuntimeResult CheckCookedContent(const std::string& root,
                                               bool levelRootsOnly = false) {
     std::vector<Asset::CookedFileDesc> files;
     std::vector<std::string> paths;
-    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    std::array<Asset::CookedShaderVariant, Asset::kMaxShaderVariants> shaders{};
     std::set<std::array<std::uint8_t, 16>> seenIds;
     std::size_t count = 0, shaderCount = 0;
     std::ifstream index(root + "/index.txt");
@@ -111,7 +111,7 @@ inline Core::RuntimeResult CheckCookedContent(const std::string& root,
                 exists |= shaders[j].key == shader;
             if (exists)
                 continue;
-            if (shaderCount == 2)
+            if (shaderCount == Asset::kMaxShaderVariants)
                 return DocumentError("Content checker shader cap");
             auto& entry = shaders[shaderCount++];
             entry.key = shader;

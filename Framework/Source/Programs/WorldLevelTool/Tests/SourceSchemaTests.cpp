@@ -25,7 +25,7 @@ JET_TEST(
     JET_CHECK(out.body == original);
     JET_CHECK(
         !Host::ParseSource(valid + "name='Duplicate'\n", Asset::AssetKind::LevelDocument, {}, out));
-    JET_CHECK(!Host::ParseSource(std::string("format='jetlevel'\nversion=5\nassetId='") +
+    JET_CHECK(!Host::ParseSource(std::string("format='jetlevel'\nversion=6\nassetId='") +
                                      kTestLevelId + "'\nname='X'\ndependencies=[]\nobjects=[]",
                                  Asset::AssetKind::LevelDocument, {}, out));
 }
@@ -248,7 +248,7 @@ JET_TEST(
     JET_CHECK(Host::ParseSource(
         head + "objects=[]\ninitialStreamingLevels=['Content/Levels/Child.jetlevel']\n",
         Asset::AssetKind::LevelDocument, resolve, out));
-    for (unsigned version : {1u, 2u, 3u, 4u}) {
+    for (unsigned version : {1u, 2u, 3u, 4u, 5u}) {
         JET_CHECK(Host::ParseSource(std::string("format='jetlevel'\nversion=") +
                                         std::to_string(version) + "\nassetId='" + kTestLevelId +
                                         "'\nname='Empty'\ndependencies=[]\nobjects=[]\n",
@@ -312,4 +312,42 @@ JET_TEST(
                                      kTestLevelId +
                                      "'\nname='U'\ndependencies=[]\nobjects=[]\nmodels=[]\n",
                                  Asset::AssetKind::LevelDocument, {}, out));
+}
+
+JET_TEST(
+    "Level v5 resolves jet.skyLight environment path, auto-infers Environment dependency, and normalizes light floats") {
+    const std::string envPath = "Content/Environments/DefaultDaylight.jetenv";
+    const std::string src =
+        std::string("format='jetlevel'\nversion=5\nassetId='") + kTestLevelId +
+        "'\nname='PbrTest'\n"
+        "[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90010'\ncomponent='camera'\n"
+        "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90010'\ntype='jet.scene.object'\ndataVersion=1\n"
+        "name='Cam'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,5]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n"
+        "[[objects.components]]\nkey='camera'\ntype='jet.camera'\ndataVersion=1\n[objects.components.data]\n"
+        "verticalFovRadians=0.9\nnearPlane=0.1\nfarPlane=1000.0\nexposureEv100=13.5\n"
+        "[[objects.components]]\nkey='sun'\ntype='jet.directionalLight'\ndataVersion=1\n[objects.components.data]\n"
+        "color=[1.0,0.96,0.88]\nintensityLux=100000.0\npriority=10\ncastShadows=true\nshadowDistance=60.0\n"
+        "[[objects.components]]\nkey='spot'\ntype='jet.spotLight'\ndataVersion=1\n[objects.components.data]\n"
+        "color=[0.4,0.75,1.0]\nintensityLumens=1500.0\nfalloffRadius=15.0\ninnerConeRadians=0.35\nouterConeRadians=0.65\ncastShadows=false\n"
+        "[[objects.components]]\nkey='sky'\ntype='jet.skyLight'\ndataVersion=1\n[objects.components.data]\n"
+        "environment='" + envPath + "'\nintensityLux=30000.0\nyawRadians=0.25\nshowSkybox=true\nsolidColor=[0.025,0.045,0.09,1.0]\npriority=1\n";
+
+    Asset::AssetId expectedEnvId{};
+    expectedEnvId.bytes[0] = 0xE5;
+    expectedEnvId.bytes[15] = 0x01;
+    auto resolve = [&](std::string_view p, Asset::AssetId& id) {
+        if (p == envPath) {
+            id = expectedEnvId;
+            return Core::RuntimeResult::Success();
+        }
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "Test", "missing");
+    };
+
+    Host::SourceDocument out;
+    JET_CHECK(Host::ParseSource(src, Asset::AssetKind::LevelDocument, resolve, out));
+    SceneFramework::WorldValue v;
+    JET_CHECK(SceneFramework::DecodeWorldValue({out.body.data(), out.body.size()}, v));
+    SceneFramework::LevelDocument lvl;
+    JET_CHECK(SceneFramework::DecodeLevelDocument(v, lvl) && lvl.semanticVersion == 5 &&
+              lvl.dependencyCount == 1 && lvl.dependencies[0] == expectedEnvId);
 }

@@ -3,8 +3,13 @@
 #include "SceneComponent.h"
 #include "StaticMeshComponent.h"
 #include "CameraComponent.h"
+#include "DirectionalLightComponent.h"
+#include "PointLightComponent.h"
+#include "SpotLightComponent.h"
+#include "SkyLightComponent.h"
 #include "ViewMatrices.h"
 #include <algorithm>
+#include <climits>
 #include <cstring>
 namespace JetEngine::SceneFramework {
 JET_OBJECT_IMPL(SceneObject, GameFramework::PlayObject)
@@ -115,11 +120,14 @@ Core::RuntimeResult SectionedMeshDependencies(WorldValue, const void* config,
 Core::RuntimeResult DecodeCamera(WorldValue v, PlanDecodeContext& context, const void*& out) {
     GameFramework::CameraSettings settings;
     auto projection = Math::Mat4::Identity();
-    if (!Detail::Fields(v, {"verticalFovRadians", "nearPlane", "farPlane"}) ||
+    if (!Detail::Fields(v, {"verticalFovRadians", "nearPlane", "farPlane"}, {"exposureEv100"}) ||
         !Detail::Float(v.Get("verticalFovRadians"), settings.verticalFovRadians) ||
         !Detail::Float(v.Get("nearPlane"), settings.nearPlane) ||
         !Detail::Float(v.Get("farPlane"), settings.farPlane))
         return DocumentError("jet.camera finite float32 lens");
+    if (auto ev = v.Get("exposureEv100"))
+        if (!Detail::Float(ev, settings.exposureEv100))
+            return DocumentError("jet.camera exposureEv100 finite float32");
     auto r = RenderCore::TryMakePerspective(settings.verticalFovRadians, 1, settings.nearPlane,
                                             settings.farPlane, projection);
     if (!r)
@@ -129,6 +137,185 @@ Core::RuntimeResult DecodeCamera(WorldValue v, PlanDecodeContext& context, const
     if (r)
         out = config;
     return r;
+}
+bool DecodeColor3(WorldValue v, Math::Vec3& out) noexcept {
+    if (v.Kind() != WorldValueKind::Array || v.Size() != 3)
+        return false;
+    float c[3]{};
+    for (unsigned i = 0; i < 3; ++i)
+        if (!Detail::Float(v.At(i), c[i]) || c[i] < 0.0f)
+            return false;
+    out = Math::Vec3(c[0], c[1], c[2]);
+    return true;
+}
+bool DecodeColor4Rgb(WorldValue v, Math::Vec3& out) noexcept {
+    if (v.Kind() != WorldValueKind::Array || v.Size() != 4)
+        return false;
+    float c[4]{};
+    for (unsigned i = 0; i < 4; ++i)
+        if (!Detail::Float(v.At(i), c[i]) || c[i] < 0.0f)
+            return false;
+    out = Math::Vec3(c[0], c[1], c[2]);
+    return true;
+}
+bool DecodeInt32(WorldValue v, std::int32_t& out) noexcept {
+    std::int64_t n = 0;
+    if (!v.Integer(n) || n < INT32_MIN || n > INT32_MAX)
+        return false;
+    out = static_cast<std::int32_t>(n);
+    return true;
+}
+Core::RuntimeResult DecodeDirectionalLight(WorldValue v, PlanDecodeContext& context,
+                                           const void*& out) {
+    if (!Detail::Fields(v, {},
+                        {"color", "intensityLux", "priority", "castShadows", "shadowDistance",
+                         "enabled"}))
+        return DocumentError("jet.directionalLight fields");
+    GameFramework::DirectionalLightSettings settings{};
+    if (auto c = v.Get("color"))
+        if (!DecodeColor3(c, settings.color))
+            return DocumentError("jet.directionalLight color");
+    if (auto lux = v.Get("intensityLux"))
+        if (!Detail::Float(lux, settings.intensityLux) || settings.intensityLux < 0.0f)
+            return DocumentError("jet.directionalLight intensityLux");
+    if (auto prio = v.Get("priority"))
+        if (!DecodeInt32(prio, settings.priority))
+            return DocumentError("jet.directionalLight priority");
+    if (auto cs = v.Get("castShadows"))
+        if (!cs.Boolean(settings.castShadows))
+            return DocumentError("jet.directionalLight castShadows");
+    if (auto sd = v.Get("shadowDistance")) {
+        float shadowDistance = 60.0f;
+        if (!Detail::Float(sd, shadowDistance) || shadowDistance <= 0.0f)
+            return DocumentError("jet.directionalLight shadowDistance");
+    }
+    if (auto en = v.Get("enabled"))
+        if (!en.Boolean(settings.enabled))
+            return DocumentError("jet.directionalLight enabled");
+    GameFramework::DirectionalLightSettings* config = nullptr;
+    auto r = context.Create(config, settings);
+    if (r)
+        out = config;
+    return r;
+}
+Core::RuntimeResult DecodePointLight(WorldValue v, PlanDecodeContext& context, const void*& out) {
+    if (!Detail::Fields(v, {},
+                        {"color", "intensityLumens", "falloffRadius", "priority", "castShadows",
+                         "enabled"}))
+        return DocumentError("jet.pointLight fields");
+    GameFramework::PointLightSettings settings{};
+    if (auto c = v.Get("color"))
+        if (!DecodeColor3(c, settings.color))
+            return DocumentError("jet.pointLight color");
+    if (auto lum = v.Get("intensityLumens"))
+        if (!Detail::Float(lum, settings.intensityLumens) || settings.intensityLumens < 0.0f)
+            return DocumentError("jet.pointLight intensityLumens");
+    if (auto rad = v.Get("falloffRadius"))
+        if (!Detail::Float(rad, settings.falloffRadius) || settings.falloffRadius <= 0.0f)
+            return DocumentError("jet.pointLight falloffRadius");
+    if (auto prio = v.Get("priority"))
+        if (!DecodeInt32(prio, settings.priority))
+            return DocumentError("jet.pointLight priority");
+    if (auto cs = v.Get("castShadows")) {
+        bool castShadows = false;
+        if (!cs.Boolean(castShadows) || castShadows)
+            return DocumentError("jet.pointLight castShadows reserved false");
+    }
+    if (auto en = v.Get("enabled"))
+        if (!en.Boolean(settings.enabled))
+            return DocumentError("jet.pointLight enabled");
+    GameFramework::PointLightSettings* config = nullptr;
+    auto r = context.Create(config, settings);
+    if (r)
+        out = config;
+    return r;
+}
+Core::RuntimeResult DecodeSpotLight(WorldValue v, PlanDecodeContext& context, const void*& out) {
+    if (!Detail::Fields(v, {},
+                        {"color", "intensityLumens", "falloffRadius", "innerConeRadians",
+                         "outerConeRadians", "priority", "castShadows", "enabled"}))
+        return DocumentError("jet.spotLight fields");
+    GameFramework::SpotLightSettings settings{};
+    settings.intensityLumens = 1500.0f;
+    settings.falloffRadius = 15.0f;
+    if (auto c = v.Get("color"))
+        if (!DecodeColor3(c, settings.color))
+            return DocumentError("jet.spotLight color");
+    if (auto lum = v.Get("intensityLumens"))
+        if (!Detail::Float(lum, settings.intensityLumens) || settings.intensityLumens < 0.0f)
+            return DocumentError("jet.spotLight intensityLumens");
+    if (auto rad = v.Get("falloffRadius"))
+        if (!Detail::Float(rad, settings.falloffRadius) || settings.falloffRadius <= 0.0f)
+            return DocumentError("jet.spotLight falloffRadius");
+    if (auto ic = v.Get("innerConeRadians"))
+        if (!Detail::Float(ic, settings.innerConeRadians))
+            return DocumentError("jet.spotLight innerConeRadians");
+    if (auto oc = v.Get("outerConeRadians"))
+        if (!Detail::Float(oc, settings.outerConeRadians))
+            return DocumentError("jet.spotLight outerConeRadians");
+    constexpr float kMaxHalfCone = 1.5707963f;
+    if (settings.innerConeRadians <= 0.0f || settings.innerConeRadians >= kMaxHalfCone ||
+        settings.outerConeRadians <= 0.0f || settings.outerConeRadians >= kMaxHalfCone ||
+        settings.outerConeRadians < settings.innerConeRadians)
+        return DocumentError("jet.spotLight cone radians range");
+    if (auto prio = v.Get("priority"))
+        if (!DecodeInt32(prio, settings.priority))
+            return DocumentError("jet.spotLight priority");
+    if (auto cs = v.Get("castShadows")) {
+        bool castShadows = false;
+        if (!cs.Boolean(castShadows) || castShadows)
+            return DocumentError("jet.spotLight castShadows reserved false");
+    }
+    if (auto en = v.Get("enabled"))
+        if (!en.Boolean(settings.enabled))
+            return DocumentError("jet.spotLight enabled");
+    GameFramework::SpotLightSettings* config = nullptr;
+    auto r = context.Create(config, settings);
+    if (r)
+        out = config;
+    return r;
+}
+Core::RuntimeResult DecodeSkyLight(WorldValue v, PlanDecodeContext& context, const void*& out) {
+    if (!Detail::Fields(v, {},
+                        {"environment", "intensityLux", "yawRadians", "showSkybox", "solidColor",
+                         "priority", "enabled"}))
+        return DocumentError("jet.skyLight fields");
+    GameFramework::SkyLightSettings settings{};
+    if (auto env = v.Get("environment"))
+        if (!Detail::Id(env, settings.environmentAsset))
+            return DocumentError("jet.skyLight environment AssetId");
+    if (auto lux = v.Get("intensityLux"))
+        if (!Detail::Float(lux, settings.intensityLux) || settings.intensityLux < 0.0f)
+            return DocumentError("jet.skyLight intensityLux");
+    if (auto yaw = v.Get("yawRadians"))
+        if (!Detail::Float(yaw, settings.yawRadians))
+            return DocumentError("jet.skyLight yawRadians");
+    if (auto sb = v.Get("showSkybox"))
+        if (!sb.Boolean(settings.showSkybox))
+            return DocumentError("jet.skyLight showSkybox");
+    if (auto sc = v.Get("solidColor"))
+        if (!DecodeColor4Rgb(sc, settings.solidColor))
+            return DocumentError("jet.skyLight solidColor[4]");
+    if (auto prio = v.Get("priority"))
+        if (!DecodeInt32(prio, settings.priority))
+            return DocumentError("jet.skyLight priority");
+    if (auto en = v.Get("enabled"))
+        if (!en.Boolean(settings.enabled))
+            return DocumentError("jet.skyLight enabled");
+    GameFramework::SkyLightSettings* config = nullptr;
+    auto r = context.Create(config, settings);
+    if (r)
+        out = config;
+    return r;
+}
+Core::RuntimeResult SkyLightDependencies(WorldValue, const void* config, CodecDependencies& out) {
+    out = {};
+    const auto& s = *static_cast<const GameFramework::SkyLightSettings*>(config);
+    if (s.environmentAsset.IsValid()) {
+        out.ids[0] = s.environmentAsset;
+        out.count = 1;
+    }
+    return Core::RuntimeResult::Success();
 }
 }
 Core::RuntimeResult WorldTypeRegistry::RegisterBuiltinComponents() {
@@ -157,10 +344,42 @@ Core::RuntimeResult WorldTypeRegistry::RegisterBuiltinComponents() {
                            }});
     if (!r)
         return r;
-    return RegisterComponent(
+    r = RegisterComponent(
         {"jet.camera", 1, &CameraComponent::StaticClass(), DecodeCamera, NoDependencies,
          +[](ComponentBuilder& b, const ComponentSpawnDesc& d, const void* c) {
              return b.AddComponent<CameraComponent>(d, *static_cast<const CameraSettings*>(c));
+         }});
+    if (!r)
+        return r;
+    r = RegisterComponent(
+        {"jet.directionalLight", 1, &DirectionalLightComponent::StaticClass(),
+         DecodeDirectionalLight, NoDependencies,
+         +[](ComponentBuilder& b, const ComponentSpawnDesc& d, const void* c) {
+             return b.AddComponent<DirectionalLightComponent>(
+                 d, *static_cast<const DirectionalLightSettings*>(c));
+         }});
+    if (!r)
+        return r;
+    r = RegisterComponent(
+        {"jet.pointLight", 1, &PointLightComponent::StaticClass(), DecodePointLight, NoDependencies,
+         +[](ComponentBuilder& b, const ComponentSpawnDesc& d, const void* c) {
+             return b.AddComponent<PointLightComponent>(
+                 d, *static_cast<const PointLightSettings*>(c));
+         }});
+    if (!r)
+        return r;
+    r = RegisterComponent(
+        {"jet.spotLight", 1, &SpotLightComponent::StaticClass(), DecodeSpotLight, NoDependencies,
+         +[](ComponentBuilder& b, const ComponentSpawnDesc& d, const void* c) {
+             return b.AddComponent<SpotLightComponent>(d,
+                                                       *static_cast<const SpotLightSettings*>(c));
+         }});
+    if (!r)
+        return r;
+    return RegisterComponent(
+        {"jet.skyLight", 1, &SkyLightComponent::StaticClass(), DecodeSkyLight, SkyLightDependencies,
+         +[](ComponentBuilder& b, const ComponentSpawnDesc& d, const void* c) {
+             return b.AddComponent<SkyLightComponent>(d, *static_cast<const SkyLightSettings*>(c));
          }});
 }
 Core::RuntimeResult WorldTypeRegistry::RegisterComponent(ComponentTypeCodec d) {

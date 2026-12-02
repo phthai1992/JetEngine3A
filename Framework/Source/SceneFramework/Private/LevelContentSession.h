@@ -86,6 +86,12 @@ private:
         std::uint64_t decodedMask = 0;
         std::uint64_t claimedMask = 0;
     };
+    struct EnvironmentPreflight final {
+        std::array<Asset::AssetId, 64> ids{};
+        std::array<Asset::AssetDemand, 64> demands{};
+        std::uint32_t count = 0;
+        std::uint64_t readyMask = 0;
+    };
     const Asset::ProjectContentDesc& catalog_;
     const WorldTypeRegistry& registry_;
     PlanPool pool_;
@@ -98,6 +104,7 @@ private:
     std::array<Asset::AssetDemand, 4> demands_{};
     ModelPreflight startupModels_{};
     MeshPreflight startupMeshes_{};
+    EnvironmentPreflight startupEnvs_{};
     std::array<Core::Owned<PreparedLevel>, 4> plans_{};
     std::array<std::uint32_t, 4> slots_{};
     std::uint32_t required_ = 0;
@@ -112,6 +119,7 @@ private:
         Core::Owned<PreparedLevel> pendingPlan{};
         ModelPreflight models{};
         MeshPreflight meshes{};
+        EnvironmentPreflight environments{};
     };
     // Per-slot qualification only; never an asset tombstone or retained owner.
     std::array<EngineRuntime::ContentOperationId, 16> latest_{};

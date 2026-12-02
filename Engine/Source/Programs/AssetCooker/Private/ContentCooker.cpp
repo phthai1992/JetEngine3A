@@ -65,6 +65,10 @@ Core::RuntimeResult CookProjectContent(const CookContentOptions& options,
         return Fail(Core::RuntimeResultCode::InvalidArgument,
                     "Unsupported target platform (expected Windows or Android).");
     }
+    if (!options.profile.empty() && options.profile != "Desktop" && options.profile != "Mobile") {
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "Unsupported target profile (expected Desktop or Mobile).");
+    }
     if (options.projectRoot.empty() || options.outputDir.empty()) {
         return Fail(Core::RuntimeResultCode::InvalidArgument,
                     "projectRoot and outputDir are required.");

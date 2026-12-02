@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Windows', 'Android')][string]$Platform = 'Windows',
+    [ValidateSet('Desktop', 'Mobile')][string]$Profile,
     [string]$OutputDirectory,
     [string]$RepositoryRoot,
     [Alias('Project')][ValidateSet('Sandbox')][string]$SelectedProject = 'Sandbox',
@@ -29,5 +30,6 @@ $lsParams = @{
     CodecReceiptPath   = $CodecReceiptPath
     MaterialOnly       = $MaterialOnly
 }
+if ($PSBoundParameters.ContainsKey('Profile') -and $Profile) { $lsParams.Profile = $Profile }
 if ($MaterialRoot) { $lsParams.MaterialRoot = $MaterialRoot }
 return & (Join-Path $PSScriptRoot 'CookLevelStreamingContent.ps1') @lsParams

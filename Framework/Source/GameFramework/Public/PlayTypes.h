@@ -295,6 +295,7 @@ struct PlaySpawnDesc final {
 struct PlayViewpoint final {
     PlayObjectRef object{};
     float verticalFovRadians = 1.0f, nearPlane = 0.1f, farPlane = 1000.0f;
+    float exposureEv100 = 13.5f;
 };
 struct PlayLevelDesc final {
     std::string name = "Startup";

@@ -47,6 +47,84 @@ Core::RuntimeResult ReleaseModelPreflight(Preflight& preflight,
     }
     return first;
 }
+template <typename Preflight>
+Core::RuntimeResult ReleaseEnvironmentPreflight(Preflight& preflight,
+                                                Asset::AssetAccess access) noexcept {
+    Core::RuntimeResult first = Core::RuntimeResult::Success();
+    for (std::uint32_t i = 0; i < preflight.count; ++i) {
+        if (preflight.demands[i].IsValid()) {
+            auto r = access.Release(preflight.demands[i]);
+            if (!r && first)
+                first = r;
+            if (r)
+                preflight.demands[i] = {};
+        }
+    }
+    if (first) {
+        preflight.ids = {};
+        preflight.count = 0;
+        preflight.readyMask = 0;
+    }
+    return first;
+}
+template <typename EnvPF>
+Core::RuntimeResult PumpEnvironmentPreflight(EnvPF& envs, Asset::AssetAccess access,
+                                             const Asset::ProjectContentDesc& catalog,
+                                             PreparedLevel* const* plans, std::uint32_t planCount,
+                                             bool& pending) {
+    pending = false;
+    if (envs.count == 0) {
+        for (std::uint32_t p = 0; p < planCount; ++p) {
+            if (!plans[p])
+                continue;
+            const auto& doc = plans[p]->Document();
+            const auto* src = doc.semanticVersion >= 4 ? doc.effectivePopulationDemands.data()
+                                                       : doc.dependencies.data();
+            const auto srcCount =
+                doc.semanticVersion >= 4 ? doc.effectivePopulationDemandCount : doc.dependencyCount;
+            for (std::uint32_t i = 0; i < srcCount; ++i) {
+                const auto id = src[i];
+                if (!id.IsValid() ||
+                    !Detail::HasCatalogKind(catalog, id, Asset::AssetKind::Environment))
+                    continue;
+                bool dup = false;
+                for (std::uint32_t j = 0; j < envs.count; ++j)
+                    if (envs.ids[j] == id) {
+                        dup = true;
+                        break;
+                    }
+                if (dup)
+                    continue;
+                if (envs.count >= envs.ids.size())
+                    return DocumentError("Environment preflight limit",
+                                         Core::RuntimeResultCode::CapacityExceeded);
+                envs.ids[envs.count++] = id;
+            }
+        }
+    }
+    for (std::uint32_t i = 0; i < envs.count; ++i) {
+        if ((envs.readyMask & (1ull << i)) != 0ull)
+            continue;
+        if (!envs.demands[i].IsValid()) {
+            auto r = access.Request(envs.ids[i], envs.demands[i]);
+            if (!r)
+                return r;
+        }
+        Asset::AssetRequestStatus polled;
+        auto r = access.Poll(envs.demands[i], polled);
+        if (!r)
+            return r;
+        if (polled.state == Asset::AssetRequestState::Pending) {
+            pending = true;
+            continue;
+        }
+        if (polled.state != Asset::AssetRequestState::Ready)
+            return polled.result ? DocumentError("Environment preflight bytes unavailable")
+                                 : polled.result;
+        envs.readyMask |= (1ull << i);
+    }
+    return Core::RuntimeResult::Success();
+}
 template <typename ModelPF, typename MeshPF>
 Core::RuntimeResult
 PumpModelAndMeshPreflight(ModelPF& models, MeshPF& meshes, Asset::AssetAccess access,
@@ -237,9 +315,9 @@ Core::RuntimeResult CollectEffectiveLevelDemands(const PreparedLevel& plan,
     outCount = 0;
     const auto& doc = plan.Document();
     const auto* src =
-        doc.semanticVersion == 4 ? doc.effectivePopulationDemands.data() : doc.dependencies.data();
+        doc.semanticVersion >= 4 ? doc.effectivePopulationDemands.data() : doc.dependencies.data();
     const auto srcCount =
-        doc.semanticVersion == 4 ? doc.effectivePopulationDemandCount : doc.dependencyCount;
+        doc.semanticVersion >= 4 ? doc.effectivePopulationDemandCount : doc.dependencyCount;
     for (std::uint32_t i = 0; i < srcCount; ++i) {
         if (!src[i].IsValid())
             continue;
@@ -402,6 +480,7 @@ EngineRuntime::InitialLevelSet LevelContentSession::InitialLevels() const noexce
     return set;
 }
 void LevelContentSession::ReleaseDemands() noexcept {
+    (void)ReleaseEnvironmentPreflight(startupEnvs_, access_);
     (void)ReleaseModelPreflight(startupModels_, access_);
     (void)ReleaseMeshPreflight(startupMeshes_, access_);
     if (rootDemand_.IsValid()) {
@@ -499,6 +578,7 @@ LevelContentSession::PrepareStartup(Asset::AssetId id, Asset::AssetAccess access
                 world_.viewpoint.verticalFovRadians = main.viewpoint.verticalFovRadians;
                 world_.viewpoint.nearPlane = main.viewpoint.nearPlane;
                 world_.viewpoint.farPlane = main.viewpoint.farPlane;
+                world_.viewpoint.exposureEv100 = main.viewpoint.exposureEv100;
                 auto plan = std::make_unique<PreparedLevel>(pool_);
                 r = plan->Decode(*polled.payload, catalog_, registry_);
                 if (!r)
@@ -562,6 +642,13 @@ LevelContentSession::PrepareStartup(Asset::AssetId id, Asset::AssetAccess access
         if (!mr)
             return mr;
         if (meshesPending)
+            return Core::RuntimeResult::Success();
+        bool envsPending = false;
+        auto er = PumpEnvironmentPreflight(startupEnvs_, access_, catalog_, activePlans, required_,
+                                           envsPending);
+        if (!er)
+            return er;
+        if (envsPending)
             return Core::RuntimeResult::Success();
         std::size_t nativeBytes = 0;
         std::uint32_t components = 0;
@@ -634,7 +721,8 @@ LevelContentSession::PopulateWithViewSelection(std::uint32_t slot, GameFramework
                 if (!selected.IsValid())
                     return DocumentError("Startup viewpoint local UUID missing");
                 selection.viewpoint = {selected, world_.viewpoint.verticalFovRadians,
-                                       world_.viewpoint.nearPlane, world_.viewpoint.farPlane};
+                                       world_.viewpoint.nearPlane, world_.viewpoint.farPlane,
+                                       world_.viewpoint.exposureEv100};
                 const auto key = rootKind_ == EngineRuntime::ContentRootKind::LevelDocument
                                      ? plans_[i]->Document().viewpoint.component
                                      : std::string_view{};
@@ -783,6 +871,13 @@ LevelContentSession::PrepareLevel(const GameFramework::PlayContentAttempt& reque
             return r;
         if (meshesPending)
             return Core::RuntimeResult::Success();
+        bool envsPending = false;
+        r = PumpEnvironmentPreflight(attempt.environments, access, catalog_, &pendingPtr, 1,
+                                     envsPending);
+        if (!r)
+            return r;
+        if (envsPending)
+            return Core::RuntimeResult::Success();
         r = attempt.pendingPlan->VerifySectionedMeshesResolved();
         if (!r)
             return r;
@@ -811,6 +906,7 @@ LevelContentSession::PrepareLevel(const GameFramework::PlayContentAttempt& reque
                 return r;
             }
         }
+        (void)ReleaseEnvironmentPreflight(attempt.environments, access);
         (void)ReleaseModelPreflight(attempt.models, access);
         (void)ReleaseMeshPreflight(attempt.meshes, access);
         plans_[index] = std::move(attempt.pendingPlan);
@@ -828,6 +924,7 @@ LevelContentSession::PrepareLevel(const GameFramework::PlayContentAttempt& reque
     if (!result) {
         attempt.pendingPlan.reset();
         modelStore_.ReleasePrepSlot(index);
+        (void)ReleaseEnvironmentPreflight(attempt.environments, access);
         (void)ReleaseModelPreflight(attempt.models, access);
         (void)ReleaseMeshPreflight(attempt.meshes, access);
     }
@@ -840,8 +937,11 @@ LevelContentSession::ReleaseLevel(EngineRuntime::ContentOperationId id) {
             auto& attempt = attempts_[i];
             attempt.pendingPlan.reset();
             modelStore_.ReleasePrepSlot(i);
+            auto envr = ReleaseEnvironmentPreflight(attempt.environments, attempt.access);
             auto modr = ReleaseModelPreflight(attempt.models, attempt.access);
             auto mr = ReleaseMeshPreflight(attempt.meshes, attempt.access);
+            if (!envr)
+                return {envr, false};
             if (!modr)
                 return {modr, false};
             if (!mr)

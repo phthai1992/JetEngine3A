@@ -348,6 +348,10 @@ Core::RuntimeResult CookEnvironmentData(const HAF::JetEnvData& env, const EnvCoo
         return Fail(Core::RuntimeResultCode::InvalidArgument,
                     "EnvCooker platform must be 'Windows' or 'Android'.");
     }
+    if (!options.profile.empty() && options.profile != "Desktop" && options.profile != "Mobile") {
+        return Fail(Core::RuntimeResultCode::InvalidArgument,
+                    "EnvCooker profile must be 'Desktop' or 'Mobile'.");
+    }
 
     fs::path cmgenExe = options.cmgenPath;
     if (cmgenExe.empty()) {
@@ -359,7 +363,8 @@ Core::RuntimeResult CookEnvironmentData(const HAF::JetEnvData& env, const EnvCoo
                     "cmgen.exe not found (set --cmgen, JET_CMGEN_PATH, or build Filament foundation).");
     }
 
-    const bool isMobile = (options.platform == "Android");
+    const bool isMobile =
+        options.profile.empty() ? (options.platform == "Android") : (options.profile == "Mobile");
     const std::uint32_t iblSize =
         options.iblSizeOverride != 0 ? options.iblSizeOverride
                                      : (isMobile ? env.iblSizeMobile : env.iblSizeDesktop);
@@ -526,7 +531,8 @@ Core::RuntimeResult CookEnvironmentData(const HAF::JetEnvData& env, const EnvCoo
 
     A::CookedPayloadView validatedView{};
     A::CookedValidationLimits limits{};
-    limits.maxPayloadBytes = 128ULL * 1024ULL * 1024ULL;
+    limits.maxPayloadBytes =
+        isMobile ? (16ULL * 1024ULL * 1024ULL) : (64ULL * 1024ULL * 1024ULL);
     if (const auto r =
             A::ValidateCookedPayload({payload.data(), payload.size()}, expected, limits,
                                      validatedView);

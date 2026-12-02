@@ -115,15 +115,15 @@ Core::RuntimeResult DecodeLevelComponent(WorldValue v, LevelComponent& out) {
 }
 Core::RuntimeResult DecodeLevelObject(WorldValue v, LevelObject& out,
                                       std::uint32_t semanticVersion) {
-    if (semanticVersion < 1 || semanticVersion > 4)
+    if (semanticVersion < 1 || semanticVersion > 5)
         return DocumentError("Unsupported object schema", Core::RuntimeResultCode::Unsupported);
     using namespace Detail;
     LevelObject next;
     std::int64_t version = 0;
-    if (semanticVersion == 4 && v.Get("model") && v.Get("visual"))
+    if (semanticVersion >= 4 && v.Get("model") && v.Get("visual"))
         return DocumentError("Level v4 object cannot mix model and legacy visual");
     const auto opt =
-        semanticVersion == 4
+        semanticVersion >= 4
             ? std::initializer_list<std::string_view>{"components", "model"}
             : (semanticVersion == 3 ? std::initializer_list<std::string_view>{"components"}
                                     : std::initializer_list<std::string_view>{"visual"});
@@ -215,13 +215,13 @@ Core::RuntimeResult DecodeLevelObject(WorldValue v, LevelObject& out,
 Core::RuntimeResult DecodeLevelDocument(WorldValue value, LevelDocument& out) {
     using namespace Detail;
     std::int64_t schema = 0;
-    if (value.Get("version").Integer(schema) && (schema < 1 || schema > 4))
+    if (value.Get("version").Integer(schema) && (schema < 1 || schema > 5))
         return DocumentError("Level unsupported schema version " + std::to_string(schema),
                              Core::RuntimeResultCode::Unsupported);
     LevelDocument next;
     std::string_view format, name;
     const auto opt =
-        schema == 4
+        schema >= 4
             ? std::initializer_list<std::string_view>{"initialStreamingLevels", "viewpoint",
                                                       "preparedModels", "runtimeMaterials"}
             : std::initializer_list<std::string_view>{"initialStreamingLevels", "viewpoint"};
@@ -229,7 +229,7 @@ Core::RuntimeResult DecodeLevelDocument(WorldValue value, LevelDocument& out) {
         schema >= 2 ? Fields(value, {"format", "version", "name", "dependencies", "objects"}, opt)
                     : Fields(value, {"format", "version", "name", "dependencies", "objects"});
     if (!fields || !value.Get("format").String(format) || format != "jetlevel" ||
-        (schema < 1 || schema > 4) || !Text(value.Get("name"), name, 128) ||
+        (schema < 1 || schema > 5) || !Text(value.Get("name"), name, 128) ||
         value.Get("dependencies").Kind() != WorldValueKind::Array ||
         value.Get("objects").Kind() != WorldValueKind::Array)
         return DocumentError("Level root format/version/name/dependencies/objects");
@@ -386,7 +386,7 @@ Core::RuntimeResult DecodeLevelDocument(WorldValue value, LevelDocument& out) {
                                      Core::RuntimeResultCode::CapacityExceeded);
         }
     }
-    if (schema == 4) {
+    if (schema >= 4) {
         for (std::uint32_t i = 0; i < next.preparedModelCount; ++i) {
             if (!AddUniqueAsset(next.packageDeps, next.packageDepCount, next.preparedModels[i],
                                 dummyDup))
@@ -433,12 +433,17 @@ Core::RuntimeResult DecodeLevelDocument(WorldValue value, LevelDocument& out) {
                 return DocumentError("Level viewpoint must name declared component");
             vp.present = true;
         } else {
-            if (!Fields(viewpoint, {"object", "verticalFovRadians", "nearPlane", "farPlane"}) ||
+            if (!Fields(viewpoint, {"object", "verticalFovRadians", "nearPlane", "farPlane"},
+                        {"exposureEv100"}) ||
                 !Id(viewpoint.Get("object"), vp.object) ||
                 !Float(viewpoint.Get("verticalFovRadians"), vp.verticalFovRadians) ||
                 !Float(viewpoint.Get("nearPlane"), vp.nearPlane) ||
                 !Float(viewpoint.Get("farPlane"), vp.farPlane))
                 return DocumentError("Level local viewpoint fields");
+            if (auto ev = viewpoint.Get("exposureEv100")) {
+                if (!Float(ev, vp.exposureEv100))
+                    return DocumentError("Level local viewpoint exposureEv100");
+            }
             auto projection = Math::Mat4::Identity();
             if (!RenderCore::TryMakePerspective(vp.verticalFovRadians, 1, vp.nearPlane, vp.farPlane,
                                                 projection))
@@ -508,7 +513,7 @@ Core::RuntimeResult Detail::ExactDependencies(const Asset::CookedPayloadView& pa
                 if (file.payload.key != key ||
                     (kind == Asset::AssetKind::LevelDocument
                          ? file.payload.kind != kind
-                         : !(k >= 1 && (k <= 3 || (includeOpening && k == 5) || k == 6))))
+                         : !(k >= 1 && (k <= 3 || (includeOpening && k == 5) || k == 6 || k == 7))))
                     return DocumentError("DEPS catalog kind/key");
                 found = true;
                 break;
@@ -538,8 +543,8 @@ Core::RuntimeResult DecodeCookedLevel(const Asset::CookedPayloadView& candidate,
     if (!result)
         return result;
     std::array<Asset::AssetId, 64> direct =
-        next.semanticVersion == 4 ? next.packageDeps : next.dependencies;
-    auto count = next.semanticVersion == 4 ? next.packageDepCount : next.dependencyCount;
+        next.semanticVersion >= 4 ? next.packageDeps : next.dependencies;
+    auto count = next.semanticVersion >= 4 ? next.packageDepCount : next.dependencyCount;
     for (std::uint32_t i = 0; i < next.initialStreamingCount; ++i) {
         if (next.initialStreamingLevels[i] == payload.descriptor.id)
             return DocumentError("Level self reference");
@@ -560,11 +565,11 @@ Core::RuntimeResult DecodeCookedLevel(const Asset::CookedPayloadView& candidate,
             if (next.initialStreamingLevels[s] == depId)
                 isOpening = true;
         bool isModel = inSet(next.preparedModels, next.preparedModelCount, depId);
-        if (!isModel && next.semanticVersion == 4)
+        if (!isModel && next.semanticVersion >= 4)
             for (std::uint32_t o = 0; o < next.objects.Size(); ++o) {
                 LevelObject obj;
-                if (DecodeLevelObject(next.objects.At(o), obj, 4) && obj.hasModel &&
-                    obj.modelAsset == depId) {
+                if (DecodeLevelObject(next.objects.At(o), obj, next.semanticVersion) &&
+                    obj.hasModel && obj.modelAsset == depId) {
                     isModel = true;
                     break;
                 }
@@ -578,7 +583,8 @@ Core::RuntimeResult DecodeCookedLevel(const Asset::CookedPayloadView& candidate,
                 else if (isModel)
                     found = (kind == Asset::AssetKind::ModelDocument);
                 else if (isTech)
-                    found = (static_cast<unsigned>(kind) >= 1 && static_cast<unsigned>(kind) <= 3);
+                    found = (static_cast<unsigned>(kind) >= 1 && static_cast<unsigned>(kind) <= 3) ||
+                            kind == Asset::AssetKind::Environment;
                 else
                     found = (kind == Asset::AssetKind::Material);
                 break;

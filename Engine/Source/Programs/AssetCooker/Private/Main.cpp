@@ -835,6 +835,8 @@ int RunCookContentCommand(int argc, char** argv) {
             opts.projectRoot = argv[++i];
         } else if (arg == "--platform" && i + 1 < argc) {
             opts.platform = argv[++i];
+        } else if (arg == "--profile" && i + 1 < argc) {
+            opts.profile = argv[++i];
         } else if (arg == "--material-root" && i + 1 < argc) {
             opts.materialRoot = argv[++i];
         } else if (arg == "--shader-root" && i + 1 < argc) {
@@ -852,7 +854,7 @@ int RunCookContentCommand(int argc, char** argv) {
     if (opts.projectRoot.empty() || opts.platform.empty() || opts.outputDir.empty() ||
         (opts.materialRoot.empty() && opts.shaderRoot.empty())) {
         std::cerr
-            << "[AssetCooker.CookContent] Usage: AssetCooker cook-content --project-root <dir> --platform <Windows|Android> --material-root <dir> [--shader-root <dir>] --out <technicalDir>\n";
+            << "[AssetCooker.CookContent] Usage: AssetCooker cook-content --project-root <dir> --platform <Windows|Android> [--profile <Desktop|Mobile>] --material-root <dir> [--shader-root <dir>] [--cmgen <path>] --out <technicalDir>\n";
         return 2;
     }
     AC::CookContentReport report{};

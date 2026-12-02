@@ -40,6 +40,7 @@ Core::RuntimeResult EnvCookerHandler::CookFile(const std::string& relPath, CookC
 
     EnvCookOptions envOpts{};
     envOpts.platform = ctx.options->platform;
+    envOpts.profile = ctx.options->profile;
     envOpts.cmgenPath = ctx.options->cmgenPath;
     CookedEnvironmentOutput cooked{};
     if (const auto r = CookEnvironmentData(env, envOpts, cooked); !r) {

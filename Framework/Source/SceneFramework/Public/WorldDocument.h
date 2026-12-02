@@ -13,6 +13,7 @@ struct WorldViewpoint final {
     std::uint32_t slot = 0;
     Asset::AssetId object{};
     float verticalFovRadians = 1, nearPlane = .1f, farPlane = 1000;
+    float exposureEv100 = 13.5f;
 };
 struct WorldDocument final {
     std::array<char, 129> name{};

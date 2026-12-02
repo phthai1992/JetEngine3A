@@ -1,0 +1,236 @@
+format = 'jetlevel'
+version = 5
+assetId = '71b70d5a-30b8-49dc-bb48-97cc3c320701'
+name = 'PbrShowcaseEntry'
+dependencies = [ 'Content/Environments/DefaultDaylight.jetenv' ]
+preparedModels = [ 'Content/Gltf/MultiNodeTower/MultiNodeTower.jetmodel' ]
+
+[viewpoint]
+object = '71b70d5a-30b8-49dc-bb48-97cc3c320710'
+component = 'camera'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320710'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'MainCamera'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.0, 1.5, 6.5 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'camera'
+type = 'jet.camera'
+dataVersion = 1
+[objects.components.data]
+verticalFovRadians = 0.9
+nearPlane = 0.1
+farPlane = 1000.0
+exposureEv100 = 13.5
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320711'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'SunLight'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.0, 8.0, 0.0 ]
+rotation = [ -0.3826834, 0.0, 0.0, 0.9238795 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'sun'
+type = 'jet.directionalLight'
+dataVersion = 1
+[objects.components.data]
+color = [ 1.0, 0.96, 0.88 ]
+intensityLux = 100000.0
+priority = 10
+castShadows = true
+shadowDistance = 60.0
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320712'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'WarmPointLight'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -2.2, 2.2, 1.8 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'point'
+type = 'jet.pointLight'
+dataVersion = 1
+[objects.components.data]
+color = [ 1.0, 0.65, 0.35 ]
+intensityLumens = 2500.0
+falloffRadius = 10.0
+priority = 5
+castShadows = false
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320713'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'AccentSpotLight'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 2.2, 3.0, 2.0 ]
+rotation = [ -0.3826834, 0.0, 0.0, 0.9238795 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'spot'
+type = 'jet.spotLight'
+dataVersion = 1
+[objects.components.data]
+color = [ 0.4, 0.75, 1.0 ]
+intensityLumens = 3500.0
+falloffRadius = 15.0
+innerConeRadians = 0.35
+outerConeRadians = 0.65
+priority = 4
+castShadows = false
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320714'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'DaylightSky'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.0, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'sky'
+type = 'jet.skyLight'
+dataVersion = 1
+[objects.components.data]
+environment = 'Content/Environments/DefaultDaylight.jetenv'
+intensityLux = 30000.0
+yawRadians = 0.0
+showSkybox = true
+solidColor = [ 0.025, 0.045, 0.09, 1.0 ]
+priority = 10
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320715'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'PbrFloor'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.0, -1.1, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 12.0, 0.2, 12.0 ]
+
+[[objects.components]]
+key = 'floor'
+type = 'jet.mesh'
+dataVersion = 1
+[objects.components.data]
+mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
+material = 'Content/Materials/M_PbrFloor.jetmat'
+visible = true
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320716'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'PbrOpaqueModel'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -2.5, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[objects.model]
+asset = 'Content/Gltf/MultiNodeTower/MultiNodeTower.jetmodel'
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320717'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'PbrMetalOpaque'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ -0.8, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'metal'
+type = 'jet.mesh'
+dataVersion = 1
+[objects.components.data]
+mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
+material = 'Content/Materials/M_PbrMetalOpaque.jetmat'
+visible = true
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320718'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'PbrMasked'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 0.8, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'masked'
+type = 'jet.mesh'
+dataVersion = 1
+[objects.components.data]
+mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
+material = 'Content/Materials/M_PbrMasked.jetmat'
+visible = true
+
+[[objects]]
+id = '71b70d5a-30b8-49dc-bb48-97cc3c320719'
+type = 'jet.scene.object'
+dataVersion = 1
+name = 'PbrTranslucent'
+updateEnabled = false
+visible = true
+[objects.data]
+[objects.transform]
+translation = [ 2.5, 0.0, 0.0 ]
+rotation = [ 0.0, 0.0, 0.0, 1.0 ]
+scale = [ 1.0, 1.0, 1.0 ]
+
+[[objects.components]]
+key = 'translucent'
+type = 'jet.mesh'
+dataVersion = 1
+[objects.components.data]
+mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
+material = 'Content/Materials/M_PbrTranslucent.jetmat'
+visible = true

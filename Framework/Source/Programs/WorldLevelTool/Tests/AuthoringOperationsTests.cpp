@@ -5,6 +5,7 @@
 #include <chrono>
 #include "HostJson.h"
 #include "CookedPayload.h"
+#include "JetEnvCodec.h"
 #include "JetMaterialFormat.h"
 #include "JetMeshCodec.h"
 #include "MeshSections.h"
@@ -943,4 +944,65 @@ JET_TEST(
             camObj +
             "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90903'\ntype='jet.scene.object'\ndataVersion=1\nname='V3'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,3]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n[[objects.components]]\nkey='body'\ntype='jet.mesh'\ndataVersion=1\n[objects.components.data]\nmesh='Content/Meshes/LegacyMesh.jetmesh'\nmaterial='Content/Materials/MatC.jetmat'\n[viewpoint]\nobject='79c77b44-ef79-4b40-a42a-5c1d29b90902'\ncomponent='camera'\n"));
     JET_CHECK(Host::CookProject(proj, "Windows", manPath, work / "Saved/cookV3"));
+}
+
+JET_TEST("Move of .jetenv asset rewrites dependencies and jet.skyLight environment field in Schema 5 level") {
+    auto work = std::filesystem::temp_directory_path() /
+                ("jet-move-env-" +
+                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } cleanup{work};
+    const auto proj = work / "Proj";
+    JET_CHECK(Host::WriteChanged(
+        proj / "Project.psd1",
+        "@{ SchemaVersion = 3; Name = 'MoveEnvTest'; AdditionalLevelRoots = @() }\n", true));
+    JET_CHECK(Host::WriteChanged(
+        proj / "Config/DefaultEngine.ini",
+        "[Levels]\nGameDefaultLevel=Content/Levels/Main.jetlevel\nEditorStartupLevel=Content/Levels/Main.jetlevel\n",
+        true));
+
+    // Create a minimal valid JETENV01 file at Content/Environments/OldSky.jetenv
+    HAF::JetEnvData env{};
+    JET_CHECK(SceneFramework::CanonicalId("79c77b44-ef79-4b40-a42a-5c1d29b90e99", env.assetId));
+    env.sourceEncoding = HAF::JetEnvSourceEncoding::Hdr;
+    env.importSource = "sky.hdr";
+    const std::string hdrStub = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n\x00\x00\x00\x00";
+    env.sourceBytes.assign(hdrStub.begin(), hdrStub.end());
+    std::vector<std::uint8_t> encodedEnv;
+    JET_CHECK(HAF::EncodeJetEnv(env, encodedEnv));
+    std::filesystem::create_directories(proj / "Content/Environments");
+    {
+        std::ofstream ef(proj / "Content/Environments/OldSky.jetenv", std::ios::binary);
+        ef.write(reinterpret_cast<const char*>(encodedEnv.data()),
+                 static_cast<std::streamsize>(encodedEnv.size()));
+    }
+
+    const std::string lvlSrc =
+        "format='jetlevel'\nversion=5\nassetId='79c77b44-ef79-4b40-a42a-5c1d29b90e98'\nname='Main'\n"
+        "dependencies=['Content/Environments/OldSky.jetenv']\n"
+        "[[objects]]\nid='79c77b44-ef79-4b40-a42a-5c1d29b90e97'\ntype='jet.scene.object'\ndataVersion=1\n"
+        "name='Sky'\nupdateEnabled=false\nvisible=true\n[objects.transform]\ntranslation=[0,0,0]\nrotation=[0,0,0,1]\nscale=[1,1,1]\n[objects.data]\n"
+        "[[objects.components]]\nkey='sky'\ntype='jet.skyLight'\ndataVersion=1\n[objects.components.data]\n"
+        "environment='Content/Environments/OldSky.jetenv'\nintensityLux=30000.0\n";
+    JET_CHECK(Host::WriteChanged(proj / "Content/Levels/Main.jetlevel", lvlSrc, true));
+
+    JET_CHECK(Host::Move(proj, "Content/Environments/OldSky.jetenv",
+                         "Content/Environments/NewSky.jetenv"));
+    JET_CHECK(!std::filesystem::exists(proj / "Content/Environments/OldSky.jetenv"));
+    JET_CHECK(std::filesystem::exists(proj / "Content/Environments/NewSky.jetenv"));
+
+    std::string rewritten;
+    JET_CHECK(Host::ReadText(proj / "Content/Levels/Main.jetlevel", rewritten));
+    JET_CHECK(rewritten.find("Content/Environments/OldSky.jetenv") == std::string::npos);
+    JET_CHECK(rewritten.find("Content/Environments/NewSky.jetenv") != std::string::npos);
+
+    Asset::AssetId movedId{};
+    JET_CHECK(Host::ReadIdentity(proj, "Content/Environments/NewSky.jetenv",
+                                 Asset::AssetKind::Environment, movedId));
+    JET_CHECK(movedId == env.assetId);
 }

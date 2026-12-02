@@ -1,0 +1,19 @@
+format = "jetmat"
+version = 1
+assetId = "71b70d5a-30b8-49dc-bb48-97cc3c320603"
+importSource = ""
+masterMaterial = "StandardPbr"
+alphaMode = "MASK"
+alphaCutoff = 0.5
+doubleSided = true
+
+[parameters]
+baseColorFactor = [0.25, 0.75, 0.35, 1.0]
+metallicFactor = 0.0
+roughnessFactor = 0.6
+normalScale = 1.0
+occlusionStrength = 1.0
+emissiveFactor = [0.0, 0.0, 0.0]
+
+[textures]
+baseColorMap = "Content/Textures/T_Scene.jettex"

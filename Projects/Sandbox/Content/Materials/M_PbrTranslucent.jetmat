@@ -1,0 +1,18 @@
+format = "jetmat"
+version = 1
+assetId = "71b70d5a-30b8-49dc-bb48-97cc3c320604"
+importSource = ""
+masterMaterial = "StandardPbr"
+alphaMode = "BLEND"
+alphaCutoff = 0.5
+doubleSided = true
+
+[parameters]
+baseColorFactor = [0.35, 0.7, 0.95, 0.45]
+metallicFactor = 0.1
+roughnessFactor = 0.12
+normalScale = 1.0
+occlusionStrength = 1.0
+emissiveFactor = [0.0, 0.0, 0.0]
+
+[textures]

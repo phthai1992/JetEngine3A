@@ -1,5 +1,6 @@
 #include "StartupConfigParser.h"
 #include "HostFilePath.h"
+#include "JetEnvCodec.h"
 #include "JetMeshCodec.h"
 #include "JetTexCodec.h"
 #include "SourceDocumentParser.h"
@@ -127,6 +128,10 @@ bool AssetKindFromPath(std::string_view path, Asset::AssetKind& outKind) noexcep
     }
     if (EndsWith(path, ".jetmat")) {
         outKind = Asset::AssetKind::Material;
+        return true;
+    }
+    if (EndsWith(path, ".jetenv")) {
+        outKind = Asset::AssetKind::Environment;
         return true;
     }
     return false;
@@ -276,6 +281,20 @@ Core::RuntimeResult ReadIdentity(const std::filesystem::path& root, std::string_
                                      result.Message(),
                                  result.Code());
         out = texId;
+        return Core::RuntimeResult::Success();
+    }
+    if (kind == Asset::AssetKind::Environment) {
+        std::vector<std::uint8_t> bytes;
+        result = ReadBinaryFile(path, bytes, HostAssetFormat::kMaxJetEnvPayloadBytes + 4096ULL);
+        if (!result)
+            return result;
+        HostAssetFormat::JetEnvData env{};
+        result = HostAssetFormat::DecodeJetEnv({bytes.data(), bytes.size()}, env);
+        if (!result)
+            return DocumentError("Invalid .jetenv " + std::string(relative) + ": " +
+                                     result.Message(),
+                                 result.Code());
+        out = env.assetId;
         return Core::RuntimeResult::Success();
     }
 

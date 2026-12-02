@@ -926,3 +926,185 @@ JET_TEST(
     JET_CHECK(assets.CloseScope(scopeB) && assets.CloseScope(startup) && assets.TrimCache());
     JET_CHECK(assets.Stats().allocatedBytes == assets.Stats().metadataBytes && assets.Shutdown());
 }
+
+JET_TEST(
+    "LevelContentSession preloads Environment from dependency closure and never injects DefaultDaylight when omitted") {
+    auto makeEnvPayload = [](Asset::AssetId id, Asset::CookedFileDesc& outDesc) {
+        auto pushU32 = [](DBytes& b, std::uint32_t v) {
+            for (int i = 0; i < 4; ++i)
+                b.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        };
+        auto pushU64 = [](DBytes& b, std::uint64_t v) {
+            for (int i = 0; i < 8; ++i)
+                b.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        };
+        auto pushF32 = [&](DBytes& b, float f) {
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, &f, 4);
+            pushU32(b, bits);
+        };
+        constexpr std::uint32_t kIblSize = 16u;
+        constexpr std::uint32_t kSkySize = 16u;
+        DBytes info;
+        pushU32(info, Asset::kCookedEnvFormatR11G11B10F);
+        pushU32(info, kIblSize);
+        pushU32(info, 1u);
+        pushU32(info, kSkySize);
+        pushF32(info, 30000.0f);
+        pushU32(info, 0u);
+        DBytes sh3(Asset::kCookedEnvSh3ByteSize, 0u);
+        DBytes ibl(6u * kIblSize * kIblSize * 4u, 0u);
+        DBytes sky(6u * kSkySize * kSkySize * 4u, 0u);
+        const std::size_t off0 = 96 + 4 * 32;
+        const std::size_t off1 = off0 + info.size();
+        const std::size_t off2 = off1 + sh3.size();
+        const std::size_t off3 = off2 + ibl.size();
+        const std::size_t totalBytes = off3 + sky.size();
+        Asset::ContentKey key{};
+        key.bytes[0] = 0xE7;
+        DBytes out;
+        const char magic[8] = {'J', 'E', 'T', 'C', 'O', 'O', 'K', '3'};
+        out.insert(out.end(), magic, magic + 8);
+        pushU32(out, Asset::kCookedEnvelopeVersion3);
+        pushU32(out, 96u);
+        out.insert(out.end(), id.bytes.begin(), id.bytes.end());
+        out.insert(out.end(), key.bytes.begin(), key.bytes.end());
+        pushU64(out, static_cast<std::uint64_t>(totalBytes));
+        pushU64(out, 96u);
+        pushU32(out, 4u);
+        pushU32(out, static_cast<std::uint32_t>(Asset::AssetKind::Environment));
+        pushU64(out, 0u);
+        auto pushEntry = [&](std::uint32_t tag, std::uint32_t cnt, std::size_t off,
+                             std::size_t len, std::uint32_t stride, std::uint32_t aux) {
+            pushU32(out, tag);
+            pushU32(out, cnt);
+            pushU64(out, off);
+            pushU64(out, len);
+            pushU32(out, stride);
+            pushU32(out, aux);
+        };
+        pushEntry(Asset::kChunkTagEnvInfo, 1u, off0, info.size(),
+                  static_cast<std::uint32_t>(Asset::kCookedEnvInfoByteSize), 0u);
+        pushEntry(Asset::kChunkTagEnvSh3, static_cast<std::uint32_t>(Asset::kCookedEnvSh3Count),
+                  off1, sh3.size(), 12u, 0u);
+        pushEntry(Asset::kChunkTagEnvIblMips, 6u, off2, ibl.size(), 4u, kIblSize);
+        pushEntry(Asset::kChunkTagEnvSkybox, 6u, off3, sky.size(), 4u, kSkySize);
+        out.insert(out.end(), info.begin(), info.end());
+        out.insert(out.end(), sh3.begin(), sh3.end());
+        out.insert(out.end(), ibl.begin(), ibl.end());
+        out.insert(out.end(), sky.begin(), sky.end());
+        outDesc.payload.id = id;
+        outDesc.payload.key = key;
+        outDesc.payload.kind = Asset::AssetKind::Environment;
+        outDesc.payload.typeId = Asset::kAssetTypeEnvironment;
+        outDesc.payload.byteSize = out.size();
+        outDesc.payload.digest = Asset::ComputeSha256({out.data(), out.size()});
+        return out;
+    };
+
+    Asset::AssetId envId{}, lvlWithEnvId{}, lvlNoEnvId{};
+    JET_CHECK(SceneFramework::CanonicalId("79c77b44-ef79-4b40-a42a-5c1d29b90e01", envId));
+    JET_CHECK(SceneFramework::CanonicalId("79c77b44-ef79-4b40-a42a-5c1d29b90e02", lvlWithEnvId));
+    JET_CHECK(SceneFramework::CanonicalId("79c77b44-ef79-4b40-a42a-5c1d29b90e03", lvlNoEnvId));
+
+    Asset::CookedFileDesc envDesc{};
+    envDesc.path = "Environments/TestEnv.jec";
+    DBytes envBytes = makeEnvPayload(envId, envDesc);
+
+    auto makeLevelBody = [](const std::string& name, const char* depUuid) {
+        DBytes depArray{5};
+        PutU32(depArray, depUuid ? 1u : 0u);
+        if (depUuid) {
+            auto s = DS(depUuid);
+            depArray.insert(depArray.end(), s.begin(), s.end());
+        }
+        DBytes emptyObjs{5};
+        PutU32(emptyObjs, 0u);
+        return DT({{"dependencies", depArray},
+                   {"format", DS("jetlevel")},
+                   {"name", DS(name)},
+                   {"objects", emptyObjs},
+                   {"version", DI(5)}});
+    };
+
+    Asset::CookedFileDesc withEnvDesc{}, noEnvDesc{};
+    withEnvDesc.path = "Levels/WithEnv.jec";
+    noEnvDesc.path = "Levels/NoEnv.jec";
+    DBytes withEnvBytes = PackLevelV4(
+        lvlWithEnvId, 0xE2, makeLevelBody("WithEnv", "79c77b44-ef79-4b40-a42a-5c1d29b90e01"),
+        {envDesc}, withEnvDesc);
+    DBytes noEnvBytes =
+        PackLevelV4(lvlNoEnvId, 0xE3, makeLevelBody("NoEnv", nullptr), {}, noEnvDesc);
+
+    Asset::CookedFileDesc catFiles[3] = {envDesc, withEnvDesc, noEnvDesc};
+    Asset::ProjectContentDesc cat{};
+    JET_CHECK(Asset::SetProjectCatalog(catFiles, 3, nullptr, 0, cat));
+
+    MergedLevelBytes io;
+    io.extra[envDesc.path] = envBytes;
+    io.extra[withEnvDesc.path] = withEnvBytes;
+    io.extra[noEnvDesc.path] = noEnvBytes;
+
+    Asset::AssetSessionService assets(&io, 24599, &cat);
+    JET_CHECK(assets.Initialize());
+
+    SceneFramework::WorldTypeRegistry reg;
+    JET_CHECK(reg.RegisterSceneObject() && reg.RegisterBuiltinComponents());
+    auto storage = std::make_unique<std::uint8_t[]>(4 * 1024 * 1024);
+
+    // Case 1: Level WITH Environment dependency preloads Environment during PrepareOpening
+    {
+        Asset::AssetScope scope;
+        JET_CHECK(assets.OpenScope(scope));
+        SceneFramework::Detail::LevelContentSession session({storage.get(), 4 * 1024 * 1024}, cat,
+                                                            reg, {});
+        EngineRuntime::ContentOpeningRequest opening{};
+        opening.rootKind = EngineRuntime::ContentRootKind::LevelDocument;
+        opening.level = lvlWithEnvId;
+        opening.operation = {24599, 0, 1, UINT32_MAX, 1};
+        EngineRuntime::LevelOperationStatus st{};
+        for (int i = 0; i < 32 && st.actual != EngineRuntime::LevelActualState::Loaded; ++i) {
+            JET_CHECK(session.PrepareOpening(opening, assets.Access(scope), st) && assets.Pump());
+        }
+        JET_CHECK(st.actual == EngineRuntime::LevelActualState::Loaded);
+        Asset::AssetRetentionObservation ret{};
+        JET_CHECK(assets.ObserveRetention(ret));
+        bool sawEnv = false;
+        for (std::uint32_t i = 0; i < ret.entryCount; ++i)
+            if (ret.entries[i].asset == envId && ret.entries[i].demands >= 1)
+                sawEnv = true;
+        JET_CHECK(sawEnv);
+        JET_CHECK(session.FinishOpening(opening, true).releaseReady);
+        JET_CHECK(session.CloseChecked().releaseReady);
+        JET_CHECK(assets.CloseScope(scope) && assets.TrimCache());
+    }
+
+    // Case 2: Level WITHOUT SkyLight/Environment dependency must NOT preload any Environment
+    {
+        Asset::AssetScope scope;
+        JET_CHECK(assets.OpenScope(scope));
+        SceneFramework::Detail::LevelContentSession session({storage.get(), 4 * 1024 * 1024}, cat,
+                                                            reg, {});
+        EngineRuntime::ContentOpeningRequest opening{};
+        opening.rootKind = EngineRuntime::ContentRootKind::LevelDocument;
+        opening.level = lvlNoEnvId;
+        opening.operation = {24599, 0, 2, UINT32_MAX, 2};
+        EngineRuntime::LevelOperationStatus st{};
+        for (int i = 0; i < 32 && st.actual != EngineRuntime::LevelActualState::Loaded; ++i) {
+            JET_CHECK(session.PrepareOpening(opening, assets.Access(scope), st) && assets.Pump());
+        }
+        JET_CHECK(st.actual == EngineRuntime::LevelActualState::Loaded);
+        Asset::AssetRetentionObservation ret{};
+        JET_CHECK(assets.ObserveRetention(ret));
+        bool sawEnv = false;
+        for (std::uint32_t i = 0; i < ret.entryCount; ++i)
+            if (ret.entries[i].asset == envId)
+                sawEnv = true;
+        JET_CHECK(!sawEnv);
+        JET_CHECK(session.FinishOpening(opening, true).releaseReady);
+        JET_CHECK(session.CloseChecked().releaseReady);
+        JET_CHECK(assets.CloseScope(scope) && assets.TrimCache());
+    }
+
+    JET_CHECK(assets.Stats().allocatedBytes == assets.Stats().metadataBytes && assets.Shutdown());
+}

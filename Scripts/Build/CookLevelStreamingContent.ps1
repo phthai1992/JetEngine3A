@@ -1,6 +1,7 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[Parameter(Mandatory=$true)][string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[string]$ProjectRoot,[switch]$IncludeOptInModels,[switch]$VerifyCodec,[string]$CodecReceiptPath,[string]$MaterialRoot,[switch]$MaterialOnly)
+param([Parameter(Mandatory=$true)][string]$Project,[Parameter(Mandatory=$true)][string]$OutputDirectory,[Parameter(Mandatory=$true)][string]$RepositoryRoot,[ValidateSet('Windows','Android')][string]$Platform='Windows',[ValidateSet('Desktop','Mobile')][string]$Profile,[string]$ProjectRoot,[switch]$IncludeOptInModels,[switch]$VerifyCodec,[string]$CodecReceiptPath,[string]$MaterialRoot,[switch]$MaterialOnly)
 $ErrorActionPreference='Stop'
+$effectiveProfile=if($PSBoundParameters.ContainsKey('Profile') -and $Profile){$Profile}elseif($Platform -eq 'Android'){'Mobile'}else{'Desktop'}
 if(!$ProjectRoot){$ProjectRoot=Join-Path $RepositoryRoot "Projects/$Project"}
 $projectRoot=[IO.Path]::GetFullPath($ProjectRoot)
 $descriptor=Import-PowerShellDataFile (Join-Path $projectRoot 'Project.psd1')
@@ -30,7 +31,7 @@ $OutputDirectory=$stage
 try{
 New-Item -ItemType Directory -Force $technical|Out-Null
 $shaderRoot=if($descriptor.ShaderRoot){Join-Path $RepositoryRoot $descriptor.ShaderRoot}else{$null}
-$cookArgs=@('cook-content','--project-root',$projectRoot,'--platform',$Platform,'--material-root',$MaterialRoot,'--out',$technical)
+$cookArgs=@('cook-content','--project-root',$projectRoot,'--platform',$Platform,'--profile',$effectiveProfile,'--material-root',$MaterialRoot,'--out',$technical)
 if(!$MaterialOnly -and $shaderRoot){$cookArgs+=@('--shader-root',$shaderRoot)}
 $old=$ErrorActionPreference;$ErrorActionPreference='Continue'
 try{$message=(& $assetTool @cookArgs 2>&1|Out-String);$code=$LASTEXITCODE}finally{$ErrorActionPreference=$old}
@@ -75,6 +76,7 @@ if($CodecReceiptPath){
         SchemaVersion=1
         Project=$Project
         Platform=$Platform
+        Profile=$effectiveProfile
         IncludeOptInModels=[bool]$IncludeOptInModels
         PackageSchemaVersion=$stagedManifest.SchemaVersion
         ManifestHash=(Get-FileHash -LiteralPath (Join-Path $requestedOutput 'manifest.json') -Algorithm SHA256).Hash

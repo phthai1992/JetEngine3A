@@ -225,7 +225,7 @@ Core::RuntimeResult ReadSource(const fs::path& root, std::string_view relative,
 
 Core::RuntimeResult NewLevel(const fs::path& root, std::string_view path, std::string_view name,
                              std::uint32_t schema) {
-    if ((schema != 2 && schema != 3 && schema != 4) || path.size() < 9 ||
+    if ((schema != 2 && schema != 3 && schema != 4 && schema != 5) || path.size() < 9 ||
         path.substr(path.size() - 9) != ".jetlevel" || name.empty() || name.size() > 128 ||
         !ValidUtf8(name)) {
         return DocumentError("New Level path/name");
@@ -479,15 +479,20 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source,
                                 auto* ct = comp.as_table();
                                 if (!ct)
                                     continue;
-                                if ((*ct)["type"].value<std::string>() != "jet.mesh")
-                                    continue;
+                                const auto compType =
+                                    (*ct)["type"].value<std::string>().value_or("");
                                 if (auto* data = (*ct)["data"].as_table()) {
-                                    changed |=
-                                        ReplaceStringField(*data, "mesh", source, destination);
-                                    changed |=
-                                        ReplaceStringField(*data, "material", source, destination);
-                                    changed |= ReplaceStringTableValues(
-                                        (*data)["materials"].as_table(), source, destination);
+                                    if (compType == "jet.mesh") {
+                                        changed |=
+                                            ReplaceStringField(*data, "mesh", source, destination);
+                                        changed |= ReplaceStringField(*data, "material", source,
+                                                                      destination);
+                                        changed |= ReplaceStringTableValues(
+                                            (*data)["materials"].as_table(), source, destination);
+                                    } else if (compType == "jet.skyLight") {
+                                        changed |= ReplaceStringField(*data, "environment", source,
+                                                                      destination);
+                                    }
                                 }
                             }
                         }
@@ -694,7 +699,7 @@ Core::RuntimeResult Move(const fs::path& root, std::string_view source,
 
 Core::RuntimeResult CreateStarter(const fs::path& root, std::string_view meshPath,
                                   std::string_view materialPath, std::uint32_t schema) {
-    if ((schema != 2 && schema != 3 && schema != 4) || !PortableSourcePath(meshPath) ||
+    if ((schema != 2 && schema != 3 && schema != 4 && schema != 5) || !PortableSourcePath(meshPath) ||
         !PortableSourcePath(materialPath)) {
         return DocumentError("Starter project mesh/material paths");
     }
@@ -734,7 +739,7 @@ Core::RuntimeResult CreateStarter(const fs::path& root, std::string_view meshPat
                 "'\nmaterial='" + matPath + "'\n" + "[viewpoint]\nobject='" +
                 Asset::ToString(camera) +
                 "'\nverticalFovRadians=1.0\nnearPlane=0.1\nfarPlane=1000.0\n";
-    if (schema == 3 || schema == 4) {
+    if (schema >= 3) {
         main = "format='jetlevel'\nversion=" + std::to_string(schema) + "\nassetId='" +
                Asset::ToString(levelId) + "'\nname='Main'\ndependencies=['" + mPath + "','" +
                matPath + "']\n";

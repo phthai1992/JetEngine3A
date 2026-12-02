@@ -39,7 +39,7 @@ inline bool Key(std::string_view text, bool type = false) noexcept {
         return false;
     for (char c : text)
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' ||
-              (type && (c == '.' || c == '-'))))
+              (type && ((c >= 'A' && c <= 'Z') || c == '.' || c == '-'))))
             return false;
     return true;
 }

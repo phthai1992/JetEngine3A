@@ -5,6 +5,10 @@
 #include "Host/LevelStreamingApplication.h"
 #include "StaticMeshComponent.h"
 #include "CameraComponent.h"
+#include "DirectionalLightComponent.h"
+#include "PointLightComponent.h"
+#include "SpotLightComponent.h"
+#include "SkyLightComponent.h"
 #include "EngineRuntime.h"
 #include "AssetSessionService.h"
 #include "NullRenderBackend.h"
@@ -145,18 +149,18 @@ JET_TEST(
     }
     output.name[0] = 'Z';
     for (auto bytes :
-         {EmptyLevel(1), EmptyLevel(5), EmptyLevel(2, WireArray({a, a})),
+         {EmptyLevel(1), EmptyLevel(6), EmptyLevel(2, WireArray({a, a})),
           EmptyLevel(2, WireArray({a, b, c, a})), EmptyLevel(2, WireArray({WireInt(1)}))}) {
         WorldValue value;
         JET_CHECK(DecodeWorldValue({bytes.data(), bytes.size()}, value));
         JET_CHECK(!DecodeLevelDocument(value, output));
         JET_CHECK(output.name[0] == 'Z');
     }
-    {
-        auto bytes = EmptyLevel(4);
+    for (std::uint32_t ver : {4u, 5u}) {
+        auto bytes = EmptyLevel(ver);
         WorldValue value;
         JET_CHECK(DecodeWorldValue({bytes.data(), bytes.size()}, value));
-        JET_CHECK(DecodeLevelDocument(value, output) && output.semanticVersion == 4);
+        JET_CHECK(DecodeLevelDocument(value, output) && output.semanticVersion == ver);
     }
 }
 JET_TEST(
@@ -1028,4 +1032,117 @@ JET_TEST(
         io.holding = false;
         JET_CHECK(runtime.FinalizeShutdown());
     }
+}
+
+JET_TEST(
+    "Level Schema 5 registers lighting codecs, optional camera exposureEv100, and SkyLight environment dependencies") {
+    auto wireF32 = [](float f) {
+        double d = static_cast<double>(f);
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &d, 8);
+        Wire out{3};
+        for (unsigned i = 0; i < 8; ++i)
+            out.push_back(static_cast<std::uint8_t>(bits >> (i * 8)));
+        return out;
+    };
+    auto wireBool = [](bool b) { return Wire{1, static_cast<std::uint8_t>(b ? 1 : 0)}; };
+
+    WorldTypeRegistry registry;
+    JET_CHECK(registry.RegisterBuiltinComponents());
+    JET_CHECK(registry.FindComponent("jet.directionalLight", 1) != nullptr);
+    JET_CHECK(registry.FindComponent("jet.pointLight", 1) != nullptr);
+    JET_CHECK(registry.FindComponent("jet.spotLight", 1) != nullptr);
+    JET_CHECK(registry.FindComponent("jet.skyLight", 1) != nullptr);
+
+    std::vector<std::uint8_t> arena(256 * 1024);
+    PlanPool pool({arena.data(), arena.size()});
+    PlanDecodeContext ctx(pool);
+
+    const char* envUuid = "79c77b44-ef79-4b40-a42a-5c1d29b90555";
+    Asset::AssetId envId{};
+    JET_CHECK(CanonicalId(envUuid, envId));
+
+    LevelDocument level{};
+    level.semanticVersion = 5;
+    level.dependencies[0] = envId;
+    level.dependencyCount = 1;
+
+    auto decodeComp = [&](std::string_view type, const Wire& dataBytes,
+                          const ComponentTypeCodec*& outCodec, const void*& outCfg) {
+        WorldValue dataVal;
+        if (!DecodeWorldValue({dataBytes.data(), dataBytes.size()}, dataVal))
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "Test",
+                                                "decode");
+        LevelComponent comp{};
+        comp.key = "c";
+        comp.type = type;
+        comp.dataVersion = 1;
+        comp.hasScene = true;
+        comp.data = dataVal;
+        return registry.Decode(comp, level, ctx, outCodec, outCfg);
+    };
+
+    const ComponentTypeCodec* codec = nullptr;
+    const void* cfg = nullptr;
+
+    // jet.camera: default exposureEv100 = 13.5f when omitted, custom finite value when provided
+    auto camDefault = WireTable({{"farPlane", wireF32(1000.0f)},
+                                 {"nearPlane", wireF32(0.1f)},
+                                 {"verticalFovRadians", wireF32(1.0f)}});
+    JET_CHECK(decodeComp("jet.camera", camDefault, codec, cfg));
+    JET_CHECK(static_cast<const GameFramework::CameraSettings*>(cfg)->exposureEv100 == 13.5f);
+
+    auto camCustom = WireTable({{"exposureEv100", wireF32(12.0f)},
+                                {"farPlane", wireF32(1000.0f)},
+                                {"nearPlane", wireF32(0.1f)},
+                                {"verticalFovRadians", wireF32(1.0f)}});
+    JET_CHECK(decodeComp("jet.camera", camCustom, codec, cfg));
+    JET_CHECK(static_cast<const GameFramework::CameraSettings*>(cfg)->exposureEv100 == 12.0f);
+
+    // jet.directionalLight
+    auto dirBytes = WireTable({{"castShadows", wireBool(true)},
+                               {"color", WireArray({wireF32(1.0f), wireF32(1.0f), wireF32(0.5f)})},
+                               {"intensityLux", wireF32(100000.0f)},
+                               {"priority", WireInt(5)},
+                               {"shadowDistance", wireF32(60.0f)}});
+    JET_CHECK(decodeComp("jet.directionalLight", dirBytes, codec, cfg));
+    JET_CHECK(static_cast<const GameFramework::DirectionalLightSettings*>(cfg)->priority == 5);
+
+    // jet.pointLight: castShadows=false accepted, castShadows=true rejected (reserved M8)
+    auto ptOk = WireTable({{"castShadows", wireBool(false)},
+                           {"falloffRadius", wireF32(10.0f)},
+                           {"intensityLumens", wireF32(1200.0f)}});
+    JET_CHECK(decodeComp("jet.pointLight", ptOk, codec, cfg));
+    auto ptBad = WireTable({{"castShadows", wireBool(true)}});
+    JET_CHECK(!decodeComp("jet.pointLight", ptBad, codec, cfg));
+
+    // jet.spotLight: valid cones accepted, inverted cones and castShadows=true rejected
+    auto spotOk = WireTable({{"castShadows", wireBool(false)},
+                             {"falloffRadius", wireF32(15.0f)},
+                             {"innerConeRadians", wireF32(0.25f)},
+                             {"intensityLumens", wireF32(1500.0f)},
+                             {"outerConeRadians", wireF32(0.5f)}});
+    JET_CHECK(decodeComp("jet.spotLight", spotOk, codec, cfg));
+    auto spotBadCone = WireTable({{"innerConeRadians", wireF32(0.75f)},
+                                  {"outerConeRadians", wireF32(0.25f)}});
+    JET_CHECK(!decodeComp("jet.spotLight", spotBadCone, codec, cfg));
+    auto spotBadShadow = WireTable({{"castShadows", wireBool(true)}});
+    JET_CHECK(!decodeComp("jet.spotLight", spotBadShadow, codec, cfg));
+
+    // jet.skyLight: emits environment dependency and verifies it is declared by level
+    auto skyOk = WireTable({{"environment", WireText(envUuid)},
+                            {"intensityLux", wireF32(30000.0f)},
+                            {"priority", WireInt(2)},
+                            {"showSkybox", wireBool(true)},
+                            {"solidColor", WireArray({wireF32(0.0f), wireF32(0.25f),
+                                                      wireF32(0.5f), wireF32(1.0f)})},
+                            {"yawRadians", wireF32(0.0f)}});
+    JET_CHECK(decodeComp("jet.skyLight", skyOk, codec, cfg));
+    CodecDependencies deps{};
+    WorldValue dummyVal{};
+    JET_CHECK(codec->dependencies(dummyVal, cfg, deps) && deps.count == 1 && deps.ids[0] == envId);
+
+    // Undeclared environment dependency must fail codec validation
+    level.dependencyCount = 0;
+    JET_CHECK(!decodeComp("jet.skyLight", skyOk, codec, cfg));
 }

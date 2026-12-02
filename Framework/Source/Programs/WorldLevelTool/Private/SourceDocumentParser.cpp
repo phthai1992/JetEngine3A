@@ -72,6 +72,33 @@ bool NormalizeFloats(toml::table& t, std::initializer_list<const char*> keys) {
     }
     return true;
 }
+bool NormalizeOptionalFloats(toml::table& t, std::initializer_list<const char*> keys) {
+    for (auto key : keys) {
+        if (!t.contains(key))
+            continue;
+        auto v = t[key].value<double>();
+        if (!v || !std::isfinite(*v) || !std::isfinite(static_cast<float>(*v)))
+            return false;
+        t.insert_or_assign(key, double(static_cast<float>(*v)));
+    }
+    return true;
+}
+bool NormalizeOptionalFloatArray(toml::table& t, const char* key, std::size_t expectedSize) {
+    if (!t.contains(key))
+        return true;
+    auto* values = t[key].as_array();
+    if (!values || values->size() != expectedSize)
+        return false;
+    toml::array normalized;
+    for (auto& value : *values) {
+        auto v = value.value<double>();
+        if (!v || !std::isfinite(*v) || !std::isfinite(static_cast<float>(*v)))
+            return false;
+        normalized.push_back(double(static_cast<float>(*v)));
+    }
+    t.insert_or_assign(key, std::move(normalized));
+    return true;
+}
 bool NormalizeTransform(toml::table& transform) {
     for (auto key : {"translation", "rotation", "scale"}) {
         auto* values = transform[key].as_array();
@@ -111,10 +138,11 @@ bool Normalize(toml::table& table, Asset::AssetKind kind, std::string& detail) {
     }
     const auto levelVersion = table["version"].value<std::int64_t>();
     const bool componentSchema = kind == Asset::AssetKind::LevelDocument && levelVersion &&
-                                 (*levelVersion == 3 || *levelVersion == 4);
+                                 (*levelVersion == 3 || *levelVersion == 4 || *levelVersion == 5);
     if (!componentSchema) {
         if (auto* vp = table["viewpoint"].as_table()) {
-            if (!NormalizeFloats(*vp, {"verticalFovRadians", "nearPlane", "farPlane"})) {
+            if (!NormalizeFloats(*vp, {"verticalFovRadians", "nearPlane", "farPlane"}) ||
+                !NormalizeOptionalFloats(*vp, {"exposureEv100"})) {
                 detail = "Viewpoint finite float32 projection";
                 return false;
             }
@@ -154,14 +182,58 @@ bool Normalize(toml::table& table, Asset::AssetKind kind, std::string& detail) {
                                     }
                                 }
                             }
-                            if ((*c)["type"].value<std::string>() == "jet.camera") {
-                                if (auto* data = (*c)["data"].as_table()) {
+                            const auto compType = (*c)["type"].value<std::string>().value_or("");
+                            if (auto* data = (*c)["data"].as_table()) {
+                                if (compType == "jet.camera") {
                                     if (!NormalizeFloats(*data, {"verticalFovRadians", "nearPlane",
-                                                                 "farPlane"})) {
+                                                                 "farPlane"}) ||
+                                        !NormalizeOptionalFloats(*data, {"exposureEv100"})) {
                                         detail = "Object #" + std::to_string(oi) + " camera " +
                                                  (ck.empty() ? "#" + std::to_string(ci)
                                                              : ck.substr(0, 32)) +
                                                  " projection";
+                                        return false;
+                                    }
+                                } else if (compType == "jet.directionalLight") {
+                                    if (!NormalizeOptionalFloats(
+                                            *data, {"intensityLux", "shadowDistance"}) ||
+                                        !NormalizeOptionalFloatArray(*data, "color", 3)) {
+                                        detail = "Object #" + std::to_string(oi) +
+                                                 " directionalLight " +
+                                                 (ck.empty() ? "#" + std::to_string(ci)
+                                                             : ck.substr(0, 32)) +
+                                                 " float32";
+                                        return false;
+                                    }
+                                } else if (compType == "jet.pointLight") {
+                                    if (!NormalizeOptionalFloats(
+                                            *data, {"intensityLumens", "falloffRadius"}) ||
+                                        !NormalizeOptionalFloatArray(*data, "color", 3)) {
+                                        detail = "Object #" + std::to_string(oi) + " pointLight " +
+                                                 (ck.empty() ? "#" + std::to_string(ci)
+                                                             : ck.substr(0, 32)) +
+                                                 " float32";
+                                        return false;
+                                    }
+                                } else if (compType == "jet.spotLight") {
+                                    if (!NormalizeOptionalFloats(
+                                            *data, {"intensityLumens", "falloffRadius",
+                                                    "innerConeRadians", "outerConeRadians"}) ||
+                                        !NormalizeOptionalFloatArray(*data, "color", 3)) {
+                                        detail = "Object #" + std::to_string(oi) + " spotLight " +
+                                                 (ck.empty() ? "#" + std::to_string(ci)
+                                                             : ck.substr(0, 32)) +
+                                                 " float32";
+                                        return false;
+                                    }
+                                } else if (compType == "jet.skyLight") {
+                                    if (!NormalizeOptionalFloats(*data,
+                                                                 {"intensityLux", "yawRadians"}) ||
+                                        !NormalizeOptionalFloatArray(*data, "solidColor", 4)) {
+                                        detail = "Object #" + std::to_string(oi) + " skyLight " +
+                                                 (ck.empty() ? "#" + std::to_string(ci)
+                                                             : ck.substr(0, 32)) +
+                                                 " float32";
                                         return false;
                                     }
                                 }
@@ -169,7 +241,7 @@ bool Normalize(toml::table& table, Asset::AssetKind kind, std::string& detail) {
                         }
                     }
                 }
-                if (levelVersion && *levelVersion == 4) {
+                if (levelVersion && *levelVersion >= 4) {
                     if (auto* model = (*t)["model"].as_table()) {
                         if (auto* ovs = (*model)["nodeOverrides"].as_array()) {
                             for (std::size_t ri = 0; ri < ovs->size(); ++ri) {
@@ -207,7 +279,8 @@ bool EndsWith(std::string_view text, std::string_view suffix) noexcept {
 
 bool IsTechnicalAssetPath(std::string_view path) noexcept {
     return PortableSourcePath(path) &&
-           (EndsWith(path, ".jetmesh") || EndsWith(path, ".jetmat") || EndsWith(path, ".jettex"));
+           (EndsWith(path, ".jetmesh") || EndsWith(path, ".jetmat") || EndsWith(path, ".jettex") ||
+            EndsWith(path, ".jetenv"));
 }
 
 Core::RuntimeResult ResolvePathString(std::string_view path, std::string_view requiredSuffix,
@@ -413,9 +486,9 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
     } else if (kind == Asset::AssetKind::LevelDocument) {
         const auto version = table["version"].value<std::int64_t>();
         if (auto* initial = table["initialStreamingLevels"].as_array()) {
-            if (!version || (*version != 2 && *version != 3 && *version != 4) ||
+            if (!version || (*version != 2 && *version != 3 && *version != 4 && *version != 5) ||
                 initial->size() > 3) {
-                return DocumentError("Level initial streams require v2/v3/v4 and <=3 entries");
+                return DocumentError("Level initial streams require v2/v3/v4/v5 and <=3 entries");
             }
             toml::array ids;
             for (auto& entry : *initial) {
@@ -457,10 +530,10 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
             }
         }
 
-        // Resolve explicit preparedModels (v4)
+        // Resolve explicit preparedModels (v4+)
         std::vector<Asset::AssetId> resolvedPreparedModels;
         std::set<std::array<std::uint8_t, 16>> preparedModelSet;
-        if (version && *version == 4) {
+        if (version && *version >= 4) {
             if (table.contains("preparedModels")) {
                 auto* pms = table["preparedModels"].as_array();
                 if (!pms)
@@ -531,43 +604,54 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
                     }
                 }
 
-                // v3/v4 components (jet.mesh)
+                // v3/v4/v5 components (jet.mesh, jet.skyLight)
                 if (auto* comps = (*ot)["components"].as_array()) {
                     for (auto& compNode : *comps) {
                         auto* ct = compNode.as_table();
                         if (!ct)
                             continue;
-                        if ((*ct)["type"].value<std::string>() != "jet.mesh")
-                            continue;
+                        const auto compType = (*ct)["type"].value<std::string>().value_or("");
                         auto* data = (*ct)["data"].as_table();
                         if (!data)
                             continue;
-                        if (data->contains("mesh")) {
-                            Asset::AssetId meshId{};
-                            auto r = ResolveTableField(*data, "mesh", resolve, ".jetmesh", &meshId);
-                            if (!r)
-                                return r;
-                            inferredDeps.push_back(meshId);
-                        }
-                        if (data->contains("material")) {
-                            Asset::AssetId matId{};
-                            auto r =
-                                ResolveTableField(*data, "material", resolve, ".jetmat", &matId);
-                            if (!r)
-                                return r;
-                            inferredDeps.push_back(matId);
-                        }
-                        if (auto* mats = (*data)["materials"].as_table()) {
-                            auto r = ResolveMaterialsTable(*mats, resolve, &inferredDeps,
-                                                           "components.data.materials");
-                            if (!r)
-                                return r;
+                        if (compType == "jet.mesh") {
+                            if (data->contains("mesh")) {
+                                Asset::AssetId meshId{};
+                                auto r =
+                                    ResolveTableField(*data, "mesh", resolve, ".jetmesh", &meshId);
+                                if (!r)
+                                    return r;
+                                inferredDeps.push_back(meshId);
+                            }
+                            if (data->contains("material")) {
+                                Asset::AssetId matId{};
+                                auto r = ResolveTableField(*data, "material", resolve, ".jetmat",
+                                                           &matId);
+                                if (!r)
+                                    return r;
+                                inferredDeps.push_back(matId);
+                            }
+                            if (auto* mats = (*data)["materials"].as_table()) {
+                                auto r = ResolveMaterialsTable(*mats, resolve, &inferredDeps,
+                                                               "components.data.materials");
+                                if (!r)
+                                    return r;
+                            }
+                        } else if (compType == "jet.skyLight") {
+                            if (data->contains("environment")) {
+                                Asset::AssetId envId{};
+                                auto r = ResolveTableField(*data, "environment", resolve, ".jetenv",
+                                                           &envId);
+                                if (!r)
+                                    return r;
+                                inferredDeps.push_back(envId);
+                            }
                         }
                     }
                 }
 
-                // v4 model attachment & nodeOverrides
-                if (version && *version == 4) {
+                // v4+ model attachment & nodeOverrides
+                if (version && *version >= 4) {
                     if (auto* m = (*ot)["model"].as_table()) {
                         Asset::AssetId modelId{};
                         auto r = ResolveTableField(*m, "asset", resolve, ".jetmodel", &modelId);
@@ -609,8 +693,8 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
         }
         table.insert_or_assign("dependencies", std::move(depUuidArr));
 
-        // Merge inferred preparedModels for v4 (deduplicated, <= 64)
-        if (version && *version == 4) {
+        // Merge inferred preparedModels for v4+ (deduplicated, <= 64)
+        if (version && *version >= 4) {
             for (const auto& mid : inferredModels) {
                 if (preparedModelSet.insert(mid.bytes).second) {
                     resolvedPreparedModels.push_back(mid);

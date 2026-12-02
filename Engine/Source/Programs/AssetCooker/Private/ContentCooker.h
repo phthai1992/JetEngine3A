@@ -11,6 +11,7 @@ namespace JetEngine::AssetCooker {
 struct CookContentOptions final {
     std::filesystem::path projectRoot;
     std::string platform; // "Windows" or "Android"
+    std::string profile;  // optional: "Desktop" or "Mobile" (empty derives from platform)
     std::filesystem::path materialRoot;
     std::filesystem::path shaderRoot; // optional
     std::filesystem::path cmgenPath;  // optional override for cmgen.exe

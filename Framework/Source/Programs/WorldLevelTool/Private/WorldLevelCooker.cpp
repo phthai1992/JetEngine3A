@@ -281,7 +281,8 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot, std::string_view pl
                 !Asset::TryParseContentKey(asset.At("Digest").String(), r.desc.digest))
                 throw std::runtime_error("technical identity/key/digest");
             auto kind = asset.At("Kind").UInt();
-            if (kind < 1 || kind > 3)
+            if ((kind < 1 || kind > 3) &&
+                kind != static_cast<std::uint64_t>(Asset::AssetKind::Environment))
                 throw std::runtime_error("technical kind");
             r.desc.kind = static_cast<Asset::AssetKind>(kind);
             r.desc.byteSize = asset.At("ByteSize").UInt();
@@ -499,11 +500,12 @@ Core::RuntimeResult CookProject(const fs::path& projectRoot, std::string_view pl
                                                level.dependencies.begin() + level.dependencyCount};
             for (auto dep : direct) {
                 auto at = records.find(Asset::ToString(dep));
-                if (at == records.end() || static_cast<unsigned>(at->second.desc.kind) > 3)
+                if (at == records.end() || (static_cast<unsigned>(at->second.desc.kind) > 3 &&
+                                            at->second.desc.kind != Asset::AssetKind::Environment))
                     throw std::runtime_error(
-                        "Level population dependencies must be technical kinds 1..3");
+                        "Level population dependencies must be technical kinds 1..3 or Environment");
             }
-            if (level.semanticVersion == 4) {
+            if (level.semanticVersion >= 4) {
                 direct.assign(level.packageDeps.begin(),
                               level.packageDeps.begin() + level.packageDepCount);
                 for (std::uint32_t i = 0; i < level.preparedModelCount; ++i)

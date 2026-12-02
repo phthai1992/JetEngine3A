@@ -203,9 +203,9 @@ int main(int argc, char** argv) {
         std::uint32_t schema = 2;
         if ((command == "new-level" || command == "create-starter") && args.count("--schema")) {
             const auto& rawSchema = args.at("--schema");
-            if (rawSchema != "3" && rawSchema != "4")
-                throw std::runtime_error("explicit schema must be 3 or 4");
-            schema = rawSchema == "4" ? 4u : 3u;
+            if (rawSchema != "3" && rawSchema != "4" && rawSchema != "5")
+                throw std::runtime_error("explicit schema must be 3, 4, or 5");
+            schema = rawSchema == "5" ? 5u : (rawSchema == "4" ? 4u : 3u);
             allowed.insert("--schema");
         }
         if (args.size() != allowed.size())

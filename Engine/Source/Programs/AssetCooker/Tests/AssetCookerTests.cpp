@@ -1438,3 +1438,54 @@ JET_TEST("CookedEnvelopeWriter_CustomFourCCRoundTrip") {
                                        customRegistry, view));
     JET_CHECK(view.descriptor.ResolvedTypeId() == kAudioType);
 }
+
+JET_TEST("EnvCooker_PerProfileDesktopVsMobileAndCap") {
+    const fs::path cmgenExe = AC::DiscoverCmgenExecutable();
+    JET_CHECK(!cmgenExe.empty());
+
+    TempDir tmp;
+    const fs::path envPath = tmp.path / "DefaultDaylight.jetenv";
+    JET_CHECK(AC::GenerateDefaultEnvironment(envPath));
+
+    // Invalid profile rejected
+    {
+        AC::EnvCookOptions badOpts{};
+        badOpts.platform = "Windows";
+        badOpts.profile = "Ultra";
+        badOpts.cmgenPath = cmgenExe;
+        badOpts.iblSamples = 64;
+        AC::CookedEnvironmentOutput badOut{};
+        JET_CHECK(!AC::CookEnvironmentFileToJec(envPath, tmp.path / "bad.jec", badOpts, badOut));
+    }
+
+    // Desktop profile cooks skybox 1024 (~24.5 MiB)
+    AC::CookedEnvironmentOutput desktopOut{};
+    {
+        AC::EnvCookOptions opts{};
+        opts.platform = "Windows";
+        opts.profile = "Desktop";
+        opts.cmgenPath = cmgenExe;
+        opts.iblSamples = 64;
+        JET_CHECK(
+            AC::CookEnvironmentFileToJec(envPath, tmp.path / "desktop.jec", opts, desktopOut));
+        JET_CHECK(desktopOut.iblSize == 128);
+        JET_CHECK(desktopOut.skyboxSize == 1024);
+        JET_CHECK(desktopOut.byteSize > 16ULL * 1024ULL * 1024ULL);
+        JET_CHECK(desktopOut.byteSize <= 64ULL * 1024ULL * 1024ULL);
+    }
+
+    // Mobile profile cooks skybox 512 (~6.5 MiB <= 16 MiB cap), even on Windows host platform
+    AC::CookedEnvironmentOutput mobileOut{};
+    {
+        AC::EnvCookOptions opts{};
+        opts.platform = "Windows";
+        opts.profile = "Mobile";
+        opts.cmgenPath = cmgenExe;
+        opts.iblSamples = 64;
+        JET_CHECK(AC::CookEnvironmentFileToJec(envPath, tmp.path / "mobile.jec", opts, mobileOut));
+        JET_CHECK(mobileOut.iblSize == 128);
+        JET_CHECK(mobileOut.skyboxSize == 512);
+        JET_CHECK(mobileOut.byteSize <= 16ULL * 1024ULL * 1024ULL);
+        JET_CHECK(mobileOut.key != desktopOut.key);
+    }
+}

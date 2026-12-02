@@ -86,7 +86,7 @@ flowchart LR
 
 ---
 
-### M8 — Rendering 3D PBR + Ánh sáng (Lights, Shadows) + SkyLight / IBL kiểu Unreal `[Đã chốt thiết kế]`
+### M8 — Rendering 3D PBR + Ánh sáng (Lights, Shadows) + SkyLight / IBL kiểu Unreal `[Đã triển khai — chờ duyệt visual smoke check ADR-0034]`
 
 **Mục tiêu**: Biến cảnh từ "hình phẳng unlit trên nền đen" thành cảnh 3D chuẩn PBR có ánh sáng vật lý, đổ bóng, bầu trời/IBL và trải nghiệm đặt đèn/môi trường trực quan như Unreal Outliner.
 

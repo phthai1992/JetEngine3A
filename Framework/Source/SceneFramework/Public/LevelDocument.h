@@ -55,6 +55,7 @@ struct LevelDocument final {
         Asset::AssetId object{};
         std::string_view component{};
         float verticalFovRadians = 0, nearPlane = 0, farPlane = 0;
+        float exposureEv100 = 13.5f;
     } viewpoint{};
 };
 Core::RuntimeResult DecodeLevelNodeOverride(WorldValue, LevelNodeOverride&);

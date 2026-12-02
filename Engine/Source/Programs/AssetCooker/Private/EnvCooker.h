@@ -13,6 +13,7 @@ namespace JetEngine::AssetCooker {
 
 struct EnvCookOptions final {
     std::string platform = "Windows"; // "Windows" or "Android"
+    std::string profile;              // optional: "Desktop" or "Mobile" (empty derives from platform)
     std::filesystem::path cmgenPath;  // Optional override; auto-discovered if empty
     std::uint32_t iblSamples = 1024;
     std::uint32_t iblSizeOverride = 0;    // 0 = use JetEnvData per-platform size
