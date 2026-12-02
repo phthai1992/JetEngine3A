@@ -19,6 +19,36 @@
 #include <stdexcept>
 #include <vector>
 #include <map>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace JetEngine::SceneFramework;
 namespace {
@@ -797,8 +827,8 @@ JET_TEST(
                                                   boot, &ownerCodec, 1, appSource));
         Tests::ResidencyTestBackend device;
         device.submitReady = true;
-        EngineRuntime::EngineRuntime runtime(
-            device, *appSource, 82801, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+            device, *appSource, 82801, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
         v4Owners = 0;
         JET_CHECK(runtime.Initialize({}));
         for (unsigned i = 0; i < 6; ++i)
@@ -862,8 +892,8 @@ JET_TEST(
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game, GameFramework::PlayLimits{}, catalog,
                                                   boot, &ownerCodec, 1, appSource));
         Tests::NullRenderBackend device;
-        EngineRuntime::EngineRuntime runtime(
-            device, *appSource, 82802, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+            device, *appSource, 82802, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
         v4Owners = 0;
         JET_CHECK(runtime.Initialize({}));
         for (unsigned i = 0;
@@ -905,8 +935,8 @@ JET_TEST(
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game, GameFramework::PlayLimits{}, catalog,
                                                   boot, &ownerCodec, 1, appSource));
         Tests::NullRenderBackend device;
-        EngineRuntime::EngineRuntime runtime(
-            device, *appSource, 82803, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+            device, *appSource, 82803, EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
         v4Owners = 0;
         JET_CHECK(runtime.Initialize({}));
         for (unsigned i = 0;
@@ -971,8 +1001,8 @@ JET_TEST(
         JET_CHECK(CreateLevelStreamingApplication(MakeV4Game, GameFramework::PlayLimits{},
                                                   streamCat, boot, &ownerCodec, 1, appSource));
         Tests::NullRenderBackend device;
-        EngineRuntime::EngineRuntime runtime(
-            device, *appSource, 82804, EngineRuntime::RuntimeFailureInjection{}, &io, &streamCat);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+            device, *appSource, 82804, EngineRuntime::RuntimeFailureInjection{}, &io, &streamCat));
         JET_CHECK(runtime.Initialize({}));
         for (unsigned i = 0;
              i < 32 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing;

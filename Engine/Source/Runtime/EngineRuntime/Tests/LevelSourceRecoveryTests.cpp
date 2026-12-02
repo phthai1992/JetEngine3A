@@ -1,7 +1,40 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "TestFramework.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 namespace {
 struct RecoveryProbe {
@@ -13,7 +46,7 @@ struct RecoveryProbe {
     EngineRuntime::ContentOperationId last{};
 };
 RecoveryProbe* recovery = nullptr;
-class RecoveryGame final : public EngineRuntime::IGameInstance {
+class RecoveryGame final : public EngineRuntime::IGameInstance, public EngineRuntime::IAdditiveLevelHost, public EngineRuntime::ILevelPreparationHost {
 public:
     RecoveryGame() {
         ++recovery->created;
@@ -44,7 +77,7 @@ private:
         d.name = "Recovery";
         return d;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
     EngineRuntime::InitialLevelSet InitialLevels() const noexcept override {
@@ -62,7 +95,8 @@ private:
                                                   Asset::AssetAccess access,
                                                   EngineRuntime::LevelOperationStatus& s) override {
         if (!recovery->levelRoot)
-            return EngineRuntime::IGameInstance::AdvanceOpeningPreparation(r, access, s);
+            return AdvanceLevelPreparation(
+                {r.operation, r.world, {}, EngineRuntime::LevelTarget::Active}, access, s);
         recovery->selected = r.level;
         return AdvanceLevelPreparation(
             {r.operation, {}, r.level, EngineRuntime::LevelTarget::Active, r.rootKind}, access, s);
@@ -106,6 +140,10 @@ private:
         ++recovery->frames;
         return Core::RuntimeResult::Success();
     }
+
+public:
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 EngineRuntime::GameInstancePtr MakeRecovery() {
     return std::make_unique<RecoveryGame>();
@@ -145,8 +183,8 @@ JET_TEST(
     Asset::ProjectContentDesc catalog;
     JET_CHECK(Asset::SetProjectCatalog(nullptr, 0, nullptr, 0, catalog));
     Tests::CookedFixtureSource bytes;
-    EngineRuntime::EngineRuntime runtime(
-        graphics, MakeRecovery, 23800, EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        graphics, MakeRecovery, 23800, EngineRuntime::RuntimeFailureInjection{}, &bytes, &catalog));
     JET_CHECK(runtime.Initialize({}));
     for (unsigned i = 0; i < 4; ++i)
         JET_CHECK(runtime.Tick(0, {}));
@@ -165,7 +203,7 @@ JET_TEST(
         recovery = &p;
         RecoverySource source(mode);
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, source, 19606);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 19606));
         JET_CHECK(!runtime.Initialize({}));
         JET_CHECK(!runtime.CurrentWorld() && p.initialized == 0 && p.created == p.destroyed);
         JET_CHECK(runtime.Objects().AliveCount() == 0);
@@ -178,7 +216,7 @@ JET_TEST(
     p.throwPrepare = true;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19607);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19607));
     JET_CHECK(runtime.Initialize({}));
     for (int i = 0; i < 4; ++i)
         JET_CHECK(runtime.Tick(0, {}));
@@ -191,7 +229,7 @@ JET_TEST(
     RecoveryProbe p;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19601);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19601));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     auto failed = p.last;
@@ -231,7 +269,7 @@ JET_TEST(
     p.fail = false;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19602);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19602));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     p.loading = true;
@@ -262,7 +300,7 @@ JET_TEST(
     p.fail = false;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19603);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19603));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     EngineRuntime::LevelRequestReceipt op;
@@ -287,7 +325,7 @@ JET_TEST(
     RecoveryProbe p;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19600);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19600));
     JET_CHECK(runtime.Initialize({}));
     for (int i = 0; i < 4; ++i)
         JET_CHECK(runtime.Tick(0, {}));
@@ -303,7 +341,7 @@ JET_TEST("A blocked earlier Level cannot starve a later eligible declaration") {
     p.blockFirst = true;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19604);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19604));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     EngineRuntime::LevelRequestReceipt a, b;
@@ -323,7 +361,7 @@ JET_TEST(
     p.hold = true;
     recovery = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 19605);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 19605));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(!runtime.Tick(0, {}));
     JET_CHECK(!runtime.CanTick() && p.frames == 0);
@@ -345,7 +383,7 @@ JET_TEST(
     EngineRuntime::ContentOperationId oldToken{};
     World::WorldId oldWorld{};
     {
-        EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 24200);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 24200));
         JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
         oldWorld = runtime.CurrentWorld()->Id();
         RenderBackend::RenderSurfaceDesc surface;
@@ -381,7 +419,7 @@ JET_TEST(
         JET_CHECK(runtime.FinalizeShutdown());
     }
     {
-        EngineRuntime::EngineRuntime runtime(graphics, MakeRecovery, 24201);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeRecovery, 24201));
         JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
         JET_CHECK(runtime.CurrentWorld()->Id() != oldWorld);
         EngineRuntime::LevelOperationStatus status;

@@ -19,6 +19,36 @@
 #include <cstdint>
 #include <memory>
 
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 
 using namespace JetEngine;
@@ -118,9 +148,10 @@ struct SteeringFixture final {
     World::World world;
 
     SteeringFixture()
-        : engineForContext(graphics, &NoopGameFactory, 0), world(World::WorldId{1}, 1) {
+        : engineForContext(MakeTestRuntimeConfig(graphics, &NoopGameFactory, 0)),
+          world(World::WorldId{1}, 1) {
         (void)sandbox.OnInit(EngineRuntime::GameInstanceContext{1, engineForContext});
-        (void)sandbox.OnWorldOpening(world, sandbox.StartupWorld());
+        (void)sandbox.OnWorldOpening(world, sandbox.StartupWorld(), {});
         world.UpdateTransforms();
     }
 

@@ -4,10 +4,43 @@
 #include <chrono>
 #include <cstdio>
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "GameContentStatus.h"
 #include <thread>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 namespace {
 struct AssetProbe final {
@@ -70,11 +103,11 @@ public:
     World::WorldDesc StartupWorld() const override {
         return {"AssetScopeWorld"};
     }
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
+    
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess access) override {
         active->world = access;
         active->visualQuery.sceneScope = access.Scope();
-    }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+
         active->visualQuery.world = world.Id();
         active->visualQuery.worldGeneration = world.Generation();
         if (active->visual) {
@@ -92,7 +125,7 @@ public:
                                                                "Probe.Open", "Expected failure.")
                                 : Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess, EngineRuntime::WorldCloseReason) override {
         ++active->closedCount;
         Asset::AssetDemand forbidden;
         active->rejectClose = !active->world.Request(active->id, forbidden);
@@ -100,6 +133,8 @@ public:
         active->old = active->demand;
         (void)active->world.Release(active->demand);
         active->demand = {};
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         Asset::AssetRequestStatus status;
@@ -110,9 +145,11 @@ public:
             ++active->ready;
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
         Asset::AssetDemand forbidden;
         active->rejectShutdown = !active->session.Request(active->id, forbidden);
+    
+        return {};
     }
 };
 EngineRuntime::GameInstancePtr Make() {
@@ -133,10 +170,10 @@ JET_TEST(
         AssetProbe probe;
         probe.id = project.descriptor.files[0].payload.id;
         active = &probe;
-        EngineRuntime::EngineRuntime runtime(
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
             graphics, &Make, 1,
             EngineRuntime::RuntimeFailureInjection{EngineRuntime::RuntimeFailureStage::None},
-            &bytes, &project.descriptor, Asset::ProjectContentLimits{}, nullptr, workers);
+            &bytes, &project.descriptor, Asset::ProjectContentLimits{}, nullptr, workers));
         JET_CHECK(runtime.Initialize(Launch()));
         JET_CHECK(runtime.Tick(0.01, {}));
         JET_CHECK(probe.ready == 1 && probe.opened == 1);
@@ -161,9 +198,9 @@ JET_TEST(
     AssetProbe probe;
     probe.id = project.descriptor.files[0].payload.id;
     active = &probe;
-    EngineRuntime::EngineRuntime runtime(graphics, &Make, 760,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &Make, 760,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &project.descriptor);
+                                         &project.descriptor));
     JET_CHECK(runtime.Initialize(Launch()));
     JET_CHECK(probe.visual && probe.openingVisual);
     EngineRuntime::GameVisualObservation out;
@@ -203,10 +240,10 @@ JET_TEST("Runtime cancels demands created by failed OnInit and failed World open
         probe.failInit = failedInit;
         probe.failOpen = !failedInit;
         active = &probe;
-        EngineRuntime::EngineRuntime runtime(
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
             graphics, &Make, 2,
             EngineRuntime::RuntimeFailureInjection{EngineRuntime::RuntimeFailureStage::None},
-            &bytes, &project.descriptor);
+            &bytes, &project.descriptor));
         JET_CHECK(!runtime.Initialize(Launch()));
         JET_CHECK(runtime.FinalizeShutdown());
         if (!failedInit)
@@ -221,8 +258,8 @@ JET_TEST(
     AssetProbe probe;
     probe.id = project.descriptor.files[0].payload.id;
     active = &probe;
-    EngineRuntime::EngineRuntime runtime(
-        graphics, &Make, 3, EngineRuntime::RuntimeFailureInjection{}, &bytes, &project.descriptor);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        graphics, &Make, 3, EngineRuntime::RuntimeFailureInjection{}, &bytes, &project.descriptor));
     JET_CHECK(runtime.Initialize(Launch()));
     JET_CHECK(runtime.Tick(0.01, {}));
     JET_CHECK(probe.ready == 0 && runtime.AssetStats().pending == 1);
@@ -245,9 +282,9 @@ JET_TEST("Measured preparation modes keep real Asset and World results identical
         AssetProbe probe;
         probe.id = project.descriptor.files[0].payload.id;
         active = &probe;
-        EngineRuntime::EngineRuntime runtime(graphics, &Make, 701,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &Make, 701,
                                              EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                             &project.descriptor, {}, nullptr, workers);
+                                             &project.descriptor, {}, nullptr, workers));
         JET_CHECK(runtime.Initialize(Launch()));
         std::vector<World::EntityId> ids;
         for (unsigned i = 0; i < 256; ++i) {

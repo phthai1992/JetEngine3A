@@ -2,6 +2,7 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "World.h"
 #include "HeadlessHost.h"
 #include "InputSnapshot.h"
 #include "NullRenderBackend.h"
@@ -9,6 +10,36 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -31,20 +62,24 @@ public:
         desc.name = "Alpha";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc& desc) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc& desc, JetEngine::Asset::AssetAccess) override {
         gObservation->events.emplace_back("OnWorldOpening:" + desc.name);
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
         gObservation->events.emplace_back("OnWorldClosing");
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         gObservation->events.emplace_back("OnTick");
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
         gObservation->events.emplace_back("OnShutdown");
+    
+        return {};
     }
 };
 
@@ -147,7 +182,7 @@ JET_TEST("A scripted session produces the same outcome whether driven through He
     gObservation = &viaDirectRuntime;
     {
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, &CreateScriptedGameInstance, 5);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateScriptedGameInstance, 5));
         runScript(
             [&](const auto& launch) { return runtime.Initialize(launch); },
             [&](auto reason, auto surface) { return runtime.LoadRenderSurface(reason, surface); },

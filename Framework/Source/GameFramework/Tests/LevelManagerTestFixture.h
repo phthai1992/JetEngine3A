@@ -5,6 +5,9 @@
 #include "PlayObject.h"
 #include "ComponentBuilder.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include "TestFramework.h"
@@ -275,9 +278,13 @@ public:
                                        probe.boot, source);
         if (!r)
             return r;
-        runtime = std::make_unique<EngineRuntime::EngineRuntime>(
-            graphics, *source, 23900, EngineRuntime::RuntimeFailureInjection{}, &bytes,
-            &probe.catalog);
+        EngineRuntime::EngineRuntimeConfig cfg{};
+        cfg.renderBackend = &graphics;
+        cfg.gameSource = source.get();
+        cfg.sessionGeneration = 23900;
+        cfg.assetBytes = &bytes;
+        cfg.startupContent = &probe.catalog;
+        runtime = std::make_unique<EngineRuntime::EngineRuntime>(std::move(cfg));
         return runtime->Initialize({});
     }
     Core::RuntimeResult Tick() {

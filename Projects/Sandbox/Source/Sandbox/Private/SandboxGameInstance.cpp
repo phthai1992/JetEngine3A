@@ -129,7 +129,9 @@ World::WorldDesc SandboxGameInstance::StartupWorld() const {
 }
 
 Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
-                                                        const World::WorldDesc&) {
+                                                        const World::WorldDesc&,
+                                                        Asset::AssetAccess worldAssets) {
+    assets_ = worldAssets;
     if (startupContent_)
         for (std::size_t i = 0; i < contentDemands_.size(); ++i) {
             auto result =
@@ -218,8 +220,9 @@ Core::RuntimeResult SandboxGameInstance::OnWorldOpening(World::World& world,
     return Core::RuntimeResult::Success();
 }
 
-void SandboxGameInstance::OnWorldClosing(World::World&,
-                                         ObjectRuntime::ObjectCloseAccess closeAccess) noexcept {
+EngineRuntime::GameCleanupResult
+SandboxGameInstance::OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess,
+                                    EngineRuntime::WorldCloseReason) {
     for (auto& demand : contentDemands_)
         if (demand.IsValid()) {
             (void)assets_.Release(demand);
@@ -252,6 +255,7 @@ void SandboxGameInstance::OnWorldClosing(World::World&,
     viewPositionY_ = 0.0F;
     viewPositionZ_ = 0.0F;
     viewpointWriteCount_ = 0;
+    return {};
 }
 
 EngineRuntime::ViewpointDesc SandboxGameInstance::CurrentViewpoint() const {
@@ -557,8 +561,9 @@ void SandboxGameInstance::SteerViewpoint(World::World& world,
     }
 }
 
-void SandboxGameInstance::OnShutdown() noexcept {
+EngineRuntime::GameCleanupResult SandboxGameInstance::OnShutdown() {
     engine_ = nullptr;
+    return {};
 }
 
 EngineRuntime::GameInstancePtr CreateSandboxGameInstance() {

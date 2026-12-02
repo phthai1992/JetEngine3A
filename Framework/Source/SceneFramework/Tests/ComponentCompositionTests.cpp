@@ -4,6 +4,7 @@
 #include "CameraComponent.h"
 #include "StaticMeshComponent.h"
 #include "EngineRuntime.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "ResidencyTestBackend.h"
 #include "TestFramework.h"
@@ -13,6 +14,36 @@
 #include <map>
 #include <vector>
 #include <cstring>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace SceneFramework;
 namespace {
@@ -435,9 +466,9 @@ JET_TEST("Authored forward graph matches code composition and source camera bind
         Tests::NullRenderBackend graphics;
         auto source = Source(f.catalog, f.desc.id);
         ObservedSource observed(*source);
-        EngineRuntime::EngineRuntime runtime(graphics, observed, 25100 + code,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, observed, 25100 + code,
                                              EngineRuntime::RuntimeFailureInjection{}, &io,
-                                             &f.catalog);
+                                             &f.catalog));
         Boot(runtime);
         JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready &&
                   ownerStarts == 1 && ownerComposes == 1 && observedX == 5);
@@ -468,9 +499,9 @@ JET_TEST(
         io.files[file.path] = &f.bytes;
         Tests::NullRenderBackend graphics;
         auto source = Source(f.catalog, f.desc.id);
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 25200 + m,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 25200 + m,
                                              EngineRuntime::RuntimeFailureInjection{}, &io,
-                                             &f.catalog);
+                                             &f.catalog));
         Boot(runtime);
         JET_CHECK(
             runtime.GetStartupStatus().state ==
@@ -503,9 +534,9 @@ JET_TEST(
             limits.nativeObjectBytes = sizeof(TestOwner) + sizeof(GameFramework::SceneComponent);
         auto source = Source(f.catalog, f.desc.id, limits);
         ownerConstructors = 0;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 25300 + control,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 25300 + control,
                                              EngineRuntime::RuntimeFailureInjection{}, &io,
-                                             &f.catalog);
+                                             &f.catalog));
         Boot(runtime);
         JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Failed &&
                   ownerConstructors == 0);
@@ -535,8 +566,8 @@ JET_TEST(
     io.files[files[1].path] = &target.bytes;
     Tests::NullRenderBackend graphics;
     auto source = Source(catalog, main.desc.id);
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 25400,
-                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 25400,
+                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
     Boot(runtime);
     JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready);
     ownerConstructors = componentConstructors = 0;
@@ -664,8 +695,8 @@ JET_TEST("Component preload cancellation releases validated plans without constr
     io.files[files[1].path] = &target.bytes;
     Tests::NullRenderBackend graphics;
     auto source = Source(catalog, main.desc.id);
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 25401,
-                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 25401,
+                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
     Boot(runtime);
     JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready);
     ownerConstructors = componentConstructors = 0;
@@ -984,8 +1015,8 @@ JET_TEST(
 
     jetMeshV2Verified = false;
     SectionedV2Graphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *src, 25499,
-                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *src, 25499,
+                                         EngineRuntime::RuntimeFailureInjection{}, &io, &catalog));
     Boot(runtime);
     JET_CHECK(runtime.GetStartupStatus().state == EngineRuntime::StartupState::Ready);
     JET_CHECK(jetMeshV2Verified);

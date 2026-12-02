@@ -2,12 +2,45 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "InputSnapshot.h"
+#include "RuntimeDiagnostic.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "LifecycleTransitionTable.h"
 
 #include <algorithm>
 #include <string>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 using namespace JetEngine;
@@ -39,17 +72,19 @@ public:
         desc.name = "Startup";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         if (gOrder) {
             gOrder->push_back("World.Opening");
         }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
         if (gOrder) {
             gOrder->push_back("World.Closing");
         }
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (gFakeGameConfig && gFakeGameConfig->failOnTick) {
@@ -59,10 +94,12 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
         if (gOrder) {
             gOrder->push_back("Game.Shutdown");
         }
+    
+        return {};
     }
 };
 
@@ -184,7 +221,7 @@ bool ExpectedAllowed(EngineRuntime::LifecycleOperation operation,
 
 JET_TEST("EngineRuntime accepts the basic initialize run shutdown path") {
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 7);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 7));
     JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Constructed);
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.Session() == EngineRuntime::SessionState::Running);
@@ -198,7 +235,7 @@ JET_TEST("EngineRuntime accepts the basic initialize run shutdown path") {
 
 JET_TEST("EngineRuntime rejects a surface load before initialization") {
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 1);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 1));
     const auto result =
         runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface());
     JET_CHECK(!result);
@@ -207,7 +244,7 @@ JET_TEST("EngineRuntime rejects a surface load before initialization") {
 
 JET_TEST("EngineRuntime finalization is idempotent") {
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 2);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 2));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.FinalizeShutdown());
     JET_CHECK(runtime.FinalizeShutdown());
@@ -218,7 +255,7 @@ JET_TEST("EngineRuntime stops the game before releasing the surface on full shut
     std::vector<std::string> order;
     gOrder = &order;
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 11);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 11));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface()));
     JET_CHECK(runtime.BeginShutdown());
@@ -267,7 +304,7 @@ JET_TEST("The lifecycle transition table matches the documented allow-list exhau
 JET_TEST(
     "Operations attempted before Initialize return InvalidTransition and mutate nothing observable") {
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 99);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 99));
     const auto sessionBefore = runtime.Session();
     const auto surfaceBefore = runtime.Surface();
     const auto surfaceGenerationBefore = runtime.SurfaceGeneration();
@@ -305,7 +342,7 @@ JET_TEST("A failed startup releases only the stages that succeeded, in reverse o
     config.failOnInit = true;
     gFakeGameConfig = &config;
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 21);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 21));
 
     const auto result = runtime.Initialize(Application::ApplicationLaunchDesc{});
     JET_CHECK(!result);
@@ -329,7 +366,7 @@ JET_TEST("A recoverable Tick failure does not begin shutdown, and the next Tick 
     config.tickFailureSeverity = Core::RuntimeResultSeverity::Recoverable;
     gFakeGameConfig = &config;
     FakeGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateFakeGame, 22);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateFakeGame, 22));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     const auto failed = runtime.Tick(1.0 / 60.0, Application::InputSnapshot{});
@@ -357,7 +394,7 @@ JET_TEST(
     // production Automation-config integration run
     // (Tests/Integration/startup-failure-lifecycle.ps1) covers that path.
     FakeGraphics graphics1;
-    EngineRuntime::EngineRuntime runtimeAfterGoodStartup(graphics1, &CreateFakeGame, 23);
+    EngineRuntime::EngineRuntime runtimeAfterGoodStartup(MakeTestRuntimeConfig(graphics1, &CreateFakeGame, 23));
     JET_CHECK(runtimeAfterGoodStartup.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtimeAfterGoodStartup.FinalizeShutdown());
     JET_CHECK(runtimeAfterGoodStartup.FinalizeShutdown());
@@ -368,7 +405,7 @@ JET_TEST(
     config.failOnInit = true;
     gFakeGameConfig = &config;
     FakeGraphics graphics2;
-    EngineRuntime::EngineRuntime runtimeAfterInitializeFailure(graphics2, &CreateFakeGame, 24);
+    EngineRuntime::EngineRuntime runtimeAfterInitializeFailure(MakeTestRuntimeConfig(graphics2, &CreateFakeGame, 24));
     JET_CHECK(!runtimeAfterInitializeFailure.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtimeAfterInitializeFailure.Session() == EngineRuntime::SessionState::Constructed);
     JET_CHECK(runtimeAfterInitializeFailure.FinalizeShutdown());
@@ -379,7 +416,7 @@ JET_TEST(
 
     FakeGraphics graphics3;
     graphics3.failOnLoadSurface = true;
-    EngineRuntime::EngineRuntime runtimeAfterSurfaceFailure(graphics3, &CreateFakeGame, 25);
+    EngineRuntime::EngineRuntime runtimeAfterSurfaceFailure(MakeTestRuntimeConfig(graphics3, &CreateFakeGame, 25));
     JET_CHECK(runtimeAfterSurfaceFailure.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(!runtimeAfterSurfaceFailure.LoadRenderSurface(Application::ReloadReason::InitialLoad,
                                                             Surface()));

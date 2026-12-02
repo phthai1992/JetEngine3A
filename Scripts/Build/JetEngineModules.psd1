@@ -601,7 +601,9 @@
             'Engine/Source/Runtime/EngineRuntime/Public', 'Engine/Source/Runtime/EngineRuntime/Private', 'Engine/Source/Runtime/Asset/Public')
                 'References' = @('Asset')
                 'Sources' = @('Engine/Source/Runtime/EngineRuntime/Private/EngineRuntime.cpp', 'Engine/Source/Runtime/EngineRuntime/Private/WorldContext.cpp',
-            'Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp')
+            'Engine/Source/Runtime/EngineRuntime/Private/LevelTransitionQueue.cpp', 'Engine/Source/Runtime/EngineRuntime/Private/SubsystemRegistry.cpp',
+            'Engine/Source/Runtime/EngineRuntime/Private/RuntimeContentCoordinator.cpp', 'Engine/Source/Runtime/EngineRuntime/Private/RuntimeLevelCoordinator.cpp',
+            'Engine/Source/Runtime/EngineRuntime/Private/RuntimeFramePipeline.cpp')
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'JetEngineRuntime'
@@ -746,6 +748,7 @@
                     'Engine/Source/Runtime/EngineRuntime/Tests/ContentRetentionTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp'
                     'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp'
+                    'Engine/Source/Runtime/EngineRuntime/Tests/SubsystemRegistryTests.cpp'
                 )
             }
             'Name' = 'JetEngineTests'
@@ -783,7 +786,7 @@
             'Engine/Source/Runtime/EngineRuntime/Tests/AdditiveLevelTests.cpp', 'Engine/Source/Runtime/EngineRuntime/Tests/LevelRequestTests.cpp',
             'Engine/Source/Runtime/EngineRuntime/Tests/LevelPreloadTests.cpp', 'Engine/Source/Runtime/EngineRuntime/Tests/LevelPacketLifetimeTests.cpp',
             'Engine/Source/Runtime/EngineRuntime/Tests/ContentRetentionTests.cpp', 'Engine/Source/Runtime/EngineRuntime/Tests/LevelBudgetTests.cpp',
-            'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp')
+            'Engine/Source/Runtime/EngineRuntime/Tests/LevelSourceRecoveryTests.cpp', 'Engine/Source/Runtime/EngineRuntime/Tests/SubsystemRegistryTests.cpp')
             }
             'Name' = 'JetEngineRuntimeTests'
             'Owner' = 'EngineRuntime'

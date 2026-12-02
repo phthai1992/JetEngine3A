@@ -83,6 +83,9 @@ public:
     void SetAssetService(Asset::AssetSessionService* service) noexcept {
         assets_ = service;
     }
+    void SetSubsystems(SubsystemRegistry* subsystems) noexcept {
+        subsystems_ = subsystems;
+    }
     void SetDiagnostics(IGameDiagnosticSink* sink) noexcept {
         levels_.SetDiagnostics(sink);
     }
@@ -169,8 +172,10 @@ private:
     std::optional<World::WorldDesc> pendingRequest_;
     World::WorldGeneration generation_ = 0;
     Asset::AssetSessionService* assets_ = nullptr;
+    SubsystemRegistry* subsystems_ = nullptr;
     Asset::AssetScope assetScope_{};
-    bool published_ = false, closing_ = false, cleanupReady_ = false, assetClosing_ = false;
+    bool published_ = false, closing_ = false, cleanupReady_ = false, assetClosing_ = false,
+         subsystemsNotified_ = false;
     WorldCloseReason closeReason_ = WorldCloseReason::SessionEnded;
     Core::RuntimeResult closeFailure_ = Core::RuntimeResult::Success();
     Core::RuntimeResult lastCloseFailure_ = Core::RuntimeResult::Success();

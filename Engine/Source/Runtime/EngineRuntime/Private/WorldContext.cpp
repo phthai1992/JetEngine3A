@@ -40,7 +40,8 @@ WorldContext::ValidatePreparedOpening(IGameInstance& game,
                                       const ContentOpeningRequest& request) const {
     if (request.rootKind == ContentRootKind::WorldDocument)
         return Core::RuntimeResult::Success();
-    const auto set = game.InitialLevels();
+    auto* prep = game.QueryLevelPreparationHost();
+    const auto set = prep != nullptr ? prep->InitialLevels() : InitialLevelSet{};
     auto invalid = []() {
         return Core::RuntimeResult::Failure(
             Core::RuntimeResultCode::DataInvalid, "Startup.LevelRoot",
@@ -92,7 +93,9 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
     try {
         world_ = std::make_unique<World::World>(NextProcessWorldId(), generation_ + 1);
         published_ = false;
-        const auto levels = gameInstance.InitialLevels();
+        auto* prep = gameInstance.QueryLevelPreparationHost();
+        auto* additive = gameInstance.QueryAdditiveLevelHost();
+        const auto levels = prep != nullptr ? prep->InitialLevels() : InitialLevelSet{};
         std::array<World::LevelId, 16> groups{};
         if (levels.count) {
             if (levels.count > 16 || !levels.levels[0].required) {
@@ -118,6 +121,7 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
         levels_.Reset(operationDomain_, world_->Id().Value(), levels, groups,
                       contentRootKind_ == ContentRootKind::LevelDocument);
         candidate_ = true;
+        Asset::AssetAccess worldAssets{};
         if (assets_) {
             opened = assets_->OpenScope(assetScope_);
             if (!opened) {
@@ -134,38 +138,45 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
                 (void)CloseCurrentWorld(gameInstance, objects, WorldCloseReason::StartupFailed);
                 return opened;
             }
-            populationIssued = true;
-            gameInstance.OnWorldAssetScope(assets_->Access(assetScope_));
+            worldAssets = assets_->Access(assetScope_);
         }
         populationIssued = true;
-        opened = gameInstance.OnWorldOpening(*world_, desc);
-        if (opened && assets_) {
-            gameInstance.OnLevelAssetScope(world_->PersistentLevel(), assets_->Access(assetScope_));
+        opened = gameInstance.OnWorldOpening(*world_, desc, worldAssets);
+        if (opened && assets_ && additive != nullptr) {
+            additive->OnLevelAssetScope(world_->PersistentLevel(), assets_->Access(assetScope_));
             for (std::uint32_t i = 1; i < levels.count; ++i)
                 if (groups[i].IsValid())
-                    gameInstance.OnLevelAssetScope(groups[i],
-                                                   assets_->Access(levels_.slots[i].scope));
+                    additive->OnLevelAssetScope(groups[i],
+                                                assets_->Access(levels_.slots[i].scope));
         }
-        if (opened && levels.count)
-            opened = gameInstance.OnInitialLevelGroups(*world_, groups);
-        if (opened && levels.count)
-            for (std::uint32_t i = 0; i < levels.count; ++i)
-                if (levels.levels[i].required) {
-                    opened = gameInstance.OnInitialLevelOpening(*world_, groups[i], i);
-                    if (!opened)
-                        break;
-                }
-        if (opened)
-            opened = gameInstance.OnInitialPopulationPrepared(*world_);
+        if (opened && levels.count && prep != nullptr)
+            opened = prep->OnInitialLevelGroups(*world_, groups);
+        if (opened && levels.count) {
+            if (prep == nullptr) {
+                opened = Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                                      "Game.LevelOpening",
+                                                      "No initial level adapter.",
+                                                      Core::RuntimeResultSeverity::Recoverable);
+            } else {
+                for (std::uint32_t i = 0; i < levels.count; ++i)
+                    if (levels.levels[i].required) {
+                        opened = prep->OnInitialLevelOpening(*world_, groups[i], i);
+                        if (!opened)
+                            break;
+                    }
+            }
+        }
+        if (opened && prep != nullptr)
+            opened = prep->OnInitialPopulationPrepared(*world_);
         if (opened)
             opened = world_->BeginPlay();
         if (opened) {
             world_->UpdateTransforms();
             opened = gameInstance.OnWorldReady(*world_);
         }
-        if (opened) {
+        if (opened && prep != nullptr) {
             world_->UpdateTransforms();
-            opened = gameInstance.OnInitialPopulationReady(*world_);
+            opened = prep->OnInitialPopulationReady(*world_);
         }
         if (opened) {
             world_->UpdateTransforms();
@@ -182,6 +193,10 @@ Core::RuntimeResult WorldContext::ApplyPendingTransition(IGameInstance& gameInst
             candidate_ = false;
             ++candidateCommits_;
             levels_.CommitStaged();
+            if (subsystems_ != nullptr) {
+                subsystems_->NotifyWorldOpened(*world_);
+                subsystemsNotified_ = true;
+            }
             return Core::RuntimeResult::Success();
         }
     } catch (...) {
@@ -213,6 +228,10 @@ GameCleanupResult WorldContext::CloseCurrentWorld(IGameInstance& gameInstance,
         cleanupReady_ = false;
         assetClosing_ = false;
         closeFailure_ = Core::RuntimeResult::Success();
+        if (subsystemsNotified_ && subsystems_ != nullptr) {
+            subsystems_->NotifyWorldClosing(*world_);
+            subsystemsNotified_ = false;
+        }
         if (world_->Phase() == World::WorldPhase::Playing)
             world_->EndPlay();
     }
@@ -237,7 +256,7 @@ GameCleanupResult WorldContext::CloseCurrentWorld(IGameInstance& gameInstance,
         GameCleanupResult cleanup;
         try {
             cleanup =
-                gameInstance.OnWorldClosingChecked(*world_, scope.CloseAccess(), closeReason_);
+                gameInstance.OnWorldClosing(*world_, scope.CloseAccess(), closeReason_);
         } catch (...) {
             cleanup = {
                 Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "World.Close",
@@ -333,6 +352,20 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
         return Rejected("Level.Cleanup", "Uncertified Level cleanup retains ownership.");
     if (!CurrentWorld() || pendingRequest_)
         return Core::RuntimeResult::Success();
+    auto* prep = game.QueryLevelPreparationHost();
+    auto* additive = game.QueryAdditiveLevelHost();
+    auto cancelPrep = [&](ContentOperationId id) -> GameCleanupResult {
+        return prep != nullptr ? prep->CancelLevelPreparation(id) : GameCleanupResult{};
+    };
+    auto closeLevelChecked = [&](World::LevelId id, bool failed) -> GameCleanupResult {
+        if (additive == nullptr) {
+            return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                                 "Game.LevelClosing", "No Level cleanup adapter.",
+                                                 Core::RuntimeResultSeverity::Recoverable),
+                    false};
+        }
+        return additive->OnLevelClosingChecked(*world_, id, failed);
+    };
     world_->CommitLevelVisibility();
     bool activated = false;
     for (std::uint32_t n = 0; n < levels_.declarations.count; ++n) {
@@ -350,7 +383,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
             (s.cancelling || (s.running >= 0 && s.running != s.desired) ||
              (levels_.Pending(s.desired) && s.target == LevelTarget::Unloaded))) {
             s.cancelling = true;
-            auto cancelled = game.CancelLevelPreparation(s.preparation);
+            auto cancelled = cancelPrep(s.preparation);
             if (!cancelled.releaseReady) {
                 s.actual = LevelActualState::Unloading;
                 if (!cancelled.result) {
@@ -392,7 +425,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
             }
             s.closing = true;
             s.actual = LevelActualState::Unloading;
-            auto cleanup = game.OnLevelClosingChecked(*world_, s.instance, false);
+            auto cleanup = closeLevelChecked(s.instance, false);
             s.cleanupReady = cleanup.releaseReady;
             s.failure = cleanup.result.Code();
             if (!cleanup.releaseReady) {
@@ -432,7 +465,9 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
         request.world =
             contentRootKind_ == ContentRootKind::LevelDocument
                 ? Asset::AssetId{}
-                : (contentWorld_.IsValid() ? contentWorld_ : game.StartupContent().world);
+                : (contentWorld_.IsValid()
+                       ? contentWorld_
+                       : (prep != nullptr ? prep->StartupContent().world : Asset::AssetId{}));
         request.level = levels_.declarations.levels[index].asset;
         request.target = operation.target;
         LevelOperationStatus status;
@@ -440,9 +475,16 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
         status.actual = s.actual;
         Core::RuntimeResult prepared = Core::RuntimeResult::Success();
         try {
-            if (s.actual != LevelActualState::Loaded)
-                prepared = game.AdvanceLevelPreparation(
-                    request, assets_ ? assets_->Access(s.scope) : Asset::AssetAccess{}, status);
+            if (s.actual != LevelActualState::Loaded) {
+                if (additive == nullptr) {
+                    prepared = Core::RuntimeResult::Failure(
+                        Core::RuntimeResultCode::Unsupported, "Game.LevelPrepare",
+                        "No Level preparation adapter.", Core::RuntimeResultSeverity::Recoverable);
+                } else {
+                    prepared = additive->AdvanceLevelPreparation(
+                        request, assets_ ? assets_->Access(s.scope) : Asset::AssetAccess{}, status);
+                }
+            }
         } catch (...) {
             prepared = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
                                                     "Level.Prepare", "Preparation threw.",
@@ -455,10 +497,10 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
                 Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "Level.Prepare",
                                              "Mismatched operation or preparation state.",
                                              Core::RuntimeResultSeverity::Recoverable);
-        if (prepared)
-            prepared = ValidateContentMemory(game.ContentMemory());
+        if (prepared && prep != nullptr)
+            prepared = ValidateContentMemory(prep->ContentMemory());
         if (!prepared) {
-            auto released = game.CancelLevelPreparation(request.operation);
+            auto released = cancelPrep(request.operation);
             if (!released.releaseReady) {
                 unsafeLevel_ = true;
                 return Rejected("Level.Prepare", "Failed preparation retained ownership.");
@@ -493,16 +535,22 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
         candidate_ = true;
         if (prepared)
             try {
-                if (assets_)
-                    game.OnLevelAssetScope(s.instance, assets_->Access(s.scope));
-                prepared = game.OnAdditiveLevelOpening(*world_, s.instance, index);
-                if (prepared) {
-                    world_->UpdateTransforms();
-                    prepared = game.OnAdditiveLevelReady(*world_, s.instance);
-                }
-                if (prepared) {
-                    world_->UpdateTransforms();
-                    prepared = world_->PublishLevel(s.instance);
+                if (additive == nullptr) {
+                    prepared = Core::RuntimeResult::Failure(
+                        Core::RuntimeResultCode::Unsupported, "Game.LevelOpening",
+                        "No additive level adapter.", Core::RuntimeResultSeverity::Recoverable);
+                } else {
+                    if (assets_)
+                        additive->OnLevelAssetScope(s.instance, assets_->Access(s.scope));
+                    prepared = additive->OnAdditiveLevelOpening(*world_, s.instance, index);
+                    if (prepared) {
+                        world_->UpdateTransforms();
+                        prepared = additive->OnAdditiveLevelReady(*world_, s.instance);
+                    }
+                    if (prepared) {
+                        world_->UpdateTransforms();
+                        prepared = world_->PublishLevel(s.instance);
+                    }
                 }
             } catch (...) {
                 prepared = Core::RuntimeResult::Failure(
@@ -510,7 +558,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
                     "Additive activation threw.", Core::RuntimeResultSeverity::Recoverable);
             }
         candidate_ = false;
-        auto released = game.CancelLevelPreparation(request.operation);
+        auto released = cancelPrep(request.operation);
         if (!released.releaseReady) {
             levels_.DiscardStaged();
             unsafeLevel_ = true;
@@ -538,7 +586,7 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
             }
             s.closing = true;
             s.actual = LevelActualState::Unloading;
-            auto cleanup = game.OnLevelClosingChecked(*world_, s.instance, true);
+            auto cleanup = closeLevelChecked(s.instance, true);
             s.cleanupReady = cleanup.releaseReady;
             if (!cleanup.releaseReady) {
                 unsafeLevel_ = true;
@@ -565,11 +613,13 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
 Core::RuntimeResult WorldContext::ReleaseLevels(IGameInstance& game) try {
     if (unsafeLevel_)
         return Rejected("Level.Release", "Uncertified ownership blocks native apply.");
+    auto* additive = game.QueryAdditiveLevelHost();
     for (std::uint32_t i = 0; i < levels_.declarations.count; ++i) {
         auto& s = levels_.slots[i];
         if (!s.closing)
             continue;
-        auto released = game.OnLevelReleaseChecked(*world_, s.instance);
+        auto released = additive != nullptr ? additive->OnLevelReleaseChecked(*world_, s.instance)
+                                            : GameCleanupResult{};
         if (!released.releaseReady) {
             unsafeLevel_ = true;
             return Rejected("Level.Release", "Managed/native members remain.");
@@ -611,12 +661,14 @@ Core::RuntimeResult WorldContext::ReleaseLevels(IGameInstance& game) try {
 
 GameCleanupResult WorldContext::CancelPreparations(IGameInstance& game) try {
     levels_.DiscardStaged();
+    auto* prep = game.QueryLevelPreparationHost();
     for (auto& s : levels_.slots) {
         if (s.closing)
             continue; // admitted populations close through the checked population path
         if (s.preparation.IsValid()) {
             s.cancelling = true;
-            auto released = game.CancelLevelPreparation(s.preparation);
+            auto released = prep != nullptr ? prep->CancelLevelPreparation(s.preparation)
+                                            : GameCleanupResult{};
             if (!released.releaseReady) {
                 s.actual = LevelActualState::Unloading;
                 return released;
@@ -650,10 +702,20 @@ Core::RuntimeResult WorldContext::RetryLevels(IGameInstance& game,
                                               ObjectRuntime::ObjectControl objects) try {
     if (!unsafeLevel_)
         return Core::RuntimeResult::Success();
+    auto* prep = game.QueryLevelPreparationHost();
+    auto* additive = game.QueryAdditiveLevelHost();
+    auto closeLevelChecked = [&](World::LevelId id, bool failed) -> GameCleanupResult {
+        if (additive == nullptr) {
+            return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
+                                                 "Game.LevelClosing", "No Level cleanup adapter.",
+                                                 Core::RuntimeResultSeverity::Recoverable),
+                    false};
+        }
+        return additive->OnLevelClosingChecked(*world_, id, failed);
+    };
     for (auto& s : levels_.slots) {
         if (s.closing && !s.cleanupReady) {
-            auto r = game.OnLevelClosingChecked(*world_, s.instance,
-                                                s.failure != Core::RuntimeResultCode::Success);
+            auto r = closeLevelChecked(s.instance, s.failure != Core::RuntimeResultCode::Success);
             s.cleanupReady = r.releaseReady;
             if (!r.releaseReady)
                 return r.result ? Rejected("Level.Retry", "Cleanup remains uncertified.")
@@ -662,7 +724,8 @@ Core::RuntimeResult WorldContext::RetryLevels(IGameInstance& game,
                 s.failure = r.result.Code();
         }
         if (!s.closing && s.preparation.IsValid()) {
-            auto r = game.CancelLevelPreparation(s.preparation);
+            auto r = prep != nullptr ? prep->CancelLevelPreparation(s.preparation)
+                                     : GameCleanupResult{};
             if (!r.releaseReady)
                 return r.result ? Rejected("Level.Retry", "Cancellation remains uncertified.")
                                 : r.result;
@@ -674,7 +737,7 @@ Core::RuntimeResult WorldContext::RetryLevels(IGameInstance& game,
                 (void)world_->BeginLevelClose(s.instance);
                 s.closing = true;
                 s.failure = Core::RuntimeResultCode::GameFailure;
-                auto close = game.OnLevelClosingChecked(*world_, s.instance, true);
+                auto close = closeLevelChecked(s.instance, true);
                 s.cleanupReady = close.releaseReady;
                 if (!close.releaseReady)
                     return Rejected("Level.Retry", "Candidate rollback remains uncertified.");

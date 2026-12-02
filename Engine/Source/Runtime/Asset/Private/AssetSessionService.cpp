@@ -290,10 +290,28 @@ struct AssetSessionService::Impl final {
         if (view.descriptor.kind != AssetKind::Material)
             return true;
         const auto& chunk = view.chunks[0];
+        const auto* base = view.bytes.data + chunk.offset;
+        if (chunk.length >= 96 && std::memcmp(base, "JMAT", 4) == 0) {
+            const std::uint32_t mask =
+                static_cast<std::uint32_t>(base[8]) |
+                (static_cast<std::uint32_t>(base[9]) << 8) |
+                (static_cast<std::uint32_t>(base[10]) << 16) |
+                (static_cast<std::uint32_t>(base[11]) << 24);
+            for (std::size_t slot = 0; slot < kCookedMaterialTextureSlots; ++slot) {
+                if ((mask & (1u << slot)) == 0u)
+                    continue;
+                AssetId texture{};
+                std::copy_n(base + 96 + slot * 16, 16, texture.bytes.begin());
+                if (!std::binary_search(sortedTextures, sortedTextures + textureCount, texture,
+                                        LessByAssetId))
+                    return false;
+            }
+            return true;
+        }
         if (chunk.length == 48)
             return true;
         AssetId texture;
-        std::copy_n(view.bytes.data + chunk.offset + 48, 16, texture.bytes.begin());
+        std::copy_n(base + 48, 16, texture.bytes.begin());
         return std::binary_search(sortedTextures, sortedTextures + textureCount, texture,
                                   LessByAssetId);
     }
@@ -572,14 +590,33 @@ void AssetSessionService::Prepare(PreparationWork& work) {
             if (validated &&
                 !DefinitionDependencies(data.prepared, data.catalog, data.catalogCount))
                 data.result = Core::RuntimeResultCode::DataInvalid;
-            if (validated && data.descriptor.kind == AssetKind::Material &&
-                data.prepared.chunks[0].length != 48) {
-                AssetId texture{};
-                std::copy_n(data.bytes + data.prepared.chunks[0].offset + 48, 16,
-                            texture.bytes.begin());
-                if (!std::binary_search(data.textures, data.textures + data.textureCount, texture,
-                                        LessByAssetId))
-                    data.result = Core::RuntimeResultCode::DataInvalid;
+            if (validated && data.descriptor.kind == AssetKind::Material) {
+                const auto& chunk = data.prepared.chunks[0];
+                const auto* base = data.bytes + chunk.offset;
+                if (chunk.length >= 96 && std::memcmp(base, "JMAT", 4) == 0) {
+                    const std::uint32_t mask =
+                        static_cast<std::uint32_t>(base[8]) |
+                        (static_cast<std::uint32_t>(base[9]) << 8) |
+                        (static_cast<std::uint32_t>(base[10]) << 16) |
+                        (static_cast<std::uint32_t>(base[11]) << 24);
+                    for (std::size_t slot = 0; slot < kCookedMaterialTextureSlots; ++slot) {
+                        if ((mask & (1u << slot)) == 0u)
+                            continue;
+                        AssetId texture{};
+                        std::copy_n(base + 96 + slot * 16, 16, texture.bytes.begin());
+                        if (!std::binary_search(data.textures, data.textures + data.textureCount,
+                                                texture, LessByAssetId)) {
+                            data.result = Core::RuntimeResultCode::DataInvalid;
+                            break;
+                        }
+                    }
+                } else if (chunk.length != 48) {
+                    AssetId texture{};
+                    std::copy_n(base + 48, 16, texture.bytes.begin());
+                    if (!std::binary_search(data.textures, data.textures + data.textureCount,
+                                            texture, LessByAssetId))
+                        data.result = Core::RuntimeResultCode::DataInvalid;
+                }
             }
         }
     } catch (...) {

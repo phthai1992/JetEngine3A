@@ -59,11 +59,9 @@ public:
     World::WorldDesc StartupWorld() const override {
         return game_->StartupWorld();
     }
-    void OnWorldAssetScope(Asset::AssetAccess a) override {
-        game_->OnWorldAssetScope(a);
-    }
-    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc& d) override {
-        auto result = game_->OnWorldOpening(w, d);
+    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc& d,
+                                       Asset::AssetAccess a) override {
+        auto result = game_->OnWorldOpening(w, d, a);
         if (!result)
             return result;
         world_ = w.Id();
@@ -78,15 +76,15 @@ public:
         return game_->CurrentViewpoint();
     }
     EngineRuntime::GameCleanupResult
-    OnWorldClosingChecked(World::World& w, ObjectRuntime::ObjectCloseAccess a,
-                          EngineRuntime::WorldCloseReason reason) override {
+    OnWorldClosing(World::World& w, ObjectRuntime::ObjectCloseAccess a,
+                   EngineRuntime::WorldCloseReason reason) override {
         for (auto id : entities_)
             if (w.IsAlive(id))
                 w.DestroyEntity(id);
-        return game_->OnWorldClosingChecked(w, a, reason);
+        return game_->OnWorldClosing(w, a, reason);
     }
-    EngineRuntime::GameCleanupResult OnShutdownChecked() override {
-        return game_->OnShutdownChecked();
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+        return game_->OnShutdown();
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& c) override {
         auto result = game_->OnTick(c);

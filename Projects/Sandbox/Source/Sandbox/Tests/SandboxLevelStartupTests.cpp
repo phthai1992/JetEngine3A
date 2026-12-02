@@ -1,10 +1,43 @@
 #include "SandboxLevelStreamingApplication.h"
 #include "LevelStartupFixture.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include <vector>
 #include <cmath>
 #include "RenderSceneBuilder.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 using namespace JetEngine;
 struct SandboxSavedWitness final : EngineRuntime::IGameDiagnosticSink {
@@ -32,9 +65,9 @@ JET_TEST(
         Tests::CookedFixtureSource bytes;
         Tests::NullRenderBackend graphics;
         SandboxSavedWitness witness;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 16000,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 16000,
                                              EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                             &content.descriptor, {}, &witness);
+                                             &content.descriptor, {}, &witness));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(!runtime.CurrentWorld());
         for (unsigned frame = 0; frame < 128 && runtime.GetStartupStatus().state ==
@@ -78,9 +111,9 @@ JET_TEST("Sandbox missing configured World fails worldless before object constru
     JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot, source));
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 16001,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 16001,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor);
+                                         &content.descriptor));
     JET_CHECK(runtime.Initialize({}));
     for (unsigned i = 0; i < 8; ++i)
         JET_CHECK(runtime.Tick(0, {}));
@@ -96,9 +129,9 @@ JET_TEST("Sandbox real codec rejects bad constructor configuration before any in
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
     SandboxSavedWitness witness;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 16002,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 16002,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor, {}, &witness);
+                                         &content.descriptor, {}, &witness));
     JET_CHECK(runtime.Initialize({}));
     for (unsigned i = 0;
          i < 128 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i)
@@ -126,9 +159,9 @@ JET_TEST(
         JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot, source));
         Tests::CookedFixtureSource bytes;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 23600,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 23600,
                                              EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                             &content.descriptor);
+                                             &content.descriptor));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(!runtime.CurrentWorld());
         for (unsigned i = 0;
@@ -165,9 +198,9 @@ JET_TEST(
         JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot, source));
         Tests::CookedFixtureSource bytes;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 23601 + mode,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 23601 + mode,
                                              EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                             &content.descriptor);
+                                             &content.descriptor));
         JET_CHECK(runtime.Initialize({}));
         for (unsigned i = 0;
              i < 128 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing;
@@ -188,9 +221,9 @@ JET_TEST(
     JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot, source));
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 24020,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 24020,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor);
+                                         &content.descriptor));
     JET_CHECK(runtime.Initialize({}));
     for (unsigned i = 0;
          i < 128 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i)
@@ -237,9 +270,9 @@ JET_TEST(
     JET_CHECK(Sandbox::CreateSandboxLevelStreamingApplication(content.boot, source));
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 24400,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 24400,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor);
+                                         &content.descriptor));
     JET_CHECK(runtime.Initialize({}));
     for (unsigned i = 0;
          i < 128 && runtime.GetStartupStatus().state == EngineRuntime::StartupState::Preparing; ++i)

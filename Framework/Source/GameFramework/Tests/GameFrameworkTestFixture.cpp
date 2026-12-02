@@ -69,28 +69,26 @@ public:
     World::WorldDesc StartupWorld() const override {
         return inner_->StartupWorld();
     }
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
-        inner_->OnWorldAssetScope(access);
-    }
-    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc& d) override {
-        return inner_->OnWorldOpening(w, d);
+    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc& d,
+                                       Asset::AssetAccess access) override {
+        return inner_->OnWorldOpening(w, d, access);
     }
     Core::RuntimeResult OnWorldReady(World::World& w) override {
         return inner_->OnWorldReady(w);
     }
     EngineRuntime::GameCleanupResult
-    OnWorldClosingChecked(World::World& w, ObjectRuntime::ObjectCloseAccess a,
-                          EngineRuntime::WorldCloseReason r) override {
+    OnWorldClosing(World::World& w, ObjectRuntime::ObjectCloseAccess a,
+                   EngineRuntime::WorldCloseReason r) override {
         ++cleanup_.closeAttempts;
-        auto result = inner_->OnWorldClosingChecked(w, a, r);
+        auto result = inner_->OnWorldClosing(w, a, r);
         protectedWorld_ = cleanup_.retainWorld ? &w : nullptr;
         if (protectedWorld_)
             result.releaseReady = false;
         return result;
     }
-    EngineRuntime::GameCleanupResult OnShutdownChecked() override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
         ++cleanup_.shutdownAttempts;
-        auto result = inner_->OnShutdownChecked();
+        auto result = inner_->OnShutdown();
         if (cleanup_.retainSession)
             result.releaseReady = false;
         return result;
@@ -100,6 +98,12 @@ public:
     }
     EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
         return inner_->CurrentViewpoint();
+    }
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override {
+        return inner_->QueryLevelPreparationHost();
+    }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override {
+        return inner_->QueryAdditiveLevelHost();
     }
 
 private:

@@ -37,21 +37,26 @@ struct FixtureLevelEntryRecords final {
                 Asset::CookedPayloadView payload;
                 JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, file.payload,
                                                        {}, payload));
-                Asset::ContentKey recipe;
-                std::copy_n(bytes.data() + payload.chunks[0].offset + 16, 32, recipe.bytes.begin());
-                bool known = false;
-                for (std::size_t n = 0; n < recipes; ++n)
-                    if (shaders[n].key == recipe)
-                        known = true;
-                if (!known) {
-                    JET_CHECK(recipes < 2);
-                    auto& shader = shaders[recipes++];
-                    shader.key = recipe;
-                    shader.variant = bytes[payload.chunks[0].offset + 8];
-                    shader.layoutKey = shader.variant;
-                    shader.vertex = shader.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
-                    shader.fragment =
-                        shader.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                const auto* chunk = bytes.data() + payload.chunks[0].offset;
+                const bool isJmat = payload.chunks[0].length >= 48 && std::memcmp(chunk, "JMAT", 4) == 0;
+                const std::uint8_t variant = isJmat ? chunk[6] : chunk[8];
+                if (variant >= 1 && variant <= 2) {
+                    Asset::ContentKey recipe;
+                    std::copy_n(chunk + 16, 32, recipe.bytes.begin());
+                    bool known = false;
+                    for (std::size_t n = 0; n < recipes; ++n)
+                        if (shaders[n].key == recipe)
+                            known = true;
+                    if (!known) {
+                        JET_CHECK(recipes < 2);
+                        auto& shader = shaders[recipes++];
+                        shader.key = recipe;
+                        shader.variant = variant;
+                        shader.layoutKey = shader.variant;
+                        shader.vertex = shader.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                        shader.fragment =
+                            shader.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                    }
                 }
             }
             ++count;

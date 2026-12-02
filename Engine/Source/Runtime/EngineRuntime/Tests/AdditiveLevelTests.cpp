@@ -1,4 +1,7 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "DrawableStorage.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
@@ -11,7 +14,9 @@ struct AdditiveProbe {
     World::EntityId common{}, room{};
 };
 AdditiveProbe* additiveProbe = nullptr;
-class AdditiveGame final : public EngineRuntime::IGameInstance {
+class AdditiveGame final : public EngineRuntime::IGameInstance,
+                           public EngineRuntime::ILevelPreparationHost,
+                           public EngineRuntime::IAdditiveLevelHost {
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
         return Core::RuntimeResult::Success();
     }
@@ -19,6 +24,12 @@ class AdditiveGame final : public EngineRuntime::IGameInstance {
         World::WorldDesc d;
         d.name = "Additive";
         return d;
+    }
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override {
+        return this;
+    }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override {
+        return this;
     }
     EngineRuntime::InitialLevelSet InitialLevels() const noexcept override {
         EngineRuntime::InitialLevelSet s;
@@ -29,7 +40,8 @@ class AdditiveGame final : public EngineRuntime::IGameInstance {
         }
         return s;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc&,
+                                       Asset::AssetAccess) override {
         additiveProbe->common = w.CreateEntity();
         return Core::RuntimeResult::Success();
     }
@@ -66,7 +78,8 @@ class AdditiveGame final : public EngineRuntime::IGameInstance {
         JET_CHECK(scene.items.empty());
         return Core::RuntimeResult::Success();
     }
-    EngineRuntime::GameCleanupResult OnLevelClosingChecked(World::World&, World::LevelId) override {
+    EngineRuntime::GameCleanupResult OnLevelClosingChecked(World::World&, World::LevelId,
+                                                           bool) override {
         return {};
     }
 };
@@ -79,7 +92,11 @@ JET_TEST(
     AdditiveProbe p;
     additiveProbe = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, AdditiveFactory, 19000);
+    EngineRuntime::EngineRuntimeConfig config{};
+    config.renderBackend = &graphics;
+    config.gameFactory = AdditiveFactory;
+    config.sessionGeneration = 19000;
+    EngineRuntime::EngineRuntime runtime(std::move(config));
     JET_CHECK(runtime.Initialize({}));
     auto* world = runtime.CurrentWorld();
     JET_CHECK(world);

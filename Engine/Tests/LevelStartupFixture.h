@@ -7,7 +7,7 @@ namespace JetEngine::Tests {
 struct FixtureLevelRecords final {
     std::array<std::string, 64> paths{};
     std::array<Asset::CookedFileDesc, 64> files{};
-    std::array<Asset::CookedShaderVariant, 2> shaders{};
+    std::array<Asset::CookedShaderVariant, Asset::kMaxShaderVariants> shaders{};
     Asset::ProjectContentDesc descriptor{};
     EngineRuntime::SourceBootOptions boot{};
     std::string root;
@@ -40,20 +40,25 @@ struct FixtureLevelRecords final {
                 Asset::CookedPayloadView view;
                 JET_CHECK(Asset::ValidateCookedPayload({bytes.data(), bytes.size()}, file.payload,
                                                        {}, view));
-                Asset::ContentKey shader;
-                std::copy_n(bytes.data() + view.chunks[0].offset + 16, 32, shader.bytes.begin());
-                bool found = false;
-                for (std::size_t s = 0; s < shaderCount; ++s)
-                    if (shaders[s].key == shader)
-                        found = true;
-                if (!found) {
-                    JET_CHECK(shaderCount < 2);
-                    auto& entry = shaders[shaderCount++];
-                    entry.key = shader;
-                    entry.variant = bytes[view.chunks[0].offset + 8];
-                    entry.layoutKey = entry.variant;
-                    entry.vertex = entry.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
-                    entry.fragment = entry.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                const auto* chunk = bytes.data() + view.chunks[0].offset;
+                const bool isJmat = view.chunks[0].length >= 48 && std::memcmp(chunk, "JMAT", 4) == 0;
+                const std::uint8_t variant = isJmat ? chunk[6] : chunk[8];
+                if (variant >= 1 && variant <= 5) {
+                    Asset::ContentKey shader;
+                    std::copy_n(chunk + 16, 32, shader.bytes.begin());
+                    bool found = false;
+                    for (std::size_t s = 0; s < shaderCount; ++s)
+                        if (shaders[s].key == shader)
+                            found = true;
+                    if (!found) {
+                        JET_CHECK(shaderCount < shaders.size());
+                        auto& entry = shaders[shaderCount++];
+                        entry.key = shader;
+                        entry.variant = variant;
+                        entry.layoutKey = entry.variant;
+                        entry.vertex = entry.variant == 2 ? "UnlitTextured.vert" : "UnlitColor.vert";
+                        entry.fragment = entry.variant == 2 ? "UnlitTextured.frag" : "UnlitColor.frag";
+                    }
                 }
             }
             ++count;

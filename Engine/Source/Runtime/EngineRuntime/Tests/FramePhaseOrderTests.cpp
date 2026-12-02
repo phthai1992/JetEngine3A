@@ -3,6 +3,7 @@
 #include "ApplicationLaunchDesc.h"
 #include "ClassInfo.h"
 #include "EngineRuntime.h"
+#include "RuntimeDiagnostic.h"
 #include "NullRenderBackend.h"
 #include "InputSnapshot.h"
 #include "Object.h"
@@ -15,6 +16,36 @@
 #include <string>
 #include <vector>
 
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 
 using namespace JetEngine;
@@ -44,13 +75,15 @@ public:
         desc.name = "PhaseOrder";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         world_ = &world;
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
         world_ = nullptr;
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (Watch().watching && world_ != nullptr) {
@@ -59,7 +92,9 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 
 private:
@@ -148,7 +183,7 @@ std::vector<std::string> PhaseSequenceAfter(const Core::DiagnosticRecorder& diag
 
 JET_TEST("A normal frame's phases occur in the documented order with none skipped") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 1);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 1));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -165,7 +200,7 @@ JET_TEST("A normal frame's phases occur in the documented order with none skippe
 JET_TEST(
     "Only presentation is skipped when the surface is unusable; every other phase is reached") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 2);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 2));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     // No surface loaded: RenderFrame skips, but BeginFrame..DeferredRelease
     // (driven by Tick) must still all be reached.
@@ -184,7 +219,7 @@ JET_TEST(
 JET_TEST("No World is created or destroyed outside the transition phase, and no release occurs "
          "outside the release phase") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 3);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 3));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.CurrentWorld() != nullptr);
     const auto startupWorldId = runtime.CurrentWorld()->Id();
@@ -231,7 +266,7 @@ JET_TEST("No World is created or destroyed outside the transition phase, and no 
 
 JET_TEST("The reserved Extract and Render phases modify no engine, world, or game state") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 4);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 4));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
     JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
@@ -258,7 +293,7 @@ JET_TEST("The reserved Extract and Render phases modify no engine, world, or gam
 JET_TEST("The transform settle runs inside DeferredRelease after the release flush, before "
          "Extract, and Render never runs before Extract in the same frame") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 6);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 6));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -314,7 +349,7 @@ JET_TEST("The transform settle runs inside DeferredRelease after the release flu
 JET_TEST("DeferredRelease performs its three steps in the pinned order: object flush, World "
          "release flush, transform settle") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 7);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 7));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -364,7 +399,7 @@ JET_TEST("DeferredRelease performs its three steps in the pinned order: object f
 
 JET_TEST("A recorded diagnostic event's world generation matches the World current at that time") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 5);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 5));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     const auto firstGeneration = runtime.CurrentWorld()->Generation();
 
@@ -402,7 +437,7 @@ JET_TEST("A recorded diagnostic event's world generation matches the World curre
 JET_TEST("An object destroyed in the release flush has the entity its destructor releases gone "
          "in the same frame (contract C7)") {
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMinimalGameInstance, 8);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMinimalGameInstance, 8));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     World::World* world = runtime.CurrentWorld();
     JET_CHECK(world != nullptr);
@@ -470,11 +505,13 @@ public:
         desc.name = "CommitOrder";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         if (engine_ != nullptr) {
@@ -483,7 +520,9 @@ public:
         ++Commit().updates;
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 
 private:
@@ -499,7 +538,7 @@ EngineRuntime::GameInstancePtr CreateCommitObservingGameInstance() {
 JET_TEST("The frame's input is committed during the Input phase, before the game update") {
     Commit() = CommitWatch{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateCommitObservingGameInstance, 9);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateCommitObservingGameInstance, 9));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     Application::InputSnapshot supplied{};

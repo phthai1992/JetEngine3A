@@ -20,6 +20,36 @@
 
 #include <cstdint>
 #include <memory>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -92,7 +122,7 @@ public:
         return desc;
     }
 
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         if (Probe().failNextWorldOpen) {
             Probe().failNextWorldOpen = false;
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
@@ -101,8 +131,10 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
+    
+        return {};
     }
 
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
@@ -122,7 +154,9 @@ public:
         return {};
     }
 
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 
 private:
@@ -157,7 +191,7 @@ RenderBackend::RenderSurfaceDesc Surface(std::uint64_t generation) {
 JET_TEST("A game observes, during its update, exactly the values supplied to the tick") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 1);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 1));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     const InputSnapshot supplied = DistinctiveInput(41);
@@ -181,7 +215,7 @@ JET_TEST("A game observes, during its update, exactly the values supplied to the
 JET_TEST("Two readers in two different phases of one frame observe identical input") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 2);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 2));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -219,7 +253,7 @@ JET_TEST("Two readers in two different phases of one frame observe identical inp
 JET_TEST("A session that has never ticked reports the default snapshot, never garbage") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 3);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 3));
 
     // Before Initialize, and therefore before anything could have committed.
     JET_CHECK(IsDefaultInput(runtime.CurrentInput()));
@@ -250,7 +284,7 @@ JET_TEST("A session that has never ticked reports the default snapshot, never ga
 JET_TEST("Input is delivered and readable during a frame in which no World is playing") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 4);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 4));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     // A scripted world-open failure leaves the session running with no world:
@@ -286,7 +320,7 @@ JET_TEST("Input is delivered and readable during a frame in which no World is pl
 JET_TEST("Ticking twice with the same sample presents it unchanged and never as newer") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 5);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 5));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     // The frame the producer did not refresh: the host publishes no new
@@ -319,7 +353,7 @@ JET_TEST("Ticking twice with the same sample presents it unchanged and never as 
 JET_TEST("Ordered events and contacts are committed by value even while simulation is paused") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 300);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 300));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     runtime.SetPaused(true);
     InputSnapshot supplied{};
@@ -352,7 +386,7 @@ JET_TEST("Ordered events and contacts are committed by value even while simulati
 JET_TEST("Input batch count violations reject a tick before commitment or game delivery") {
     Probe() = InputProbe{};
     ReadyGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateRecordingGameInstance, 301);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateRecordingGameInstance, 301));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     InputSnapshot accepted{};
     accepted.sampleSequence = 9;

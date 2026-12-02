@@ -1,7 +1,40 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <cstddef>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 using namespace JetEngine;
 namespace {
@@ -18,7 +51,7 @@ struct RootProbe {
     ContentOpeningRequest last{}, finished{};
     LevelPreparationRequest streamed{};
 };
-class RootGame final : public IGameInstance {
+class RootGame final : public IGameInstance, public IAdditiveLevelHost, public ILevelPreparationHost {
 public:
     explicit RootGame(RootProbe& probe) : p(probe) {
         ++p.creates;
@@ -82,7 +115,7 @@ public:
         status.actual = LevelActualState::Loaded;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         ++p.opens;
         return Core::RuntimeResult::Success();
     }
@@ -98,12 +131,16 @@ public:
     GameCleanupResult OnLevelClosingChecked(World::World&, World::LevelId, bool) override {
         return {};
     }
-    GameCleanupResult OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCloseAccess,
+    GameCleanupResult OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess,
                                             WorldCloseReason) override {
         ++p.closes;
         return {};
     }
     RootProbe& p;
+
+public:
+    ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 class RootSource final : public IGameInstanceSource {
 public:
@@ -150,7 +187,7 @@ JET_TEST(
     RootProbe p;
     RootSource source(p);
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, source, 21301);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 21301));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(!runtime.CurrentWorld() && p.opens == 0);
     JET_CHECK(runtime.GetStartupStatus().level == RootAsset(1) &&
@@ -196,7 +233,7 @@ JET_TEST(
     RootProbe p;
     RootSource source(p);
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, source, 21302);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 21302));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     auto world = runtime.CurrentWorld()->Id();
@@ -232,7 +269,7 @@ JET_TEST(
     p.finishFail = true;
     RootSource source(p);
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, source, 21303);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 21303));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     JET_CHECK(runtime.CurrentWorld() && runtime.CanTick());

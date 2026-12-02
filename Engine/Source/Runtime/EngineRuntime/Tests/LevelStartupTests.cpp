@@ -1,7 +1,40 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <stdexcept>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 namespace {
 struct StartupProbe {
@@ -9,7 +42,7 @@ struct StartupProbe {
     bool fail = false, levelRoot = false;
     unsigned populations = 1, failSlot = UINT32_MAX;
 };
-class DeferredProbe final : public EngineRuntime::IGameInstance {
+class DeferredProbe final : public EngineRuntime::IGameInstance, public EngineRuntime::IAdditiveLevelHost, public EngineRuntime::ILevelPreparationHost {
 public:
     explicit DeferredProbe(StartupProbe& p) : probe(p) {
     }
@@ -40,7 +73,8 @@ public:
                               Asset::AssetAccess access,
                               EngineRuntime::LevelOperationStatus& out) override {
         if (!probe.levelRoot)
-            return EngineRuntime::IGameInstance::AdvanceOpeningPreparation(r, access, out);
+            return AdvanceLevelPreparation(
+                {r.operation, r.world, {}, EngineRuntime::LevelTarget::Active}, access, out);
         JET_CHECK(r.rootKind == EngineRuntime::ContentRootKind::LevelDocument &&
                   !r.world.IsValid() && r.level.bytes[0] == 1);
         return AdvanceLevelPreparation({}, access, out);
@@ -75,7 +109,7 @@ public:
                                         : EngineRuntime::LevelActualState::Loaded;
         return Core::RuntimeResult::Success();
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         ++probe.opened;
         return Core::RuntimeResult::Success();
     }
@@ -97,12 +131,16 @@ public:
         return Core::RuntimeResult::Success();
     }
     EngineRuntime::GameCleanupResult
-    OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCloseAccess,
+    OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess,
                           EngineRuntime::WorldCloseReason) override {
         ++probe.closed;
         return {};
     }
     StartupProbe& probe;
+
+public:
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 class DeferredSource final : public EngineRuntime::IGameInstanceSource {
 public:
@@ -125,7 +163,7 @@ JET_TEST(
             p.failSlot = 2;
         DeferredSource source(p);
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, source, 23400 + mode);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 23400 + mode));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(!runtime.CurrentWorld());
         for (unsigned i = 0; i < 8; ++i)
@@ -149,7 +187,7 @@ JET_TEST(
     StartupProbe p;
     DeferredSource source(p);
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, source, 1240);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 1240));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(!runtime.CurrentWorld() && p.opened == 0 && p.ready == 0);
     for (int i = 0; i < 4; ++i)
@@ -164,7 +202,7 @@ JET_TEST(
     p.fail = true;
     DeferredSource source(p);
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, source, 1241);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 1241));
     JET_CHECK(runtime.Initialize({}));
     for (int i = 0; i < 4; ++i)
         JET_CHECK(runtime.Tick(0, {}));
@@ -180,7 +218,7 @@ JET_TEST(
         p.levelRoot = true;
         DeferredSource source(p);
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, source, 23950 + mode);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 23950 + mode));
         JET_CHECK(!runtime.Initialize({}));
         JET_CHECK(!runtime.CurrentWorld() && runtime.Objects().AliveCount() == 0 &&
                   p.prepared == 0 && p.opened == 0);

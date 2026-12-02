@@ -4,17 +4,47 @@
 
 namespace JetEngine::Tests {
 
+namespace {
+
+EngineRuntime::EngineRuntimeConfig
+MakeFactoryConfig(RenderBackend::IRenderBackend& graphics,
+                  EngineRuntime::GameInstanceFactory factory,
+                  EngineRuntime::RuntimeSessionGeneration sessionGeneration,
+                  EngineRuntime::RuntimeFailureInjection failureInjection) {
+    EngineRuntime::EngineRuntimeConfig config{};
+    config.renderBackend = &graphics;
+    config.gameFactory = factory;
+    config.sessionGeneration = sessionGeneration;
+    config.failureInjection = failureInjection;
+    return config;
+}
+
+EngineRuntime::EngineRuntimeConfig
+MakeSourceConfig(RenderBackend::IRenderBackend& graphics,
+                 EngineRuntime::IGameInstanceSource& source,
+                 EngineRuntime::RuntimeSessionGeneration generation,
+                 Asset::IAssetByteSource* bytes, const Asset::ProjectContentDesc* content) {
+    EngineRuntime::EngineRuntimeConfig config{};
+    config.renderBackend = &graphics;
+    config.gameSource = &source;
+    config.sessionGeneration = generation;
+    config.assetBytes = bytes;
+    config.startupContent = content;
+    return config;
+}
+
+} // namespace
+
 HeadlessHost::HeadlessHost(EngineRuntime::GameInstanceFactory factory,
                            EngineRuntime::RuntimeSessionGeneration sessionGeneration,
                            EngineRuntime::RuntimeFailureInjection failureInjection)
-    : runtime_(graphics_, factory, sessionGeneration, failureInjection) {
+    : runtime_(MakeFactoryConfig(graphics_, factory, sessionGeneration, failureInjection)) {
 }
 
 HeadlessHost::HeadlessHost(EngineRuntime::IGameInstanceSource& source,
                            EngineRuntime::RuntimeSessionGeneration generation,
                            Asset::IAssetByteSource* bytes, const Asset::ProjectContentDesc* content)
-    : runtime_(graphics_, source, generation, EngineRuntime::RuntimeFailureInjection{}, bytes,
-               content) {
+    : runtime_(MakeSourceConfig(graphics_, source, generation, bytes, content)) {
 }
 
 Core::RuntimeResult HeadlessHost::Initialize(const Application::ApplicationLaunchDesc& launch) {

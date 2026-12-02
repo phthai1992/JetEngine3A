@@ -1,6 +1,10 @@
 #include "TestFramework.h"
 #include "DrawableStorage.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "RuntimeDiagnostic.h"
+#include "World.h"
 #include "GameContentStatus.h"
 #include "AssetSessionService.h"
 #include "GpuContentStore.h"
@@ -18,6 +22,36 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 using namespace JetEngine;
@@ -124,10 +158,10 @@ public:
     World::WorldDesc StartupWorld() const override {
         return {"RetentionWorld"};
     }
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
+    
+    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc&, JetEngine::Asset::AssetAccess access) override {
         probe_.worldScope = access.Scope();
-    }
-    Core::RuntimeResult OnWorldOpening(World::World& w, const World::WorldDesc&) override {
+
         if (probe_.failNextOpen) {
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Test.Open",
                                                 "Injected fail");
@@ -179,8 +213,10 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess, EngineRuntime::WorldCloseReason) override {
         ++probe_.closedCount;
+    
+        return {};
     }
 
 private:
@@ -232,8 +268,8 @@ JET_TEST(
     device.completionLag = 1; // submitted=N, completed=N-1 until WaitIdle or explicit completion
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);
-    EngineRuntime::EngineRuntime runtime(
-        device, src, 51010, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        device, src, 51010, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, TestSurface(1)));
 
@@ -293,8 +329,8 @@ JET_TEST(
     device.submitReady = true;
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);
-    EngineRuntime::EngineRuntime runtime(
-        device, src, 51020, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        device, src, 51020, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, TestSurface(1)));
     for (int i = 0; i < 20; ++i) {
@@ -395,8 +431,8 @@ JET_TEST(
     device.inner.completionLag = 1;
     RetentionGameProbe probe{};
     RetentionSource src(probe, cat.descriptor, cat.layout);
-    EngineRuntime::EngineRuntime runtime(
-        device, src, 51030, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        device, src, 51030, EngineRuntime::RuntimeFailureInjection{}, &bytes, &cat.descriptor));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, TestSurface(1)));
     for (int i = 0; i < 20; ++i) {

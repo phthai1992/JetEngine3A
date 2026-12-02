@@ -26,6 +26,36 @@
 
 #include <memory>
 #include <thread>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -73,7 +103,8 @@ public:
         return desc;
     }
 
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&,
+                                       Asset::AssetAccess) override {
         auto objects = engine_->Objects();
         gObservation->immediate = objects.Create<TrackedObject>();
         gObservation->deferred = objects.Create<TrackedObject>();
@@ -85,8 +116,9 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult
+    OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess closeAccess,
+                   EngineRuntime::WorldCloseReason) override {
         ++gObservation->closings;
         auto objects = engine_->Objects();
         gObservation->retainedClose = closeAccess;
@@ -104,9 +136,11 @@ public:
         (void)objects.Destroy(gObservation->deferred);
         gObservation->immediate = ObjectRuntime::ObjectId{};
         gObservation->deferred = ObjectRuntime::ObjectId{};
+        return {};
     }
 
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+        return {};
     }
 
 private:
@@ -124,7 +158,7 @@ JET_TEST("Copied closing access expires after transition failed open and shutdow
         ShutdownObservation observation;
         gObservation = &observation;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 201 + mode);
+        EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateObjectOwningGame, 201 + mode));
         if (mode == 1) {
             observation.failNextOpening = true;
             JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));
@@ -159,7 +193,7 @@ JET_TEST("A world switch closes the old World inside a safe point and applies bo
     ShutdownObservation observation;
     gObservation = &observation;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateObjectOwningGame, 1));
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(engine.Objects().AliveCount() == 2);
@@ -192,7 +226,7 @@ JET_TEST("Shutdown closes the last World inside a safe point, so DestroyImmediat
     ShutdownObservation observation;
     gObservation = &observation;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateObjectOwningGame, 1));
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(engine.Objects().AliveCount() == 2);
@@ -216,7 +250,7 @@ JET_TEST("Shutdown applies what the game asked for on the way out, so the table'
     ShutdownObservation observation;
     gObservation = &observation;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateObjectOwningGame, 1));
 
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     for (int frame = 0; frame < 3; ++frame) {
@@ -248,7 +282,7 @@ JET_TEST("A startup that fails after the game has created objects releases them 
     observation.failNextOpening = true;
     gObservation = &observation;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateObjectOwningGame, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateObjectOwningGame, 1));
 
     JET_CHECK(!engine.Initialize(Application::ApplicationLaunchDesc{}));
 

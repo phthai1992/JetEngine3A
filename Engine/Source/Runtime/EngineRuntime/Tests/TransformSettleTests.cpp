@@ -2,12 +2,43 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "EntityTransform.h"
 #include "InputSnapshot.h"
 
 #include <cmath>
 #include <memory>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 // US2: a placement changed during a gameplay update is what the world reports
 // after that same frame. Everything here reads through World::GetWorldMatrix
@@ -68,7 +99,8 @@ public:
         desc.name = "TransformSettle";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&,
+                                       Asset::AssetAccess) override {
         Script().parent = world.CreateEntity();
         Script().childA = world.CreateEntity();
         Script().childB = world.CreateEntity();
@@ -79,8 +111,10 @@ public:
         JET_CHECK(world.SetParent(Script().childB, Script().parent));
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                                                    ObjectRuntime::ObjectCloseAccess,
+                                                    EngineRuntime::WorldCloseReason) override {
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         World::World* world = context.world;
@@ -108,7 +142,8 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+        return {};
     }
 };
 
@@ -131,7 +166,7 @@ Math::Mat4 WorldMatrixOf(EngineRuntime::EngineRuntime& runtime, World::EntityId 
 JET_TEST("A world opens with its placements already settled") {
     Script() = SettleScript{};
     HeadlessGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 1);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateSettleGameInstance, 1));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     // Before any Tick: the placements populated at world-open are current.
@@ -146,7 +181,7 @@ JET_TEST("A world opens with its placements already settled") {
 JET_TEST("An entity moved during OnTick carries its new placement after that same frame") {
     Script() = SettleScript{};
     HeadlessGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 2);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateSettleGameInstance, 2));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     Script().moveChildA = true;
@@ -164,7 +199,7 @@ JET_TEST("An entity moved during OnTick carries its new placement after that sam
 JET_TEST("A parent moved during OnTick updates every descendant that same frame") {
     Script() = SettleScript{};
     HeadlessGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 3);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateSettleGameInstance, 3));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     Script().moveParent = true;
@@ -180,7 +215,7 @@ JET_TEST("A parent moved during OnTick updates every descendant that same frame"
 JET_TEST("A parent destroyed during OnTick leaves surviving children as settled roots") {
     Script() = SettleScript{};
     HeadlessGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 4);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateSettleGameInstance, 4));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
     Script().destroyParent = true;
@@ -200,10 +235,10 @@ JET_TEST("Checked KeepWorld inside OnTick uses current poses with fenced prepara
     for (std::uint32_t workers : {0u, 1u, 2u}) {
         Script() = SettleScript{};
         HeadlessGraphics graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, &CreateSettleGameInstance, 10 + workers,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateSettleGameInstance, 10 + workers,
                                              EngineRuntime::RuntimeFailureInjection{}, nullptr,
                                              nullptr, Asset::ProjectContentLimits{}, nullptr,
-                                             workers);
+                                             workers));
         JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
         JET_CHECK(runtime.Tick(1.0 / 60.0, Application::InputSnapshot{}));
         Script().moveParent = Script().moveChildA = Script().reparent = true;

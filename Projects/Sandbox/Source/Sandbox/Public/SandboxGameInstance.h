@@ -50,14 +50,13 @@ class SandboxGameInstance final : public EngineRuntime::IGameInstance {
 public:
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext& context) override;
     [[nodiscard]] World::WorldDesc StartupWorld() const override;
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc& desc) override;
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
-        assets_ = access;
-    }
-    void OnWorldClosing(World::World& world,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override;
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc& desc,
+                                       Asset::AssetAccess worldAssets) override;
+    EngineRuntime::GameCleanupResult
+    OnWorldClosing(World::World& world, ObjectRuntime::ObjectCloseAccess closeAccess,
+                   EngineRuntime::WorldCloseReason reason) override;
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override;
-    void OnShutdown() noexcept override;
+    EngineRuntime::GameCleanupResult OnShutdown() override;
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
 
     // The type name this project asks the engine to build, supplied here as a

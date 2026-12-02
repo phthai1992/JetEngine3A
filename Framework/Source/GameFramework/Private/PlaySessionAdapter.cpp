@@ -212,7 +212,7 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
         return configured;
     });
     if (!result) {
-        (void)OnShutdownChecked();
+        (void)OnShutdown();
         return result;
     }
     return Core::RuntimeResult::Success();
@@ -240,9 +240,11 @@ World::WorldDesc PlaySessionAdapter::StartupWorld() const {
     return result;
 }
 Core::RuntimeResult PlaySessionAdapter::OnWorldOpening(World::World& world,
-                                                       const World::WorldDesc&) {
+                                                       const World::WorldDesc&,
+                                                       Asset::AssetAccess worldAssets) {
     if (!arena_.OnOwnerThread())
         return PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation);
+    openingAssets_ = worldAssets;
     if (fatalFailure_.present)
         return PlayDispatcher::FailureResult(fatalFailure_);
     DiscardLevel();
@@ -320,12 +322,6 @@ PlaySessionAdapter::CancelLevelPreparation(EngineRuntime::ContentOperationId id)
     if (!arena_.OnOwnerThread())
         return {PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation), false};
     return content_ ? content_->ReleaseLevel(id) : EngineRuntime::GameCleanupResult{};
-}
-EngineRuntime::GameCleanupResult
-PlaySessionAdapter::FinishWorldPreparation(EngineRuntime::ContentOperationId id, bool committed) {
-    if (!arena_.OnOwnerThread())
-        return {PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation), false};
-    return content_ ? content_->FinishWorld(id, committed) : EngineRuntime::GameCleanupResult{};
 }
 Core::RuntimeResult PlaySessionAdapter::OnAdditiveLevelOpening(World::World& native,
                                                                World::LevelId id,
@@ -679,8 +675,8 @@ Core::RuntimeResult PlaySessionAdapter::OnTick(const EngineRuntime::GameUpdateCo
     return FlushLevel();
 }
 EngineRuntime::GameCleanupResult
-PlaySessionAdapter::OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCloseAccess access,
-                                          EngineRuntime::WorldCloseReason reason) {
+PlaySessionAdapter::OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess access,
+                                   EngineRuntime::WorldCloseReason reason) {
     if (!arena_.OnOwnerThread())
         return {PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation), false};
     DiscardLevel();
@@ -743,7 +739,7 @@ PlaySessionAdapter::OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCl
         result.result = Bounded(manager);
     return result;
 }
-EngineRuntime::GameCleanupResult PlaySessionAdapter::OnShutdownChecked() {
+EngineRuntime::GameCleanupResult PlaySessionAdapter::OnShutdown() {
     if (!arena_.OnOwnerThread())
         return {PlayAccessArena::Result(Core::RuntimeResultCode::ThreadViolation), false};
     DiscardLevel();

@@ -1,6 +1,7 @@
 // Real T021 default-compatible sink bridge controls.
 #include "HeadlessHost.h"
 #include "IGameInstance.h"
+#include "RuntimeDiagnostic.h"
 #include "TestFramework.h"
 #include <cstring>
 using namespace JetEngine;
@@ -22,7 +23,7 @@ public:
     World::WorldDesc StartupWorld() const override {
         return {"CriticalBridge"};
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {

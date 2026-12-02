@@ -1,6 +1,9 @@
 #include "SceneComponent.h"
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <vector>
@@ -8,6 +11,36 @@
 #include <cstring>
 #include <algorithm>
 #include "LevelManagerTestFixture.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace GameFramework;
 namespace {
@@ -198,7 +231,7 @@ JET_TEST(
     JET_CHECK(CreatePlayApplication(LifecycleGameFactory, {}, std::make_unique<LifecycleFactory>(),
                                     boot, source));
     JetEngine::Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 19100);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 19100));
     p.runtime = &runtime;
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(.01, {}));
@@ -259,7 +292,7 @@ JET_TEST(
     JET_CHECK(CreatePlayApplication(LifecycleGameFactory, {}, std::make_unique<LifecycleFactory>(),
                                     boot, source));
     JetEngine::Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 19101);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 19101));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     auto* world = runtime.CurrentWorld();

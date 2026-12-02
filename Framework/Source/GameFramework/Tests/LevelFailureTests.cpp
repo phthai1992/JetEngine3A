@@ -1,10 +1,43 @@
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <algorithm>
 #include <cstring>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace GameFramework;
 namespace {
@@ -170,7 +203,7 @@ void RunFault(int stage, int position, bool throwing, bool initial, int initialS
     JET_CHECK(
         CreatePlayApplication(MakeFaultGame, {}, std::make_unique<FaultFactory>(), boot, source));
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 19500);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 19500));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     const bool rollback = stage <= 5;
@@ -261,7 +294,7 @@ JET_TEST(
         JET_CHECK(CreatePlayApplication(MakeFaultGame, {}, std::make_unique<FaultFactory>(), boot,
                                         source));
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 19501);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 19501));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(runtime.Tick(0, {}));
         p.load = true;
@@ -292,7 +325,7 @@ JET_TEST("PlayGame worldless frames expose copied status and explicit AssetId re
     JET_CHECK(
         CreatePlayApplication(MakeFaultGame, {}, std::make_unique<FaultFactory>(), boot, source));
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 19502);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 19502));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     JET_CHECK(p.worldless == 1 && p.constructors == 0);

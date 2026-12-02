@@ -96,14 +96,14 @@ JET_TEST("Content providers are fresh uniquely owned and failed provisional outp
     JET_CHECK(!source->Create(b));
     JET_CHECK(stats.created == 1 && !b);
     stats.hold = true;
-    JET_CHECK(!a->OnShutdownChecked().releaseReady);
+    JET_CHECK(!a->OnShutdown().releaseReady);
     JET_CHECK(!source->Create(b) && stats.created == 1);
     stats.hold = false;
-    JET_CHECK(a->OnShutdownChecked().releaseReady);
+    JET_CHECK(a->OnShutdown().releaseReady);
     a.reset();
     JET_CHECK(source->Create(b));
     JET_CHECK(stats.created == 2 && stats.destroyed == 1);
-    JET_CHECK(b->OnShutdownChecked().releaseReady);
+    JET_CHECK(b->OnShutdown().releaseReady);
     b.reset();
     JET_CHECK(stats.closed == 3 && stats.destroyed == 2);
     stats.fail = true;

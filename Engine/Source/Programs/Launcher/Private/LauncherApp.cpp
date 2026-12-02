@@ -12,6 +12,8 @@
 #include "PlatformLog.h"
 #include "PlatformPackagedBytes.h"
 #include "PlatformWindowDesc.h"
+#include "RuntimeDiagnostic.h"
+#include "World.h"
 
 #include <algorithm>
 #include <array>
@@ -329,17 +331,19 @@ public:
             return reserved;
         }
 
-        if (bootstrap_.applicationSource) {
-            runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(
-                *graphics_, *bootstrap_.applicationSource, nextSessionGeneration,
-                EngineRuntime::RuntimeFailureInjection{failureStage}, cookedBytes_.get(),
-                bootstrap_.content, contentLimits, DiagnosticObserver());
-        } else {
-            runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(
-                *graphics_, bootstrap_.gameFactory, nextSessionGeneration,
-                EngineRuntime::RuntimeFailureInjection{failureStage}, cookedBytes_.get(),
-                bootstrap_.content, contentLimits, DiagnosticObserver());
-        }
+        EngineRuntime::EngineRuntimeConfig runtimeConfig{};
+        runtimeConfig.renderBackend = graphics_.get();
+        runtimeConfig.gameSource = bootstrap_.applicationSource.get();
+        runtimeConfig.gameFactory =
+            bootstrap_.applicationSource ? nullptr : bootstrap_.gameFactory;
+        runtimeConfig.sessionGeneration = nextSessionGeneration;
+        runtimeConfig.failureInjection = EngineRuntime::RuntimeFailureInjection{failureStage};
+        runtimeConfig.assetBytes = cookedBytes_.get();
+        runtimeConfig.startupContent = bootstrap_.content;
+        runtimeConfig.contentLimits = contentLimits;
+        runtimeConfig.diagnosticObserver = DiagnosticObserver();
+        runtimeConfig.subsystems = std::make_unique<EngineRuntime::SubsystemRegistry>();
+        runtime_ = std::make_unique<EngineRuntime::EngineRuntime>(std::move(runtimeConfig));
 
         auto result = runtime_->Initialize(bootstrap_.launch);
         if (!result) {

@@ -26,6 +26,7 @@ struct CookedMaterialPackageDesc final {
     std::uint32_t layoutVersion = 1;
 };
 inline constexpr std::size_t kMaxMaterialPackages = 16;
+inline constexpr std::size_t kMaxShaderVariants = 8;
 [[nodiscard]] bool IsValidMaterialPackagePath(const char* path) noexcept;
 [[nodiscard]] bool IsValidMaterialPackageDesc(const CookedMaterialPackageDesc& desc) noexcept;
 template <class T> struct CatalogView final {
@@ -48,7 +49,7 @@ template <class T> struct CatalogView final {
 // Existing authored three-file initializers remain a mesh/texture/material bridge.
 struct ProjectContentDesc final {
     std::array<CookedFileDesc, 3> files;
-    std::array<CookedShaderVariant, 2> shaders{};
+    std::array<CookedShaderVariant, kMaxShaderVariants> shaders{};
     std::uint32_t shaderCount = 0;
     std::array<CookedMaterialPackageDesc, kMaxMaterialPackages> materials{};
     std::uint32_t materialCount = 0;
@@ -75,7 +76,7 @@ struct ProjectContentDesc final {
         auto f = Files();
         auto s = Shaders();
         auto m = Materials();
-        return f.size() <= kMaxProjectCatalogAssets && s.size() <= 2 &&
+        return f.size() <= kMaxProjectCatalogAssets && s.size() <= kMaxShaderVariants &&
                m.size() <= kMaxMaterialPackages && (!f.size() || f.data) && (!s.size() || s.data) &&
                (!m.size() || m.data);
     }
@@ -84,7 +85,7 @@ inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files, std::s
                                              const CookedShaderVariant* shaders,
                                              std::size_t shaderCount,
                                              ProjectContentDesc& out) noexcept {
-    if (count > kMaxProjectCatalogAssets || shaderCount > 2 || (count && !files) ||
+    if (count > kMaxProjectCatalogAssets || shaderCount > kMaxShaderVariants || (count && !files) ||
         (shaderCount && !shaders))
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
                                             "Asset.Catalog", "Invalid counted catalog.",
@@ -115,7 +116,7 @@ inline Core::RuntimeResult SetProjectCatalog(const CookedFileDesc* files, std::s
                                              const CookedMaterialPackageDesc* materials,
                                              std::size_t materialCount,
                                              ProjectContentDesc& out) noexcept {
-    if (count > kMaxProjectCatalogAssets || shaderCount > 2 ||
+    if (count > kMaxProjectCatalogAssets || shaderCount > kMaxShaderVariants ||
         materialCount > kMaxMaterialPackages || (count && !files) || (shaderCount && !shaders) ||
         (materialCount && !materials))
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,

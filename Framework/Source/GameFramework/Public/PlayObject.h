@@ -99,7 +99,7 @@ protected:
 private:
     friend struct Detail::PlayInternalAccess;
     friend struct Detail::PlayComponentTestAccess;
-    friend class IPlayLevelContentSession;
+    friend class IPlayPreparedModelSession;
     using ComponentFactory = Core::Owned<ObjectRuntime::Object> (*)(void*);
     static Core::Owned<ObjectRuntime::Object> CreateDefaultHostObject(void*) {
         return Core::Owned<ObjectRuntime::Object>(new PlayObject);

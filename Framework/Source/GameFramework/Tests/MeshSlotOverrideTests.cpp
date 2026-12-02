@@ -1,5 +1,6 @@
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
 #include "GameFrameworkTestFixture.h"
 #include "MeshSections.h"
 #include "PlayComponentTestFixture.h"
@@ -18,6 +19,36 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -250,9 +281,9 @@ struct IndexedHarness final {
         if (!r) {
             return r;
         }
-        runtime = std::make_unique<EngineRuntime::EngineRuntime>(
+        runtime = std::make_unique<EngineRuntime::EngineRuntime>(MakeTestRuntimeConfig(
             device, *appSource, session, EngineRuntime::RuntimeFailureInjection{}, &bytes,
-            &content);
+            &content));
         r = runtime->Initialize({});
         if (!r) {
             return r;
@@ -577,8 +608,8 @@ JET_TEST(
         };
         JET_CHECK(CreatePlayApplication(makePrepGame, {}, src));
         IndexedTestDevice dev;
-        EngineRuntime::EngineRuntime rt(dev, *src, 9299, EngineRuntime::RuntimeFailureInjection{},
-                                        &bytes, &cat.descriptor);
+        EngineRuntime::EngineRuntime rt(MakeTestRuntimeConfig(dev, *src, 9299, EngineRuntime::RuntimeFailureInjection{},
+                                        &bytes, &cat.descriptor));
         const auto initRes = rt.Initialize({});
         JET_CHECK(!initRes && initRes.Code() == Core::RuntimeResultCode::CapacityExceeded);
         JET_CHECK(rt.FinalizeShutdown());

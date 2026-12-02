@@ -1,8 +1,41 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "LevelTransitionQueue.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include "CookedFixtureSource.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace EngineRuntime;
 namespace {
@@ -18,7 +51,7 @@ struct PreloadProbe {
     std::array<bool, 16> owners{};
 };
 PreloadProbe* preload = nullptr;
-class PreloadGame final : public IGameInstance {
+class PreloadGame final : public IGameInstance, public IAdditiveLevelHost, public ILevelPreparationHost {
     WorldStartupPolicy StartupPolicy() const noexcept override {
         return preload->dynamic ? WorldStartupPolicy::Deferred : WorldStartupPolicy::Eager;
     }
@@ -44,7 +77,7 @@ class PreloadGame final : public IGameInstance {
         d.name = "Preload";
         return d;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnInitialLevelOpening(World::World&, World::LevelId,
@@ -95,6 +128,10 @@ class PreloadGame final : public IGameInstance {
         s.planPeak = s.planCurrent;
         return s;
     }
+
+public:
+    ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 GameInstancePtr PreloadFactory() {
     return std::make_unique<PreloadGame>();
@@ -155,7 +192,7 @@ JET_TEST(
     PreloadProbe p;
     preload = &p;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, PreloadFactory, 19910);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, PreloadFactory, 19910));
     JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt receipt, again;
     JET_CHECK(runtime.RequestLevel(1, LevelTarget::Loaded, receipt));
@@ -187,7 +224,7 @@ JET_TEST(
     PreloadProbe p;
     preload = &p;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, PreloadFactory, 19911);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, PreloadFactory, 19911));
     JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt receipt;
     for (unsigned i = 1; i <= 5; ++i)
@@ -227,7 +264,7 @@ JET_TEST(
     p.loading = true;
     preload = &p;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, PreloadFactory, 19912);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, PreloadFactory, 19912));
     JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt prepared, unload, active, joined;
     JET_CHECK(runtime.RequestLevel(1, LevelTarget::Loaded, prepared));
@@ -261,7 +298,7 @@ JET_TEST(
     PreloadProbe p;
     preload = &p;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, PreloadFactory, 19913);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, PreloadFactory, 19913));
     JET_CHECK(runtime.Initialize({}));
     LevelRequestReceipt receipt;
     JET_CHECK(runtime.RequestLevel(1, LevelTarget::Loaded, receipt));
@@ -290,8 +327,8 @@ JET_TEST(
     PreloadCatalog catalog;
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(
-        graphics, PreloadFactory, 24300, RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        graphics, PreloadFactory, 24300, RuntimeFailureInjection{}, &bytes, &catalog.descriptor));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     const auto world = runtime.CurrentWorld()->Id();
     LevelRequestReceipt first, again;
@@ -335,8 +372,8 @@ JET_TEST(
     PreloadCatalog catalog;
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    JetEngine::EngineRuntime::EngineRuntime runtime(
-        graphics, PreloadFactory, 24301, RuntimeFailureInjection{}, &bytes, &catalog.descriptor);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(
+        graphics, PreloadFactory, 24301, RuntimeFailureInjection{}, &bytes, &catalog.descriptor));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     LevelRequestReceipt first, discard, waiting, active, unchanged;
     for (unsigned n = 2; n <= 5; ++n)

@@ -10,6 +10,36 @@
 #include "World.h"
 
 #include <cstddef>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -31,7 +61,7 @@ EngineRuntime::GameInstancePtr CreateSandbox() {
 
 JET_TEST("The project-owned object is released by the runtime close sequencer") {
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 9);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateSandbox, 9));
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     auto objects = engine.Objects();
     JET_CHECK(objects.AliveCount() == 1);
@@ -44,7 +74,7 @@ JET_TEST("The project-owned object is released by the runtime close sequencer") 
 JET_TEST("An unregistered type name is a reported rejection, not a crash or a half-built "
          "object (SC-004)") {
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &NoopGameFactory, 0);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &NoopGameFactory, 0));
     Sandbox::SandboxGameInstance sandbox;
     JET_CHECK(sandbox.OnInit(EngineRuntime::GameInstanceContext{9, engine}));
 
@@ -64,7 +94,7 @@ JET_TEST("An unregistered type name is a reported rejection, not a crash or a ha
 JET_TEST("Across a real session the object is built on world open, used during ticks, and "
          "released with the World it belongs to") {
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateSandbox, 1));
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
 
     // The startup World opened, so the project has already named its type and
@@ -115,7 +145,7 @@ JET_TEST("A session that shuts down without ever ticking still leaves nothing al
     // frame in between to carry a flush -- so this is the case that would look
     // fine only because nothing ever had a chance to go wrong.
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime engine(graphics, &CreateSandbox, 1);
+    EngineRuntime::EngineRuntime engine(MakeTestRuntimeConfig(graphics, &CreateSandbox, 1));
     JET_CHECK(engine.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(engine.Objects().AliveCount() == 1);
 

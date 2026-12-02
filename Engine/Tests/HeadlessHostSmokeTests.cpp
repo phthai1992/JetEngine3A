@@ -2,6 +2,7 @@
 #include "DrawableStorage.h"
 
 #include "HeadlessHost.h"
+#include "World.h"
 
 #include <memory>
 
@@ -19,13 +20,17 @@ public:
         desc.name = "Headless";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
+    
+        return {};
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 };
 
@@ -45,7 +50,7 @@ public:
         desc.name = "HeadlessDrawing";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         viewpoint_ = world.CreateEntity();
         const World::EntityId first = world.CreateEntity();
         const World::EntityId second = world.CreateEntity();
@@ -57,11 +62,15 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
         viewpoint_ = World::EntityId{};
+    
+        return {};
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
         EngineRuntime::ViewpointDesc viewpoint{};

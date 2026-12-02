@@ -1,6 +1,39 @@
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 namespace {
 struct BudgetProbe {
@@ -10,7 +43,7 @@ struct BudgetProbe {
     EngineRuntime::ContentMemoryStatistics memory{};
 };
 BudgetProbe* budget = nullptr;
-class BudgetGame final : public EngineRuntime::IGameInstance {
+class BudgetGame final : public EngineRuntime::IGameInstance, public EngineRuntime::IAdditiveLevelHost, public EngineRuntime::ILevelPreparationHost {
     Core::RuntimeResult OnInit(const EngineRuntime::GameInstanceContext&) override {
         return Core::RuntimeResult::Success();
     }
@@ -34,7 +67,7 @@ class BudgetGame final : public EngineRuntime::IGameInstance {
             s.levels[i].required = i < budget->required;
         return s;
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         ++budget->opens;
         return Core::RuntimeResult::Success();
     }
@@ -50,6 +83,12 @@ class BudgetGame final : public EngineRuntime::IGameInstance {
     EngineRuntime::GameCleanupResult OnLevelClosingChecked(World::World&, World::LevelId,
                                                            bool) override {
         return {};
+    }
+    Core::RuntimeResult AdvanceOpeningPreparation(const EngineRuntime::ContentOpeningRequest& r,
+                                                  Asset::AssetAccess access,
+                                                  EngineRuntime::LevelOperationStatus& s) override {
+        return AdvanceLevelPreparation(
+            {r.operation, r.world, {}, EngineRuntime::LevelTarget::Active}, access, s);
     }
     Core::RuntimeResult AdvanceLevelPreparation(const EngineRuntime::LevelPreparationRequest& r,
                                                 Asset::AssetAccess,
@@ -76,6 +115,10 @@ class BudgetGame final : public EngineRuntime::IGameInstance {
             m.retainedOwners += retained;
         return m;
     }
+
+public:
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 EngineRuntime::GameInstancePtr BudgetFactory() {
     return std::make_unique<BudgetGame>();
@@ -102,7 +145,7 @@ JET_TEST(
         if (over == 5)
             p.memory.retainedOwners = 5;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, BudgetFactory, 23000);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, BudgetFactory, 23000));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(runtime.Tick(0, {}));
         JET_CHECK((runtime.CurrentWorld() != nullptr) == (over == -1));
@@ -117,7 +160,7 @@ JET_TEST(
     BudgetProbe p;
     budget = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, BudgetFactory, 23001);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, BudgetFactory, 23001));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     p.pending = true;
@@ -150,7 +193,7 @@ JET_TEST(
         p.required = pair.second;
         budget = &p;
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, BudgetFactory, 23002);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, BudgetFactory, 23002));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(runtime.Tick(0, {}));
         JET_CHECK(bool(runtime.CurrentWorld()) == (pair.first == 16 && pair.second == 4));
@@ -159,7 +202,7 @@ JET_TEST(
     BudgetProbe p;
     budget = &p;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, BudgetFactory, 23003);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, BudgetFactory, 23003));
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
     auto initial = runtime.AssetStats();

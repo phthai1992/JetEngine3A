@@ -1,10 +1,43 @@
 #include "TestFramework.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "SandboxGameInstance.h"
 #include "../Private/SandboxGameplayPrototypes.h"
 #include <cmath>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 using namespace JetEngine;
 JET_TEST(
@@ -13,9 +46,9 @@ JET_TEST(
     Tests::FixtureProjectRecords content("Sandbox");
     Tests::NullRenderBackend graphics;
     for (std::uint64_t session = 401; session < 403; ++session) {
-        EngineRuntime::EngineRuntime runtime(graphics, &Sandbox::CreateSandboxGameInstance, session,
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &Sandbox::CreateSandboxGameInstance, session,
                                              EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                             &content.descriptor);
+                                             &content.descriptor));
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(runtime.CurrentWorld() != nullptr);
         auto replacement = World::WorldDesc{};
@@ -62,9 +95,9 @@ JET_TEST("Sandbox prototypes expose manual removal and stale World coordination 
     Tests::CookedFixtureSource bytes;
     Tests::FixtureProjectRecords content("Sandbox");
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &Sandbox::CreateSandboxGameInstance, 811,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &Sandbox::CreateSandboxGameInstance, 811,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor);
+                                         &content.descriptor));
     JET_CHECK(runtime.Initialize({}));
     auto& world = *runtime.CurrentWorld();
     const auto baseline = world.AliveEntityCount();

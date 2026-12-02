@@ -127,7 +127,7 @@ JET_TEST(
     // Invalid close authority prevents immediate disposal after managed cleanup.
     // This is a real ObjectTable refusal, not an author-hook error.
     auto close =
-        adapter.OnWorldClosingChecked(*native, {}, EngineRuntime::WorldCloseReason::SessionEnded);
+        adapter.OnWorldClosing(*native, {}, EngineRuntime::WorldCloseReason::SessionEnded);
     JET_CHECK(!close.result && !close.releaseReady && s.hooks[3] == 1 && s.hooks[4] == 1 &&
               s.destroyed == 0);
     JET_CHECK(f.Host().Runtime().Objects().Resolve(ref.Object()) &&
@@ -138,7 +138,7 @@ JET_TEST(
     Application::FrameTime time;
     Application::InputSnapshot input;
     JET_CHECK(!adapter.OnTick({time, input, native}) && s.frames == 0 && s.hooks == hooks);
-    JET_CHECK(!adapter.OnShutdownChecked().releaseReady);
+    JET_CHECK(!adapter.OnShutdown().releaseReady);
     JET_CHECK(f.Close() && s.destroyed == 1 && s.hooks == hooks && s.ownerStops == 1 &&
               s.ownerReleases == 1);
 }

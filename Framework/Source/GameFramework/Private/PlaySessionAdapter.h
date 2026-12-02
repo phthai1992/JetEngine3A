@@ -3,7 +3,9 @@
 #include "PlayWorldState.h"
 
 namespace JetEngine::GameFramework::Detail {
-class PlaySessionAdapter final : public EngineRuntime::IGameInstance {
+class PlaySessionAdapter final : public EngineRuntime::IGameInstance,
+                                 public EngineRuntime::ILevelPreparationHost,
+                                 public EngineRuntime::IAdditiveLevelHost {
     friend class PlayWorldState;
     friend struct ComponentDiagnosticTestAccess;
     friend class ::JetEngine::GameFramework::PlayLevelManager;
@@ -47,9 +49,7 @@ public:
                                                            bool) override;
     EngineRuntime::GameCleanupResult OnLevelReleaseChecked(World::World&, World::LevelId) override;
     EngineRuntime::GameCleanupResult
-        CancelLevelPreparation(EngineRuntime::ContentOperationId) override;
-    EngineRuntime::GameCleanupResult FinishWorldPreparation(EngineRuntime::ContentOperationId,
-                                                            bool) override;
+    CancelLevelPreparation(EngineRuntime::ContentOperationId) override;
     EngineRuntime::ContentMemoryStatistics ContentMemory() const noexcept override {
         if (!arena_.OnOwnerThread())
             return {};
@@ -63,17 +63,20 @@ public:
         if (arena_.OnOwnerThread() && id.index < 16)
             world_.levelAssets_[id.index] = a;
     }
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
-        if (arena_.OnOwnerThread())
-            openingAssets_ = access;
-    }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override;
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&,
+                                       Asset::AssetAccess) override;
     Core::RuntimeResult OnWorldReady(World::World&) override;
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override;
     EngineRuntime::GameCleanupResult
-    OnWorldClosingChecked(World::World&, ObjectRuntime::ObjectCloseAccess,
-                          EngineRuntime::WorldCloseReason) override;
-    EngineRuntime::GameCleanupResult OnShutdownChecked() override;
+    OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess,
+                   EngineRuntime::WorldCloseReason) override;
+    EngineRuntime::GameCleanupResult OnShutdown() override;
+    EngineRuntime::ILevelPreparationHost* QueryLevelPreparationHost() noexcept override {
+        return this;
+    }
+    EngineRuntime::IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override {
+        return this;
+    }
     EngineRuntime::ViewpointDesc CurrentViewpoint() const override;
     PlayWorld IssuedWorld() const noexcept {
         return world_.IssuedView();

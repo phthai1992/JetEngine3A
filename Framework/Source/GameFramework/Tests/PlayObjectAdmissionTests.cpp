@@ -4,6 +4,36 @@
 #include "../Private/PlaySessionAdapter.h"
 #include <cstdio>
 #include "ObjectTable.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 using namespace JetEngine;
@@ -576,7 +606,7 @@ JET_TEST("US5 provisional adapters discarded before OnInit return their applicat
         RejectingSource rejecting(*source, throwing);
         for (int attempt = 0; attempt < 3; ++attempt) {
             JetEngine::Tests::NullRenderBackend graphics;
-            EngineRuntime::EngineRuntime runtime(graphics, rejecting, 1500 + attempt);
+            EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, rejecting, 1500 + attempt));
             auto result = runtime.Initialize({});
             JET_CHECK(!result && result.Code() == Core::RuntimeResultCode::GameFailure);
             JET_CHECK(runtime.FinalizeShutdown());
@@ -597,7 +627,7 @@ JET_TEST("US5 null and throwing PlayGame factories release the unpublished sessi
         JET_CHECK(CreatePlayApplication(factory, limits, source));
         for (int attempt = 0; attempt < 3; ++attempt) {
             JetEngine::Tests::NullRenderBackend graphics;
-            EngineRuntime::EngineRuntime runtime(graphics, *source, 1600 + attempt);
+            EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 1600 + attempt));
             auto result = runtime.Initialize({});
             JET_CHECK(!result && result.Code() == Core::RuntimeResultCode::GameFailure &&
                       runtime.Objects().AliveCount() == 0);

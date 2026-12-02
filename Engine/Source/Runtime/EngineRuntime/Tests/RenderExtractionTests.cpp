@@ -8,6 +8,8 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "RuntimeDiagnostic.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "EntityTransform.h"
 #include "InputSnapshot.h"
@@ -28,6 +30,36 @@
 // observed through the recorded scene-constant upload and draw commands --
 // the same bytes the GPU would see.
 
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 
 using namespace JetEngine;
@@ -132,7 +164,7 @@ public:
         desc.name = "Extraction";
         return desc;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         if (Script().failNextWorldOpen) {
             Script().failNextWorldOpen = false;
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
@@ -152,8 +184,10 @@ public:
         JET_CHECK(world.SetLocalTransform(Script().extra, MakeTranslation(9.0f, 9.0f, 9.0f)));
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
         if (Script().markExtraOnTick && context.world != nullptr) {
@@ -162,7 +196,9 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
     [[nodiscard]] EngineRuntime::ViewpointDesc CurrentViewpoint() const override {
         EngineRuntime::ViewpointDesc viewpoint{};
@@ -212,7 +248,7 @@ StageCount CountStage(const Core::DiagnosticRecorder& diagnostics, std::size_t f
 JET_TEST("The extraction pass and CurrentViewpoint run exactly once per frame, only in Extract") {
     Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 1);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 1));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -236,7 +272,7 @@ JET_TEST("The extraction pass and CurrentViewpoint run exactly once per frame, o
 JET_TEST("Neither the pass nor the viewpoint question runs when no world is playing") {
     Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 2);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 2));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -274,7 +310,7 @@ JET_TEST("The builder's drop count is emitted on the engine diagnostic channel a
     Script() = ExtractScript{};
     Script().drawableCount = RenderCore::kMaxItems + 1;
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 3);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 3));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -306,7 +342,7 @@ JET_TEST("The builder's drop count is emitted on the engine diagnostic channel a
 JET_TEST("1,000 frames over an unchanged world produce identical contents and order") {
     Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 4);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 4));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -363,7 +399,7 @@ JET_TEST("An invalid viewpoint entity yields a frame that draws nothing, not an 
     Script() = ExtractScript{};
     Script().reportViewpoint = false;
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 5);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 5));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -391,7 +427,7 @@ JET_TEST("An invalid viewpoint entity yields a frame that draws nothing, not an 
 JET_TEST("An entity marked drawable during OnTick appears in that same frame's snapshot") {
     Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 6);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 6));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
 
@@ -415,7 +451,7 @@ JET_TEST(
     Script() = ExtractScript{};
     Script().drawableCount = 0;
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 307);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 307));
     JET_CHECK(runtime.Initialize({}) &&
               runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
     auto& world = *runtime.CurrentWorld();
@@ -463,7 +499,7 @@ JET_TEST(
 JET_TEST("Invalid numeric viewpoints skip extraction and recover on the next valid frame") {
     Script() = ExtractScript{};
     RecordingGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateExtractGameInstance, 301);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateExtractGameInstance, 301));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(1)));
     for (int kind = 0; kind < 3; ++kind) {

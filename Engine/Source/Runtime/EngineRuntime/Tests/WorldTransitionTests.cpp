@@ -2,11 +2,42 @@
 
 #include "ApplicationLaunchDesc.h"
 #include "EngineRuntime.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "InputSnapshot.h"
 
 #include <cstdint>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -37,7 +68,7 @@ public:
         return desc;
     }
 
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         if (gObservation->failNextOpening) {
             gObservation->failNextOpening = false;
             return Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure, "Populate",
@@ -47,12 +78,16 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World& world,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World& world,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
         gObservation->events.push_back({WorldEvent::Kind::Closing, world.Id().Value()});
+    
+        return {};
     }
 
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 };
 
@@ -67,7 +102,7 @@ JET_TEST("Play-session identity is unchanged across three sequential world trans
     TransitionObservation observation;
     gObservation = &observation;
     NoopGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateTransitionGameInstance, 5);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateTransitionGameInstance, 5));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     const std::uint64_t firstWorld = runtime.GameWorldId();
@@ -99,7 +134,7 @@ JET_TEST("A world transition follows the six-step protocol in order") {
     TransitionObservation observation;
     gObservation = &observation;
     NoopGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateTransitionGameInstance, 6);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateTransitionGameInstance, 6));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(observation.events.size() == 1);
@@ -126,7 +161,7 @@ JET_TEST("A failed population leaves no world, a live play session, and a named 
     TransitionObservation observation;
     gObservation = &observation;
     NoopGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateTransitionGameInstance, 7);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateTransitionGameInstance, 7));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.CurrentWorld() != nullptr);
@@ -158,7 +193,7 @@ JET_TEST(
     TransitionObservation observation;
     gObservation = &observation;
     NoopGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateTransitionGameInstance, 8);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateTransitionGameInstance, 8));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 

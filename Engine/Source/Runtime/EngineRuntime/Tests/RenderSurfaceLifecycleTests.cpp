@@ -3,6 +3,7 @@
 #include "ApplicationLaunchDesc.h"
 #include "CookedFixtureSource.h"
 #include "EngineRuntime.h"
+#include "RuntimeDiagnostic.h"
 #include "NullRenderBackend.h"
 #include "EntityId.h"
 #include "EntityTransform.h"
@@ -27,6 +28,36 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 
@@ -77,12 +108,14 @@ public:
         return desc;
     }
 
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
 
-    void OnWorldClosing(World::World&,
-                        ObjectRuntime::ObjectCloseAccess closeAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&,
+                        ObjectRuntime::ObjectCloseAccess closeAccess, EngineRuntime::WorldCloseReason) override {
+    
+        return {};
     }
 
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext& context) override {
@@ -93,8 +126,10 @@ public:
         return Core::RuntimeResult::Success();
     }
 
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
         ++gGameObservation->shutdownCalls;
+    
+        return {};
     }
 };
 
@@ -226,7 +261,7 @@ JET_TEST("Submitted pipelines remain alive until resize wait confirms completion
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 101);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 101));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
         runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(640, 480, 1)));
@@ -241,7 +276,7 @@ JET_TEST("Failed resize and shutdown waits retain resources for a successful ret
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 102);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 102));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
         runtime.LoadRenderSurface(Application::ReloadReason::InitialLoad, Surface(640, 480, 1)));
@@ -265,7 +300,7 @@ JET_TEST("Non-finite dilation and scaled overflow preserve committed frame state
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 103);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 103));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     Application::InputSnapshot input{};
     input.sampleSequence = 7;
@@ -312,7 +347,7 @@ JET_TEST("Resize reload preserves the runtime session and game instance") {
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 47);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 47));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -349,7 +384,7 @@ JET_TEST("A zero-sized surface suppresses frame acquisition until restore") {
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 51);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 51));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -392,7 +427,7 @@ JET_TEST("Surface recreation preserves the runtime session and World identity") 
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 61);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 61));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     const std::uint64_t worldId = runtime.GameWorldId();
@@ -436,7 +471,7 @@ JET_TEST(
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 71);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 71));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -479,7 +514,7 @@ JET_TEST("World identity, generation, and accumulated time survive a surface los
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 72);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 72));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.CurrentWorld() != nullptr);
@@ -520,7 +555,7 @@ JET_TEST("Pause zeroes the scaled delta and dilation scales only the scaled delt
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 73);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 73));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
 
@@ -584,7 +619,7 @@ JET_TEST("Entity identities, liveness, and transforms survive a surface replacem
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 74);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 74));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(runtime.CurrentWorld() != nullptr);
@@ -688,7 +723,7 @@ JET_TEST("A destruction requested during a surface gap still applies at the rele
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 75);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 75));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -720,7 +755,7 @@ JET_TEST("Unbound headless scenes do not allocate built-in geometry before devic
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 76);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 76));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -759,7 +794,7 @@ JET_TEST("Depth surfaces recreate without synthesizing a pipeline for missing ma
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 78);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 78));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     for (std::uint64_t generation = 1; generation <= 3; ++generation) {
@@ -808,7 +843,7 @@ JET_TEST("A surface replaced between Extract and Render abandons the frame safel
     GameObservation game;
     gGameObservation = &game;
     ObservedGraphics graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateObservedGame, 77);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateObservedGame, 77));
 
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(
@@ -966,13 +1001,13 @@ public:
         desc.name = "MeshSelectionWorld1";
         return desc;
     }
-    void OnWorldAssetScope(Asset::AssetAccess access) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&,
+                                       JetEngine::Asset::AssetAccess access) override {
         if (gMeshSelectionProbe->worldAssets.Scope().IsValid()) {
             gMeshSelectionProbe->prevScope = gMeshSelectionProbe->worldAssets.Scope();
         }
         gMeshSelectionProbe->worldAssets = access;
-    }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+
         ++gMeshSelectionProbe->openCount;
         gMeshSelectionProbe->worldId = world.Id();
         gMeshSelectionProbe->worldGen = world.Generation();
@@ -995,10 +1030,10 @@ public:
         }
         return Core::RuntimeResult::Success();
     }
-    void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept override {
+    EngineRuntime::GameCleanupResult OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess, EngineRuntime::WorldCloseReason) override {
         auto* p = gMeshSelectionProbe;
         if (!p || !p->selections || !p->worldAssets.Scope().IsValid())
-            return;
+            return {};
         if (p->openCount == 1u) {
             p->closingObserved = true;
             RenderCore::RenderSelectionId id{};
@@ -1016,11 +1051,15 @@ public:
                         .Code() == Core::RuntimeResultCode::Cancelled &&
                 p->selections->QuerySelection(q, out).Code() == Core::RuntimeResultCode::Cancelled;
         }
+    
+        return {};
     }
     Core::RuntimeResult OnTick(const EngineRuntime::GameUpdateContext&) override {
         return Core::RuntimeResult::Success();
     }
-    void OnShutdown() noexcept override {
+    EngineRuntime::GameCleanupResult OnShutdown() override {
+    
+        return {};
     }
 };
 
@@ -1037,9 +1076,9 @@ JET_TEST("Runtime mesh selections reject NullRenderBackend as Unsupported") {
     gMeshSelectionProbe = &probe;
     Tests::CookedFixtureSource bytes;
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1701,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMeshSelectionGame, 1701,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &catalog.descriptor);
+                                         &catalog.descriptor));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(probe.selections != nullptr && probe.worldAssets.IsOpen());
 
@@ -1069,9 +1108,9 @@ JET_TEST(
     Tests::CookedFixtureSource bytes;
     Tests::ResidencyTestBackend graphics;
     graphics.submitReady = true;
-    EngineRuntime::EngineRuntime runtime(graphics, &CreateMeshSelectionGame, 1702,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, &CreateMeshSelectionGame, 1702,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &catalog.descriptor);
+                                         &catalog.descriptor));
     JET_CHECK(runtime.Initialize(Application::ApplicationLaunchDesc{}));
     JET_CHECK(probe.selections != nullptr && probe.worldAssets.IsOpen());
 

@@ -1,10 +1,43 @@
 #include "TestFramework.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "GameContentStatus.h"
 #include "NullRenderBackend.h"
 #include <stdexcept>
 #include <cstdlib>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 using namespace JetEngine;
@@ -54,7 +87,7 @@ public:
         d.name = "SourceStart";
         return d;
     }
-    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World& world, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         ++o_.opens;
         o_.events.push_back(1);
         entity_ = world.CreateEntity();
@@ -92,7 +125,7 @@ public:
                             static_cast<float>(matrix.Elem(3, 0)) == 7;
         return Core::RuntimeResult::Success();
     }
-    GameCleanupResult OnWorldClosingChecked(World::World& world,
+    GameCleanupResult OnWorldClosing(World::World& world,
                                             ObjectRuntime::ObjectCloseAccess access,
                                             WorldCloseReason reason) override {
         ++o_.closes;
@@ -105,7 +138,7 @@ public:
         return {o_.failClose ? Failure("Close.Injected") : Core::RuntimeResult::Success(),
                 o_.closeReady};
     }
-    GameCleanupResult OnShutdownChecked() override {
+    GameCleanupResult OnShutdown() override {
         ++o_.shutdown;
         o_.events.push_back(4);
         if (o_.throwShutdown)
@@ -157,7 +190,7 @@ JET_TEST("Application source creates one adapter with actual domain and ready be
     Observation o;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 910);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 910));
     RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(o.creates == 1 && o.init == 1 && o.opens == 1 && o.ready == 1);
@@ -178,20 +211,24 @@ JET_TEST("Default checked seats delegate each legacy callback exactly once") {
         World::WorldDesc StartupWorld() const override {
             return {};
         }
-        Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+        Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&,
+                                           Asset::AssetAccess) override {
             return Core::RuntimeResult::Success();
         }
-        void OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess) noexcept override {
+        GameCleanupResult OnWorldClosing(World::World&, ObjectRuntime::ObjectCloseAccess,
+                                         WorldCloseReason) override {
             ++closes;
+            return {};
         }
-        void OnShutdown() noexcept override {
+        GameCleanupResult OnShutdown() override {
             ++shutdown;
+            return {};
         }
     } legacy;
     World::World world(World::WorldId{9811}, 1);
     JET_CHECK(legacy.OnWorldReady(world));
-    const auto close = legacy.OnWorldClosingChecked(world, {}, WorldCloseReason::SessionEnded);
-    const auto shutdown = legacy.OnShutdownChecked();
+    const auto close = legacy.OnWorldClosing(world, {}, WorldCloseReason::SessionEnded);
+    const auto shutdown = legacy.OnShutdown();
     JET_CHECK(close.result && close.releaseReady && shutdown.result && shutdown.releaseReady);
     JET_CHECK(legacy.closes == 1 && legacy.shutdown == 1);
 }
@@ -201,7 +238,7 @@ JET_TEST("Source null success exception failure and provisional output never pub
         o.sourceMode = mode;
         Source source(o);
         Tests::NullRenderBackend graphics;
-        Runtime::EngineRuntime runtime(graphics, source, 911 + mode);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 911 + mode));
         RestoreSafety restore{o};
         JET_CHECK(!runtime.Initialize({}));
         JET_CHECK(o.creates == 1 && o.init == 0 && runtime.CurrentWorld() == nullptr);
@@ -216,7 +253,7 @@ JET_TEST("Failed or throwing ready rolls back the candidate with StartupFailed b
         o.throwReady = throwing;
         Source source(o);
         Tests::NullRenderBackend graphics;
-        Runtime::EngineRuntime runtime(graphics, source, 920);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 920));
         RestoreSafety restore{o};
         auto result = runtime.Initialize({});
         JET_CHECK(!result);
@@ -231,7 +268,7 @@ JET_TEST("Incomplete World close retains native ownership and rejects tick until
     Observation o;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 930);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 930));
     RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));
     o.closeReady = false;
@@ -249,7 +286,7 @@ JET_TEST(
     Observation o;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 940);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 940));
     RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));
     o.failClose = true;
@@ -267,7 +304,7 @@ JET_TEST("Checked shutdown reports completed errors through Terminated without r
     Observation o;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 950);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 950));
     RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));
     o.failShutdown = true;
@@ -281,7 +318,7 @@ JET_TEST("Unsafe or throwing checked shutdown retains the adapter and native obj
         Observation o;
         Source source(o);
         Tests::NullRenderBackend graphics;
-        Runtime::EngineRuntime runtime(graphics, source, 960);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 960));
         RestoreSafety restore{o};
         JET_CHECK(runtime.Initialize({}));
         o.shutdownReady = false;
@@ -307,7 +344,7 @@ JET_TEST(
     o.closeReady = false;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 970);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 970));
     RestoreSafety restore{o};
     auto opened = runtime.Initialize({});
     JET_CHECK(!opened && opened.Stage() == "Ready.Injected");
@@ -324,7 +361,7 @@ JET_TEST(
     Observation o;
     Source source(o);
     Tests::NullRenderBackend graphics;
-    Runtime::EngineRuntime runtime(graphics, source, 971);
+    Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 971));
     RestoreSafety restore{o};
     JET_CHECK(runtime.Initialize({}));
     o.failTick = true;
@@ -347,7 +384,7 @@ JET_TEST(
         o.requestFromReady = !openingException;
         Source source(o);
         Tests::NullRenderBackend graphics;
-        Runtime::EngineRuntime runtime(graphics, source, 972);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 972));
         RestoreSafety restore{o};
         JET_CHECK(!runtime.Initialize({}));
         JET_CHECK(o.closes == 1 && o.closingEntityAlive &&
@@ -370,7 +407,7 @@ JET_CHILD_PROBE("checked-world-cleanup-terminal") {
     Source source(o);
     Tests::NullRenderBackend graphics;
     {
-        Runtime::EngineRuntime runtime(graphics, source, 980);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 980));
         if (!runtime.Initialize({}))
             std::_Exit(87);
         o.closeReady = false;
@@ -383,7 +420,7 @@ JET_CHILD_PROBE("checked-session-cleanup-terminal") {
     Source source(o);
     Tests::NullRenderBackend graphics;
     {
-        Runtime::EngineRuntime runtime(graphics, source, 981);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 981));
         if (!runtime.Initialize({}))
             std::_Exit(87);
         o.shutdownReady = false;
@@ -396,7 +433,7 @@ JET_CHILD_PROBE("completed-cleanup-error-safe") {
     Source source(o);
     Tests::NullRenderBackend graphics;
     {
-        Runtime::EngineRuntime runtime(graphics, source, 982);
+        Runtime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, source, 982));
         if (!runtime.Initialize({}))
             std::_Exit(87);
         o.failShutdown = true;

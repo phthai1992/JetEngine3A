@@ -1,8 +1,41 @@
 #include "LevelTransitionQueue.h"
 #include "TestFramework.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 using namespace JetEngine;
 using namespace EngineRuntime;
 namespace {
@@ -191,7 +224,7 @@ struct DynamicProbe {
     }
 };
 DynamicProbe* dynamicProbe = nullptr;
-class DynamicGame final : public IGameInstance {
+class DynamicGame final : public IGameInstance, public IAdditiveLevelHost, public ILevelPreparationHost {
     Core::RuntimeResult OnInit(const GameInstanceContext& c) override {
         dynamicProbe->runtime = &c.engine;
         return Core::RuntimeResult::Success();
@@ -232,7 +265,7 @@ class DynamicGame final : public IGameInstance {
     GameCleanupResult FinishOpeningPreparation(const ContentOpeningRequest&, bool) override {
         return {};
     }
-    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&) override {
+    Core::RuntimeResult OnWorldOpening(World::World&, const World::WorldDesc&, JetEngine::Asset::AssetAccess) override {
         return Core::RuntimeResult::Success();
     }
     Core::RuntimeResult OnInitialLevelOpening(World::World&, World::LevelId,
@@ -284,6 +317,10 @@ class DynamicGame final : public IGameInstance {
     Core::RuntimeResult OnTick(const GameUpdateContext&) override {
         return Core::RuntimeResult::Success();
     }
+
+public:
+    ILevelPreparationHost* QueryLevelPreparationHost() noexcept override { return this; }
+    IAdditiveLevelHost* QueryAdditiveLevelHost() noexcept override { return this; }
 };
 GameInstancePtr MakeDynamic() {
     return std::make_unique<DynamicGame>();
@@ -295,8 +332,8 @@ JET_TEST(
     dynamicProbe = &p;
     JetEngine::Tests::NullRenderBackend graphics;
     JetEngine::Tests::CookedFixtureSource bytes;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, MakeDynamic, 24140,
-                                                    RuntimeFailureInjection{}, &bytes, &p.catalog);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeDynamic, 24140,
+                                                    RuntimeFailureInjection{}, &bytes, &p.catalog));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     const auto world = runtime.CurrentWorld()->Id();
     for (unsigned n = 2; n < 40; ++n) {
@@ -360,8 +397,8 @@ JET_TEST(
     dynamicProbe = &p;
     JetEngine::Tests::NullRenderBackend graphics;
     JetEngine::Tests::CookedFixtureSource bytes;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, MakeDynamic, 24141,
-                                                    RuntimeFailureInjection{}, &bytes, &p.catalog);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeDynamic, 24141,
+                                                    RuntimeFailureInjection{}, &bytes, &p.catalog));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     LevelRequestReceipt r;
     JET_CHECK(runtime.RequestStreamLevel(DynamicAsset(4), LevelTarget::Active, r) &&
@@ -382,8 +419,8 @@ JET_TEST(
     dynamicProbe = &p;
     JetEngine::Tests::NullRenderBackend graphics;
     JetEngine::Tests::CookedFixtureSource bytes;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, MakeDynamic, 24142,
-                                                    RuntimeFailureInjection{}, &bytes, &p.catalog);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeDynamic, 24142,
+                                                    RuntimeFailureInjection{}, &bytes, &p.catalog));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     const auto old = runtime.CurrentWorld()->Id();
     p.loading = true;
@@ -426,8 +463,8 @@ JET_TEST(
     dynamicProbe = &p;
     JetEngine::Tests::NullRenderBackend graphics;
     JetEngine::Tests::CookedFixtureSource bytes;
-    JetEngine::EngineRuntime::EngineRuntime runtime(graphics, MakeDynamic, 24143,
-                                                    RuntimeFailureInjection{}, &bytes, &p.catalog);
+    JetEngine::EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, MakeDynamic, 24143,
+                                                    RuntimeFailureInjection{}, &bytes, &p.catalog));
     JET_CHECK(runtime.Initialize({}) && runtime.Tick(0, {}));
     LevelRequestReceipt slow, ready, a, b;
     JET_CHECK(runtime.RequestStreamLevel(DynamicAsset(2), LevelTarget::Active, slow) &&

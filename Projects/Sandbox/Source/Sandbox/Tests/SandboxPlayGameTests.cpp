@@ -1,10 +1,42 @@
 #include "SandboxPlayApplication.h"
 #include "TestFramework.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
 #include "NullRenderBackend.h"
 #include "CookedFixtureSource.h"
 #include <string>
 #include <vector>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 
 namespace {
 using namespace JetEngine;
@@ -33,9 +65,9 @@ JET_TEST(
     Tests::FixtureProjectRecords content("Sandbox");
     Tests::NullRenderBackend graphics;
     SandboxManagedWitness witness;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 2001,
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 2001,
                                          EngineRuntime::RuntimeFailureInjection{}, &bytes,
-                                         &content.descriptor, {}, &witness);
+                                         &content.descriptor, {}, &witness));
     JET_CHECK(runtime.Initialize({}));
     RenderBackend::RenderSurfaceDesc surface;
     surface.width = 640;

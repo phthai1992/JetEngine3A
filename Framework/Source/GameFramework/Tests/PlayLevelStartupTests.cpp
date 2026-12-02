@@ -1,10 +1,43 @@
 #include "Host/PlayApplication.h"
 #include "EngineRuntime.h"
+#include "ApplicationLaunchDesc.h"
+#include "InputSnapshot.h"
+#include "World.h"
 #include "NullRenderBackend.h"
 #include "TestFramework.h"
 #include <vector>
 #include <string>
 #include <cstring>
+#include <type_traits>
+namespace {
+template <typename GameArg>
+JetEngine::EngineRuntime::EngineRuntimeConfig MakeTestRuntimeConfig(
+    JetEngine::RenderBackend::IRenderBackend& backend, GameArg&& game,
+    JetEngine::EngineRuntime::RuntimeSessionGeneration generation,
+    JetEngine::EngineRuntime::RuntimeFailureInjection failureInjection = JetEngine::EngineRuntime::RuntimeFailureInjection{},
+    JetEngine::Asset::IAssetByteSource* bytes = nullptr,
+    const JetEngine::Asset::ProjectContentDesc* content = nullptr,
+    JetEngine::Asset::ProjectContentLimits contentLimits = {},
+    JetEngine::EngineRuntime::IGameDiagnosticSink* observer = nullptr,
+    std::uint32_t preparationWorkers = 0) {
+    JetEngine::EngineRuntime::EngineRuntimeConfig cfg{};
+    cfg.renderBackend = &backend;
+    if constexpr (std::is_base_of_v<JetEngine::EngineRuntime::IGameInstanceSource,
+                                    std::remove_cv_t<std::remove_reference_t<GameArg>>>) {
+        cfg.gameSource = &game;
+    } else {
+        cfg.gameFactory = game;
+    }
+    cfg.sessionGeneration = generation;
+    cfg.failureInjection = failureInjection;
+    cfg.assetBytes = bytes;
+    cfg.startupContent = content;
+    cfg.contentLimits = contentLimits;
+    cfg.diagnosticObserver = observer;
+    cfg.preparationWorkers = preparationWorkers;
+    return cfg;
+}
+} // namespace
 namespace {
 using namespace JetEngine;
 using namespace GameFramework;
@@ -143,7 +176,7 @@ JET_TEST(
     JET_CHECK(CreatePlayApplication(InitialGameFactory, {}, std::make_unique<InitialFactory>(),
                                     boot, source));
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 18000);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 18000));
     p.runtime = &runtime;
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(!runtime.CurrentWorld());
@@ -168,7 +201,7 @@ JET_TEST(
         JET_CHECK(CreatePlayApplication(InitialGameFactory, {}, std::make_unique<InitialFactory>(),
                                         boot, source));
         Tests::NullRenderBackend graphics;
-        EngineRuntime::EngineRuntime runtime(graphics, *source, 18001);
+        EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 18001));
         p.runtime = &runtime;
         JET_CHECK(runtime.Initialize({}));
         JET_CHECK(runtime.Tick(0, {}));
@@ -203,7 +236,7 @@ JET_TEST("Initial scope capacity reserves every required Level before the first 
     JET_CHECK(CreatePlayApplication(InitialGameFactory, limits, std::make_unique<InitialFactory>(),
                                     boot, source));
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 18002);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 18002));
     p.runtime = &runtime;
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
@@ -226,7 +259,7 @@ JET_TEST("Initial self removal cannot Release ahead of a later required Ready fa
     JET_CHECK(CreatePlayApplication(InitialGameFactory, {}, std::make_unique<InitialFactory>(),
                                     boot, source));
     Tests::NullRenderBackend graphics;
-    EngineRuntime::EngineRuntime runtime(graphics, *source, 18003);
+    EngineRuntime::EngineRuntime runtime(MakeTestRuntimeConfig(graphics, *source, 18003));
     p.runtime = &runtime;
     JET_CHECK(runtime.Initialize({}));
     JET_CHECK(runtime.Tick(0, {}));
