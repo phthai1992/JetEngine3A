@@ -663,12 +663,15 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
     }
     camera->setCustomProjection(projMat, nearPlane, farPlane);
 
-    // Apply physical exposure: EV100 -> linear exposure = 1 / (1.2 * 2^EV100).
+    // Apply physical exposure: EV100 -> N=1.0, t=2^-EV100, ISO=100 so Filament's
+    // Exposure::ev100(camera) == ev100 and linear exposure == 1 / (1.2 * 2^EV100).
+    // (Note: Filament's 1-arg setExposure(x) sets ISO = 100/x, which is the reciprocal.)
     // Clamp finite extremes to [-10, 30] so 2^EV100 never underflows to 0 or overflows to +inf.
     const float rawEv100 = std::isfinite(view.exposureEv100) ? view.exposureEv100 : 13.5F;
     const float ev100 = std::clamp(rawEv100, -10.0F, 30.0F);
-    const float linearExposure = 1.0F / (1.2F * std::pow(2.0F, ev100));
-    camera->setExposure(linearExposure);
+    const float pow2Ev = std::pow(2.0F, ev100);
+    const float linearExposure = 1.0F / (1.2F * pow2Ev);
+    camera->setExposure(1.0F, 1.0F / pow2Ev, 100.0F);
     lastLinearExposure_ = linearExposure;
 
     // Apply tone mapping mode via FilamentDevice's prebuilt ACES ColorGrading.

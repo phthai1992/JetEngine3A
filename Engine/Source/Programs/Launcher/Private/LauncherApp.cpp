@@ -649,7 +649,9 @@ public:
             if (!renderFailureLogged_) {
                 renderFailureLogged_ = true;
                 JET_PLATFORM_LOGF(Platform::PlatformLogLevel::Error, "Launcher",
-                                  "RenderFrame failed: %s", result.Message().c_str());
+                                  "RenderFrame failed [%s, code=%d]: %s",
+                                  result.Stage().c_str(), static_cast<int>(result.Code()),
+                                  result.Message().c_str());
             }
             if (result.Severity() == Core::RuntimeResultSeverity::Fatal) {
                 app_->RequestQuit();

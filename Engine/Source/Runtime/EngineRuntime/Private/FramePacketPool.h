@@ -107,6 +107,9 @@ public:
             }
             packet.scene.view = scene.view;
             packet.scene.scope = scene.scope;
+            packet.scene.lights = scene.lights;
+            packet.scene.lightCount = scene.lightCount;
+            packet.scene.skyLight = scene.skyLight;
             packet.session = session;
             packet.world = world;
             packet.frame = frame;
