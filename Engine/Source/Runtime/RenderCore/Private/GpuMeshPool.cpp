@@ -489,7 +489,7 @@ Core::RuntimeResult GpuMeshPool::EnsureInternal(RenderContent content, Asset::As
             t.generation = nextGeneration_++;
             t.content = content;
             ctx_.stage = RenderObservationStage::CpuRequest;
-            r = ledger_.AcquireResourceSlot(meshes_, content.mesh, Asset::AssetKind::Mesh, access,
+            r = ledger_.AcquireResourceSlot(meshes_, content.mesh, Asset::kAssetTypeMesh, access,
                                             t.mesh);
             if (r)
                 r = texMatPool_.AcquireMaterial(content.material, access, t.material);
@@ -624,7 +624,7 @@ Core::RuntimeResult GpuMeshPool::ReserveSelection(const GpuSelectionSpec& spec,
     Asset::CookedPayloadDesc meshDesc{};
     if (auto mr = access.Descriptor(spec.mesh, meshDesc); !mr)
         return mr;
-    if (meshDesc.kind != Asset::AssetKind::Mesh || meshDesc.key != spec.meshKey)
+    if (meshDesc.ResolvedTypeId() != Asset::kAssetTypeMesh || meshDesc.key != spec.meshKey)
         return Fail(Core::RuntimeResultCode::DataInvalid);
 
     std::array<Asset::ContentKey, Asset::kMaxMeshSlots> matKeys{};
@@ -640,7 +640,7 @@ Core::RuntimeResult GpuMeshPool::ReserveSelection(const GpuSelectionSpec& spec,
         auto mr = access.Descriptor(spec.materials[i], matDesc);
         if (!mr)
             return mr;
-        if (matDesc.kind != Asset::AssetKind::Material)
+        if (matDesc.ResolvedTypeId() != Asset::kAssetTypeMaterial)
             return Fail(Core::RuntimeResultCode::DataInvalid);
         matKeys[i] = matDesc.key;
         bool seen = false;
@@ -783,7 +783,7 @@ Core::RuntimeResult GpuMeshPool::ReserveSelection(const GpuSelectionSpec& spec,
         t.selectionMesh = spec.mesh;
         t.selectionMeshKey = spec.meshKey;
         t.slotMaterialIdx.fill(64);
-        const auto mr = ledger_.AcquireResourceSlot(meshes_, spec.mesh, Asset::AssetKind::Mesh,
+        const auto mr = ledger_.AcquireResourceSlot(meshes_, spec.mesh, Asset::kAssetTypeMesh,
                                                     access, t.mesh, false);
         if (!mr) {
             if (needNewClaim) {

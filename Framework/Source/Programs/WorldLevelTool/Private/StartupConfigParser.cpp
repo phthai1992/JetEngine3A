@@ -1,4 +1,5 @@
 #include "StartupConfigParser.h"
+#include "AssetPayloadRegistry.h"
 #include "HostFilePath.h"
 #include "JetEnvCodec.h"
 #include "JetMeshCodec.h"
@@ -106,35 +107,14 @@ bool PortableSourcePath(std::string_view path) noexcept {
 }
 
 bool AssetKindFromPath(std::string_view path, Asset::AssetKind& outKind) noexcept {
-    if (EndsWith(path, ".jetworld")) {
-        outKind = Asset::AssetKind::WorldDocument;
-        return true;
-    }
-    if (EndsWith(path, ".jetlevel")) {
-        outKind = Asset::AssetKind::LevelDocument;
-        return true;
-    }
-    if (EndsWith(path, ".jetmodel")) {
-        outKind = Asset::AssetKind::ModelDocument;
-        return true;
-    }
-    if (EndsWith(path, ".jetmesh")) {
-        outKind = Asset::AssetKind::Mesh;
-        return true;
-    }
-    if (EndsWith(path, ".jettex")) {
-        outKind = Asset::AssetKind::Texture;
-        return true;
-    }
-    if (EndsWith(path, ".jetmat")) {
-        outKind = Asset::AssetKind::Material;
-        return true;
-    }
-    if (EndsWith(path, ".jetenv")) {
-        outKind = Asset::AssetKind::Environment;
-        return true;
-    }
-    return false;
+    auto dot = path.rfind('.');
+    if (dot == std::string_view::npos)
+        return false;
+    std::string_view ext = path.substr(dot);
+    Asset::AssetTypeId typeId = Asset::DefaultAssetPayloadRegistry().FindTypeIdByExtension(ext);
+    if (!typeId.IsValid())
+        return false;
+    return Asset::FromAssetTypeId(typeId, outKind);
 }
 
 bool IsRawAssetExtension(std::string_view ext) noexcept {

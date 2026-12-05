@@ -221,6 +221,150 @@ struct SelectedPunctual final {
 
 } // namespace
 
+void FilamentSceneSync::ReconcileDirectionalLight(filament::Engine* engine, filament::Scene* scene,
+                                                  const RenderBackend::RenderLightItem& item,
+                                                  bool wantShadows, std::uint8_t csmCascades,
+                                                  std::uint32_t csmMapSize,
+                                                  float effectiveCsmFar) noexcept {
+    const filament::LinearColor color = SanitizeColor(item.color);
+    const float intensity = SanitizeNonNegative(item.intensity, 0.0F);
+    const filament::math::float3 dir = SanitizeDirection(item.direction);
+
+    auto findRetained = [&](std::uint64_t objectId) -> std::size_t {
+        for (std::size_t i = 0; i < retainedLightCount_; ++i) {
+            if (retainedLights_[i].objectId == objectId) {
+                return i;
+            }
+        }
+        return retainedLightCount_;
+    };
+
+    std::size_t idx = findRetained(item.objectId);
+    if (idx == retainedLightCount_) {
+        if (retainedLightCount_ < retainedLights_.size()) {
+            RetainedLight entry{};
+            entry.objectId = item.objectId;
+            entry.entity = utils::EntityManager::get().create();
+            entry.type = item.type;
+            entry.castShadows = wantShadows;
+            entry.csmCascades = wantShadows ? csmCascades : 0U;
+            entry.csmMapSize = wantShadows ? csmMapSize : 0U;
+            entry.csmFar = effectiveCsmFar;
+
+            filament::LightManager::Builder builder(filament::LightManager::Type::DIRECTIONAL);
+            builder.color(color).intensity(intensity).direction(dir).castShadows(wantShadows);
+            if (wantShadows) {
+                filament::LightManager::ShadowOptions shadowOptions{};
+                shadowOptions.mapSize = csmMapSize;
+                shadowOptions.shadowCascades = csmCascades;
+                shadowOptions.shadowFar = effectiveCsmFar;
+                if (csmCascades == 3U) {
+                    shadowOptions.cascadeSplitPositions[0] = 0.125F;
+                    shadowOptions.cascadeSplitPositions[1] = 0.40F;
+                } else {
+                    shadowOptions.cascadeSplitPositions[0] = 0.25F;
+                }
+                builder.shadowOptions(shadowOptions);
+            }
+            builder.build(*engine, entry.entity);
+            scene->addEntity(entry.entity);
+            retainedLights_[retainedLightCount_++] = entry;
+        }
+    } else {
+        RetainedLight& entry = retainedLights_[idx];
+        auto& lm = engine->getLightManager();
+        const auto li = lm.getInstance(entry.entity);
+        if (li) {
+            lm.setColor(li, color);
+            lm.setIntensity(li, intensity);
+            lm.setDirection(li, dir);
+        }
+    }
+
+    ++activeDirectionalLightCount_;
+    if (wantShadows) {
+        activeCsmShadows_ = true;
+        activeCsmCascades_ = csmCascades;
+        activeCsmMapSize_ = csmMapSize;
+        activeCsmFar_ = effectiveCsmFar;
+    }
+}
+
+void FilamentSceneSync::ReconcilePunctualLights(filament::Engine* engine, filament::Scene* scene,
+                                                const RenderBackend::RenderLightItem& item) noexcept {
+    const filament::LinearColor color = SanitizeColor(item.color);
+    const float intensity = SanitizeNonNegative(item.intensity, 0.0F);
+    const filament::math::float3 pos{
+        std::isfinite(item.position.x) ? item.position.x : 0.0F,
+        std::isfinite(item.position.y) ? item.position.y : 0.0F,
+        std::isfinite(item.position.z) ? item.position.z : 0.0F,
+    };
+    const filament::math::float3 dir = SanitizeDirection(item.direction);
+    const float falloff = SanitizePositive(item.falloffRadius, 10.0F);
+    constexpr float kMaxConeRadians = 1.55F;
+    const float outerCone =
+        std::clamp(SanitizePositive(item.outerConeRadians, 0.65F), 0.002F, kMaxConeRadians);
+    const float innerCone =
+        std::clamp(SanitizePositive(item.innerConeRadians, 0.35F), 0.001F, outerCone);
+
+    auto findRetained = [&](std::uint64_t objectId) -> std::size_t {
+        for (std::size_t i = 0; i < retainedLightCount_; ++i) {
+            if (retainedLights_[i].objectId == objectId) {
+                return i;
+            }
+        }
+        return retainedLightCount_;
+    };
+
+    std::size_t idx = findRetained(item.objectId);
+    if (idx == retainedLightCount_) {
+        if (retainedLightCount_ < retainedLights_.size()) {
+            RetainedLight entry{};
+            entry.objectId = item.objectId;
+            entry.entity = utils::EntityManager::get().create();
+            entry.type = item.type;
+            entry.castShadows = false;
+            entry.csmCascades = 0U;
+            entry.csmMapSize = 0U;
+            entry.csmFar = 0.0F;
+
+            filament::LightManager::Builder builder(ToFilamentLightType(item.type));
+            builder.color(color).intensity(intensity);
+            if (item.type == RenderBackend::RenderLightType::Point) {
+                builder.position(pos).falloff(falloff).castShadows(false);
+            } else {
+                builder.position(pos)
+                    .direction(dir)
+                    .falloff(falloff)
+                    .spotLightCone(innerCone, outerCone)
+                    .castShadows(false);
+            }
+            builder.build(*engine, entry.entity);
+            scene->addEntity(entry.entity);
+            retainedLights_[retainedLightCount_++] = entry;
+        }
+    } else {
+        RetainedLight& entry = retainedLights_[idx];
+        auto& lm = engine->getLightManager();
+        const auto li = lm.getInstance(entry.entity);
+        if (li) {
+            lm.setColor(li, color);
+            lm.setIntensity(li, intensity);
+            if (item.type == RenderBackend::RenderLightType::Point) {
+                lm.setPosition(li, pos);
+                lm.setFalloff(li, falloff);
+            } else {
+                lm.setPosition(li, pos);
+                lm.setDirection(li, dir);
+                lm.setFalloff(li, falloff);
+                lm.setSpotLightCone(li, innerCone, outerCone);
+            }
+        }
+    }
+
+    ++activePunctualLightCount_;
+}
+
 void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scene* scene,
                                         const RenderBackend::RenderSceneSubmission& submission,
                                         const Math::Vec3& cameraWorldPos) noexcept {
@@ -279,16 +423,6 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
         ordered[orderedCount++] = selectedPunctual[i].item;
     }
 
-    auto& lm = engine->getLightManager();
-    auto findRetained = [&](std::uint64_t objectId) -> std::size_t {
-        for (std::size_t i = 0; i < retainedLightCount_; ++i) {
-            if (retainedLights_[i].objectId == objectId) {
-                return i;
-            }
-        }
-        return retainedLightCount_;
-    };
-
     // Pass 1: mark retained lights that are still present and compatible, else remove stale ones.
     for (std::size_t i = 0; i < retainedLightCount_;) {
         bool keep = false;
@@ -332,201 +466,23 @@ void FilamentSceneSync::ReconcileLights(filament::Engine* engine, filament::Scen
     activeCsmMapSize_ = 0;
     activeCsmFar_ = 0.0F;
 
-    constexpr float kMaxConeRadians = 1.55F; // < pi/2
     for (std::size_t j = 0; j < orderedCount; ++j) {
         const RenderBackend::RenderLightItem& item = *ordered[j];
-        const filament::LinearColor color = SanitizeColor(item.color);
-        const float intensity = SanitizeNonNegative(item.intensity, 0.0F);
-        const filament::math::float3 pos{
-            std::isfinite(item.position.x) ? item.position.x : 0.0F,
-            std::isfinite(item.position.y) ? item.position.y : 0.0F,
-            std::isfinite(item.position.z) ? item.position.z : 0.0F,
-        };
-        const filament::math::float3 dir = SanitizeDirection(item.direction);
-        const float falloff = SanitizePositive(item.falloffRadius, 10.0F);
-        const float outerCone =
-            std::clamp(SanitizePositive(item.outerConeRadians, 0.65F), 0.002F, kMaxConeRadians);
-        const float innerCone =
-            std::clamp(SanitizePositive(item.innerConeRadians, 0.35F), 0.001F, outerCone);
-        const bool wantShadows =
-            (item.type == RenderBackend::RenderLightType::Directional) && item.castShadows;
-        const float effectiveCsmFar =
-            wantShadows ? (std::min)(SanitizePositive(item.shadowDistance, csmFar), csmFar) : 0.0F;
-
-        std::size_t idx = findRetained(item.objectId);
-        if (idx == retainedLightCount_) {
-            if (retainedLightCount_ >= retainedLights_.size()) {
-                continue;
-            }
-            RetainedLight entry{};
-            entry.objectId = item.objectId;
-            entry.entity = utils::EntityManager::get().create();
-            entry.type = item.type;
-            entry.castShadows = wantShadows;
-            entry.csmCascades = wantShadows ? csmCascades : 0U;
-            entry.csmMapSize = wantShadows ? csmMapSize : 0U;
-            entry.csmFar = effectiveCsmFar;
-
-            filament::LightManager::Builder builder(ToFilamentLightType(item.type));
-            builder.color(color).intensity(intensity);
-            if (item.type == RenderBackend::RenderLightType::Directional) {
-                builder.direction(dir).castShadows(wantShadows);
-                if (wantShadows) {
-                    filament::LightManager::ShadowOptions shadowOptions{};
-                    shadowOptions.mapSize = csmMapSize;
-                    shadowOptions.shadowCascades = csmCascades;
-                    shadowOptions.shadowFar = effectiveCsmFar;
-                    if (csmCascades == 3U) {
-                        shadowOptions.cascadeSplitPositions[0] = 0.125F;
-                        shadowOptions.cascadeSplitPositions[1] = 0.40F;
-                    } else {
-                        // Filament reads only the first (shadowCascades - 1) split entries.
-                        shadowOptions.cascadeSplitPositions[0] = 0.25F;
-                    }
-                    builder.shadowOptions(shadowOptions);
-                }
-            } else if (item.type == RenderBackend::RenderLightType::Point) {
-                builder.position(pos).falloff(falloff).castShadows(false);
-            } else {
-                builder.position(pos)
-                    .direction(dir)
-                    .falloff(falloff)
-                    .spotLightCone(innerCone, outerCone)
-                    .castShadows(false);
-            }
-            builder.build(*engine, entry.entity);
-            scene->addEntity(entry.entity);
-            retainedLights_[retainedLightCount_++] = entry;
-        } else {
-            RetainedLight& entry = retainedLights_[idx];
-            const auto li = lm.getInstance(entry.entity);
-            if (li) {
-                lm.setColor(li, color);
-                lm.setIntensity(li, intensity);
-                if (item.type == RenderBackend::RenderLightType::Directional) {
-                    lm.setDirection(li, dir);
-                } else if (item.type == RenderBackend::RenderLightType::Point) {
-                    lm.setPosition(li, pos);
-                    lm.setFalloff(li, falloff);
-                } else {
-                    lm.setPosition(li, pos);
-                    lm.setDirection(li, dir);
-                    lm.setFalloff(li, falloff);
-                    lm.setSpotLightCone(li, innerCone, outerCone);
-                }
-            }
-        }
-
         if (item.type == RenderBackend::RenderLightType::Directional) {
-            ++activeDirectionalLightCount_;
-            if (wantShadows) {
-                activeCsmShadows_ = true;
-                activeCsmCascades_ = csmCascades;
-                activeCsmMapSize_ = csmMapSize;
-                activeCsmFar_ = effectiveCsmFar;
-            }
+            const bool wantShadows = item.castShadows;
+            const float effectiveCsmFar =
+                wantShadows ? (std::min)(SanitizePositive(item.shadowDistance, csmFar), csmFar) : 0.0F;
+            ReconcileDirectionalLight(engine, scene, item, wantShadows, csmCascades, csmMapSize,
+                                      effectiveCsmFar);
         } else {
-            ++activePunctualLightCount_;
+            ReconcilePunctualLights(engine, scene, item);
         }
     }
 }
 
-RenderBackend::SubmitResult
-FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
-                               std::uint64_t& outSubmissionSerial) {
-    outSubmissionSerial = 0;
-    const RenderBackend::RenderFrameView& view = submission.view;
-    const RenderBackend::RenderDrawItem* items = submission.items;
-    const std::size_t itemCount = submission.itemCount;
-
-    if (device_.Health() == RenderBackend::DeviceHealth::Lost) {
-        return {RenderBackend::SubmitStatus::Failed,
-                RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
-                                              "FilamentSceneSync.SubmitScene", "Device is lost.")};
-    }
-    if (view.deviceEpoch != 0 && view.deviceEpoch != device_.DeviceEpoch()) {
-        return {RenderBackend::SubmitStatus::Failed,
-                RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
-                                              "FilamentSceneSync.SubmitScene",
-                                              "Device epoch mismatch.")};
-    }
-
-    filament::Engine* engine = device_.Engine();
-    filament::Renderer* renderer = device_.Renderer();
-    filament::Scene* scene = device_.Scene();
-    filament::View* fview = device_.View();
-    filament::Camera* camera = device_.Camera();
-    filament::SwapChain* swapChain = device_.SwapChain();
-
-    if (!engine || !renderer || !scene || !fview || !camera) {
-        return {RenderBackend::SubmitStatus::Failed,
-                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidTransition,
-                                              "FilamentSceneSync.SubmitScene",
-                                              "Filament device is not initialized.")};
-    }
-    if (!swapChain || view.viewportWidth == 0 || view.viewportHeight == 0 ||
-        (view.surfaceGeneration != 0 &&
-         view.surfaceGeneration != device_.LoadedSurfaceGeneration())) {
-        return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};
-    }
-    if (itemCount > 0 && !items) {
-        return {RenderBackend::SubmitStatus::Failed,
-                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
-                                              "FilamentSceneSync.SubmitScene",
-                                              "Null draw items pointer with non-zero count.")};
-    }
-    if (submission.lightCount > 0 && !submission.lights) {
-        return {RenderBackend::SubmitStatus::Failed,
-                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
-                                              "FilamentSceneSync.SubmitScene",
-                                              "Null light items pointer with non-zero count.")};
-    }
-
-    // Validate all draw items and camera view before mutating any retained entities.
-    for (std::size_t i = 0; i < itemCount; ++i) {
-        const auto& item = items[i];
-        ResolvedMeshRecord meshRec{};
-        if (!resources_.ResolveMesh(item.mesh, meshRec)) {
-            return {RenderBackend::SubmitStatus::Failed,
-                    RenderBackend::BackendFailure(
-                        Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
-                        "Invalid or stale MeshHandle in RenderDrawItem.")};
-        }
-        if (item.materialCount != meshRec.sectionCount ||
-            (item.materialCount > 0 && !item.materials)) {
-            return {RenderBackend::SubmitStatus::Failed,
-                    RenderBackend::BackendFailure(
-                        Core::RuntimeResultCode::InvalidArgument, "FilamentSceneSync.SubmitScene",
-                        "RenderDrawItem materialCount must match mesh sectionCount.")};
-        }
-        for (std::uint32_t s = 0; s < meshRec.sectionCount; ++s) {
-            if (!resources_.ResolveMaterialInstance(item.materials[s])) {
-                return {RenderBackend::SubmitStatus::Failed,
-                        RenderBackend::BackendFailure(
-                            Core::RuntimeResultCode::InvalidArgument,
-                            "FilamentSceneSync.SubmitScene",
-                            "Invalid or stale MaterialInstanceHandle in RenderDrawItem.")};
-            }
-        }
-    }
-
-    const filament::math::mat4 viewMat = ToFilamentMat4d(view.view);
-    const filament::math::mat4 cameraModelMat = inverse(viewMat);
-    for (int col = 0; col < 4; ++col) {
-        for (int row = 0; row < 4; ++row) {
-            if (!std::isfinite(cameraModelMat[col][row])) {
-                return {RenderBackend::SubmitStatus::Failed,
-                        RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
-                                                      "FilamentSceneSync.SubmitScene",
-                                                      "View matrix is singular or non-finite.")};
-            }
-        }
-    }
-
-    resources_.BeginFrameBudget();
-    resources_.PollFences();
-    ++syncTick_;
-
+RenderBackend::SubmitResult FilamentSceneSync::SyncRenderableItems(
+    const RenderBackend::RenderDrawItem* items, std::size_t itemCount,
+    filament::Engine* engine, filament::Scene* scene) noexcept {
     auto& rm = engine->getRenderableManager();
     auto& tm = engine->getTransformManager();
 
@@ -631,17 +587,18 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
         }
     }
 
-    const Math::Vec3 cameraWorldPos{
-        static_cast<float>(cameraModelMat[3][0]),
-        static_cast<float>(cameraModelMat[3][1]),
-        static_cast<float>(cameraModelMat[3][2]),
-    };
-    ReconcileLights(engine, scene, submission, cameraWorldPos);
+    return {RenderBackend::SubmitStatus::Submitted, Core::RuntimeResult::Success()};
+}
 
+void FilamentSceneSync::SyncViewAndPostProcess(const RenderBackend::RenderFrameView& view,
+                                                filament::Renderer* renderer,
+                                                filament::View* fview,
+                                                filament::Camera* camera,
+                                                const filament::math::mat4& cameraModelMat) noexcept {
     // Configure clear color, viewport, and Right-Handed camera matrices.
     filament::Renderer::ClearOptions clearOptions{};
     clearOptions.clearColor = {view.clearColor.red, view.clearColor.green, view.clearColor.blue,
-                               view.clearColor.alpha};
+                                view.clearColor.alpha};
     clearOptions.clear = true;
     clearOptions.discard = true;
     renderer->setClearOptions(clearOptions);
@@ -666,8 +623,6 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
 
     // Apply physical exposure: EV100 -> N=1.0, t=2^-EV100, ISO=100 so Filament's
     // Exposure::ev100(camera) == ev100 and linear exposure == 1 / (1.2 * 2^EV100).
-    // (Note: Filament's 1-arg setExposure(x) sets ISO = 100/x, which is the reciprocal.)
-    // Clamp finite extremes to [-10, 30] so 2^EV100 never underflows to 0 or overflows to +inf.
     const float rawEv100 = std::isfinite(view.exposureEv100) ? view.exposureEv100 : 13.5F;
     const float ev100 = std::clamp(rawEv100, -10.0F, 30.0F);
     const float pow2Ev = std::pow(2.0F, ev100);
@@ -697,13 +652,17 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
         activeToneMapping_ = view.toneMapping;
         postProcessingStateInitialized_ = true;
     }
+}
 
+void FilamentSceneSync::SyncEnvironmentAndSkybox(const RenderBackend::RenderFrameView& view,
+                                                 filament::Engine* engine,
+                                                 filament::Scene* scene) noexcept {
     // Apply SkyLight (IBL + Skybox) or pre-allocated solidSkybox_ fallback (zero per-frame alloc).
     if (view.skyLight.enabled) {
         ResolvedEnvironmentRecord envRec{};
         const bool envReady = view.skyLight.environment.IsValid() &&
-                              resources_.ResolveEnvironment(view.skyLight.environment, envRec) &&
-                              envRec.resident && envRec.indirectLight != nullptr;
+                               resources_.ResolveEnvironment(view.skyLight.environment, envRec) &&
+                               envRec.resident && envRec.indirectLight != nullptr;
         if (envReady) {
             const float intensity =
                 (std::isfinite(view.skyLight.intensityLux) && view.skyLight.intensityLux >= 0.0F)
@@ -745,6 +704,90 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
         scene->setSkybox(nullptr);
         activeEnvironment_ = {};
     }
+}
+
+RenderBackend::SubmitResult
+FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submission,
+                                std::uint64_t& outSubmissionSerial) {
+    outSubmissionSerial = 0;
+    const RenderBackend::RenderFrameView& view = submission.view;
+    const RenderBackend::RenderDrawItem* items = submission.items;
+    const std::size_t itemCount = submission.itemCount;
+
+    if (device_.Health() == RenderBackend::DeviceHealth::Lost) {
+        return {RenderBackend::SubmitStatus::Failed,
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::GraphicsFailure,
+                                              "FilamentSceneSync.SubmitScene", "Device is lost.")};
+    }
+    if (view.deviceEpoch != 0 && view.deviceEpoch != device_.DeviceEpoch()) {
+        return {RenderBackend::SubmitStatus::Failed,
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::Cancelled,
+                                              "FilamentSceneSync.SubmitScene",
+                                              "Device epoch mismatch.")};
+    }
+
+    filament::Engine* engine = device_.Engine();
+    filament::Renderer* renderer = device_.Renderer();
+    filament::Scene* scene = device_.Scene();
+    filament::View* fview = device_.View();
+    filament::Camera* camera = device_.Camera();
+    filament::SwapChain* swapChain = device_.SwapChain();
+
+    if (!engine || !renderer || !scene || !fview || !camera) {
+        return {RenderBackend::SubmitStatus::Failed,
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidTransition,
+                                              "FilamentSceneSync.SubmitScene",
+                                              "Filament device is not initialized.")};
+    }
+    if (!swapChain || view.viewportWidth == 0 || view.viewportHeight == 0 ||
+        (view.surfaceGeneration != 0 &&
+         view.surfaceGeneration != device_.LoadedSurfaceGeneration())) {
+        return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};
+    }
+    if (itemCount > 0 && !items) {
+        return {RenderBackend::SubmitStatus::Failed,
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
+                                              "FilamentSceneSync.SubmitScene",
+                                              "Null draw items pointer with non-zero count.")};
+    }
+    if (submission.lightCount > 0 && !submission.lights) {
+        return {RenderBackend::SubmitStatus::Failed,
+                RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
+                                              "FilamentSceneSync.SubmitScene",
+                                              "Null light items pointer with non-zero count.")};
+    }
+
+    resources_.BeginFrameBudget();
+    resources_.PollFences();
+    ++syncTick_;
+
+    const RenderBackend::SubmitResult renderResult = SyncRenderableItems(items, itemCount, engine, scene);
+    if (renderResult.status == RenderBackend::SubmitStatus::Failed) {
+        return renderResult;
+    }
+
+    const filament::math::mat4 viewMat = ToFilamentMat4d(view.view);
+    const filament::math::mat4 cameraModelMat = inverse(viewMat);
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            if (!std::isfinite(cameraModelMat[col][row])) {
+                return {RenderBackend::SubmitStatus::Failed,
+                        RenderBackend::BackendFailure(Core::RuntimeResultCode::InvalidArgument,
+                                                      "FilamentSceneSync.SubmitScene",
+                                                      "View matrix is singular or non-finite.")};
+            }
+        }
+    }
+
+    const Math::Vec3 cameraWorldPos{
+        static_cast<float>(cameraModelMat[3][0]),
+        static_cast<float>(cameraModelMat[3][1]),
+        static_cast<float>(cameraModelMat[3][2]),
+    };
+    ReconcileLights(engine, scene, submission, cameraWorldPos);
+
+    SyncViewAndPostProcess(view, renderer, fview, camera, cameraModelMat);
+    SyncEnvironmentAndSkybox(view, engine, scene);
 
     if (!renderer->beginFrame(swapChain)) {
         return {RenderBackend::SubmitStatus::Skipped, Core::RuntimeResult::Success()};

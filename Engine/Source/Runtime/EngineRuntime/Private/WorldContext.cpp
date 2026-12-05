@@ -347,6 +347,270 @@ Core::RuntimeResult WorldContext::LevelDescriptor(std::uint32_t slot, InitialLev
     rank = levels_.slots[slot].rank;
     return Core::RuntimeResult::Success();
 }
+Core::RuntimeResult WorldContext::AdvanceLevelSlotPreparation(std::uint32_t index,
+                                                              ILevelPreparationHost* prep,
+                                                              IAdditiveLevelHost* additive,
+                                                              bool& outReadyToActivate) {
+    outReadyToActivate = false;
+    auto& s = levels_.slots[index];
+    if (s.closing)
+        return Core::RuntimeResult::Success();
+    auto cancelPrep = [&](ContentOperationId id) -> GameCleanupResult {
+        return prep != nullptr ? prep->CancelLevelPreparation(id) : GameCleanupResult{};
+    };
+    auto fail = [&](Core::RuntimeResult r) {
+        s.actual = LevelActualState::Failed;
+        levels_.Finish(s.running >= 0 ? s.running : s.desired, ContentOperationState::Failed,
+                       r.Code(), r.Stage());
+        s.running = -1;
+    };
+    if (s.preparation.IsValid() &&
+        (s.cancelling || (s.running >= 0 && s.running != s.desired) ||
+         (levels_.Pending(s.desired) && s.target == LevelTarget::Unloaded))) {
+        s.cancelling = true;
+        auto cancelled = cancelPrep(s.preparation);
+        if (!cancelled.releaseReady) {
+            s.actual = LevelActualState::Unloading;
+            if (!cancelled.result) {
+                unsafeLevel_ = true;
+                return cancelled.result;
+            }
+            return Core::RuntimeResult::Success();
+        }
+        if (assets_ && s.scope.IsValid()) {
+            auto r = assets_->CloseScope(s.scope);
+            if (!r) {
+                unsafeLevel_ = true;
+                return r;
+            }
+            s.scope = {};
+        }
+        levels_.Finish(s.running, ContentOperationState::Cancelled,
+                       Core::RuntimeResultCode::Cancelled);
+        s.running = -1;
+        s.preparation = {};
+        s.cancelling = false;
+        s.actual = LevelActualState::Unloaded;
+    }
+    if (!levels_.Pending(s.desired))
+        return Core::RuntimeResult::Success();
+    auto& operation = levels_.operations[s.desired];
+    if (operation.target == LevelTarget::Unloaded) {
+        s.running = s.desired;
+        if (!s.instance.IsValid()) {
+            s.actual = LevelActualState::Unloaded;
+            levels_.Finish(s.running, ContentOperationState::Succeeded);
+            s.running = -1;
+            return Core::RuntimeResult::Success();
+        }
+        auto closed = world_->BeginLevelClose(s.instance);
+        if (!closed) {
+            fail(closed);
+            return Core::RuntimeResult::Success();
+        }
+        s.closing = true;
+        s.actual = LevelActualState::Unloading;
+        GameCleanupResult cleanup =
+            additive == nullptr
+                ? GameCleanupResult{Core::RuntimeResult::Failure(
+                                        Core::RuntimeResultCode::Unsupported, "Game.LevelClosing",
+                                        "No Level cleanup adapter.",
+                                        Core::RuntimeResultSeverity::Recoverable),
+                                    false}
+                : additive->OnLevelClosingChecked(*world_, s.instance, false);
+        s.cleanupReady = cleanup.releaseReady;
+        s.failure = cleanup.result.Code();
+        if (!cleanup.releaseReady) {
+            unsafeLevel_ = true;
+            return Rejected("Level.Close", "Uncertified selective cleanup.");
+        }
+        return Core::RuntimeResult::Success();
+    }
+    if (s.actual == LevelActualState::Active) {
+        levels_.Finish(s.desired, ContentOperationState::Succeeded);
+        return Core::RuntimeResult::Success();
+    }
+    if (s.running < 0) {
+        if (!s.preparation.IsValid()) {
+            unsigned retained = 0;
+            for (const auto& other : levels_.slots)
+                if (other.preparation.IsValid())
+                    ++retained;
+            if (retained >= 4)
+                return Core::RuntimeResult::Success();
+            if (assets_) {
+                auto opened = assets_->OpenScope(s.scope);
+                if (!opened) {
+                    fail(opened);
+                    return Core::RuntimeResult::Success();
+                }
+            }
+            s.preparation = operation.operation;
+            s.actual = LevelActualState::Loading;
+        }
+        s.running = s.desired;
+        operation.state = ContentOperationState::Running;
+    }
+    LevelPreparationRequest request;
+    request.operation = s.preparation;
+    request.rootKind = contentRootKind_;
+    request.world =
+        contentRootKind_ == ContentRootKind::LevelDocument
+            ? Asset::AssetId{}
+            : (contentWorld_.IsValid()
+                   ? contentWorld_
+                   : (prep != nullptr ? prep->StartupContent().world : Asset::AssetId{}));
+    request.level = levels_.declarations.levels[index].asset;
+    request.target = operation.target;
+    LevelOperationStatus status;
+    status.operation = request.operation;
+    status.actual = s.actual;
+    Core::RuntimeResult prepared = Core::RuntimeResult::Success();
+    try {
+        if (s.actual != LevelActualState::Loaded) {
+            if (additive == nullptr) {
+                prepared = Core::RuntimeResult::Failure(
+                    Core::RuntimeResultCode::Unsupported, "Game.LevelPrepare",
+                    "No Level preparation adapter.", Core::RuntimeResultSeverity::Recoverable);
+            } else {
+                prepared = additive->AdvanceLevelPreparation(
+                    request, assets_ ? assets_->Access(s.scope) : Asset::AssetAccess{}, status);
+            }
+        }
+    } catch (...) {
+        prepared = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                                "Level.Prepare", "Preparation threw.",
+                                                Core::RuntimeResultSeverity::Recoverable);
+    }
+    if (prepared &&
+        (status.operation != request.operation ||
+         (status.actual != LevelActualState::Loading && status.actual != LevelActualState::Loaded)))
+        prepared =
+            Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "Level.Prepare",
+                                         "Mismatched operation or preparation state.",
+                                         Core::RuntimeResultSeverity::Recoverable);
+    if (prepared && prep != nullptr)
+        prepared = ValidateContentMemory(prep->ContentMemory());
+    if (!prepared) {
+        auto released = cancelPrep(request.operation);
+        if (!released.releaseReady) {
+            unsafeLevel_ = true;
+            return Rejected("Level.Prepare", "Failed preparation retained ownership.");
+        }
+        if (assets_ && s.scope.IsValid()) {
+            auto closed = assets_->CloseScope(s.scope);
+            if (!closed) {
+                unsafeLevel_ = true;
+                return closed;
+            }
+            s.scope = {};
+        }
+        s.preparation = {};
+        fail(prepared);
+        return Core::RuntimeResult::Success();
+    }
+    if (status.actual != LevelActualState::Loaded)
+        return Core::RuntimeResult::Success();
+    if (s.actual != LevelActualState::Loaded)
+        levels_.Checkpoint(operation.operation, "Level.Prepared");
+    s.actual = LevelActualState::Loaded;
+    if (operation.target == LevelTarget::Loaded) {
+        levels_.Finish(s.running, ContentOperationState::Succeeded);
+        s.running = -1;
+        return Core::RuntimeResult::Success();
+    }
+    outReadyToActivate = true;
+    return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult WorldContext::ActivatePreparedLevelSlot(std::uint32_t index,
+                                                            ILevelPreparationHost* prep,
+                                                            IAdditiveLevelHost* additive) {
+    auto& s = levels_.slots[index];
+    const auto prepOperation = s.preparation;
+    s.actual = LevelActualState::Activating;
+    Core::RuntimeResult prepared = world_->CreateLevel({}, s.instance);
+    candidate_ = true;
+    if (prepared)
+        try {
+            if (additive == nullptr) {
+                prepared = Core::RuntimeResult::Failure(
+                    Core::RuntimeResultCode::Unsupported, "Game.LevelOpening",
+                    "No additive level adapter.", Core::RuntimeResultSeverity::Recoverable);
+            } else {
+                if (assets_)
+                    additive->OnLevelAssetScope(s.instance, assets_->Access(s.scope));
+                prepared = additive->OnAdditiveLevelOpening(*world_, s.instance, index);
+                if (prepared) {
+                    world_->UpdateTransforms();
+                    prepared = additive->OnAdditiveLevelReady(*world_, s.instance);
+                }
+                if (prepared) {
+                    world_->UpdateTransforms();
+                    prepared = world_->PublishLevel(s.instance);
+                }
+            }
+        } catch (...) {
+            prepared = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
+                                                    "Level.Activate", "Additive activation threw.",
+                                                    Core::RuntimeResultSeverity::Recoverable);
+        }
+    candidate_ = false;
+    auto released =
+        prep != nullptr ? prep->CancelLevelPreparation(prepOperation) : GameCleanupResult{};
+    if (!released.releaseReady) {
+        levels_.DiscardStaged();
+        unsafeLevel_ = true;
+        return Rejected("Level.Activate", "Prepared storage is retained.");
+    }
+    s.preparation = {};
+    if (prepared && !released.result)
+        prepared = released.result;
+    if (!prepared) {
+        levels_.DiscardStaged();
+        s.failure = prepared.Code();
+        if (!s.instance.IsValid()) {
+            if (assets_ && s.scope.IsValid()) {
+                (void)assets_->CloseScope(s.scope);
+                s.scope = {};
+            }
+            s.preparation = {};
+            s.actual = LevelActualState::Failed;
+            levels_.Finish(s.running >= 0 ? s.running : s.desired, ContentOperationState::Failed,
+                           prepared.Code(), prepared.Stage());
+            s.running = -1;
+            return Core::RuntimeResult::Success();
+        }
+        auto closing = world_->BeginLevelClose(s.instance);
+        if (!closing) {
+            unsafeLevel_ = true;
+            return closing;
+        }
+        s.closing = true;
+        s.actual = LevelActualState::Unloading;
+        GameCleanupResult cleanup =
+            additive == nullptr
+                ? GameCleanupResult{Core::RuntimeResult::Failure(
+                                        Core::RuntimeResultCode::Unsupported, "Game.LevelClosing",
+                                        "No Level cleanup adapter.",
+                                        Core::RuntimeResultSeverity::Recoverable),
+                                    false}
+                : additive->OnLevelClosingChecked(*world_, s.instance, true);
+        s.cleanupReady = cleanup.releaseReady;
+        if (!cleanup.releaseReady) {
+            unsafeLevel_ = true;
+            return Rejected("Level.Rollback", "Candidate cleanup is retained.");
+        }
+        return Core::RuntimeResult::Success();
+    }
+    s.actual = LevelActualState::Active;
+    levels_.Finish(s.running, ContentOperationState::Succeeded);
+    s.running = -1;
+    ++candidateCommits_;
+    levels_.CommitStaged();
+    return Core::RuntimeResult::Success();
+}
+
 Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
     if (unsafeLevel_)
         return Rejected("Level.Cleanup", "Uncertified Level cleanup retains ownership.");
@@ -354,252 +618,23 @@ Core::RuntimeResult WorldContext::AdvanceLevels(IGameInstance& game) try {
         return Core::RuntimeResult::Success();
     auto* prep = game.QueryLevelPreparationHost();
     auto* additive = game.QueryAdditiveLevelHost();
-    auto cancelPrep = [&](ContentOperationId id) -> GameCleanupResult {
-        return prep != nullptr ? prep->CancelLevelPreparation(id) : GameCleanupResult{};
-    };
-    auto closeLevelChecked = [&](World::LevelId id, bool failed) -> GameCleanupResult {
-        if (additive == nullptr) {
-            return {Core::RuntimeResult::Failure(Core::RuntimeResultCode::Unsupported,
-                                                 "Game.LevelClosing", "No Level cleanup adapter.",
-                                                 Core::RuntimeResultSeverity::Recoverable),
-                    false};
-        }
-        return additive->OnLevelClosingChecked(*world_, id, failed);
-    };
     world_->CommitLevelVisibility();
     bool activated = false;
     for (std::uint32_t n = 0; n < levels_.declarations.count; ++n) {
         const auto index = levels_.Next();
-        auto& s = levels_.slots[index];
-        if (s.closing)
-            continue;
-        auto fail = [&](Core::RuntimeResult r) {
-            s.actual = LevelActualState::Failed;
-            levels_.Finish(s.running >= 0 ? s.running : s.desired, ContentOperationState::Failed,
-                           r.Code(), r.Stage());
-            s.running = -1;
-        };
-        if (s.preparation.IsValid() &&
-            (s.cancelling || (s.running >= 0 && s.running != s.desired) ||
-             (levels_.Pending(s.desired) && s.target == LevelTarget::Unloaded))) {
-            s.cancelling = true;
-            auto cancelled = cancelPrep(s.preparation);
-            if (!cancelled.releaseReady) {
-                s.actual = LevelActualState::Unloading;
-                if (!cancelled.result) {
-                    unsafeLevel_ = true;
-                    return cancelled.result;
-                }
-                continue;
-            }
-            if (assets_ && s.scope.IsValid()) {
-                auto r = assets_->CloseScope(s.scope);
-                if (!r) {
-                    unsafeLevel_ = true;
-                    return r;
-                }
-                s.scope = {};
-            }
-            levels_.Finish(s.running, ContentOperationState::Cancelled,
-                           Core::RuntimeResultCode::Cancelled);
-            s.running = -1;
-            s.preparation = {};
-            s.cancelling = false;
-            s.actual = LevelActualState::Unloaded;
-        }
-        if (!levels_.Pending(s.desired))
-            continue;
-        auto& operation = levels_.operations[s.desired];
-        if (operation.target == LevelTarget::Unloaded) {
-            s.running = s.desired;
-            if (!s.instance.IsValid()) {
-                s.actual = LevelActualState::Unloaded;
-                levels_.Finish(s.running, ContentOperationState::Succeeded);
-                s.running = -1;
-                continue;
-            }
-            auto closed = world_->BeginLevelClose(s.instance);
-            if (!closed) {
-                fail(closed);
-                continue;
-            }
-            s.closing = true;
-            s.actual = LevelActualState::Unloading;
-            auto cleanup = closeLevelChecked(s.instance, false);
-            s.cleanupReady = cleanup.releaseReady;
-            s.failure = cleanup.result.Code();
-            if (!cleanup.releaseReady) {
-                unsafeLevel_ = true;
-                return Rejected("Level.Close", "Uncertified selective cleanup.");
-            }
-            continue;
-        }
-        if (s.actual == LevelActualState::Active) {
-            levels_.Finish(s.desired, ContentOperationState::Succeeded);
-            continue;
-        }
-        if (s.running < 0) {
-            if (!s.preparation.IsValid()) {
-                unsigned retained = 0;
-                for (const auto& other : levels_.slots)
-                    if (other.preparation.IsValid())
-                        ++retained;
-                if (retained >= 4)
-                    continue;
-                if (assets_) {
-                    auto opened = assets_->OpenScope(s.scope);
-                    if (!opened) {
-                        fail(opened);
-                        continue;
-                    }
-                }
-                s.preparation = operation.operation;
-                s.actual = LevelActualState::Loading;
-            }
-            s.running = s.desired;
-            operation.state = ContentOperationState::Running;
-        }
-        LevelPreparationRequest request;
-        request.operation = s.preparation;
-        request.rootKind = contentRootKind_;
-        request.world =
-            contentRootKind_ == ContentRootKind::LevelDocument
-                ? Asset::AssetId{}
-                : (contentWorld_.IsValid()
-                       ? contentWorld_
-                       : (prep != nullptr ? prep->StartupContent().world : Asset::AssetId{}));
-        request.level = levels_.declarations.levels[index].asset;
-        request.target = operation.target;
-        LevelOperationStatus status;
-        status.operation = request.operation;
-        status.actual = s.actual;
-        Core::RuntimeResult prepared = Core::RuntimeResult::Success();
-        try {
-            if (s.actual != LevelActualState::Loaded) {
-                if (additive == nullptr) {
-                    prepared = Core::RuntimeResult::Failure(
-                        Core::RuntimeResultCode::Unsupported, "Game.LevelPrepare",
-                        "No Level preparation adapter.", Core::RuntimeResultSeverity::Recoverable);
-                } else {
-                    prepared = additive->AdvanceLevelPreparation(
-                        request, assets_ ? assets_->Access(s.scope) : Asset::AssetAccess{}, status);
-                }
-            }
-        } catch (...) {
-            prepared = Core::RuntimeResult::Failure(Core::RuntimeResultCode::GameFailure,
-                                                    "Level.Prepare", "Preparation threw.",
-                                                    Core::RuntimeResultSeverity::Recoverable);
-        }
-        if (prepared &&
-            (status.operation != request.operation || (status.actual != LevelActualState::Loading &&
-                                                       status.actual != LevelActualState::Loaded)))
-            prepared =
-                Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid, "Level.Prepare",
-                                             "Mismatched operation or preparation state.",
-                                             Core::RuntimeResultSeverity::Recoverable);
-        if (prepared && prep != nullptr)
-            prepared = ValidateContentMemory(prep->ContentMemory());
-        if (!prepared) {
-            auto released = cancelPrep(request.operation);
-            if (!released.releaseReady) {
-                unsafeLevel_ = true;
-                return Rejected("Level.Prepare", "Failed preparation retained ownership.");
-            }
-            if (assets_ && s.scope.IsValid()) {
-                auto closed = assets_->CloseScope(s.scope);
-                if (!closed) {
-                    unsafeLevel_ = true;
-                    return closed;
-                }
-                s.scope = {};
-            }
-            s.preparation = {};
-            fail(prepared);
-            continue;
-        }
-        if (status.actual != LevelActualState::Loaded)
-            continue;
-        if (s.actual != LevelActualState::Loaded)
-            levels_.Checkpoint(operation.operation, "Level.Prepared");
-        s.actual = LevelActualState::Loaded;
-        if (operation.target == LevelTarget::Loaded) {
-            levels_.Finish(s.running, ContentOperationState::Succeeded);
-            s.running = -1;
-            continue;
-        }
-        if (activated)
+        bool readyToActivate = false;
+        auto step = AdvanceLevelSlotPreparation(index, prep, additive, readyToActivate);
+        if (!step)
+            return step;
+        if (!readyToActivate || activated)
             continue;
         activated = true;
-        s.actual = LevelActualState::Activating;
-        prepared = world_->CreateLevel({}, s.instance);
-        candidate_ = true;
-        if (prepared)
-            try {
-                if (additive == nullptr) {
-                    prepared = Core::RuntimeResult::Failure(
-                        Core::RuntimeResultCode::Unsupported, "Game.LevelOpening",
-                        "No additive level adapter.", Core::RuntimeResultSeverity::Recoverable);
-                } else {
-                    if (assets_)
-                        additive->OnLevelAssetScope(s.instance, assets_->Access(s.scope));
-                    prepared = additive->OnAdditiveLevelOpening(*world_, s.instance, index);
-                    if (prepared) {
-                        world_->UpdateTransforms();
-                        prepared = additive->OnAdditiveLevelReady(*world_, s.instance);
-                    }
-                    if (prepared) {
-                        world_->UpdateTransforms();
-                        prepared = world_->PublishLevel(s.instance);
-                    }
-                }
-            } catch (...) {
-                prepared = Core::RuntimeResult::Failure(
-                    Core::RuntimeResultCode::GameFailure, "Level.Activate",
-                    "Additive activation threw.", Core::RuntimeResultSeverity::Recoverable);
-            }
-        candidate_ = false;
-        auto released = cancelPrep(request.operation);
-        if (!released.releaseReady) {
-            levels_.DiscardStaged();
-            unsafeLevel_ = true;
-            return Rejected("Level.Activate", "Prepared storage is retained.");
-        }
-        s.preparation = {};
-        if (prepared && !released.result)
-            prepared = released.result;
-        if (!prepared) {
-            levels_.DiscardStaged();
-            s.failure = prepared.Code();
-            if (!s.instance.IsValid()) {
-                if (assets_ && s.scope.IsValid()) {
-                    (void)assets_->CloseScope(s.scope);
-                    s.scope = {};
-                }
-                s.preparation = {};
-                fail(prepared);
-                continue;
-            }
-            auto closing = world_->BeginLevelClose(s.instance);
-            if (!closing) {
-                unsafeLevel_ = true;
-                return closing;
-            }
-            s.closing = true;
-            s.actual = LevelActualState::Unloading;
-            auto cleanup = closeLevelChecked(s.instance, true);
-            s.cleanupReady = cleanup.releaseReady;
-            if (!cleanup.releaseReady) {
-                unsafeLevel_ = true;
-                return Rejected("Level.Rollback", "Candidate cleanup is retained.");
-            }
-            break;
-        }
-        s.actual = LevelActualState::Active;
-        levels_.Finish(s.running, ContentOperationState::Succeeded);
-        s.running = -1;
-        ++candidateCommits_;
-        levels_.CommitStaged();
-        break; // cursor already points beyond the committed slot
+        auto act = ActivatePreparedLevelSlot(index, prep, additive);
+        if (!act)
+            return act;
+        if (levels_.slots[index].actual == LevelActualState::Active ||
+            levels_.slots[index].closing)
+            break; // cursor already points beyond the committed or rolled-back slot
     }
     levels_.ReclaimDrained();
     return Core::RuntimeResult::Success();

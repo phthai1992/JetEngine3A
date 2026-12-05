@@ -6,7 +6,7 @@ Core::RuntimeResult GpuTextureMaterialPool::AcquireMaterial(Asset::AssetId id,
                                                             Asset::AssetAccess caller,
                                                             unsigned& out,
                                                             bool requestImmediately) {
-    return ledger_.AcquireResourceSlot(materials_, id, Asset::AssetKind::Material, caller, out,
+    return ledger_.AcquireResourceSlot(materials_, id, Asset::kAssetTypeMaterial, caller, out,
                                        requestImmediately);
 }
 
@@ -128,7 +128,7 @@ Core::RuntimeResult GpuTextureMaterialPool::ProgressMaterial(unsigned matIdx) {
     for (std::size_t slot = 0; slot < Asset::kCookedMaterialTextureSlots; ++slot) {
         if ((desc.textureMask & (1u << slot)) != 0u && material.textureIndices[slot] == 64) {
             r = ledger_.AcquireResourceSlot(textures_, desc.textures[slot],
-                                            Asset::AssetKind::Texture, ctx_.UploadAccess(),
+                                            Asset::kAssetTypeTexture, ctx_.UploadAccess(),
                                             material.textureIndices[slot]);
             if (!r)
                 return r;

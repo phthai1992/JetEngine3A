@@ -19,23 +19,23 @@ namespace JetEngine::ObjectRuntime {
 // includes this header.
 struct ObjectTableTestAccess final {
     static std::uint64_t IssueIsolatedDomain(std::atomic<std::uint64_t>& model) noexcept {
-        return ObjectTable::IssueDomain(model);
+        return Detail::ObjectLifecycleAttorney::IssueDomain(model);
     }
     [[nodiscard]] static constexpr std::uint32_t RetirementGeneration() noexcept {
-        return ObjectTable::kRetirementGeneration;
+        return Detail::ObjectLifecycleAttorney::RetirementGeneration();
     }
 
     static void ForceSlotGeneration(ObjectTable& table, std::uint32_t index,
                                     std::uint32_t generation) noexcept {
-        table.ForceSlotGenerationForTest(index, generation);
+        Detail::ObjectLifecycleAttorney::ForceSlotGeneration(table, index, generation);
     }
 
     [[nodiscard]] static std::size_t FreeSlotCount(const ObjectTable& table) noexcept {
-        return table.FreeSlotCountForTest();
+        return Detail::ObjectLifecycleAttorney::FreeSlotCount(table);
     }
 
     [[nodiscard]] static std::size_t SlotCount(const ObjectTable& table) noexcept {
-        return table.SlotCountForTest();
+        return Detail::ObjectLifecycleAttorney::SlotCount(table);
     }
 };
 

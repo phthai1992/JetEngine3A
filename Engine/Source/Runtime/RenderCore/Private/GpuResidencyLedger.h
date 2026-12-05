@@ -104,7 +104,7 @@ public:
     [[nodiscard]] Core::RuntimeResult Retain(const ContentPin& pin, ContentPin& out);
 
     [[nodiscard]] Core::RuntimeResult AcquireResourceSlot(std::array<GpuResourceSlot, 64>& pool,
-                                                          Asset::AssetId id, Asset::AssetKind kind,
+                                                          Asset::AssetId id, Asset::AssetTypeId typeId,
                                                           Asset::AssetAccess caller, unsigned& out,
                                                           bool requestImmediately = true);
     [[nodiscard]] Core::RuntimeResult EnsureRequested(GpuResourceSlot& r);

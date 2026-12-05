@@ -250,7 +250,7 @@ Core::RuntimeResult GpuEnvironmentPool::EnsureEnvironment(Asset::AssetId environ
         auto lr = access.Descriptor(environmentId, desc);
         if (!lr)
             return lr;
-        if (desc.kind != Asset::AssetKind::Environment)
+        if (desc.ResolvedTypeId() != Asset::kAssetTypeEnvironment)
             return Fail(Core::RuntimeResultCode::DataInvalid);
         for (unsigned i = 0; i < 16; ++i) {
             if (!environments_[i].active) {

@@ -19,6 +19,12 @@ class ObjectAccess;
 class ObjectControl;
 class ObjectApplyScope;
 class ObjectCloseAccess;
+struct ObjectTableTestAccess;
+
+namespace Detail {
+struct ObjectRuntimeAttorney;
+struct ObjectLifecycleAttorney;
+} // namespace Detail
 
 // Call-borrowed state. Factory transfers a fresh instance and may throw.
 // Binder runs before identity publication, must not allocate and rejects by
@@ -66,11 +72,8 @@ public:
     }
 
 private:
-    friend class ObjectAccess;
-    friend class ObjectControl;
-    friend class ObjectApplyScope;
-    friend class ObjectCloseAccess;
-    friend struct ObjectTableTestAccess;
+    friend struct Detail::ObjectRuntimeAttorney;
+    friend struct Detail::ObjectLifecycleAttorney;
     static std::uint64_t IssueDomain(std::atomic<std::uint64_t>&) noexcept;
     bool OnOwnerThread() const noexcept {
         return std::this_thread::get_id() == ownerThread_;
@@ -145,9 +148,7 @@ public:
     // no callbacks run here. This seat grants no apply/control authority.
     Core::RuntimeResult CreateInitialized(ObjectFactory factory, void* factoryState,
                                           ObjectBinder binder, void* bindState,
-                                          ObjectId& out) const {
-        return table_->CreateInitialized(factory, factoryState, binder, bindState, out);
-    }
+                                          ObjectId& out) const;
     template <typename T, typename... Args> ObjectId Create(Args&&... args) const {
         return table_->Create<T>(std::forward<Args>(args)...);
     }
@@ -218,15 +219,9 @@ public:
     [[nodiscard]] ObjectApplyScope OpenCloseScope() const noexcept {
         return ObjectApplyScope(*table_, true);
     }
-    ObjectId Register(Object& object) const {
-        return table_->Register(object);
-    }
-    bool Unregister(ObjectId id) const {
-        return table_->Unregister(id);
-    }
-    bool DestroyImmediate(ObjectId id) const {
-        return table_->DestroyImmediate(id);
-    }
+    ObjectId Register(Object& object) const;
+    bool Unregister(ObjectId id) const;
+    bool DestroyImmediate(ObjectId id) const;
     bool FlushPendingDestroy() const;
     void BeginShutdown() const noexcept;
     void DestroyAll() const;
@@ -246,4 +241,90 @@ inline ObjectAccess ObjectTable::Access() noexcept {
 inline ObjectControl ObjectTable::Control() noexcept {
     return ObjectControl(*this);
 }
+
+namespace Detail {
+struct ObjectRuntimeAttorney final {
+private:
+    friend class ::JetEngine::ObjectRuntime::ObjectAccess;
+    friend class ::JetEngine::ObjectRuntime::ObjectControl;
+    friend class ::JetEngine::ObjectRuntime::ObjectApplyScope;
+
+    static Core::RuntimeResult CreateInitialized(ObjectTable& table, ObjectFactory factory,
+                                                  void* factoryState, ObjectBinder binder,
+                                                  void* bindState, ObjectId& out) {
+        return table.CreateInitialized(factory, factoryState, binder, bindState, out);
+    }
+    static bool OnOwnerThread(const ObjectTable& table) noexcept {
+        return table.OnOwnerThread();
+    }
+    static std::uint32_t GetSafePointDepth(const ObjectTable& table) noexcept {
+        return table.safePointDepth_;
+    }
+    static void SetSafePointDepth(ObjectTable& table, std::uint32_t depth) noexcept {
+        table.safePointDepth_ = depth;
+    }
+    static std::uint64_t GetNextEpoch(const ObjectTable& table) noexcept {
+        return table.nextEpoch_;
+    }
+    static void SetNextEpoch(ObjectTable& table, std::uint64_t epoch) noexcept {
+        table.nextEpoch_ = epoch;
+    }
+    static void SetActiveEpoch(ObjectTable& table, std::uint64_t epoch) noexcept {
+        table.activeEpoch_ = epoch;
+    }
+    static void SetCloseAccessActive(ObjectTable& table, bool active) noexcept {
+        table.closeAccessActive_ = active;
+    }
+    static bool GetCloseAccessActive(const ObjectTable& table) noexcept {
+        return table.closeAccessActive_;
+    }
+    static bool SafePointOpen(const ObjectTable& table) noexcept {
+        return table.SafePointOpen();
+    }
+    static bool DestroyImmediate(ObjectTable& table, ObjectId id) {
+        return table.DestroyImmediate(id);
+    }
+    static ObjectId Register(ObjectTable& table, Object& object) {
+        return table.Register(object);
+    }
+    static bool Unregister(ObjectTable& table, ObjectId id) { return table.Unregister(id); }
+    static void FlushPendingDestroy(ObjectTable& table) { table.FlushPendingDestroy(); }
+    static void SetShuttingDown(ObjectTable& table, bool shuttingDown) noexcept { table.shuttingDown_ = shuttingDown; }
+    static const std::vector<ObjectTable::Slot>& GetSlots(const ObjectTable& table) noexcept { return table.slots_; }
+};
+
+struct ObjectLifecycleAttorney final {
+private:
+    friend class ::JetEngine::ObjectRuntime::ObjectCloseAccess;
+    friend struct ::JetEngine::ObjectRuntime::ObjectTableTestAccess;
+
+    static std::uint64_t IssueDomain(std::atomic<std::uint64_t>& model) noexcept { return ObjectTable::IssueDomain(model); }
+    static constexpr std::uint32_t RetirementGeneration() noexcept { return ObjectTable::kRetirementGeneration; }
+    static void ForceSlotGeneration(ObjectTable& table, std::uint32_t index, std::uint32_t generation) noexcept {
+        table.ForceSlotGenerationForTest(index, generation);
+    }
+    static std::size_t FreeSlotCount(const ObjectTable& table) noexcept { return table.FreeSlotCountForTest(); }
+    static std::size_t SlotCount(const ObjectTable& table) noexcept { return table.SlotCountForTest(); }
+    static bool OnOwnerThread(const ObjectTable& table) noexcept { return table.OnOwnerThread(); }
+    static std::uint64_t GetActiveEpoch(const ObjectTable& table) noexcept { return table.activeEpoch_; }
+    static bool GetCloseAccessActive(const ObjectTable& table) noexcept { return table.closeAccessActive_; }
+    static bool DestroyImmediate(ObjectTable& table, ObjectId id) { return table.DestroyImmediate(id); }
+};
+} // namespace Detail
+
+inline Core::RuntimeResult ObjectAccess::CreateInitialized(ObjectFactory factory, void* factoryState,
+                                                          ObjectBinder binder, void* bindState,
+                                                          ObjectId& out) const {
+    return Detail::ObjectRuntimeAttorney::CreateInitialized(*table_, factory, factoryState, binder, bindState, out);
+}
+inline ObjectId ObjectControl::Register(Object& object) const {
+    return Detail::ObjectRuntimeAttorney::Register(*table_, object);
+}
+inline bool ObjectControl::Unregister(ObjectId id) const {
+    return Detail::ObjectRuntimeAttorney::Unregister(*table_, id);
+}
+inline bool ObjectControl::DestroyImmediate(ObjectId id) const {
+    return Detail::ObjectRuntimeAttorney::DestroyImmediate(*table_, id);
+}
+
 } // namespace JetEngine::ObjectRuntime

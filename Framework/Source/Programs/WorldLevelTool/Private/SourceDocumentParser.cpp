@@ -398,6 +398,276 @@ Core::RuntimeResult ParseEmbeddedAssetId(std::string_view text, Asset::AssetKind
     return Core::RuntimeResult::Success();
 }
 
+namespace {
+
+Core::RuntimeResult ResolveWorldOrModelReferences(toml::table& table, Asset::AssetKind kind,
+                                                  const ResolveSource& resolve) {
+    if (kind == Asset::AssetKind::WorldDocument) {
+        auto r = ResolveTableField(table, "persistentLevel", resolve, ".jetlevel");
+        if (!r)
+            return r;
+        if (auto* slots = table["levels"].as_array()) {
+            for (auto& slot : *slots) {
+                auto* entry = slot.as_table();
+                if (!entry)
+                    return DocumentError("World levels entry");
+                r = ResolveTableField(*entry, "asset", resolve, ".jetlevel");
+                if (!r)
+                    return r;
+            }
+        }
+        return Core::RuntimeResult::Success();
+    }
+    if (auto* nodes = table["nodes"].as_array()) {
+        for (auto& nodeVal : *nodes) {
+            auto* nt = nodeVal.as_table();
+            if (!nt)
+                continue;
+            const auto nodeKind = (*nt)["kind"].value<std::string>();
+            if (nodeKind && *nodeKind == "mesh") {
+                if (nt->contains("mesh")) {
+                    auto r = ResolveTableField(*nt, "mesh", resolve, ".jetmesh");
+                    if (!r)
+                        return r;
+                }
+                if (nt->contains("material")) {
+                    auto r = ResolveTableField(*nt, "material", resolve, ".jetmat");
+                    if (!r)
+                        return r;
+                }
+                if (auto* mats = (*nt)["materials"].as_table()) {
+                    auto r = ResolveMaterialsTable(*mats, resolve, nullptr, "nodes.materials");
+                    if (!r)
+                        return r;
+                }
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult ResolveLevelObjects(toml::table& table, std::optional<std::int64_t> version,
+                                        const ResolveSource& resolve,
+                                        std::vector<Asset::AssetId>& inferredDeps,
+                                        std::vector<Asset::AssetId>& inferredModels) {
+    auto* objs = table["objects"].as_array();
+    if (!objs)
+        return Core::RuntimeResult::Success();
+    for (auto& object : *objs) {
+        auto* ot = object.as_table();
+        if (!ot)
+            continue;
+        if (auto* visual = (*ot)["visual"].as_table()) {
+            if (visual->contains("mesh")) {
+                Asset::AssetId meshId{};
+                auto r = ResolveTableField(*visual, "mesh", resolve, ".jetmesh", &meshId);
+                if (!r)
+                    return r;
+                inferredDeps.push_back(meshId);
+            }
+            if (visual->contains("material")) {
+                Asset::AssetId matId{};
+                auto r = ResolveTableField(*visual, "material", resolve, ".jetmat", &matId);
+                if (!r)
+                    return r;
+                inferredDeps.push_back(matId);
+            }
+        }
+        if (auto* comps = (*ot)["components"].as_array()) {
+            for (auto& compNode : *comps) {
+                auto* ct = compNode.as_table();
+                if (!ct)
+                    continue;
+                const auto compType = (*ct)["type"].value<std::string>().value_or("");
+                auto* data = (*ct)["data"].as_table();
+                if (!data)
+                    continue;
+                if (compType == "jet.mesh") {
+                    if (data->contains("mesh")) {
+                        Asset::AssetId meshId{};
+                        auto r = ResolveTableField(*data, "mesh", resolve, ".jetmesh", &meshId);
+                        if (!r)
+                            return r;
+                        inferredDeps.push_back(meshId);
+                    }
+                    if (data->contains("material")) {
+                        Asset::AssetId matId{};
+                        auto r = ResolveTableField(*data, "material", resolve, ".jetmat", &matId);
+                        if (!r)
+                            return r;
+                        inferredDeps.push_back(matId);
+                    }
+                    if (auto* mats = (*data)["materials"].as_table()) {
+                        auto r = ResolveMaterialsTable(*mats, resolve, &inferredDeps,
+                                                       "components.data.materials");
+                        if (!r)
+                            return r;
+                    }
+                } else if (compType == "jet.skyLight") {
+                    if (data->contains("environment")) {
+                        Asset::AssetId envId{};
+                        auto r =
+                            ResolveTableField(*data, "environment", resolve, ".jetenv", &envId);
+                        if (!r)
+                            return r;
+                        inferredDeps.push_back(envId);
+                    }
+                }
+            }
+        }
+        if (version && *version >= 4) {
+            if (auto* m = (*ot)["model"].as_table()) {
+                Asset::AssetId modelId{};
+                auto r = ResolveTableField(*m, "asset", resolve, ".jetmodel", &modelId);
+                if (!r)
+                    return r;
+                inferredModels.push_back(modelId);
+                if (auto* ovs = (*m)["nodeOverrides"].as_array()) {
+                    for (auto& ovNode : *ovs) {
+                        auto* ovt = ovNode.as_table();
+                        if (!ovt)
+                            continue;
+                        if (auto* mats = (*ovt)["materials"].as_table()) {
+                            auto mr = ResolveMaterialsTable(*mats, resolve, nullptr,
+                                                            "model.nodeOverrides.materials");
+                            if (!mr)
+                                return mr;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+
+Core::RuntimeResult ResolveLevelReferences(toml::table& table, const ResolveSource& resolve) {
+    const auto version = table["version"].value<std::int64_t>();
+    if (auto* initial = table["initialStreamingLevels"].as_array()) {
+        if (!version || (*version != 2 && *version != 3 && *version != 4 && *version != 5) ||
+            initial->size() > 3) {
+            return DocumentError("Level initial streams require v2/v3/v4/v5 and <=3 entries");
+        }
+        toml::array ids;
+        for (auto& entry : *initial) {
+            auto path = entry.value<std::string>();
+            if (!path)
+                return DocumentError("Level initial stream path must be string");
+            Asset::AssetId id{};
+            auto r = ResolvePathString(*path, ".jetlevel", resolve, id, "initialStreamingLevels");
+            if (!r)
+                return r;
+            ids.push_back(Asset::ToString(id));
+        }
+        table.insert_or_assign("initialStreamingLevels", std::move(ids));
+    }
+
+    std::vector<Asset::AssetId> resolvedDeps;
+    std::set<std::array<std::uint8_t, 16>> depSet;
+    if (table.contains("dependencies")) {
+        auto* depsArr = table["dependencies"].as_array();
+        if (!depsArr)
+            return DocumentError("Level dependencies must be an array");
+        if (depsArr->size() > 64)
+            return DocumentError("Level dependency cap", Core::RuntimeResultCode::CapacityExceeded);
+        for (auto& entry : *depsArr) {
+            auto path = entry.value<std::string>();
+            if (!path)
+                return DocumentError("Level dependency entry must be a Content/... path");
+            Asset::AssetId id{};
+            auto r = ResolvePathString(*path, "", resolve, id, "dependencies");
+            if (!r)
+                return r;
+            if (!depSet.insert(id.bytes).second)
+                return DocumentError("Level duplicate dependency");
+            resolvedDeps.push_back(id);
+        }
+    }
+
+    std::vector<Asset::AssetId> resolvedPreparedModels;
+    std::set<std::array<std::uint8_t, 16>> preparedModelSet;
+    if (version && *version >= 4) {
+        if (table.contains("preparedModels")) {
+            auto* pms = table["preparedModels"].as_array();
+            if (!pms)
+                return DocumentError("Level v4 preparedModels must be an array");
+            if (pms->size() > 64)
+                return DocumentError("Level v4 preparedModels cap",
+                                     Core::RuntimeResultCode::CapacityExceeded);
+            for (auto& entry : *pms) {
+                auto path = entry.value<std::string>();
+                if (!path)
+                    return DocumentError("Level v4 preparedModels entry must be string");
+                Asset::AssetId id{};
+                auto r = ResolvePathString(*path, ".jetmodel", resolve, id, "preparedModels");
+                if (!r)
+                    return r;
+                if (!preparedModelSet.insert(id.bytes).second)
+                    return DocumentError("Level v4 duplicate preparedModel");
+                resolvedPreparedModels.push_back(id);
+            }
+        }
+        if (table.contains("runtimeMaterials")) {
+            auto* rms = table["runtimeMaterials"].as_array();
+            if (!rms)
+                return DocumentError("Level v4 runtimeMaterials must be an array");
+            if (rms->size() > 64)
+                return DocumentError("Level v4 runtimeMaterials cap",
+                                     Core::RuntimeResultCode::CapacityExceeded);
+            toml::array rmIds;
+            for (auto& entry : *rms) {
+                auto path = entry.value<std::string>();
+                if (!path)
+                    return DocumentError("Level v4 runtimeMaterials entry must be string");
+                Asset::AssetId id{};
+                auto r = ResolvePathString(*path, ".jetmat", resolve, id, "runtimeMaterials");
+                if (!r)
+                    return r;
+                rmIds.push_back(Asset::ToString(id));
+            }
+            table.insert_or_assign("runtimeMaterials", std::move(rmIds));
+        }
+    }
+
+    std::vector<Asset::AssetId> inferredDeps;
+    std::vector<Asset::AssetId> inferredModels;
+    if (auto r = ResolveLevelObjects(table, version, resolve, inferredDeps, inferredModels); !r)
+        return r;
+
+    for (const auto& depId : inferredDeps) {
+        if (depSet.insert(depId.bytes).second)
+            resolvedDeps.push_back(depId);
+    }
+    if (resolvedDeps.size() > 64) {
+        return DocumentError("Level direct dependency cap >64",
+                             Core::RuntimeResultCode::CapacityExceeded);
+    }
+    toml::array depUuidArr;
+    for (const auto& id : resolvedDeps)
+        depUuidArr.push_back(Asset::ToString(id));
+    table.insert_or_assign("dependencies", std::move(depUuidArr));
+
+    if (version && *version >= 4) {
+        for (const auto& mid : inferredModels) {
+            if (preparedModelSet.insert(mid.bytes).second)
+                resolvedPreparedModels.push_back(mid);
+        }
+        if (resolvedPreparedModels.size() > 64) {
+            return DocumentError("Level v4 preparedModels cap >64",
+                                 Core::RuntimeResultCode::CapacityExceeded);
+        }
+        if (!resolvedPreparedModels.empty() || table.contains("preparedModels")) {
+            toml::array pmUuidArr;
+            for (const auto& id : resolvedPreparedModels)
+                pmUuidArr.push_back(Asset::ToString(id));
+            table.insert_or_assign("preparedModels", std::move(pmUuidArr));
+        }
+    }
+    return Core::RuntimeResult::Success();
+}
+
+} // namespace
+
 Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
                                 const ResolveSource& resolve, SourceDocument& out) {
     if (text.size() >= 3 && text.substr(0, 3) == "\xef\xbb\xbf")
@@ -418,7 +688,6 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
         return DocumentError("Source kind");
     }
 
-    // Validate embedded top-level assetId
     auto idStr = table["assetId"].value<std::string>();
     Asset::AssetId embeddedId{};
     if (!idStr || !CanonicalId(*idStr, embeddedId)) {
@@ -440,278 +709,14 @@ Core::RuntimeResult ParseSource(std::string_view text, Asset::AssetKind kind,
         next.canonical = source.str();
     }
 
-    // Strip authoring-only top-level assetId before encoding the runtime WorldValue body.
     table.erase("assetId");
 
-    if (kind == Asset::AssetKind::WorldDocument) {
-        auto r = ResolveTableField(table, "persistentLevel", resolve, ".jetlevel");
-        if (!r)
+    if (kind == Asset::AssetKind::LevelDocument) {
+        if (auto r = ResolveLevelReferences(table, resolve); !r)
             return r;
-        if (auto* slots = table["levels"].as_array()) {
-            for (auto& slot : *slots) {
-                auto* entry = slot.as_table();
-                if (!entry)
-                    return DocumentError("World levels entry");
-                r = ResolveTableField(*entry, "asset", resolve, ".jetlevel");
-                if (!r)
-                    return r;
-            }
-        }
-    } else if (kind == Asset::AssetKind::ModelDocument) {
-        if (auto* nodes = table["nodes"].as_array()) {
-            for (auto& nodeVal : *nodes) {
-                auto* nt = nodeVal.as_table();
-                if (!nt)
-                    continue;
-                const auto nodeKind = (*nt)["kind"].value<std::string>();
-                if (nodeKind && *nodeKind == "mesh") {
-                    if (nt->contains("mesh")) {
-                        auto r = ResolveTableField(*nt, "mesh", resolve, ".jetmesh");
-                        if (!r)
-                            return r;
-                    }
-                    if (nt->contains("material")) {
-                        auto r = ResolveTableField(*nt, "material", resolve, ".jetmat");
-                        if (!r)
-                            return r;
-                    }
-                    if (auto* mats = (*nt)["materials"].as_table()) {
-                        auto r = ResolveMaterialsTable(*mats, resolve, nullptr, "nodes.materials");
-                        if (!r)
-                            return r;
-                    }
-                }
-            }
-        }
-    } else if (kind == Asset::AssetKind::LevelDocument) {
-        const auto version = table["version"].value<std::int64_t>();
-        if (auto* initial = table["initialStreamingLevels"].as_array()) {
-            if (!version || (*version != 2 && *version != 3 && *version != 4 && *version != 5) ||
-                initial->size() > 3) {
-                return DocumentError("Level initial streams require v2/v3/v4/v5 and <=3 entries");
-            }
-            toml::array ids;
-            for (auto& entry : *initial) {
-                auto path = entry.value<std::string>();
-                if (!path)
-                    return DocumentError("Level initial stream path must be string");
-                Asset::AssetId id{};
-                auto r =
-                    ResolvePathString(*path, ".jetlevel", resolve, id, "initialStreamingLevels");
-                if (!r)
-                    return r;
-                ids.push_back(Asset::ToString(id));
-            }
-            table.insert_or_assign("initialStreamingLevels", std::move(ids));
-        }
-
-        // Resolve explicit dependencies (optional — auto-inferred from [[objects]] as well)
-        std::vector<Asset::AssetId> resolvedDeps;
-        std::set<std::array<std::uint8_t, 16>> depSet;
-        if (table.contains("dependencies")) {
-            auto* depsArr = table["dependencies"].as_array();
-            if (!depsArr)
-                return DocumentError("Level dependencies must be an array");
-            if (depsArr->size() > 64)
-                return DocumentError("Level dependency cap",
-                                     Core::RuntimeResultCode::CapacityExceeded);
-            for (auto& entry : *depsArr) {
-                auto path = entry.value<std::string>();
-                if (!path)
-                    return DocumentError("Level dependency entry must be a Content/... path");
-                Asset::AssetId id{};
-                auto r = ResolvePathString(*path, "", resolve, id, "dependencies");
-                if (!r)
-                    return r;
-                if (!depSet.insert(id.bytes).second) {
-                    return DocumentError("Level duplicate dependency");
-                }
-                resolvedDeps.push_back(id);
-            }
-        }
-
-        // Resolve explicit preparedModels (v4+)
-        std::vector<Asset::AssetId> resolvedPreparedModels;
-        std::set<std::array<std::uint8_t, 16>> preparedModelSet;
-        if (version && *version >= 4) {
-            if (table.contains("preparedModels")) {
-                auto* pms = table["preparedModels"].as_array();
-                if (!pms)
-                    return DocumentError("Level v4 preparedModels must be an array");
-                if (pms->size() > 64)
-                    return DocumentError("Level v4 preparedModels cap",
-                                         Core::RuntimeResultCode::CapacityExceeded);
-                for (auto& entry : *pms) {
-                    auto path = entry.value<std::string>();
-                    if (!path)
-                        return DocumentError("Level v4 preparedModels entry must be string");
-                    Asset::AssetId id{};
-                    auto r = ResolvePathString(*path, ".jetmodel", resolve, id, "preparedModels");
-                    if (!r)
-                        return r;
-                    if (!preparedModelSet.insert(id.bytes).second) {
-                        return DocumentError("Level v4 duplicate preparedModel");
-                    }
-                    resolvedPreparedModels.push_back(id);
-                }
-            }
-            if (table.contains("runtimeMaterials")) {
-                auto* rms = table["runtimeMaterials"].as_array();
-                if (!rms)
-                    return DocumentError("Level v4 runtimeMaterials must be an array");
-                if (rms->size() > 64)
-                    return DocumentError("Level v4 runtimeMaterials cap",
-                                         Core::RuntimeResultCode::CapacityExceeded);
-                toml::array rmIds;
-                for (auto& entry : *rms) {
-                    auto path = entry.value<std::string>();
-                    if (!path)
-                        return DocumentError("Level v4 runtimeMaterials entry must be string");
-                    Asset::AssetId id{};
-                    auto r = ResolvePathString(*path, ".jetmat", resolve, id, "runtimeMaterials");
-                    if (!r)
-                        return r;
-                    rmIds.push_back(Asset::ToString(id));
-                }
-                table.insert_or_assign("runtimeMaterials", std::move(rmIds));
-            }
-        }
-
-        // Walk [[objects]] to resolve all Content/... paths and auto-infer dependencies & preparedModels
-        std::vector<Asset::AssetId> inferredDeps;
-        std::vector<Asset::AssetId> inferredModels;
-        if (auto* objs = table["objects"].as_array()) {
-            for (auto& object : *objs) {
-                auto* ot = object.as_table();
-                if (!ot)
-                    continue;
-
-                // Legacy v1/v2 visual
-                if (auto* visual = (*ot)["visual"].as_table()) {
-                    if (visual->contains("mesh")) {
-                        Asset::AssetId meshId{};
-                        auto r = ResolveTableField(*visual, "mesh", resolve, ".jetmesh", &meshId);
-                        if (!r)
-                            return r;
-                        inferredDeps.push_back(meshId);
-                    }
-                    if (visual->contains("material")) {
-                        Asset::AssetId matId{};
-                        auto r = ResolveTableField(*visual, "material", resolve, ".jetmat", &matId);
-                        if (!r)
-                            return r;
-                        inferredDeps.push_back(matId);
-                    }
-                }
-
-                // v3/v4/v5 components (jet.mesh, jet.skyLight)
-                if (auto* comps = (*ot)["components"].as_array()) {
-                    for (auto& compNode : *comps) {
-                        auto* ct = compNode.as_table();
-                        if (!ct)
-                            continue;
-                        const auto compType = (*ct)["type"].value<std::string>().value_or("");
-                        auto* data = (*ct)["data"].as_table();
-                        if (!data)
-                            continue;
-                        if (compType == "jet.mesh") {
-                            if (data->contains("mesh")) {
-                                Asset::AssetId meshId{};
-                                auto r =
-                                    ResolveTableField(*data, "mesh", resolve, ".jetmesh", &meshId);
-                                if (!r)
-                                    return r;
-                                inferredDeps.push_back(meshId);
-                            }
-                            if (data->contains("material")) {
-                                Asset::AssetId matId{};
-                                auto r = ResolveTableField(*data, "material", resolve, ".jetmat",
-                                                           &matId);
-                                if (!r)
-                                    return r;
-                                inferredDeps.push_back(matId);
-                            }
-                            if (auto* mats = (*data)["materials"].as_table()) {
-                                auto r = ResolveMaterialsTable(*mats, resolve, &inferredDeps,
-                                                               "components.data.materials");
-                                if (!r)
-                                    return r;
-                            }
-                        } else if (compType == "jet.skyLight") {
-                            if (data->contains("environment")) {
-                                Asset::AssetId envId{};
-                                auto r = ResolveTableField(*data, "environment", resolve, ".jetenv",
-                                                           &envId);
-                                if (!r)
-                                    return r;
-                                inferredDeps.push_back(envId);
-                            }
-                        }
-                    }
-                }
-
-                // v4+ model attachment & nodeOverrides
-                if (version && *version >= 4) {
-                    if (auto* m = (*ot)["model"].as_table()) {
-                        Asset::AssetId modelId{};
-                        auto r = ResolveTableField(*m, "asset", resolve, ".jetmodel", &modelId);
-                        if (!r)
-                            return r;
-                        inferredModels.push_back(modelId);
-
-                        if (auto* ovs = (*m)["nodeOverrides"].as_array()) {
-                            for (auto& ovNode : *ovs) {
-                                auto* ovt = ovNode.as_table();
-                                if (!ovt)
-                                    continue;
-                                if (auto* mats = (*ovt)["materials"].as_table()) {
-                                    auto mr = ResolveMaterialsTable(
-                                        *mats, resolve, nullptr, "model.nodeOverrides.materials");
-                                    if (!mr)
-                                        return mr;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Merge inferred technical dependencies into resolvedDeps (deduplicated, <= 64)
-        for (const auto& depId : inferredDeps) {
-            if (depSet.insert(depId.bytes).second) {
-                resolvedDeps.push_back(depId);
-            }
-        }
-        if (resolvedDeps.size() > 64) {
-            return DocumentError("Level direct dependency cap >64",
-                                 Core::RuntimeResultCode::CapacityExceeded);
-        }
-        toml::array depUuidArr;
-        for (const auto& id : resolvedDeps) {
-            depUuidArr.push_back(Asset::ToString(id));
-        }
-        table.insert_or_assign("dependencies", std::move(depUuidArr));
-
-        // Merge inferred preparedModels for v4+ (deduplicated, <= 64)
-        if (version && *version >= 4) {
-            for (const auto& mid : inferredModels) {
-                if (preparedModelSet.insert(mid.bytes).second) {
-                    resolvedPreparedModels.push_back(mid);
-                }
-            }
-            if (resolvedPreparedModels.size() > 64) {
-                return DocumentError("Level v4 preparedModels cap >64",
-                                     Core::RuntimeResultCode::CapacityExceeded);
-            }
-            if (!resolvedPreparedModels.empty() || table.contains("preparedModels")) {
-                toml::array pmUuidArr;
-                for (const auto& id : resolvedPreparedModels) {
-                    pmUuidArr.push_back(Asset::ToString(id));
-                }
-                table.insert_or_assign("preparedModels", std::move(pmUuidArr));
-            }
-        }
+    } else {
+        if (auto r = ResolveWorldOrModelReferences(table, kind, resolve); !r)
+            return r;
     }
 
     if (!Encode(table, next.body)) {

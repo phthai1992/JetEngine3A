@@ -110,6 +110,24 @@ private:
     void ReconcileLights(filament::Engine* engine, filament::Scene* scene,
                          const RenderBackend::RenderSceneSubmission& submission,
                          const Math::Vec3& cameraWorldPos) noexcept;
+    void ReconcileDirectionalLight(filament::Engine* engine, filament::Scene* scene,
+                                   const RenderBackend::RenderLightItem& item,
+                                   bool wantShadows, std::uint8_t csmCascades,
+                                   std::uint32_t csmMapSize, float effectiveCsmFar) noexcept;
+    void ReconcilePunctualLights(filament::Engine* engine, filament::Scene* scene,
+                                 const RenderBackend::RenderLightItem& item) noexcept;
+
+    RenderBackend::SubmitResult SyncRenderableItems(
+        const RenderBackend::RenderDrawItem* items, std::size_t itemCount,
+        filament::Engine* engine, filament::Scene* scene) noexcept;
+    void SyncViewAndPostProcess(const RenderBackend::RenderFrameView& view,
+                                filament::Renderer* renderer,
+                                filament::View* fview,
+                                filament::Camera* camera,
+                                const filament::math::mat4& cameraModelMat) noexcept;
+    void SyncEnvironmentAndSkybox(const RenderBackend::RenderFrameView& view,
+                                  filament::Engine* engine,
+                                  filament::Scene* scene) noexcept;
     filament::Skybox* EnsureSolidSkybox(filament::Engine* engine) noexcept;
 
     FilamentDevice& device_;

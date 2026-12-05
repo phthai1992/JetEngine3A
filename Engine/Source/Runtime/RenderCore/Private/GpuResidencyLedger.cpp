@@ -54,7 +54,7 @@ Core::RuntimeResult GpuResidencyLedger::Retain(const ContentPin& pin, ContentPin
 
 Core::RuntimeResult GpuResidencyLedger::AcquireResourceSlot(std::array<GpuResourceSlot, 64>& pool,
                                                             Asset::AssetId id,
-                                                            Asset::AssetKind kind,
+                                                            Asset::AssetTypeId typeId,
                                                             Asset::AssetAccess caller,
                                                             unsigned& out,
                                                             bool requestImmediately) {
@@ -62,7 +62,7 @@ Core::RuntimeResult GpuResidencyLedger::AcquireResourceSlot(std::array<GpuResour
     auto r = caller.Descriptor(id, descriptor);
     if (!r)
         return r;
-    if (descriptor.kind != kind)
+    if (descriptor.ResolvedTypeId() != typeId)
         return Fail(Core::RuntimeResultCode::DataInvalid);
     for (unsigned i = 0; i < 64; ++i) {
         if (pool[i].active && pool[i].descriptor.id == id &&

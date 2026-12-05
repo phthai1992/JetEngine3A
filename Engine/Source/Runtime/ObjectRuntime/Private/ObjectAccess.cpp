@@ -2,80 +2,83 @@
 #include <cstdio>
 
 namespace JetEngine::ObjectRuntime {
+using namespace Detail;
+
 ObjectApplyScope::ObjectApplyScope(ObjectTable& table, bool close) noexcept : table_(&table) {
-    if (!table.OnOwnerThread() || table.safePointDepth_ != 0 || table.nextEpoch_ == 0) {
+    if (!ObjectRuntimeAttorney::OnOwnerThread(table) || ObjectRuntimeAttorney::GetSafePointDepth(table) != 0 || ObjectRuntimeAttorney::GetNextEpoch(table) == 0) {
         return;
     }
-    epoch_ = table.nextEpoch_;
-    table.nextEpoch_ = epoch_ == UINT64_MAX ? 0 : epoch_ + 1;
-    table.activeEpoch_ = epoch_;
-    table.safePointDepth_ = 1;
-    table.closeAccessActive_ = close;
+    epoch_ = ObjectRuntimeAttorney::GetNextEpoch(table);
+    ObjectRuntimeAttorney::SetNextEpoch(table, epoch_ == UINT64_MAX ? 0 : epoch_ + 1);
+    ObjectRuntimeAttorney::SetActiveEpoch(table, epoch_);
+    ObjectRuntimeAttorney::SetSafePointDepth(table, 1);
+    ObjectRuntimeAttorney::SetCloseAccessActive(table, close);
 }
 ObjectApplyScope::~ObjectApplyScope() {
     if (!epoch_) {
         return;
     }
-    table_->closeAccessActive_ = false;
-    table_->activeEpoch_ = 0;
-    table_->safePointDepth_ = 0;
+    ObjectRuntimeAttorney::SetCloseAccessActive(*table_, false);
+    ObjectRuntimeAttorney::SetActiveEpoch(*table_, 0);
+    ObjectRuntimeAttorney::SetSafePointDepth(*table_, 0);
 }
 ObjectCloseAccess ObjectApplyScope::CloseAccess() const noexcept {
-    return epoch_ && table_->OnOwnerThread() && table_->closeAccessActive_
+    return epoch_ && ObjectRuntimeAttorney::OnOwnerThread(*table_) && ObjectRuntimeAttorney::GetCloseAccessActive(*table_)
                ? ObjectCloseAccess(*table_, epoch_)
                : ObjectCloseAccess{};
 }
 void ObjectApplyScope::ExpireCloseAccess() noexcept {
-    if (epoch_ && table_->OnOwnerThread()) {
-        table_->closeAccessActive_ = false;
+    if (epoch_ && ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
+        ObjectRuntimeAttorney::SetCloseAccessActive(*table_, false);
     }
 }
 bool ObjectCloseAccess::IsActive() const noexcept {
-    return table_ && table_->OnOwnerThread() && epoch_ != 0 && table_->activeEpoch_ == epoch_ &&
-           table_->closeAccessActive_;
+    return table_ && ObjectLifecycleAttorney::OnOwnerThread(*table_) && epoch_ != 0 && ObjectLifecycleAttorney::GetActiveEpoch(*table_) == epoch_ &&
+           ObjectLifecycleAttorney::GetCloseAccessActive(*table_);
 }
 bool ObjectCloseAccess::DestroyImmediate(ObjectId id) const {
-    return IsActive() && table_->DestroyImmediate(id);
+    return IsActive() && ObjectLifecycleAttorney::DestroyImmediate(*table_, id);
 }
 bool ObjectControl::FlushPendingDestroy() const {
-    if (!table_->OnOwnerThread()) {
+    if (!ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
         return false;
     }
-    if (table_->SafePointOpen()) {
-        table_->FlushPendingDestroy();
+    if (ObjectRuntimeAttorney::SafePointOpen(*table_)) {
+        ObjectRuntimeAttorney::FlushPendingDestroy(*table_);
         return true;
     }
     auto scope = OpenApplyScope();
     if (!scope.IsActive()) {
         return false;
     }
-    table_->FlushPendingDestroy();
+    ObjectRuntimeAttorney::FlushPendingDestroy(*table_);
     return true;
 }
 void ObjectControl::BeginShutdown() const noexcept {
-    if (table_->OnOwnerThread()) {
-        table_->shuttingDown_ = true;
+    if (ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
+        ObjectRuntimeAttorney::SetShuttingDown(*table_, true);
     }
 }
 void ObjectControl::DestroyAll() const {
-    if (!table_->OnOwnerThread()) {
+    if (!ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
         return;
     }
-    for (std::size_t index = 0; index < table_->slots_.size(); ++index) {
-        const auto& slot = table_->slots_[index];
+    const auto& slots = ObjectRuntimeAttorney::GetSlots(*table_);
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        const auto& slot = slots[index];
         if (slot.alive && slot.owned) {
             table_->Destroy(
-                ObjectId{table_->domain_, static_cast<std::uint32_t>(index), slot.generation});
+                ObjectId{table_->Domain(), static_cast<std::uint32_t>(index), slot.generation});
         }
     }
     (void)FlushPendingDestroy();
 }
 std::size_t ObjectControl::RegisteredCount() const noexcept {
-    if (!table_->OnOwnerThread()) {
+    if (!ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
         return 0;
     }
     std::size_t count = 0;
-    for (const auto& slot : table_->slots_) {
+    for (const auto& slot : ObjectRuntimeAttorney::GetSlots(*table_)) {
         if (slot.alive && slot.borrowed) {
             ++count;
         }
@@ -83,21 +86,22 @@ std::size_t ObjectControl::RegisteredCount() const noexcept {
     return count;
 }
 void ObjectControl::CloseRegistrations() const {
-    if (!table_->OnOwnerThread()) {
+    if (!ObjectRuntimeAttorney::OnOwnerThread(*table_)) {
         return;
     }
-    for (std::size_t index = 0; index < table_->slots_.size(); ++index) {
-        const auto& slot = table_->slots_[index];
+    const auto& slots = ObjectRuntimeAttorney::GetSlots(*table_);
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        const auto& slot = slots[index];
         if (!slot.alive || !slot.borrowed) {
             continue;
         }
         std::fprintf(
             stderr,
             "ObjectRuntime.OutstandingRegistration type=%s domain=%llu index=%u generation=%u\n",
-            slot.borrowed->GetClass().name, static_cast<unsigned long long>(table_->domain_),
+            slot.borrowed->GetClass().name, static_cast<unsigned long long>(table_->Domain()),
             static_cast<unsigned>(index), slot.generation);
-        table_->Unregister(
-            ObjectId{table_->domain_, static_cast<std::uint32_t>(index), slot.generation});
+        ObjectRuntimeAttorney::Unregister(
+            *table_, ObjectId{table_->Domain(), static_cast<std::uint32_t>(index), slot.generation});
     }
 }
 } // namespace JetEngine::ObjectRuntime

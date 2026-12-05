@@ -168,6 +168,13 @@ public:
     Core::RuntimeResult ReleaseLevels(IGameInstance&);
 
 private:
+    Core::RuntimeResult AdvanceLevelSlotPreparation(std::uint32_t index,
+                                                    ILevelPreparationHost* prep,
+                                                    IAdditiveLevelHost* additive,
+                                                    bool& outReadyToActivate);
+    Core::RuntimeResult ActivatePreparedLevelSlot(std::uint32_t index,
+                                                  ILevelPreparationHost* prep,
+                                                  IAdditiveLevelHost* additive);
     std::unique_ptr<World::World> world_;
     std::optional<World::WorldDesc> pendingRequest_;
     World::WorldGeneration generation_ = 0;

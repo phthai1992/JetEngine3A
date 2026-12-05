@@ -1,4 +1,6 @@
 #include "AssetSessionService.h"
+#include "AssetPayloadRegistry.h"
+#include "AssetSessionValidation.h"
 #include "MeshSections.h"
 #include "PayloadPages.h"
 #include <algorithm>
@@ -12,97 +14,7 @@
 #include <type_traits>
 
 namespace JetEngine::Asset {
-namespace {
-Core::RuntimeResult Fail(Core::RuntimeResultCode code) {
-    return Core::RuntimeResult::Failure(code, "Asset.Session", "Asset operation rejected.",
-                                        Core::RuntimeResultSeverity::Recoverable);
-}
-std::uint64_t Domain() {
-    static std::atomic<std::uint64_t> next{1};
-    auto value = next.load();
-    for (;;) {
-        if (!value || value == UINT64_MAX)
-            return 0;
-        if (next.compare_exchange_weak(value, value + 1))
-            return value;
-    }
-}
-std::size_t AlignUp(std::size_t value, std::size_t align) noexcept {
-    return (value + (align - 1)) & ~(align - 1);
-}
-bool LessByIdKey(const CookedPayloadDesc& a, const CookedPayloadDesc& b) noexcept {
-    if (a.id.bytes != b.id.bytes)
-        return a.id.bytes < b.id.bytes;
-    return a.key.bytes < b.key.bytes;
-}
-bool LessByAssetId(const AssetId& a, const AssetId& b) noexcept {
-    return a.bytes < b.bytes;
-}
-bool DependencyAllowedForType(AssetTypeId ownerType, AssetTypeId targetType) noexcept {
-    if (ownerType == kAssetTypeMesh)
-        return targetType == kAssetTypeMaterial;
-    if (ownerType == kAssetTypeWorldDoc)
-        return targetType == kAssetTypeLevelDoc;
-    if (ownerType == kAssetTypeLevelDoc)
-        return targetType.IsValid() && targetType != kAssetTypeWorldDoc;
-    if (ownerType == kAssetTypeModelDoc)
-        return targetType == kAssetTypeMesh || targetType == kAssetTypeMaterial;
-    return targetType.IsValid();
-}
-bool CheckDependencyTable(const CookedPayloadView& view, const CookedChunk& deps,
-                          const CookedPayloadDesc* sortedEntries, std::size_t count) {
-    if (deps.stride != 48 || deps.length != std::uint64_t(deps.count) * 48)
-        return false;
-    const AssetTypeId ownerType = view.descriptor.ResolvedTypeId();
-    for (std::uint32_t i = 0; i < deps.count; ++i) {
-        const auto* row = view.bytes.data + deps.offset + std::uint64_t(i) * 48;
-        CookedPayloadDesc needle{};
-        std::copy_n(row, 16, needle.id.bytes.begin());
-        std::copy_n(row + 16, 32, needle.key.bytes.begin());
-        bool matched = false;
-        for (const auto* it =
-                 std::lower_bound(sortedEntries, sortedEntries + count, needle, LessByIdKey);
-             it != sortedEntries + count && it->id == needle.id && it->key == needle.key; ++it) {
-            if (DependencyAllowedForType(ownerType, it->ResolvedTypeId())) {
-                matched = true;
-                break;
-            }
-        }
-        if (!matched)
-            return false;
-    }
-    return true;
-}
-bool DefinitionDependencies(const CookedPayloadView& view, const CookedPayloadDesc* sortedEntries,
-                            std::size_t count) {
-    const AssetTypeId ownerType = view.descriptor.ResolvedTypeId();
-    if (ownerType == kAssetTypeMesh) {
-        if (view.chunkCount == 2)
-            return true;
-        if (view.chunkCount != 5 || view.chunks[4].tag != kChunkTagDeps)
-            return false;
-        return CheckDependencyTable(view, view.chunks[4], sortedEntries, count);
-    }
-    if (ownerType == kAssetTypeWorldDoc || ownerType == kAssetTypeLevelDoc ||
-        ownerType == kAssetTypeModelDoc) {
-        return CheckDependencyTable(view, view.chunks[1], sortedEntries, count);
-    }
-    if (ownerType == kAssetTypeMaterial) {
-        return true;
-    }
-    // Type-agnostic dependency closure for any other asset carrying a kChunkTagDeps chunk.
-    for (std::uint32_t c = 0; c < view.chunkCount; ++c) {
-        if (view.chunks[c].tag == kChunkTagDeps) {
-            if (!CheckDependencyTable(view, view.chunks[c], sortedEntries, count))
-                return false;
-        }
-    }
-    return true;
-}
-bool Same(AssetScope a, AssetScope b) {
-    return a.domain == b.domain && a.index == b.index && a.generation == b.generation;
-}
-}
+
 struct AssetSessionService::Impl final {
     enum class ScopeState : std::uint8_t { Free, Open, Closing };
     enum class NodeKind : std::uint8_t { Asset, MaterialPackage };
@@ -443,24 +355,7 @@ struct AssetSessionService::Impl final {
     }
 };
 
-struct AssetSessionService::PreparationWork::Data final {
-    Private::PayloadPages allocation;
-    CookedPayloadDesc descriptor{};
-    CookedValidationLimits limits{};
-    CookedPayloadView prepared{};
-    CookedPayloadDesc* catalog = nullptr;
-    std::uint32_t catalogCount = 0;
-    AssetId* textures = nullptr;
-    std::uint32_t textureCount = 0, index = 0;
-    std::uint64_t domain = 0, session = 0, token = 0, charge = 0;
-    bool isMaterialPackage = false;
-    std::uint64_t materialByteSize = 0;
-    ContentKey materialDigest{};
-    std::uint8_t* bytes = nullptr;
-    std::atomic<bool>* cancelled = nullptr;
-    std::atomic<bool>* done = nullptr;
-    Core::RuntimeResultCode result = Core::RuntimeResultCode::Success;
-};
+
 std::array<AssetSessionService::PreparationWork::MemoryRange, 8>
 AssetSessionService::PreparationWork::Access() const noexcept {
     std::array<MemoryRange, 8> ranges{};
@@ -571,63 +466,7 @@ Core::RuntimeResult AssetSessionService::CapturePreparation(PreparationWork& out
     }
     return Fail(Core::RuntimeResultCode::NotFound);
 }
-void AssetSessionService::Prepare(PreparationWork& work) {
-    if (!work.data_)
-        return;
-    auto& data = *work.data_;
-    if (data.done->load(std::memory_order_acquire))
-        return;
-    try {
-        if (data.cancelled->load(std::memory_order_acquire))
-            data.result = Core::RuntimeResultCode::Cancelled;
-        else if (data.isMaterialPackage) {
-            data.result =
-                (ComputeSha256({data.bytes, static_cast<std::size_t>(data.materialByteSize)}) ==
-                 data.materialDigest)
-                    ? Core::RuntimeResultCode::Success
-                    : Core::RuntimeResultCode::DataInvalid;
-        } else {
-            const auto validated = ValidateCookedPayload(
-                {data.bytes, static_cast<std::size_t>(data.descriptor.byteSize)}, data.descriptor,
-                data.limits, data.prepared);
-            data.result = validated.Code();
-            if (validated &&
-                !DefinitionDependencies(data.prepared, data.catalog, data.catalogCount))
-                data.result = Core::RuntimeResultCode::DataInvalid;
-            if (validated && data.descriptor.kind == AssetKind::Material) {
-                const auto& chunk = data.prepared.chunks[0];
-                const auto* base = data.bytes + chunk.offset;
-                if (chunk.length >= 96 && std::memcmp(base, "JMAT", 4) == 0) {
-                    const std::uint32_t mask =
-                        static_cast<std::uint32_t>(base[8]) |
-                        (static_cast<std::uint32_t>(base[9]) << 8) |
-                        (static_cast<std::uint32_t>(base[10]) << 16) |
-                        (static_cast<std::uint32_t>(base[11]) << 24);
-                    for (std::size_t slot = 0; slot < kCookedMaterialTextureSlots; ++slot) {
-                        if ((mask & (1u << slot)) == 0u)
-                            continue;
-                        AssetId texture{};
-                        std::copy_n(base + 96 + slot * 16, 16, texture.bytes.begin());
-                        if (!std::binary_search(data.textures, data.textures + data.textureCount,
-                                                texture, LessByAssetId)) {
-                            data.result = Core::RuntimeResultCode::DataInvalid;
-                            break;
-                        }
-                    }
-                } else if (chunk.length != 48) {
-                    AssetId texture{};
-                    std::copy_n(base + 48, 16, texture.bytes.begin());
-                    if (!std::binary_search(data.textures, data.textures + data.textureCount,
-                                            texture, LessByAssetId))
-                        data.result = Core::RuntimeResultCode::DataInvalid;
-                }
-            }
-        }
-    } catch (...) {
-        data.result = Core::RuntimeResultCode::CapacityExceeded;
-    }
-    data.done->store(true, std::memory_order_release);
-}
+
 Core::RuntimeResult AssetSessionService::ApplyPreparation(PreparationWork& work) {
     auto& self = *impl_;
     if (auto thread = self.Thread(); !thread)

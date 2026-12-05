@@ -720,6 +720,14 @@ void RegisterBuiltInAssetPayloadValidators(AssetPayloadRegistry& registry) noexc
     (void)registry.Register(kAssetTypeLevelDoc, &ValidateDocumentPayload);
     (void)registry.Register(kAssetTypeModelDoc, &ValidateDocumentPayload);
     (void)registry.Register(kAssetTypeEnvironment, &ValidateEnvironmentPayload);
+
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeMesh, ".jetmesh", false, {kAssetTypeMaterial}, 1});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeTexture, ".jettex", false, {}, 0});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeMaterial, ".jetmat", false, {}, 0});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeWorldDoc, ".jetworld", true, {kAssetTypeLevelDoc}, 1});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeLevelDoc, ".jetlevel", true, {}, 0});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeModelDoc, ".jetmodel", true, {kAssetTypeMesh, kAssetTypeMaterial}, 2});
+    (void)registry.RegisterTypeTraits(AssetTypeTraits{kAssetTypeEnvironment, ".jetenv", false, {}, 0});
 }
 
 Core::RuntimeResult ValidateCookedPayload(ByteView bytes, const CookedPayloadDesc& expected,

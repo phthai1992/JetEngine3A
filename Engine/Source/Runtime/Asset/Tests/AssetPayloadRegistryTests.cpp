@@ -141,3 +141,29 @@ JET_TEST("AssetPayloadRegistry_DefaultBuiltInsAndCustomValidation") {
     const auto fail = ValidateCookedPayload({buf.data(), buf.size()}, desc, {}, defaults, rejected);
     JET_CHECK(!fail);
 }
+
+JET_TEST("AssetPayloadRegistry_TypeTraitsAndDependencies") {
+    using namespace JetEngine::Asset;
+    const auto& defaults = DefaultAssetPayloadRegistry();
+    
+    // Test FindTypeIdByExtension
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetmesh") == kAssetTypeMesh);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jettex") == kAssetTypeTexture);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetmat") == kAssetTypeMaterial);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetworld") == kAssetTypeWorldDoc);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetlevel") == kAssetTypeLevelDoc);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetmodel") == kAssetTypeModelDoc);
+    JET_CHECK(defaults.FindTypeIdByExtension(".jetenv") == kAssetTypeEnvironment);
+    JET_CHECK(!defaults.FindTypeIdByExtension(".unknown").IsValid());
+
+    // Test IsDependencyAllowed
+    JET_CHECK(defaults.IsDependencyAllowed(kAssetTypeMesh, kAssetTypeMaterial));
+    JET_CHECK(!defaults.IsDependencyAllowed(kAssetTypeMesh, kAssetTypeTexture));
+    JET_CHECK(defaults.IsDependencyAllowed(kAssetTypeWorldDoc, kAssetTypeLevelDoc));
+    JET_CHECK(!defaults.IsDependencyAllowed(kAssetTypeWorldDoc, kAssetTypeMesh));
+    JET_CHECK(defaults.IsDependencyAllowed(kAssetTypeLevelDoc, kAssetTypeMesh));
+    JET_CHECK(!defaults.IsDependencyAllowed(kAssetTypeLevelDoc, kAssetTypeWorldDoc));
+    JET_CHECK(defaults.IsDependencyAllowed(kAssetTypeModelDoc, kAssetTypeMesh));
+    JET_CHECK(defaults.IsDependencyAllowed(kAssetTypeModelDoc, kAssetTypeMaterial));
+    JET_CHECK(!defaults.IsDependencyAllowed(kAssetTypeModelDoc, kAssetTypeTexture));
+}

@@ -254,6 +254,7 @@
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private', 'Engine/Source/Programs/HostAssetFormat/Public');References=@('SceneFramework', 'HostAssetFormat')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/Main.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp',
+            'Framework/Source/Programs/WorldLevelTool/Private/AuthoringMoveOps.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp')}
             Platform=@{Windows=@{}}
         }
@@ -280,6 +281,7 @@
                 Includes=@('Framework/Source/Programs/WorldLevelTool/Private', 'Engine/Tests', 'Engine/Source/Programs/HostAssetFormat/Public');References=@('SceneFramework', 'HostAssetFormat')
                 Sources=@('Framework/Source/Programs/WorldLevelTool/Private/WorldLevelCooker.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/SourceDocumentParser.cpp',
             'Framework/Source/Programs/WorldLevelTool/Private/StartupConfigParser.cpp', 'Framework/Source/Programs/WorldLevelTool/Private/AuthoringOperations.cpp',
+            'Framework/Source/Programs/WorldLevelTool/Private/AuthoringMoveOps.cpp',
             'Framework/Source/Programs/WorldLevelTool/Tests/HostTestMain.cpp', 'Framework/Source/Programs/WorldLevelTool/Tests/SourceSchemaTests.cpp',
             'Framework/Source/Programs/WorldLevelTool/Tests/AuthoringOperationsTests.cpp',
             'Framework/Source/Programs/WorldLevelTool/Tests/ModelAuthoringOperationsTests.cpp', 'Framework/Source/Programs/WorldLevelTool/Tests/ModelSourceTests.cpp')}
@@ -318,6 +320,8 @@
             'Framework/Source/GameFramework/Private/PlayLevelManager.cpp', 'Framework/Source/GameFramework/Private/PlayApplication.cpp',
             'Framework/Source/GameFramework/Private/PlayAdmission.cpp', 'Framework/Source/GameFramework/Private/PlaySessionAdapter.cpp',
             'Framework/Source/GameFramework/Private/PlayDispatcher.cpp', 'Framework/Source/GameFramework/Private/StaticMeshDomain.cpp',
+            'Framework/Source/GameFramework/Private/StaticMeshDomainHelpers.cpp',
+            'Framework/Source/GameFramework/Private/StaticMeshSectionOps.cpp',
             'Framework/Source/GameFramework/Private/CameraDomain.cpp', 'Framework/Source/GameFramework/Private/LightDomain.cpp',
             'Framework/Source/GameFramework/Private/SkyLightDomain.cpp')
             }
@@ -431,7 +435,8 @@
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/Main.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp',
             'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp', 'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp',
-            'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImportUtils.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/GltfPrimitiveExtractor.cpp', 'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp', 'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp',
             'Engine/Source/Programs/AssetCooker/Private/CookedEnvelopeWriter.cpp', 'Engine/Source/Programs/AssetCooker/Private/AssetCookerRegistry.cpp',
             'Engine/Source/Programs/AssetCooker/Private/TextureCookerHandler.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialCookerHandler.cpp',
@@ -447,6 +452,7 @@
                 Sources=@('Engine/Source/Programs/AssetCooker/Private/ImportCommon.cpp', 'Engine/Source/Programs/AssetCooker/Private/MaterialTomlParser.cpp',
             'Engine/Source/Programs/AssetCooker/Private/ImageImporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/EnvImporter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/EnvCooker.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfImporter.cpp',
+            'Engine/Source/Programs/AssetCooker/Private/GltfImportUtils.cpp', 'Engine/Source/Programs/AssetCooker/Private/GltfPrimitiveExtractor.cpp',
             'Engine/Source/Programs/AssetCooker/Private/Reimporter.cpp', 'Engine/Source/Programs/AssetCooker/Private/MipmapGen.cpp',
             'Engine/Source/Programs/AssetCooker/Private/ContentCooker.cpp', 'Engine/Source/Programs/AssetCooker/Private/CookedEnvelopeWriter.cpp',
             'Engine/Source/Programs/AssetCooker/Private/AssetCookerRegistry.cpp', 'Engine/Source/Programs/AssetCooker/Private/TextureCookerHandler.cpp',
@@ -997,7 +1003,7 @@
                 'References' = @('JetEngineCore')
                 'Sources' = @('Engine/Source/Runtime/Asset/Private/AssetId.cpp', 'Engine/Source/Runtime/Asset/Private/AssetPayloadRegistry.cpp', 'Engine/Source/Runtime/Asset/Private/CookedPayload.cpp',
             'Engine/Source/Runtime/Asset/Private/ProjectContent.cpp', 'Engine/Source/Runtime/Asset/Private/PayloadPages.cpp',
-            'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp')
+            'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp', 'Engine/Source/Runtime/Asset/Private/AssetSessionValidation.cpp')
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'Asset'
