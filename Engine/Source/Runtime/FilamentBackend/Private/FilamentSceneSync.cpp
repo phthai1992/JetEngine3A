@@ -87,6 +87,7 @@ void FilamentSceneSync::ClearAllEntities() noexcept {
     }
     solidSkybox_ = nullptr;
     activeEnvironment_ = {};
+    postProcessingStateInitialized_ = false;
 
     ClearAllLights();
 
@@ -674,11 +675,27 @@ FilamentSceneSync::SubmitScene(const RenderBackend::RenderSceneSubmission& submi
     camera->setExposure(1.0F, 1.0F / pow2Ev, 100.0F);
     lastLinearExposure_ = linearExposure;
 
-    // Apply tone mapping mode via FilamentDevice's prebuilt ACES ColorGrading.
-    if (view.toneMapping == RenderBackend::ToneMappingMode::AcesFilmic) {
-        fview->setColorGrading(device_.ColorGrading());
-    } else {
-        fview->setColorGrading(nullptr);
+    // Apply tone mapping, post-processing, and anti-aliasing only on state change (zero per-frame
+    // state churn). Filament ignores ColorGrading and FXAA when post-processing is disabled.
+    if (!postProcessingStateInitialized_ || activeToneMapping_ != view.toneMapping) {
+        if (view.toneMapping == RenderBackend::ToneMappingMode::AcesFilmic) {
+            fview->setPostProcessingEnabled(true);
+            fview->setColorGrading(device_.ColorGrading());
+            fview->setAntiAliasing(filament::View::AntiAliasing::FXAA);
+            filament::View::MultiSampleAntiAliasingOptions msaa{};
+            msaa.enabled = true;
+            msaa.sampleCount = 4;
+            fview->setMultiSampleAntiAliasingOptions(msaa);
+        } else {
+            fview->setPostProcessingEnabled(false);
+            fview->setColorGrading(nullptr);
+            fview->setAntiAliasing(filament::View::AntiAliasing::NONE);
+            filament::View::MultiSampleAntiAliasingOptions msaa{};
+            msaa.enabled = false;
+            fview->setMultiSampleAntiAliasingOptions(msaa);
+        }
+        activeToneMapping_ = view.toneMapping;
+        postProcessingStateInitialized_ = true;
     }
 
     // Apply SkyLight (IBL + Skybox) or pre-allocated solidSkybox_ fallback (zero per-frame alloc).

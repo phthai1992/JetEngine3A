@@ -1489,3 +1489,49 @@ JET_TEST("EnvCooker_PerProfileDesktopVsMobileAndCap") {
         JET_CHECK(mobileOut.key != desktopOut.key);
     }
 }
+
+JET_TEST("GltfImporter_SkipsTextureSlotWithTexCoord1") {
+    TempDir tmp;
+    auto tri = BuildSimpleTriBuffer();
+    const auto png = Make1x1Png();
+    const std::size_t img0Off = AppendAligned(tri.bin, png);
+    const std::size_t img1Off = AppendAligned(tri.bin, png);
+
+    std::ostringstream js;
+    js << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+       << R"("nodes":[{"name":"Chair","mesh":0}],)"
+       << R"("meshes":[{"name":"Seat","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],)"
+       << R"("materials":[{"name":"Velvet","pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":0}},"occlusionTexture":{"index":1,"texCoord":1}}],)"
+       << R"("textures":[{"source":0},{"source":1}],)"
+       << R"("images":[{"name":"FabricAlbedo","bufferView":4,"mimeType":"image/png"},{"name":"ChairAO","bufferView":5,"mimeType":"image/png"}],)"
+       << R"("buffers":[{"byteLength":)" << tri.bin.size() << R"(}],)"
+       << R"("bufferViews":[)"
+       << R"({"buffer":0,"byteOffset":)" << tri.posOff << R"(,"byteLength":)" << tri.posLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.normOff << R"(,"byteLength":)" << tri.normLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.uvOff << R"(,"byteLength":)" << tri.uvLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << tri.idxOff << R"(,"byteLength":)" << tri.idxLen << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << img0Off << R"(,"byteLength":)" << png.size() << R"(},)"
+       << R"({"buffer":0,"byteOffset":)" << img1Off << R"(,"byteLength":)" << png.size() << R"(}],)"
+       << R"("accessors":[)"
+       << R"({"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},)"
+       << R"({"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"},)"
+       << R"({"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},)"
+       << R"({"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}]})";
+
+    const fs::path glbPath = tmp.path / "Raw/Chair.glb";
+    JET_CHECK(AC::WriteFileBytes(glbPath, PackGlb(js.str(), tri.bin)));
+
+    AC::ImportOptions opts{glbPath, "Content/Chair", tmp.path, false, false};
+    AC::ImportReport report{};
+    JET_CHECK(AC::ImportGltf(opts, report));
+    JET_CHECK(HasWarningContaining(report.warnings, "Skipping texture slot"));
+    JET_CHECK(fs::exists(tmp.path / "Content/Chair/T_FabricAlbedo.jettex"));
+    JET_CHECK(!fs::exists(tmp.path / "Content/Chair/T_ChairAO.jettex"));
+
+    std::vector<std::uint8_t> matBytes;
+    JET_CHECK(AC::ReadFileBytes(tmp.path / "Content/Chair/M_Velvet.jetmat", matBytes));
+    const std::string matText(matBytes.begin(), matBytes.end());
+    JET_CHECK(matText.find("baseColorMap = \"Content/Chair/T_FabricAlbedo.jettex\"") !=
+              std::string::npos);
+    JET_CHECK(matText.find("occlusionMap") == std::string::npos);
+}

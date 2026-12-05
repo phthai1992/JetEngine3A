@@ -55,6 +55,7 @@ Thumbs.db
 
 # Local editor, scratch, logs and environment configuration
 .idea/
+/.claude/
 *.tmp
 *.swp
 *.log

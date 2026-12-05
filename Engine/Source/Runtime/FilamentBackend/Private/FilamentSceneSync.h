@@ -129,6 +129,8 @@ private:
     std::uint64_t transformUpdates_ = 0;
     std::uint64_t renderableBuilds_ = 0;
     float lastLinearExposure_ = 0.0F;
+    bool postProcessingStateInitialized_ = false;
+    RenderBackend::ToneMappingMode activeToneMapping_ = RenderBackend::ToneMappingMode::Linear;
     filament::Skybox* solidSkybox_ = nullptr;
     std::uint64_t solidSkyboxAllocs_ = 0;
     RenderBackend::EnvironmentHandle activeEnvironment_{};

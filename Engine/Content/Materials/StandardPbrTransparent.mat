@@ -3,6 +3,7 @@ material {
     shadingModel : lit,
     blending : transparent,
     doubleSided : false,
+    flipUV : false,
     parameters : [
         {
             type : float4,

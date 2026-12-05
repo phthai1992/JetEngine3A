@@ -544,6 +544,15 @@ struct GltfExtractionState final {
         if (!view.texture || !view.texture->image) {
             return Core::RuntimeResult::Success();
         }
+        // Engine shaders currently sample TEXCOORD_0 (uv0) only; binding a texture authored for
+        // TEXCOORD_1+ onto uv0 produces corrupted shading (e.g. AO atlas mapped onto tiled fabric).
+        const cgltf_int effectiveTexCoord =
+            (view.has_transform && view.transform.has_texcoord) ? view.transform.texcoord
+                                                                : view.texcoord;
+        if (effectiveTexCoord != 0) {
+            WarnOnce("Skipping texture slot referencing unsupported TEXCOORD_1+ set.");
+            return Core::RuntimeResult::Success();
+        }
         const cgltf_size imgIdx = static_cast<cgltf_size>(view.texture->image - data->images);
         const auto key = std::make_pair(imgIdx, colorSpace);
         auto it = textureMap.find(key);

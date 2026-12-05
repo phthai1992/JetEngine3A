@@ -1,6 +1,7 @@
 material {
     name : UnlitTextured,
     shadingModel : unlit,
+    flipUV : false,
     parameters : [
         {
             type : sampler2d,
