@@ -8,10 +8,118 @@ $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repoRoot 'Saved/Validation/object-api-contracts' }
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 
+if (-not ('JetParallelCompiler' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
+
+public class JetCompileJob {
+    public string Executable;
+    public string[] Args;
+}
+
+public class JetCompileResult {
+    public int ExitCode;
+    public string Output;
+}
+
+public class JetFileHashEntry {
+    public string Path;
+    public string Hash;
+}
+
+public static class JetParallelCompiler {
+    private static string QuoteArg(string arg) {
+        if (string.IsNullOrEmpty(arg)) return "\"\"";
+        bool needsQuote = false;
+        foreach (char c in arg) {
+            if (char.IsWhiteSpace(c) || c == '"') { needsQuote = true; break; }
+        }
+        if (!needsQuote) return arg;
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in arg) {
+            if (c == '\\') {
+                backslashes++;
+            } else if (c == '"') {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            } else {
+                if (backslashes > 0) { sb.Append('\\', backslashes); backslashes = 0; }
+                sb.Append(c);
+            }
+        }
+        if (backslashes > 0) sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string JoinArgs(string[] args) {
+        var quoted = new string[args.Length];
+        for (int i = 0; i < args.Length; i++) quoted[i] = QuoteArg(args[i]);
+        return string.Join(" ", quoted);
+    }
+
+    public static JetCompileResult[] RunAll(JetCompileJob[] jobs, int maxDegree) {
+        var results = new JetCompileResult[jobs.Length];
+        var opts = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, maxDegree) };
+        Parallel.For(0, jobs.Length, opts, i => {
+            var job = jobs[i];
+            var psi = new ProcessStartInfo {
+                FileName = job.Executable,
+                Arguments = JoinArgs(job.Args),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            using (var proc = new Process { StartInfo = psi }) {
+                proc.Start();
+                var errTask = Task.Run(() => proc.StandardError.ReadToEnd());
+                string stdout = proc.StandardOutput.ReadToEnd();
+                proc.WaitForExit();
+                string stderr = errTask.Result;
+                string combined = string.IsNullOrEmpty(stderr) ? stdout : (string.IsNullOrEmpty(stdout) ? stderr : stdout + "\n" + stderr);
+                results[i] = new JetCompileResult { ExitCode = proc.ExitCode, Output = combined };
+            }
+        });
+        return results;
+    }
+
+    public static JetFileHashEntry[] ComputeFileHashes(string[] paths) {
+        var entries = new JetFileHashEntry[paths.Length];
+        Parallel.For(0, paths.Length, i => {
+            string p = paths[i];
+            if (!File.Exists(p)) return;
+            string full = Path.GetFullPath(p);
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(full)) {
+                byte[] hash = sha.ComputeHash(fs);
+                entries[i] = new JetFileHashEntry {
+                    Path = full,
+                    Hash = BitConverter.ToString(hash).Replace("-", "").ToUpperInvariant()
+                };
+            }
+        });
+        var result = new List<JetFileHashEntry>();
+        foreach (var e in entries) { if (e != null) result.Add(e); }
+        return result.ToArray();
+    }
+}
+'@
+}
+
 function Get-ContractFileRecords([string[]]$Paths) {
-    @($Paths | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object {
-        if (Test-Path -LiteralPath $_ -PathType Leaf) { @{ Path = [IO.Path]::GetFullPath($_); Hash = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } }
-    })
+    $unique = [string[]]@($Paths | Where-Object { $_ } | Sort-Object -Unique)
+    if ($unique.Count -eq 0) { return @() }
+    @([JetParallelCompiler]::ComputeFileHashes($unique) | ForEach-Object { @{ Path = $_.Path; Hash = $_.Hash } })
 }
 
 $includeRoot = if ($BaselineRoot) { [IO.Path]::GetFullPath($BaselineRoot) } else { $repoRoot }
@@ -77,24 +185,35 @@ foreach ($selected in $(if ($Platform -eq 'All') { @('Windows','Android') } else
         if (-not (Test-Path -LiteralPath $clang)) { throw '[ObjectContracts.Toolchain] NDK Clang unavailable.' }
     }
     try {
-        foreach ($fixture in $selectedFixtures) {
+        $jobs = New-Object JetCompileJob[] $selectedFixtures.Count
+        $fixturePaths = New-Object string[] $selectedFixtures.Count
+        for ($idx = 0; $idx -lt $selectedFixtures.Count; $idx++) {
+            $fixture = $selectedFixtures[$idx]
             $path = if ($headerCases.ContainsKey($fixture)) { $headerCases[$fixture].Path } elseif ($gameplayCases.ContainsKey($fixture)) { $gameplayCases[$fixture].Path } else { Join-Path $fixtureRoot $fixture }
             $caseIncludes = if ($headerCases.ContainsKey($fixture)) { $headerCases[$fixture].Includes } elseif ($gameplayCases.ContainsKey($fixture)) { $gameplayCases[$fixture].Includes } else { $includes }
             if ($fixture -eq 'forbidden-level-owner.cpp') { $caseIncludes += @(Join-Path $repoRoot 'Engine/Source/Runtime') }
-            $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-            try {
-                if ($selected -eq 'Windows') {
-                    $arguments = @('/nologo','/std:c++17','/EHsc','/showIncludes','/c',$path,('/Fo' + (Join-Path $OutputDirectory ($fixture + '.obj'))),('/I' + $env:UniversalCRTSdkDir + 'Include\' + $env:UCRTVersion + '\ucrt')) + @($caseIncludes | ForEach-Object { '/I' + $_ })
-                    $output = (& $compiler @arguments 2>&1 | Out-String); $code = $LASTEXITCODE
-                } else {
-                    $arguments = @('--target=aarch64-none-linux-android30',"--sysroot=$prebuilt/sysroot","--gcc-toolchain=$prebuilt",'-DANDROID_ARM_NEON','-D_HAS_EXCEPTIONS=0','-std=c++17','-fsyntax-only',('-I' + (Join-Path $sdk "ndk/$($graph.Target.NdkRevision)/sources/android/native_app_glue")),$path) + @($caseIncludes | ForEach-Object { if ($_ -match '[\\/]Core[\\/]Public$') { '-iquote' + $_ } else { '-I' + $_ } }) + @('-H')
-                    $output = (& $clang @arguments 2>&1 | Out-String); $code = $LASTEXITCODE
-                }
-            } finally { $ErrorActionPreference = $previous }
+            $fixturePaths[$idx] = $path
+            $job = New-Object JetCompileJob
+            if ($selected -eq 'Windows') {
+                $job.Executable = $compiler
+                $job.Args = [string[]]@('/nologo','/std:c++17','/EHsc','/FS','/showIncludes','/c',$path,('/Fo' + (Join-Path $OutputDirectory ($fixture + '.obj'))),('/I' + $env:UniversalCRTSdkDir + 'Include\' + $env:UCRTVersion + '\ucrt')) + @($caseIncludes | ForEach-Object { '/I' + $_ })
+            } else {
+                $job.Executable = $clang
+                $job.Args = [string[]]@('--target=aarch64-none-linux-android30',"--sysroot=$prebuilt/sysroot","--gcc-toolchain=$prebuilt",'-DANDROID_ARM_NEON','-D_HAS_EXCEPTIONS=0','-std=c++17','-fsyntax-only',('-I' + (Join-Path $sdk "ndk/$($graph.Target.NdkRevision)/sources/android/native_app_glue")),$path) + @($caseIncludes | ForEach-Object { if ($_ -match '[\\/]Core[\\/]Public$') { '-iquote' + $_ } else { '-I' + $_ } }) + @('-H')
+            }
+            $jobs[$idx] = $job
+        }
+        $maxDegree = [Math]::Min([Environment]::ProcessorCount, 12)
+        $compileResults = [JetParallelCompiler]::RunAll($jobs, $maxDegree)
+        for ($idx = 0; $idx -lt $selectedFixtures.Count; $idx++) {
+            $fixture = $selectedFixtures[$idx]
+            $path = $fixturePaths[$idx]
+            $output = $compileResults[$idx].Output
+            $code = $compileResults[$idx].ExitCode
             [IO.File]::WriteAllText((Join-Path $OutputDirectory "$selected-$fixture.log"), $output)
             [void]$dependencies.Add($path)
             foreach ($line in $output -split '\r?\n') {
-                if ($line -match '([A-Za-z]:[\\/].*?\.(?:h|hpp|inl|inc))\s*$' -and (Test-Path -LiteralPath $Matches[1] -PathType Leaf)) { [void]$dependencies.Add([IO.Path]::GetFullPath($Matches[1])) }
+                if ($line -match '([A-Za-z]:[\\/].*?\.(?:h|hpp|inl|inc))\s*$' -and [IO.File]::Exists($Matches[1])) { [void]$dependencies.Add([IO.Path]::GetFullPath($Matches[1])) }
             }
             if ($fixture -in $positiveGameplay -and $output -match '[\\/](ObjectTable|World|EngineRuntime|IRenderBackend|IRenderDevice|SceneRenderer)\.h') {
                 throw "[ObjectContracts.GameplayIncludes] $selected ordinary authoring included a native integration header: $output"

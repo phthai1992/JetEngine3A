@@ -132,22 +132,43 @@ function Get-Sha256Text([string]$Text) {
     } finally { $sha.Dispose() }
 }
 
+if (-not ('JetFastHasher' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+
+public static class JetFastHasher {
+    public static string[] ComputeAuthoredRecords(string repoRoot, string[] relativePaths) {
+        string[] records = new string[relativePaths.Length];
+        Parallel.For(0, relativePaths.Length, i => {
+            string rel = relativePaths[i];
+            string abs = Path.Combine(repoRoot, rel);
+            if (!File.Exists(abs)) {
+                records[i] = "missing\t" + rel;
+                return;
+            }
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(abs)) {
+                byte[] hash = sha.ComputeHash(fs);
+                records[i] = "file\t" + rel + "\t" + BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            }
+        });
+        return records;
+    }
+}
+'@
+}
+
 function Get-AuthoredSnapshot {
-    $paths = @(git -C $repoRoot ls-files --cached --others --exclude-standard) |
+    $paths = [string[]]@(@(git -C $repoRoot ls-files --cached --others --exclude-standard) |
         Where-Object {
             $_ -and
             $_ -notmatch '^(?:Binaries|Intermediate|DerivedData|Saved|Captures|Build)/' -and
             $_ -notmatch '^Engine/Foundation/TheForge(?:/|$)'
-        } | Sort-Object -Unique
-    $records = foreach ($relative in $paths) {
-        $absolute = Join-Path $repoRoot $relative
-        if (-not (Test-Path -LiteralPath $absolute -PathType Leaf)) {
-            "missing`t$relative"
-            continue
-        }
-        $hash = (Get-FileHash -LiteralPath $absolute -Algorithm SHA256).Hash.ToLowerInvariant()
-        "file`t$relative`t$hash"
-    }
+        } | Sort-Object -Unique)
+    $records = [JetFastHasher]::ComputeAuthoredRecords($repoRoot, $paths)
     return Get-Sha256Text ($records -join "`n")
 }
 

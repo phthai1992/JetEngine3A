@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/level-management.md | @je-adr: 0025, 0026, 0040
 #include "PlayTypes.h"
 #include "PlayObjectBorrow.h"
 #include "PreparedModel.h"

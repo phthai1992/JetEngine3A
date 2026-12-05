@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/components.md | @je-adr: 0027, 0035, 0040
 #include "SceneComponent.h"
 
 namespace JetEngine::GameFramework {

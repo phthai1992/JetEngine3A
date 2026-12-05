@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/cooked-content.md | @je-adr: 0033, 0037
 #include "AssetId.h"
 #include "AssetTypeId.h"
 #include "RuntimeResult.h"

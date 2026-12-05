@@ -159,6 +159,28 @@ def audit(baseline=None):
 
     errors.extend(audit_adr_index(docs))
 
+    # Audit @je-contract and @je-adr annotations in tracked Public/**/*.h headers
+    adr_dir = ROOT / 'Docs' / 'Architecture' / 'Decisions'
+    for p in git('ls-files'):
+        if '/Public/' not in p or not p.endswith('.h'):
+            continue
+        header_path = ROOT / p
+        if not header_path.is_file():
+            continue
+        header_text = header_path.read_text(encoding='utf-8-sig', errors='replace')
+        for m in re.finditer(r'@je-contract:\s*([^\s|]+)', header_text):
+            contract_path = m.group(1).strip()
+            if not contract_path.startswith('Docs/Architecture/Contracts/') or not (ROOT / contract_path).is_file():
+                errors.append(f'{p}: invalid @je-contract target {contract_path}')
+        for m in re.finditer(r'@je-adr:\s*([0-9,\s]+)', header_text):
+            codes = re.findall(r'\b(\d{4})\b', m.group(1))
+            if not codes:
+                errors.append(f'{p}: empty @je-adr annotation')
+            for code in codes:
+                matches = list(adr_dir.glob(f'{code}-*.md'))
+                if len(matches) != 1:
+                    errors.append(f'{p}: invalid @je-adr code {code} (matched {len(matches)} ADR files)')
+
     # .rgignore must never hide maintained architecture authority
     rgignore_path = ROOT / '.rgignore'
     if rgignore_path.is_file():

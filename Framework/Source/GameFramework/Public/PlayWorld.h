@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/gameplay-lifecycle.md | @je-adr: 0024, 0036, 0040
 #include "PlayTypes.h"
 #include "PlayLevel.h"
 #include "PlayObjectBorrow.h"

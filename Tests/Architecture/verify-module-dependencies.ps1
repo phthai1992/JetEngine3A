@@ -25,16 +25,28 @@ function Full([string]$Path) { [IO.Path]::GetFullPath((Join-Path $RepositoryRoot
 function Under([string]$Path,[string]$Root) {
     $Path.StartsWith($Root.TrimEnd('/','\')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)
 }
+$ownerCache=[Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+$moduleRootsMap=@($modules | ForEach-Object {
+    $m=$_
+    $roots=@((Full $m.Root))
+    foreach($generatedRoot in @($m.GeneratedRoots|Where-Object {$_})){
+        $roots+=(Full $generatedRoot)
+    }
+    @{ Module=$m; Roots=$roots }
+})
 function Owner([string]$Path) {
-    $matches=@($modules | Where-Object {
-        $module=$_
-        $owned=Under $Path (Full $module.Root)
-        foreach($generatedRoot in @($module.GeneratedRoots|Where-Object {$_})){
-            if(Under $Path (Full $generatedRoot)){$owned=$true}
+    $cached=$null
+    if ($ownerCache.TryGetValue($Path, [ref]$cached)) { return $cached }
+    $matches=[Collections.Generic.List[object]]::new()
+    foreach ($entry in $moduleRootsMap) {
+        $owned=$false
+        foreach ($r in $entry.Roots) {
+            if (Under $Path $r) { $owned=$true; break }
         }
-        $owned
-    })
+        if ($owned) { $matches.Add($entry.Module) }
+    }
     if ($matches.Count -ne 1) { throw "[Dependencies.Owner] missing/ambiguous owner: $Path" }
+    $ownerCache[$Path]=$matches[0]
     return $matches[0]
 }
 $hostCapabilities=if($graph.HostCapabilities){$graph.HostCapabilities}else{@{}}
@@ -76,6 +88,51 @@ foreach($target in $graph.Projects){
         $testHeaders[$path]=$true
     }
 }
+$consumersByFile=[Collections.Generic.Dictionary[string, Collections.Generic.List[object]]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach($proj in $graph.Projects){
+    foreach($src in @(@($proj.Sources)+@($proj.TestHeaders))){
+        if(-not $src){continue}
+        $fullSrc=Full $src
+        $list=$null
+        if(-not $consumersByFile.TryGetValue($fullSrc, [ref]$list)){
+            $list=[Collections.Generic.List[object]]::new()
+            $consumersByFile[$fullSrc]=$list
+        }
+        if(-not $list.Contains($proj)){$list.Add($proj)}
+    }
+}
+$existingFiles=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$skipDirNames=[Collections.Generic.HashSet[string]]::new([string[]]@('.git','Build','Binaries','Intermediate','DerivedData','Saved','ThirdParty','Captures','Content'), [StringComparer]::OrdinalIgnoreCase)
+$dirStack=[Collections.Generic.Stack[string]]::new()
+$dirStack.Push($RepositoryRoot)
+while($dirStack.Count -gt 0){
+    $curDir=$dirStack.Pop()
+    try {
+        foreach($f in [IO.Directory]::EnumerateFiles($curDir)){ [void]$existingFiles.Add($f) }
+        foreach($d in [IO.Directory]::EnumerateDirectories($curDir)){
+            $leaf=[IO.Path]::GetFileName($d)
+            if($curDir -eq $RepositoryRoot -and $skipDirNames.Contains($leaf)){ continue }
+            if($leaf -eq '.git'){ continue }
+            $dirStack.Push($d)
+        }
+    } catch {}
+}
+foreach($mod in $modules){
+    foreach($generatedRoot in @($mod.GeneratedRoots|Where-Object {$_})){
+        $genFull=Full $generatedRoot
+        if([IO.Directory]::Exists($genFull)){
+            foreach($f in [IO.Directory]::EnumerateFiles($genFull, '*', [IO.SearchOption]::AllDirectories)){ [void]$existingFiles.Add($f) }
+        }
+    }
+}
+foreach($cap in $hostCapabilities.Values){
+    if($cap.IncludeRoot){
+        $capFull=Full $cap.IncludeRoot
+        if([IO.Directory]::Exists($capFull)){
+            foreach($f in [IO.Directory]::EnumerateFiles($capFull, '*', [IO.SearchOption]::AllDirectories)){ [void]$existingFiles.Add($f) }
+        }
+    }
+}
 foreach ($file in $scanFiles) {
     $owner=Owner $file.FullName
     $roots=@((Split-Path -Parent $file.FullName)) + $publicRoots + @(
@@ -85,7 +142,8 @@ foreach ($file in $scanFiles) {
     foreach($generatedRoot in $owner.GeneratedRoots){if(Test-Path -LiteralPath (Full $generatedRoot)){$roots+=@(Get-ChildItem -LiteralPath (Full $generatedRoot) -Directory|ForEach-Object FullName)}}
     # Private test support is accessible to its declared compiling test target,
     # never inferred from an arbitrary directory named Tests.
-    $consumers=@($graph.Projects | Where-Object { @((@($_.Sources)+@($_.TestHeaders)) | Where-Object {$_} | ForEach-Object { Full $_ }) -contains $file.FullName })
+    $consumerList=$null
+    $consumers=if($consumersByFile.TryGetValue($file.FullName, [ref]$consumerList)){ $consumerList.ToArray() } else { @() }
     foreach ($consumer in $consumers) { $roots+=@($consumer.Includes | ForEach-Object { Full $_ }) }
     # Resolve the finite vendor root for diagnostics; this does not grant it to
     # a compiler or to a source/header without an exclusive host consumer.
@@ -118,7 +176,7 @@ foreach ($file in $scanFiles) {
         $resolved=$null
         foreach ($root in $roots) {
             $candidate=[IO.Path]::GetFullPath((Join-Path $root $include))
-            if (Test-Path -LiteralPath $candidate -PathType Leaf) { $resolved=$candidate; break }
+            if ($existingFiles.Contains($candidate) -or (-not (Under $candidate $RepositoryRoot) -and [IO.File]::Exists($candidate))) { $resolved=$candidate; break }
         }
         if (-not $resolved) {
             if($include -in @($owner.GeneratedIncludes) -and -not $RequireCompilerEvidence){continue}

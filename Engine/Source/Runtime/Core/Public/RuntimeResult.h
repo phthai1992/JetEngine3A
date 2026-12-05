@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/errors-and-numerics.md | @je-adr: 0018, 0030
 
 #include <memory>
 #include <string>

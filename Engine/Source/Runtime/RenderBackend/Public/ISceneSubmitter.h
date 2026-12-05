@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/rendering.md | @je-adr: 0009, 0031, 0034
 
 #include "RenderBackendTypes.h"
 

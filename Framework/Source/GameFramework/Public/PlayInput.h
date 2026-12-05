@@ -1,4 +1,5 @@
 #pragma once
+// @je-contract: Docs/Architecture/Contracts/input.md | @je-adr: 0014, 0019, 0040
 #include "PlayTypes.h"
 #include "InputSnapshot.h"
 namespace JetEngine::GameFramework {

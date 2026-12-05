@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -78,11 +79,16 @@ class TestJeQueryIsolatedIncremental(unittest.TestCase):
         core_h.parent.mkdir(parents=True, exist_ok=True)
         core_h.write_text(
             """#pragma once
+// @je-contract: Docs/Architecture/Contracts/core.md
+// @je-adr: 0008-handle-based-entity-core.md
 namespace JetEngine::Math {
 struct Vec3 {
     float x;
     float y;
     float z;
+};
+struct DerivedVec3 : public Vec3 {
+    float w;
 };
 using Scalar = float;
 inline float Dot(const Vec3& a, const Vec3& b) {
@@ -96,7 +102,8 @@ inline float Dot(const Vec3& a, const Vec3& b) {
         fb_cpp = self.root / "Engine" / "Source" / "Runtime" / "FilamentBackend" / "Private" / "Sample.cpp"
         fb_cpp.parent.mkdir(parents=True, exist_ok=True)
         fb_cpp.write_text(
-            """namespace JetEngine::FilamentBackend {
+            """#include "Math.h"
+namespace JetEngine::FilamentBackend {
 class SampleDevice {
 public:
     bool Init();
@@ -104,7 +111,10 @@ public:
 };
 
 bool SampleDevice::Init() {
-    return true;
+    JetEngine::Math::Vec3 a{1, 2, 3};
+    JetEngine::Math::Vec3 b{4, 5, 6};
+    float d = JetEngine::Math::Dot(a, b);
+    return d > 0;
 }
 
 void SampleDevice::Shutdown() {
@@ -195,7 +205,7 @@ Status: [Implemented]
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("tree-sitter-cpp unavailable; using stdlib fallback", proc.stderr)
         self.assertIn("SampleDevice", proc.stdout)
-        self.assertIn("Sample.cpp:2-6", proc.stdout)
+        self.assertIn("Sample.cpp:3-7", proc.stdout)
 
     def test_cap_search_in_isolated_repo(self) -> None:
         proc = run_cli("--repo", str(self.root), "--db", str(self.db_path), "cap", "rendering")
@@ -227,6 +237,130 @@ Status: [Implemented]
         parsed = json.loads(proc_json.stdout)
         self.assertEqual(parsed["command"], "sym")
         self.assertLessEqual(len(proc_json.stdout.strip()), 350)
+
+    def test_schema_v2_and_v1_migration(self) -> None:
+        modules = self.mod.load_modules(self.root)
+        parser = self.mod.SymbolParser(force_fallback=False)
+        conn = self.mod.open_db(self.db_path)
+        try:
+            self.mod.sync_index(conn, self.root, modules, parser)
+            ver = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            self.assertEqual(ver["value"], "2")
+            for tbl in ["file_includes", "symbol_edges", "doc_links", "symbols_fts"]:
+                row = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (tbl,)
+                ).fetchone()
+                self.assertIsNotNone(row, msg=f"Table {tbl} missing in v2 schema")
+        finally:
+            conn.close()
+
+        # Upgrading from v1 schema database
+        conn_v1 = sqlite3.connect(str(self.db_path))
+        conn_v1.execute("DELETE FROM meta WHERE key='schema_version'")
+        conn_v1.execute("INSERT INTO meta(key, value) VALUES('schema_version', '1')")
+        conn_v1.commit()
+        conn_v1.close()
+
+        conn_reopen = self.mod.open_db(self.db_path)
+        try:
+            self.mod.sync_index(conn_reopen, self.root, modules, parser)
+            ver_after = conn_reopen.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+            self.assertEqual(ver_after["value"], "2")
+            for tbl in ["file_includes", "symbol_edges", "doc_links", "symbols_fts"]:
+                row = conn_reopen.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name=?", (tbl,)
+                ).fetchone()
+                self.assertIsNotNone(row, msg=f"Table {tbl} missing after v1 migration to v2")
+        finally:
+            conn_reopen.close()
+
+    def test_deps_subcommand_module_and_file(self) -> None:
+        p_mod = run_cli("--repo", str(self.root), "--db", str(self.db_path), "deps", "Core")
+        self.assertEqual(p_mod.returncode, 0, msg=p_mod.stderr)
+        self.assertIn("Dependencies for module Core", p_mod.stdout)
+
+        p_mod_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), "deps", "Core", "--json")
+        self.assertEqual(p_mod_json.returncode, 0, msg=p_mod_json.stderr)
+        d_mod = json.loads(p_mod_json.stdout)
+        self.assertEqual(d_mod["command"], "deps")
+        self.assertEqual(d_mod["target"], "Core")
+
+        file_target = "Engine/Source/Runtime/Core/Public/Math.h"
+        p_file = run_cli("--repo", str(self.root), "--db", str(self.db_path), "deps", file_target)
+        self.assertEqual(p_file.returncode, 0, msg=p_file.stderr)
+        self.assertIn(file_target, p_file.stdout)
+
+        p_file_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), "deps", file_target, "--json")
+        self.assertEqual(p_file_json.returncode, 0, msg=p_file_json.stderr)
+        d_file = json.loads(p_file_json.stdout)
+        self.assertEqual(d_file["command"], "deps")
+        self.assertEqual(d_file["kind"], "file")
+
+    def test_impls_subcommand_inheritance(self) -> None:
+        for force_flag in [["--force-fallback"], []]:
+            p = run_cli("--repo", str(self.root), "--db", str(self.db_path), *force_flag, "impls", "Vec3")
+            self.assertEqual(p.returncode, 0, msg=p.stderr)
+            self.assertIn("DerivedVec3", p.stdout)
+
+            p_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), *force_flag, "impls", "Vec3", "--json")
+            self.assertEqual(p_json.returncode, 0, msg=p_json.stderr)
+            data = json.loads(p_json.stdout)
+            self.assertEqual(data["command"], "impls")
+            self.assertEqual(data["base"], "Vec3")
+            impl_names = [i["qualified"] for i in data["impls"]]
+            self.assertTrue(any("DerivedVec3" in n for n in impl_names))
+
+    def test_callers_subcommand_calls(self) -> None:
+        for force_flag in [["--force-fallback"], []]:
+            p = run_cli("--repo", str(self.root), "--db", str(self.db_path), *force_flag, "callers", "Dot")
+            self.assertEqual(p.returncode, 0, msg=p.stderr)
+            self.assertIn("Init", p.stdout)
+
+            p_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), *force_flag, "callers", "Dot", "--json")
+            self.assertEqual(p_json.returncode, 0, msg=p_json.stderr)
+            data = json.loads(p_json.stdout)
+            self.assertEqual(data["command"], "callers")
+            self.assertEqual(data["symbol"], "Dot")
+            self.assertGreater(len(data["callers"]), 0)
+
+    def test_pack_subcommand_budget_and_json(self) -> None:
+        p = run_cli("--repo", str(self.root), "--db", str(self.db_path), "pack", "Vec3", "--hops", "2", "--budget", "1500")
+        self.assertEqual(p.returncode, 0, msg=p.stderr)
+        self.assertIn("[Modules & Governance]", p.stdout)
+        self.assertIn("[Primary Symbols]", p.stdout)
+        self.assertIn("[Graph Neighborhood]", p.stdout)
+        self.assertIn("core.md", p.stdout)
+        self.assertIn("0008", p.stdout)
+        self.assertLessEqual(len(p.stdout.strip()), 1500)
+
+        p_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), "pack", "Vec3", "--hops", "2", "--budget", "1500", "--json")
+        self.assertEqual(p_json.returncode, 0, msg=p_json.stderr)
+        data = json.loads(p_json.stdout)
+        self.assertEqual(data["command"], "pack")
+        self.assertIn("modules", data)
+        self.assertIn("doc_links", data)
+        self.assertIn("symbols", data)
+        self.assertIn("neighborhood", data)
+
+    def test_emit_compdb_subcommand(self) -> None:
+        compdb_out = self.root / "DerivedData" / "AgentIndex" / "compile_commands.json"
+        p = run_cli("--repo", str(self.root), "--db", str(self.db_path), "emit-compdb", "--out", str(compdb_out))
+        self.assertEqual(p.returncode, 0, msg=p.stderr)
+        self.assertTrue(compdb_out.is_file())
+
+        content = json.loads(compdb_out.read_text(encoding="utf-8"))
+        self.assertIsInstance(content, list)
+        self.assertGreater(len(content), 0)
+        entry = content[0]
+        self.assertIn("arguments", entry)
+        self.assertIn("-std=c++17", entry["arguments"])
+        self.assertTrue(any(arg.startswith("-I") for arg in entry["arguments"]))
+
+        p_json = run_cli("--repo", str(self.root), "--db", str(self.db_path), "emit-compdb", "--out", str(compdb_out), "--json")
+        self.assertEqual(p_json.returncode, 0, msg=p_json.stderr)
+        data = json.loads(p_json.stdout)
+        self.assertEqual(data["command"], "emit-compdb")
+        self.assertGreater(data["entries"], 0)
 
 
 class TestJeQueryRealRepo(unittest.TestCase):
