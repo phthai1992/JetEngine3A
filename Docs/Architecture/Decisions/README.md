@@ -31,6 +31,7 @@ Index of the **32 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0022](0022-publish-bounded-frame-packets-with-leases.md) | Accepted; partially superseded by 0028 (complete-selection entry; leases/fences unchanged) | Publish bounded frame packets with leases |
 | [0031](0031-scene-resource-render-backend-and-filament.md) | Accepted; partially superseded by 0034 (EnvironmentHandle, RenderQualityProfile, RenderSceneSubmission) | Adopt ISP RenderBackend and Vulkan-only/NOOP FilamentBackend (supersedes archived 0002) |
 | [0034](0034-pbr-lighting-and-environment-pipeline.md) | Accepted | PBR 48B mesh/material v2 wire upgrade, Lights/CSM, SkyLight/.jetenv IBL, and multi-frame GPU upload contract |
+| [0039](0039-backend-neutral-shader-packages-and-draw-params.md) | Proposed | Multi-backend shader packages (.jetshd), modular RenderBackend headers, and zero-alloc per-draw material parameters |
 
 ## Assets & Cooking
 
@@ -63,6 +64,7 @@ Index of the **32 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | [0027](0027-extensible-playobject-components.md) | Accepted; partially superseded by 0028 (mesh/model extensions), 0035 (IComponentDomain registration) | Extensible PlayObject components, runtime composition and Level-v3 authoring |
 | [0028](0028-mesh-sections-and-model-composition.md) | Accepted; partially superseded by 0033 (Content/... path authoring), 0034 (Level Schema 5 dependency closure) | Sectioned mesh selections, material slots and prepared single-owner model composition |
 | [0035](0035-horizontal-component-domains-and-world-storages.md) | Accepted | Horizontal IComponentDomain registry (L6) and fixed-slot typed WorldStorage channels (L5) |
+| [0040](0040-canonical-simplified-gameplay-api.md) | Proposed | Canonical simplified Unreal-inspired GameFramework API (unified levels, 1-line With borrow, fluent ComponentBuilder, PlayInputBindings) |
 
 ## Build & Governance
 
@@ -70,6 +72,7 @@ Index of the **32 active Accepted ADRs** governing JetEngine under [RULES.md](..
 | --- | --- | --- |
 | [0003](0003-document-architecture-before-implementation.md) | Accepted | Document architecture before implementation |
 | [0017](0017-declare-module-and-validation-catalogs.md) | Accepted; partially superseded by 0032 (Filament pin, DerivedData cache, matc stage) | Declare module ownership and validation coverage once |
+| [0038](0038-embedded-code-graph-and-doc-governance.md) | Proposed | Embedded SQLite Code Property Graph (je-query v2), header @je-contract/@je-adr governance, and parallelized architecture gates |
 
 ## Adding a New ADR (1-Page Template)
 

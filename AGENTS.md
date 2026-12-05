@@ -52,7 +52,8 @@ When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is runn
   `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-bonsai.ps1 -Mode exec -Prompt "<command + summary rules>"`
 - **No subagents & single-task execution**: send **one standalone, cohesive task per call** sequentially (1 local GPU — do NOT wrap Bonsai in `invoke_subagent` or fan out parallel `ask-bonsai.ps1` calls). Bonsai may freely use its own tools (file read/search, shell/build/test), but **must never spawn subagents** (enforced by prompt and `opencode.json` `subagent: deny`).
 - **Wait discipline (strict)**: always pass `NotificationTimeoutSeconds: 1800` (30 minutes) when invoking `ask-bonsai.ps1` and **wait for Bonsai to finish**. Do NOT duplicate its work (do NOT call `read_file`, grep, or run parallel checks on the same files while Bonsai is still running); only intervene if the command exits non-zero or is genuinely stuck after the timeout.
-- If local server is offline (exit code `3`), fall back cleanly to `Tools/Agent/je-query.py` and direct targeted reads.
+- **Cloud fallback offload (`Tools/Agent/ask-flash.ps1`)**: when local `llama-server` is offline, offload read/exec tasks via `powershell -NoProfile -ExecutionPolicy Bypass -File Tools/Agent/ask-flash.ps1 -Mode read|exec -Effort medium|high -Prompt "<task>"` (automatic daily quota cascade: `gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite` -> `gemma-4-31b-it` -> `gemma-4-26b-a4b-it`; set `NotificationTimeoutSeconds: 600` and wait).
+- If local server is offline (exit code `3`), fall back cleanly to `Tools/Agent/ask-flash.ps1`, `Tools/Agent/je-query.py`, and direct targeted reads.
 
 ## Topic Router
 
@@ -60,6 +61,7 @@ When local `llama-server` (`llamacpp/bonsai-2.5-27b` via `opencode` CLI) is runn
 - **Domain index & extension points**: [CAPABILITY-MAP.md](Docs/Architecture/CAPABILITY-MAP.md)
 - **Governance & Constitution 5.0.0 rules**: [RULES.md](Docs/Architecture/RULES.md)
 - **Design & planning guidelines (memory, perf, SOLID, patterns)**: [DESIGN-GUIDELINES.md](Docs/Architecture/DESIGN-GUIDELINES.md)
+- **User-facing gameplay API principles (Simplified Unreal)**: [USER-API-PRINCIPLES.md](Docs/Architecture/USER-API-PRINCIPLES.md)
 - **Active subsystem contracts**: [Contracts](Docs/Architecture/Contracts/README.md) & [Resource budgets](Docs/Validation/resource-budgets.md)
 - **Architecture decisions (active & proposed ADRs)**: [Decisions/README.md](Docs/Architecture/Decisions/README.md)
 - **Build & verification commands**: [BUILD.md](Docs/Build/BUILD.md)
