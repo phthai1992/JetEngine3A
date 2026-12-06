@@ -141,6 +141,7 @@ public:
     }
     void DestroyTexture2D(RenderBackend::TextureHandle) noexcept override {
     }
+    using RenderBackend::IRenderResourceService::CreateMaterialTemplate;
     Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t*, std::size_t,
                                                RenderBackend::MaterialTemplateHandle&) override {
         return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported,

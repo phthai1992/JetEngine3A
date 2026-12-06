@@ -30,7 +30,11 @@ public:
                                                      UploadTicket& outTicket) = 0;
     virtual void DestroyTexture2D(TextureHandle texture) noexcept = 0;
 
-    virtual Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t* filamatBytes,
+    virtual Core::RuntimeResult CreateMaterialTemplate(const ShaderPackageDesc& package,
+                                                       MaterialTemplateHandle& outTemplate) {
+        return CreateMaterialTemplate(package.bytes, package.byteSize, outTemplate);
+    }
+    virtual Core::RuntimeResult CreateMaterialTemplate(const std::uint8_t* legacyBytes,
                                                        std::size_t byteSize,
                                                        MaterialTemplateHandle& outTemplate) = 0;
     virtual void DestroyMaterialTemplate(MaterialTemplateHandle matTemplate) noexcept = 0;

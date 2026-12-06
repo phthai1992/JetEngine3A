@@ -708,6 +708,11 @@ Core::RuntimeResult SceneRenderer::PrepareDrawItems(const RenderCore::RenderScen
                 draw.worldTransform = item.world;
                 draw.mesh = group.view.mesh;
                 draw.materialCount = group.materialCount;
+                if (item.customParamCount > 0 &&
+                    static_cast<std::size_t>(item.customParamOffset) + static_cast<std::size_t>(item.customParamCount) <= scene.customParams.size()) {
+                    draw.customParams = &scene.customParams[item.customParamOffset];
+                    draw.customParamCount = item.customParamCount;
+                }
                 drawItems_.push_back(draw);
                 drawItemMaterialOffsets_.push_back(group.materialOffset);
                 ++contentStats_.rendered;

@@ -1003,7 +1003,7 @@
                 'References' = @('JetEngineCore')
                 'Sources' = @('Engine/Source/Runtime/Asset/Private/AssetId.cpp', 'Engine/Source/Runtime/Asset/Private/AssetPayloadRegistry.cpp', 'Engine/Source/Runtime/Asset/Private/CookedPayload.cpp',
             'Engine/Source/Runtime/Asset/Private/ProjectContent.cpp', 'Engine/Source/Runtime/Asset/Private/PayloadPages.cpp',
-            'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp', 'Engine/Source/Runtime/Asset/Private/AssetSessionValidation.cpp')
+            'Engine/Source/Runtime/Asset/Private/AssetSessionService.cpp', 'Engine/Source/Runtime/Asset/Private/AssetSessionValidation.cpp', 'Engine/Source/Runtime/Asset/Private/ShaderPackageContainer.cpp')
                 'Type' = 'StaticLibrary'
             }
             'Name' = 'Asset'

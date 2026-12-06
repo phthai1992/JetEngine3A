@@ -111,6 +111,7 @@ public:
     void DestroyTexture2D(RenderBackend::TextureHandle h) noexcept override {
         inner.DestroyTexture2D(h);
     }
+    using RenderBackend::IRenderResourceService::CreateMaterialTemplate;
     Core::RuntimeResult
     CreateMaterialTemplate(const std::uint8_t* b, std::size_t sz,
                            RenderBackend::MaterialTemplateHandle& out) override {

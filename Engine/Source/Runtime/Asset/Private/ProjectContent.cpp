@@ -19,22 +19,24 @@ bool IsValidMaterialPackagePath(const char* path) noexcept {
     }
     const std::size_t len = std::strlen(path);
     constexpr char kPrefix[] = "Materials/";
-    constexpr char kSuffix[] = ".filamat";
     constexpr std::size_t kPrefixLen = sizeof(kPrefix) - 1;
-    constexpr std::size_t kSuffixLen = sizeof(kSuffix) - 1;
-    if (len <= kPrefixLen + kSuffixLen || len >= 256) {
+    
+    if (len <= kPrefixLen || len >= 256) {
         return false;
     }
     if (std::memcmp(path, kPrefix, kPrefixLen) != 0) {
         return false;
     }
-    if (std::memcmp(path + len - kSuffixLen, kSuffix, kSuffixLen) != 0) {
-        return false;
-    }
-    if (path[len - kSuffixLen - 1] == '/') {
-        return false;
-    }
-    return true;
+
+    auto checkExtension = [&](const char* ext) {
+        std::size_t extLen = std::strlen(ext);
+        if (len <= kPrefixLen + extLen) return false;
+        if (std::memcmp(path + len - extLen, ext, extLen) != 0) return false;
+        if (path[len - extLen - 1] == '/') return false;
+        return true;
+    };
+    
+    return checkExtension(".filamat") || checkExtension(".jetshd");
 }
 bool IsValidMaterialPackageDesc(const CookedMaterialPackageDesc& desc) noexcept {
     return desc.key.IsValid() && desc.digest.IsValid() && desc.byteSize > 0 &&

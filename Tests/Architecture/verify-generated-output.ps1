@@ -79,7 +79,7 @@ function Test-UnsupportedAndroidAbiPath([string]$Relative) {
 }
 
 function Test-GeneratedArtifactLeak([string]$Relative) {
-    return $Relative -match '(?i)\.(?:sln|vcxproj|vcxproj\.filters|apk|aab|so|a|o|obj|dll|exe|pdb|class|dex|spv|dxil|filamat)$'
+    return $Relative -match '(?i)\.(?:sln|vcxproj|vcxproj\.filters|apk|aab|so|a|o|obj|dll|exe|pdb|class|dex|spv|dxil|(?:filamat|jetshd))$'
 }
 
 $sourceRoots = @('Docs', 'Engine', 'Framework', 'Projects', 'Scripts', 'Tests', 'specs') | Where-Object { Test-Path -LiteralPath (Join-Path $repoRoot $_) }

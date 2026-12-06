@@ -68,9 +68,19 @@ void FilamentResourceManager::DestroyTexture2D(RenderBackend::TextureHandle text
 }
 
 Core::RuntimeResult FilamentResourceManager::CreateMaterialTemplate(
-    const std::uint8_t* filamatBytes, std::size_t byteSize,
+    const RenderBackend::ShaderPackageDesc& package,
     RenderBackend::MaterialTemplateHandle& outTemplate) {
-    return texMatPool_.CreateMaterialTemplate(filamatBytes, byteSize, outTemplate);
+    if (package.backendTag != RenderBackend::kShaderBackendFilament) {
+        return RenderBackend::BackendFailure(Core::RuntimeResultCode::Unsupported, "FilamentResourceManager",
+                                             "Filament backend only supports FILA shader packages");
+    }
+    return texMatPool_.CreateMaterialTemplate(package.bytes, package.byteSize, outTemplate);
+}
+
+Core::RuntimeResult FilamentResourceManager::CreateMaterialTemplate(
+    const std::uint8_t* legacyBytes, std::size_t byteSize,
+    RenderBackend::MaterialTemplateHandle& outTemplate) {
+    return CreateMaterialTemplate(RenderBackend::ShaderPackageDesc{RenderBackend::kShaderBackendFilament, legacyBytes, byteSize}, outTemplate);
 }
 
 void FilamentResourceManager::DestroyMaterialTemplate(

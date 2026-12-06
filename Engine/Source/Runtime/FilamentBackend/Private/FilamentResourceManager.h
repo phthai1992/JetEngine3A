@@ -39,8 +39,13 @@ public:
                                              RenderBackend::UploadTicket& outTicket) override;
     void DestroyTexture2D(RenderBackend::TextureHandle texture) noexcept override;
 
+    using RenderBackend::IRenderResourceService::CreateMaterialTemplate;
+
     Core::RuntimeResult
-    CreateMaterialTemplate(const std::uint8_t* filamatBytes, std::size_t byteSize,
+    CreateMaterialTemplate(const RenderBackend::ShaderPackageDesc& package,
+                           RenderBackend::MaterialTemplateHandle& outTemplate) override;
+    Core::RuntimeResult
+    CreateMaterialTemplate(const std::uint8_t* legacyBytes, std::size_t byteSize,
                            RenderBackend::MaterialTemplateHandle& outTemplate) override;
     void
     DestroyMaterialTemplate(RenderBackend::MaterialTemplateHandle matTemplate) noexcept override;

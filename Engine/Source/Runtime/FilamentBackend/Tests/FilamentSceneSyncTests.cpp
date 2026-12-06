@@ -334,3 +334,103 @@ JET_TEST("FilamentSceneSync reconciles Directional CSM, Point/Spot, profile clam
     backend->Device().UnloadRenderSurface(1);
     backend->Device().Shutdown();
 }
+
+JET_TEST("FilamentBackend rejects non-FILA ShaderPackageDesc and handles draw customParams safely") {
+    auto backend = FilamentBackend::CreateFilamentRenderBackend(45, true);
+    JET_CHECK(backend != nullptr);
+    JET_CHECK(backend->Device().Initialize());
+    JET_CHECK(backend->Resources().Capabilities().preferredShaderBackend ==
+              RenderBackend::kShaderBackendFilament);
+
+    const std::uint8_t dummyBytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    RenderBackend::ShaderPackageDesc dxilPkg{RenderBackend::kShaderBackendDxil, dummyBytes,
+                                             sizeof(dummyBytes)};
+    RenderBackend::MaterialTemplateHandle badTmpl{};
+    auto res = backend->Resources().CreateMaterialTemplate(dxilPkg, badTmpl);
+    JET_CHECK(!res && res.Code() == Core::RuntimeResultCode::Unsupported);
+    JET_CHECK(!badTmpl.IsValid());
+
+    RenderBackend::RenderSurfaceDesc surface{};
+    surface.generation = 1;
+    surface.width = 64;
+    surface.height = 64;
+    JET_CHECK(backend->Device().LoadRenderSurface(surface));
+
+    const auto filamatBytes = TryLoadCompiledMaterial("UnlitColor.filamat");
+    if (!filamatBytes.empty()) {
+        const std::array<TestVertex, 3> verts{{
+            {{-0.5F, -0.5F, -2.0F}, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F}},
+            {{0.5F, -0.5F, -2.0F}, {0.0F, 0.0F, 1.0F}, {1.0F, 0.0F}},
+            {{0.0F, 0.5F, -2.0F}, {0.0F, 0.0F, 1.0F}, {0.5F, 1.0F}},
+        }};
+        const std::array<std::uint16_t, 3> indices{0, 1, 2};
+        const RenderBackend::MeshSectionRange section{0, 3, 0};
+
+        RenderBackend::MeshUploadDesc meshDesc{};
+        meshDesc.vertexData = verts.data();
+        meshDesc.vertexBytes = verts.size() * sizeof(TestVertex);
+        meshDesc.vertexStride = sizeof(TestVertex);
+        meshDesc.vertexCount = 3;
+        meshDesc.indexData = indices.data();
+        meshDesc.indexBytes = indices.size() * sizeof(std::uint16_t);
+        meshDesc.indexStride = sizeof(std::uint16_t);
+        meshDesc.indexCount = 3;
+        meshDesc.sections = &section;
+        meshDesc.sectionCount = 1;
+        meshDesc.boundsMin = {-0.5F, -0.5F, -2.0F};
+        meshDesc.boundsMax = {0.5F, 0.5F, -2.0F};
+
+        RenderBackend::MeshHandle mesh{};
+        RenderBackend::UploadTicket ticket{};
+        JET_CHECK(backend->Resources().CreateMeshAsync(meshDesc, mesh, ticket));
+        JET_CHECK(backend->Device().WaitIdle());
+        JET_CHECK(backend->Uploads().ReleaseUpload(ticket));
+
+        RenderBackend::ShaderPackageDesc filaPkg{RenderBackend::kShaderBackendFilament,
+                                                 filamatBytes.data(), filamatBytes.size()};
+        RenderBackend::MaterialTemplateHandle tmpl{};
+        JET_CHECK(backend->Resources().CreateMaterialTemplate(filaPkg, tmpl));
+        RenderBackend::MaterialInstanceHandle inst{};
+        JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
+
+        RenderBackend::MaterialParameterBlock params{};
+        JET_CHECK(params.Set(RenderBackend::MaterialParamValue::MakeFloat("nonExistentParam", 0.5F)));
+        JET_CHECK(params.Set(RenderBackend::MaterialParamValue::MakeVec4(
+            "baseColor", Math::Vec4(1.0F, 0.5F, 0.25F, 1.0F))));
+
+        RenderBackend::RenderDrawItem item{};
+        item.objectId = 999;
+        item.mesh = mesh;
+        item.materials = &inst;
+        item.materialCount = 1;
+        item.customParams = params.params.data();
+        item.customParamCount = params.count;
+
+        RenderBackend::RenderFrameView view{};
+        view.viewportWidth = 64;
+        view.viewportHeight = 64;
+        view.surfaceGeneration = 1;
+        view.deviceEpoch = 45;
+        view.frameNumber = 1;
+
+        std::uint64_t serial = 0;
+        auto submit = backend->Submitter().SubmitScene(
+            RenderBackend::RenderSceneSubmission{view, &item, 1, nullptr, 0}, serial);
+        JET_CHECK(submit.status == RenderBackend::SubmitStatus::Submitted && serial == 1);
+
+        // Detach before destroying resources
+        view.frameNumber = 2;
+        JET_CHECK(backend->Submitter()
+                      .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0},
+                                   serial)
+                      .status == RenderBackend::SubmitStatus::Submitted);
+        JET_CHECK(backend->Device().WaitIdle());
+        backend->Resources().DestroyMaterialInstance(inst);
+        backend->Resources().DestroyMaterialTemplate(tmpl);
+        backend->Resources().DestroyMesh(mesh);
+    }
+
+    JET_CHECK(backend->Device().WaitIdle());
+    backend->Device().UnloadRenderSurface(1);
+    backend->Device().Shutdown();
+}

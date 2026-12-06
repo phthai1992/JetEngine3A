@@ -648,4 +648,45 @@ void FilamentTextureMaterialPool::DestroyTexturesTemplatesFallbacksForShutdown(
     DestroyFallbackTextures(engine);
 }
 
+void FilamentTextureMaterialPool::ApplyMaterialParams(filament::MaterialInstance* instance,
+                                                      const RenderBackend::MaterialParamValue* params,
+                                                      std::uint32_t count) noexcept {
+    if (!instance || !params || count == 0) return;
+    const filament::Material* material = instance->getMaterial();
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto& param = params[i];
+        if (!param.name || param.name[0] == '\0') continue;
+        if (!material->hasParameter(param.name)) continue;
+
+        switch (param.type) {
+            case RenderBackend::MaterialParamType::Float:
+                instance->setParameter(param.name, param.floatValue);
+                break;
+            case RenderBackend::MaterialParamType::Vec2:
+                instance->setParameter(param.name,
+                                       filament::math::float2{param.vec2Value.x, param.vec2Value.y});
+                break;
+            case RenderBackend::MaterialParamType::Vec3:
+                instance->setParameter(
+                    param.name,
+                    filament::math::float3{param.vec3Value.x, param.vec3Value.y, param.vec3Value.z});
+                break;
+            case RenderBackend::MaterialParamType::Vec4:
+                instance->setParameter(
+                    param.name,
+                    filament::math::float4{param.vec4Value.x, param.vec4Value.y, param.vec4Value.z,
+                                           param.vec4Value.w});
+                break;
+            case RenderBackend::MaterialParamType::Mat4: {
+                filament::math::mat4f m;
+                std::memcpy(&m, &param.mat4Value, sizeof(m));
+                instance->setParameter(param.name, m);
+                break;
+            }
+            case RenderBackend::MaterialParamType::Texture2D:
+                break;
+        }
+    }
+}
+
 } // namespace JetEngine::FilamentBackend::Private

@@ -1,5 +1,6 @@
 #include "AssetSessionService.h"
 #include "CookedFixtureSource.h"
+#include "ShaderPackageContainer.h"
 #include "TestFramework.h"
 #include <algorithm>
 #include <array>
@@ -474,5 +475,79 @@ JET_TEST(
         JET_CHECK(access.PollMaterialPackage(d, st) && st.state == Asset::AssetRequestState::Ready);
         JET_CHECK(st.bytes.size == goodBytes.size());
         JET_CHECK(service.Shutdown());
+    }
+}
+
+JET_TEST("MaterialPackage path validation and shader container serialization") {
+    JET_CHECK(Asset::IsValidMaterialPackagePath("Materials/PbrStandard.jetshd"));
+    JET_CHECK(Asset::IsValidMaterialPackagePath("Materials/UnlitColor.filamat"));
+    JET_CHECK(!Asset::IsValidMaterialPackagePath("Materials/../bad.jetshd"));
+    JET_CHECK(!Asset::IsValidMaterialPackagePath("Materials//bad.jetshd"));
+    JET_CHECK(!Asset::IsValidMaterialPackagePath("Materials\\bad.jetshd"));
+    JET_CHECK(!Asset::IsValidMaterialPackagePath("Other/bad.jetshd"));
+    JET_CHECK(!Asset::IsValidMaterialPackagePath("Materials/bad.bin"));
+
+    // b) EncodeShaderPackageContainer + SelectShaderBackendSlice
+    {
+        auto makeTag = [](char a, char b, char c, char d) -> std::uint32_t {
+            return static_cast<std::uint32_t>(static_cast<std::uint8_t>(a)) |
+                   (static_cast<std::uint32_t>(static_cast<std::uint8_t>(b)) << 8u) |
+                   (static_cast<std::uint32_t>(static_cast<std::uint8_t>(c)) << 16u) |
+                   (static_cast<std::uint32_t>(static_cast<std::uint8_t>(d)) << 24u);
+        };
+        const std::uint32_t kFila = makeTag('F', 'I', 'L', 'A');
+        const std::uint32_t kSpv1 = makeTag('S', 'P', 'V', '1');
+        const std::uint32_t kDxil = makeTag('D', 'X', 'I', 'L');
+
+        const std::vector<std::uint8_t> filaPayload = {0x11, 0x22, 0x33, 0x44, 0x55};
+        const std::vector<std::uint8_t> spvPayload = {0xAA, 0xBB, 0xCC};
+        const Asset::ShaderBackendChunkInput chunks[2] = {
+            {kFila, filaPayload.data(), filaPayload.size()},
+            {kSpv1, spvPayload.data(), spvPayload.size()},
+        };
+
+        std::vector<std::uint8_t> container;
+        JET_CHECK(Asset::EncodeShaderPackageContainer(chunks, 2, container));
+        JET_CHECK(container.size() == 16 + 2 * 16 + filaPayload.size() + spvPayload.size());
+
+        // Select FILA
+        Asset::ShaderBackendSlice slice{};
+        JET_CHECK(Asset::SelectShaderBackendSlice(container.data(), container.size(), kFila, slice));
+        JET_CHECK(slice.backendTag == kFila);
+        JET_CHECK(slice.byteSize == filaPayload.size());
+        JET_CHECK(std::memcmp(slice.bytes, filaPayload.data(), filaPayload.size()) == 0);
+
+        // Select SPV1
+        slice = {};
+        JET_CHECK(Asset::SelectShaderBackendSlice(container.data(), container.size(), kSpv1, slice));
+        JET_CHECK(slice.backendTag == kSpv1);
+        JET_CHECK(slice.byteSize == spvPayload.size());
+        JET_CHECK(std::memcmp(slice.bytes, spvPayload.data(), spvPayload.size()) == 0);
+
+        // Request missing DXIL -> Unsupported
+        auto missingRes = Asset::SelectShaderBackendSlice(container.data(), container.size(), kDxil, slice);
+        JET_CHECK(!missingRes && missingRes.Code() == Core::RuntimeResultCode::Unsupported);
+
+        // Truncated container -> DataInvalid
+        auto truncRes = Asset::SelectShaderBackendSlice(container.data(), container.size() - 2, kFila, slice);
+        JET_CHECK(!truncRes && truncRes.Code() == Core::RuntimeResultCode::DataInvalid);
+
+        // Duplicate backendTag rejected
+        const Asset::ShaderBackendChunkInput dupChunks[2] = {
+            {kFila, filaPayload.data(), filaPayload.size()},
+            {kFila, spvPayload.data(), spvPayload.size()},
+        };
+        std::vector<std::uint8_t> badContainer;
+        JET_CHECK(!Asset::EncodeShaderPackageContainer(dupChunks, 2, badContainer));
+
+        // Legacy raw .filamat ("SREV_TAM") fallback
+        const std::vector<std::uint8_t> rawFilamat = {'S', 'R', 'E', 'V', '_', 'T', 'A', 'M', 0x01, 0x02};
+        slice = {};
+        JET_CHECK(Asset::SelectShaderBackendSlice(rawFilamat.data(), rawFilamat.size(), kFila, slice));
+        JET_CHECK(slice.backendTag == kFila);
+        JET_CHECK(slice.bytes == rawFilamat.data() && slice.byteSize == rawFilamat.size());
+
+        auto nonFilaRaw = Asset::SelectShaderBackendSlice(rawFilamat.data(), rawFilamat.size(), kSpv1, slice);
+        JET_CHECK(!nonFilaRaw && nonFilaRaw.Code() == Core::RuntimeResultCode::Unsupported);
     }
 }

@@ -148,6 +148,54 @@ JET_TEST("An empty scene after World close releases scoped native ownership") {
     JET_CHECK(f.backend.instanceDestroys == f.backend.instanceCreates);
 }
 
+JET_TEST("MaterialParameterBlock capacity and per-draw customParams forwarding") {
+    using namespace JetEngine::RenderBackend;
+    MaterialParameterBlock block{};
+
+    JET_CHECK(block.Set(MaterialParamValue::MakeFloat("p1", 1.0F)));
+    JET_CHECK(block.Set(MaterialParamValue::MakeFloat("p2", 2.0F)));
+    JET_CHECK(block.count == 2);
+
+    // Overwrite duplicate name without increasing count
+    JET_CHECK(block.Set(MaterialParamValue::MakeFloat("p1", 3.5F)));
+    JET_CHECK(block.count == 2);
+    JET_CHECK(std::fabs(block.params[0].floatValue - 3.5F) < 0.0001F);
+
+    // Fill remaining 6 slots with persistent string literals (total 8 = kMaxDrawCustomParams)
+    static constexpr std::array<const char*, 6> kExtraNames = {"p3", "p4", "p5", "p6", "p7", "p8"};
+    for (std::size_t i = 0; i < kExtraNames.size(); ++i) {
+        JET_CHECK(block.Set(MaterialParamValue::MakeFloat(kExtraNames[i], static_cast<float>(i + 3))));
+    }
+    JET_CHECK(block.count == kMaxDrawCustomParams);
+    JET_CHECK(!block.Set(MaterialParamValue::MakeFloat("tooMany", 9.0F)));
+
+    // Null / empty name rejected
+    JET_CHECK(!block.Set(MaterialParamValue::MakeFloat(nullptr, 1.0F)));
+    JET_CHECK(!block.Set(MaterialParamValue::MakeFloat("", 1.0F)));
+
+    // Clear resets count
+    block.Clear();
+    JET_CHECK(block.count == 0);
+
+    // End-to-end forwarding from RenderScene -> SceneRenderer -> RenderDrawItem
+    Fixture f;
+    f.Items(1);
+    f.scene.customParams.clear();
+    f.scene.customParams.push_back(MaterialParamValue::MakeFloat("roughness", 0.25F));
+    f.scene.customParams.push_back(
+        MaterialParamValue::MakeVec4("baseColor", Math::Vec4(0.8F, 0.2F, 0.1F, 1.0F)));
+    f.scene.items[0].customParamOffset = 0;
+    f.scene.items[0].customParamCount = 2;
+    f.Render();
+
+    JET_CHECK(f.backend.lastDraws.size() == 1);
+    JET_CHECK(f.backend.lastDraws[0].customParams.size() == 2);
+    JET_CHECK(std::strcmp(f.backend.lastDraws[0].customParams[0].name, "roughness") == 0);
+    JET_CHECK(std::fabs(f.backend.lastDraws[0].customParams[0].floatValue - 0.25F) < 0.0001F);
+    JET_CHECK(std::strcmp(f.backend.lastDraws[0].customParams[1].name, "baseColor") == 0);
+    JET_CHECK(std::fabs(f.backend.lastDraws[0].customParams[1].vec4Value.x - 0.8F) < 0.0001F);
+}
+
 JET_TEST("Unloaded surface rejects Render and all owned resources retire once on shutdown") {
     Fixture f;
     f.Items(129);

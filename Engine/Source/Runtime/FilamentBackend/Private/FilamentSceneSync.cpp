@@ -1,6 +1,7 @@
 #include "FilamentSceneSync.h"
 
 #include "FilamentMathBridge.h"
+#include "FilamentTextureMaterialPool.h"
 
 #include <filament/Camera.h>
 #include <filament/IndirectLight.h>
@@ -575,6 +576,15 @@ RenderBackend::SubmitResult FilamentSceneSync::SyncRenderableItems(
         }
 
         entry.lastSeenTick = syncTick_;
+
+        if (item.customParams && item.customParamCount > 0) {
+            for (std::uint32_t s = 0; s < item.materialCount; ++s) {
+                filament::MaterialInstance* mi = resources_.ResolveMaterialInstance(item.materials[s]);
+                if (mi) {
+                    FilamentTextureMaterialPool::ApplyMaterialParams(mi, item.customParams, item.customParamCount);
+                }
+            }
+        }
     }
 
     // Remove entities absent from this frame's RenderDrawItem list.

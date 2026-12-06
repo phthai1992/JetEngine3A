@@ -1,4 +1,5 @@
 #include "GpuTextureMaterialPool.h"
+#include "ShaderPackageContainer.h"
 
 namespace JetEngine::RenderCore::Private {
 
@@ -162,8 +163,12 @@ Core::RuntimeResult GpuTextureMaterialPool::ProgressMaterial(unsigned matIdx) {
                                         : pkgStatus.result;
             }
             ctx_.stage = RenderObservationStage::Pipeline;
-            r = ctx_.resources.CreateMaterialTemplate(pkgStatus.bytes.data, pkgStatus.bytes.size,
-                                                      tmpl.handle);
+            Asset::ShaderBackendSlice slice{};
+            r = Asset::SelectShaderBackendSlice(pkgStatus.bytes.data, pkgStatus.bytes.size,
+                                                ctx_.resources.Capabilities().preferredShaderBackend, slice);
+            if (!r) return r;
+            RenderBackend::ShaderPackageDesc pkgDesc{slice.backendTag, slice.bytes, slice.byteSize};
+            r = ctx_.resources.CreateMaterialTemplate(pkgDesc, tmpl.handle);
             if (!r)
                 return r;
             (void)ctx_.UploadAccess().ReleaseMaterialPackage(tmpl.demand);
@@ -187,8 +192,8 @@ Core::RuntimeResult GpuTextureMaterialPool::ProgressMaterial(unsigned matIdx) {
             ctx_.stage = RenderObservationStage::Pipeline;
             const std::array<std::uint8_t, 8> synthetic{
                 'J', 'E', 'T', 'M', 'A', 'T', static_cast<std::uint8_t>(variant), 1};
-            r = ctx_.resources.CreateMaterialTemplate(synthetic.data(), synthetic.size(),
-                                                      tmpl.handle);
+            RenderBackend::ShaderPackageDesc pkgDesc{ctx_.resources.Capabilities().preferredShaderBackend, synthetic.data(), synthetic.size()};
+            r = ctx_.resources.CreateMaterialTemplate(pkgDesc, tmpl.handle);
             if (!r)
                 return r;
         }

@@ -35,7 +35,7 @@ function Assert-JetCookedClosure([string]$Directory){
             if($key -cnotmatch '^[0-9a-f]{64}$' -or $key -ceq ('0'*64) -or $pkgKeys.ContainsKey($key)){throw '[Cooked.Closure] duplicate/invalid materialPackage key.'}
             if($digest -cnotmatch '^[0-9a-f]{64}$' -or $digest -ceq ('0'*64)){throw '[Cooked.Closure] invalid materialPackage digest.'}
             if([uint64]$pkg.byteSize -eq 0 -or [uint32]$pkg.materialVariant -eq 0 -or [uint32]$pkg.layoutVersion -eq 0){throw '[Cooked.Closure] invalid materialPackage size/variant/layout.'}
-            if($rel -cmatch '(?:^|/)\.\.?(/|$)|^/|//|\\|:' -or $rel -cnotmatch '^Materials/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.filamat$' -or !$pkgPaths.Add($rel)){throw '[Cooked.Closure] invalid/colliding materialPackage path.'}
+            if($rel -cmatch '(?:^|/)\.\.?(/|$)|^/|//|\\|:' -or $rel -cnotmatch '^Materials/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.(?:filamat|jetshd)$' -or !$pkgPaths.Add($rel)){throw '[Cooked.Closure] invalid/colliding materialPackage path.'}
             $pkgPath=[IO.Path]::GetFullPath((Join-Path $root $rel))
             if(!$pkgPath.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath $pkgPath -PathType Leaf)){throw '[Cooked.Closure] missing packaged material file.'}
             if((Get-Item -LiteralPath $pkgPath).Length -ne [uint64]$pkg.byteSize -or (Get-FileHash -LiteralPath $pkgPath -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest){throw '[Cooked.Closure] stale materialPackage size/digest.'}

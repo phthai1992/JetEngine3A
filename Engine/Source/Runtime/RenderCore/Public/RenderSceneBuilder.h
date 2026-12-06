@@ -30,7 +30,8 @@ public:
     // Appends without a population cap. Allocation failure is counted and
     // rejects the whole frame at the runtime boundary, never partial drawing.
     bool AddItem(std::uint64_t objectId, const Math::Mat4& world, RenderContent content = {},
-                 Asset::AssetScope scope = {});
+                 Asset::AssetScope scope = {}, const RenderBackend::MaterialParamValue* customParams = nullptr,
+                 std::uint32_t customParamCount = 0);
 
     void SetContentScopes(const std::array<Asset::AssetScope, 16>& scopes) noexcept {
         scopes_ = scopes;

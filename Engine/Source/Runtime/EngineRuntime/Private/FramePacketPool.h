@@ -83,9 +83,9 @@ public:
         failure_ = PublishFailure::None;
         const std::size_t pinBytes =
             0; // token storage is already in Packet; service metadata is charged once.
-        if (pinBytes > PacketBytes - sizeof(Packet) - 64 ||
-            scene.items.size() >
-                (PacketBytes - sizeof(Packet) - 64 - pinBytes) / sizeof(RenderCore::RenderItem)) {
+        const std::size_t itemBytes = scene.items.size() * sizeof(RenderCore::RenderItem);
+        const std::size_t customParamBytes = scene.customParams.size() * sizeof(RenderBackend::MaterialParamValue);
+        if (pinBytes + itemBytes + customParamBytes > PacketBytes - sizeof(Packet) - 64) {
             failure_ = PublishFailure::CapacityExceeded;
             return false;
         }
@@ -97,9 +97,12 @@ public:
             packet.pins.reset();
             // Release old free-slot storage before replacement allocation.
             std::vector<RenderCore::RenderItem>().swap(packet.scene.items);
+            std::vector<RenderBackend::MaterialParamValue>().swap(packet.scene.customParams);
             try {
                 packet.scene.items.reserve(scene.items.size());
                 packet.scene.items.assign(scene.items.begin(), scene.items.end());
+                packet.scene.customParams.reserve(scene.customParams.size());
+                packet.scene.customParams.assign(scene.customParams.begin(), scene.customParams.end());
             } catch (const std::bad_alloc&) {
                 packet.state.store(State::Free, std::memory_order_release);
                 failure_ = PublishFailure::CapacityExceeded;

@@ -27,6 +27,7 @@ public:
         Math::Mat4 worldTransform = Math::Mat4::Identity();
         RenderBackend::MeshHandle mesh{};
         std::vector<RenderBackend::MaterialInstanceHandle> materials;
+        std::vector<RenderBackend::MaterialParamValue> customParams;
     };
 
     struct CapturedMesh final {
@@ -309,6 +310,7 @@ public:
         }
     }
 
+    using RenderBackend::IRenderResourceService::CreateMaterialTemplate;
     Core::RuntimeResult
     CreateMaterialTemplate(const std::uint8_t* bytes, std::size_t size,
                            RenderBackend::MaterialTemplateHandle& out) override {
@@ -467,6 +469,11 @@ public:
                     draw.materials.assign(submission.items[i].materials,
                                           submission.items[i].materials +
                                               submission.items[i].materialCount);
+                }
+                if (submission.items[i].customParams && submission.items[i].customParamCount > 0) {
+                    draw.customParams.assign(submission.items[i].customParams,
+                                             submission.items[i].customParams +
+                                                 submission.items[i].customParamCount);
                 }
                 lastDraws.push_back(std::move(draw));
             }

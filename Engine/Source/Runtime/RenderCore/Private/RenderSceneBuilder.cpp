@@ -26,7 +26,7 @@ namespace {
 void RenderSceneBuilder::Begin() noexcept {
     // clear() keeps the vector's capacity, so a steady-state frame refills
     // storage that already exists and allocates nothing (research R6).
-    target_.items.clear();
+    target_.Clear();
     target_.view = RenderView{};
     target_.scope = {};
     target_.lightCount = 0;
@@ -43,12 +43,24 @@ void RenderSceneBuilder::SetView(const RenderView& view) noexcept {
 }
 
 bool RenderSceneBuilder::AddItem(std::uint64_t objectId, const Math::Mat4& world,
-                                 RenderContent content, Asset::AssetScope scope) {
+                                 RenderContent content, Asset::AssetScope scope,
+                                 const RenderBackend::MaterialParamValue* customParams,
+                                 std::uint32_t customParamCount) {
     RenderItem item{};
     item.objectId = objectId;
     item.world = world;
     item.content = content;
     item.scope = scope;
+    if (customParams && customParamCount > 0) {
+        item.customParamOffset = static_cast<std::uint32_t>(target_.customParams.size());
+        item.customParamCount = customParamCount;
+        try {
+            target_.customParams.insert(target_.customParams.end(), customParams, customParams + customParamCount);
+        } catch (const std::bad_alloc&) {
+            ++droppedCount_;
+            return false;
+        }
+    }
     try {
         target_.items.push_back(item);
     } catch (const std::bad_alloc&) {

@@ -33,6 +33,8 @@ struct RenderItem final {
     Math::Mat4 world = Math::Mat4::Identity();
     RenderContent content{};
     Asset::AssetScope scope{}; // exact lower-service content demand; no native Level identity
+    std::uint32_t customParamOffset = 0;
+    std::uint32_t customParamCount = 0;
 };
 
 struct RenderSceneLight final {
@@ -70,10 +72,16 @@ struct RenderSceneSkyLight final {
 struct RenderScene final {
     RenderView view{};
     std::vector<RenderItem> items{};
+    std::vector<RenderBackend::MaterialParamValue> customParams{};
     Asset::AssetScope scope{};
     std::array<RenderSceneLight, RenderBackend::kMaxSceneLights> lights{};
     std::size_t lightCount = 0;
     RenderSceneSkyLight skyLight{};
+
+    void Clear() noexcept {
+        items.clear();
+        customParams.clear();
+    }
 };
 
 // Upload batch size, never a scene population cap. The renderer splits a full

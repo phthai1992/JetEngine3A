@@ -54,6 +54,9 @@ public:
     ResolveMaterialInstance(RenderBackend::MaterialInstanceHandle handle) const noexcept;
     [[nodiscard]] bool MarkTextureResident(std::uint32_t index, std::uint32_t generation) noexcept;
     [[nodiscard]] bool HasLiveInstancesForMaterial(const void* materialPtr) const noexcept;
+    static void ApplyMaterialParams(filament::MaterialInstance* instance,
+                                    const RenderBackend::MaterialParamValue* params,
+                                    std::uint32_t count) noexcept;
 
     // Split shutdown teardown to enforce exact reverse dependency order:
     // instances -> environments -> meshes -> textures -> templates -> fallbacks.
