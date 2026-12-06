@@ -55,6 +55,9 @@ PlayComponentCreateResult PlayWorldState::CreateComponent(PlayObjectRef owner,
     for (std::uint32_t i = 0; i < typeCount_; ++i)
         if (types_[i] == &type)
             registered = true;
+    for (std::uint32_t i = 0; !registered && i < builtInTypeCount_; ++i)
+        if (builtInTypes_[i] == &type)
+            registered = true;
     if (!registered)
         return fail(C::NotFound);
     const bool scene = ObjectRuntime::ClassDescendsFrom(&type, SceneComponent::StaticClass());

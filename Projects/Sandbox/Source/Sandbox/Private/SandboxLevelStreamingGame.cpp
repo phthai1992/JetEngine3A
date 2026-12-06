@@ -78,22 +78,21 @@ private:
         auto result = Input().ReadSnapshot(input);
         if (!result)
             return result;
-        auto levels = GetLevelManager();
+        auto levels = Levels();
         auto world = GetWorld();
         const char* action = nullptr;
-        // Explicit old World-root compatibility remains isolated to this branch.
         auto load = [&](Asset::AssetId id, const char* key) {
-            return state_.levelRoot ? levels.LoadStreamLevel(id) : world.LoadLevel(key);
+            return state_.levelRoot ? levels.LoadStreamLevel(id) : levels.LoadStreamLevel(key);
         };
         auto unload = [&](Asset::AssetId id, const char* key) {
-            return state_.levelRoot ? levels.UnloadStreamLevel(id) : world.UnloadLevel(key);
+            return state_.levelRoot ? levels.UnloadStreamLevel(id) : levels.UnloadStreamLevel(key);
         };
         auto get = [&](Asset::AssetId id, const char* key, GameFramework::PlayLevel& out) {
-            return state_.levelRoot ? levels.GetLevel(id, out) : world.GetLevel(key, out);
+            return state_.levelRoot ? levels.GetLevel(id, out) : levels.GetLevel(key, out);
         };
         if (input.WasPressed(Application::InputButton::W)) {
             result = (state_.levelRoot ? levels.PreloadStreamLevel(state_.targets.roomB)
-                                       : world.PreloadLevel("room_b"))
+                                       : levels.PreloadStreamLevel("room_b"))
                          .result;
             action = "preload_b";
         }
@@ -104,14 +103,8 @@ private:
         if (input.WasPressed(Application::InputButton::A) ||
             input.WasPressed(Application::InputButton::D)) {
             const bool show = input.WasPressed(Application::InputButton::D);
-            if (state_.levelRoot)
-                result = levels.SetLevelVisible(state_.targets.roomB, show);
-            else {
-                GameFramework::PlayLevel room;
-                result = world.GetLevel("room_b", room);
-                if (result)
-                    result = room.SetVisible(show);
-            }
+            result = state_.levelRoot ? levels.SetLevelVisible(state_.targets.roomB, show)
+                                      : levels.SetLevelVisible("room_b", show);
             action = show ? "show_b" : "hide_b";
         }
         if (input.WasPressed(Application::InputButton::Space)) {
@@ -418,10 +411,144 @@ private:
                       id.index, id.generation, initial ? 0 : 1, (unsigned long long)player_.score);
         return RecordDiagnostic("Sandbox.ResourceProbe", text);
     }
+    Core::RuntimeResult AdvanceProbePhase1(GameFramework::PlayLevelManager levels,
+                                           GameFramework::PlayWorld world) {
+        GameFramework::PlayLevelStatus status;
+        auto r = levels.RequestStatus(request_, status);
+        if (!r)
+            return r;
+        if (status.state == GameFramework::PlayContentState::Failed ||
+            status.state == GameFramework::PlayContentState::Cancelled)
+            return SceneFramework::DocumentError("Probe stream failed", status.code);
+        if (status.state != GameFramework::PlayContentState::Succeeded)
+            return Core::RuntimeResult::Success();
+        GameFramework::PlayVisualStatus visual;
+        auto used = ProbeVisual(world, visual);
+        if (!used)
+            return used;
+        if (visual.state != GameFramework::PlayVisualState::Ready)
+            return Core::RuntimeResult::Success();
+        GameFramework::PlayContentStatistics stats;
+        r = levels.ContentStatistics(stats);
+        if (!r)
+            return r;
+        char text[192]{};
+        auto ref = player_.world;
+        std::snprintf(
+            text, sizeof(text),
+            "event=cycle;n=%u;mesh=%u;material=%u;tuples=%u;claims=%u;held=%u;submitted=%llu;completed=%llu;plan=%llu;world=%llu:%llu;surface=%llu;device=%llu",
+            cycle_, (cycle_ / 9) % 9, cycle_ % 9, stats.tuples, stats.claims, stats.heldPackets,
+            (unsigned long long)stats.submitted, (unsigned long long)stats.completed,
+            (unsigned long long)stats.planCurrent, (unsigned long long)ref.world,
+            (unsigned long long)ref.worldGeneration,
+            (unsigned long long)visual.surfaceGeneration,
+            (unsigned long long)visual.deviceEpoch);
+        r = RecordDiagnostic("Sandbox.ResourceProbe", text);
+        if (!r)
+            return r;
+        auto main = Asset::ToString(activeMain_), stream = Asset::ToString(nextRoom_);
+        auto id = player_.player.Object();
+        std::snprintf(text, sizeof(text),
+                      "event=targets;n=%u;main=%s;stream=%s;world=%llu:%llu;player=%llu:%u:%u",
+                      cycle_, main.c_str(), stream.c_str(), (unsigned long long)ref.world,
+                      (unsigned long long)ref.worldGeneration, (unsigned long long)id.domain,
+                      id.index, id.generation);
+        r = RecordDiagnostic("Sandbox.ResourceProbe", text);
+        if (!r)
+            return r;
+        auto unload = levels.UnloadStreamLevel(currentRoom_);
+        if (!unload)
+            return unload.result;
+        request_ = unload.operation;
+        phase_ = 2;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult AdvanceProbePhase2And4(GameFramework::PlayLevelManager levels) {
+        if (phase_ == 2) {
+            GameFramework::PlayLevelStatus status;
+            auto r = levels.RequestStatus(request_, status);
+            if (!r)
+                return r;
+            if (status.state != GameFramework::PlayContentState::Succeeded)
+                return Core::RuntimeResult::Success();
+            lastTerminal_ = request_;
+            currentRoom_ = nextRoom_;
+            ++cycle_;
+            if (cycle_ < 120 && cycle_ % 10 == 0) {
+                previousWorld_ = player_.world;
+                previousPlayer_ = player_.player;
+                auto opened =
+                    levels.OpenLevel(activeMain_ == player_.targets.mainA ? player_.targets.mainB
+                                                                          : player_.targets.mainA);
+                if (!opened)
+                    return opened.result;
+                request_ = opened.operation;
+                phase_ = 4;
+            } else
+                phase_ = 0;
+            return Core::RuntimeResult::Success();
+        }
+        GameFramework::PlayLevelStatus status;
+        auto r = levels.RequestStatus(request_, status);
+        if (!r)
+            return r;
+        if (status.state == GameFramework::PlayContentState::Failed ||
+            status.state == GameFramework::PlayContentState::Cancelled)
+            return SceneFramework::DocumentError("Probe main open failed", status.code);
+        if (status.state != GameFramework::PlayContentState::Succeeded)
+            return Core::RuntimeResult::Success();
+        r = MainWitness(levels, false);
+        if (r)
+            phase_ = 0;
+        return r;
+    }
+    Core::RuntimeResult FinalizeProbe(GameFramework::PlayLevelManager levels,
+                                      GameFramework::PlayWorld world) {
+        GameFramework::PlayLevelStatus a, b;
+        auto r = levels.LevelStatus(player_.targets.roomA, a);
+        if (r)
+            r = levels.LevelStatus(player_.targets.roomB, b);
+        if (!r)
+            return r;
+        if (a.actual != GameFramework::PlayLevelState::Unloaded ||
+            b.actual != GameFramework::PlayLevelState::Unloaded)
+            return Core::RuntimeResult::Success();
+        r = levels.TrimContentCache();
+        if (!r)
+            return r;
+        GameFramework::PlayContentStatistics stats;
+        r = levels.ContentStatistics(stats);
+        if (!r)
+            return r;
+        if (stats.tuples != 1 || stats.meshes != 1 || stats.materials != 1 || stats.claims != 1 ||
+            stats.pending || stats.gpuRetiring || stats.planCurrent)
+            return Core::RuntimeResult::Success();
+        if (world.Inspect(player_.player).state != GameFramework::PlayReferenceState::Ready)
+            return SceneFramework::DocumentError("Final main binding expired");
+        char text[192]{};
+        auto main = Asset::ToString(activeMain_), mesh = Asset::ToString(choices_.meshes[0]),
+             material = Asset::ToString(choices_.materials[0]);
+        std::snprintf(text, sizeof(text),
+                      "event=retained;main=%s;mesh=%s;material=%s;definitions=1;world=%llu:%llu",
+                      main.c_str(), mesh.c_str(), material.c_str(),
+                      (unsigned long long)player_.world.world,
+                      (unsigned long long)player_.world.worldGeneration);
+        r = RecordDiagnostic("Sandbox.ResourceProbe", text);
+        if (!r)
+            return r;
+        std::snprintf(
+            text, sizeof(text),
+            "event=final;cycles=%u;tuples=%u;meshes=%u;materials=%u;textures=%u;claims=%u;scopes=%u;demands=%u;requests=%u;plan=%llu;gpu=%llu;retiring=%llu",
+            cycle_, stats.tuples, stats.meshes, stats.materials, stats.textures, stats.claims,
+            stats.scopes, stats.demands, stats.requests, (unsigned long long)stats.planCurrent,
+            (unsigned long long)stats.gpuAllocated, (unsigned long long)stats.gpuRetiring);
+        finished_ = true;
+        return RecordDiagnostic("Sandbox.ResourceProbe", text);
+    }
     Core::RuntimeResult OnFrame(float) override {
         if (!probe_ || finished_)
             return Core::RuntimeResult::Success();
-        auto levels = GetLevelManager();
+        auto levels = Levels();
         auto world = GetWorld();
         if (!world.IsOpen()) {
             if (!preparingLogged_) {
@@ -474,136 +601,11 @@ private:
             phase_ = 1;
             return Core::RuntimeResult::Success();
         }
-        if (phase_ == 1) {
-            GameFramework::PlayLevelStatus status;
-            auto r = levels.RequestStatus(request_, status);
-            if (!r)
-                return r;
-            if (status.state == GameFramework::PlayContentState::Failed ||
-                status.state == GameFramework::PlayContentState::Cancelled)
-                return SceneFramework::DocumentError("Probe stream failed", status.code);
-            if (status.state != GameFramework::PlayContentState::Succeeded)
-                return Core::RuntimeResult::Success();
-            GameFramework::PlayVisualStatus visual;
-            auto used = ProbeVisual(world, visual);
-            if (!used)
-                return used;
-            if (visual.state != GameFramework::PlayVisualState::Ready)
-                return Core::RuntimeResult::Success();
-            GameFramework::PlayContentStatistics stats;
-            r = levels.ContentStatistics(stats);
-            if (!r)
-                return r;
-            char text[192]{};
-            auto ref = player_.world;
-            std::snprintf(
-                text, sizeof(text),
-                "event=cycle;n=%u;mesh=%u;material=%u;tuples=%u;claims=%u;held=%u;submitted=%llu;completed=%llu;plan=%llu;world=%llu:%llu;surface=%llu;device=%llu",
-                cycle_, (cycle_ / 9) % 9, cycle_ % 9, stats.tuples, stats.claims, stats.heldPackets,
-                (unsigned long long)stats.submitted, (unsigned long long)stats.completed,
-                (unsigned long long)stats.planCurrent, (unsigned long long)ref.world,
-                (unsigned long long)ref.worldGeneration,
-                (unsigned long long)visual.surfaceGeneration,
-                (unsigned long long)visual.deviceEpoch);
-            r = RecordDiagnostic("Sandbox.ResourceProbe", text);
-            if (!r)
-                return r;
-            auto main = Asset::ToString(activeMain_), stream = Asset::ToString(nextRoom_);
-            auto id = player_.player.Object();
-            std::snprintf(text, sizeof(text),
-                          "event=targets;n=%u;main=%s;stream=%s;world=%llu:%llu;player=%llu:%u:%u",
-                          cycle_, main.c_str(), stream.c_str(), (unsigned long long)ref.world,
-                          (unsigned long long)ref.worldGeneration, (unsigned long long)id.domain,
-                          id.index, id.generation);
-            r = RecordDiagnostic("Sandbox.ResourceProbe", text);
-            if (!r)
-                return r;
-            auto unload = levels.UnloadStreamLevel(currentRoom_);
-            if (!unload)
-                return unload.result;
-            request_ = unload.operation;
-            phase_ = 2;
-            return Core::RuntimeResult::Success();
-        }
-        if (phase_ == 2) {
-            GameFramework::PlayLevelStatus status;
-            auto r = levels.RequestStatus(request_, status);
-            if (!r)
-                return r;
-            if (status.state != GameFramework::PlayContentState::Succeeded)
-                return Core::RuntimeResult::Success();
-            lastTerminal_ = request_;
-            currentRoom_ = nextRoom_;
-            ++cycle_;
-            if (cycle_ < 120 && cycle_ % 10 == 0) {
-                previousWorld_ = player_.world;
-                previousPlayer_ = player_.player;
-                auto opened =
-                    levels.OpenLevel(activeMain_ == player_.targets.mainA ? player_.targets.mainB
-                                                                          : player_.targets.mainA);
-                if (!opened)
-                    return opened.result;
-                request_ = opened.operation;
-                phase_ = 4;
-            } else
-                phase_ = 0;
-            return Core::RuntimeResult::Success();
-        }
-        if (phase_ == 4) {
-            GameFramework::PlayLevelStatus status;
-            auto r = levels.RequestStatus(request_, status);
-            if (!r)
-                return r;
-            if (status.state == GameFramework::PlayContentState::Failed ||
-                status.state == GameFramework::PlayContentState::Cancelled)
-                return SceneFramework::DocumentError("Probe main open failed", status.code);
-            if (status.state != GameFramework::PlayContentState::Succeeded)
-                return Core::RuntimeResult::Success();
-            r = MainWitness(levels, false);
-            if (r)
-                phase_ = 0;
-            return r;
-        }
-        GameFramework::PlayLevelStatus a, b;
-        auto r = levels.LevelStatus(player_.targets.roomA, a);
-        if (r)
-            r = levels.LevelStatus(player_.targets.roomB, b);
-        if (!r)
-            return r;
-        if (a.actual != GameFramework::PlayLevelState::Unloaded ||
-            b.actual != GameFramework::PlayLevelState::Unloaded)
-            return Core::RuntimeResult::Success();
-        r = levels.TrimContentCache();
-        if (!r)
-            return r;
-        GameFramework::PlayContentStatistics stats;
-        r = levels.ContentStatistics(stats);
-        if (!r)
-            return r;
-        if (stats.tuples != 1 || stats.meshes != 1 || stats.materials != 1 || stats.claims != 1 ||
-            stats.pending || stats.gpuRetiring || stats.planCurrent)
-            return Core::RuntimeResult::Success();
-        if (world.Inspect(player_.player).state != GameFramework::PlayReferenceState::Ready)
-            return SceneFramework::DocumentError("Final main binding expired");
-        char text[192]{};
-        auto main = Asset::ToString(activeMain_), mesh = Asset::ToString(choices_.meshes[0]),
-             material = Asset::ToString(choices_.materials[0]);
-        std::snprintf(text, sizeof(text),
-                      "event=retained;main=%s;mesh=%s;material=%s;definitions=1;world=%llu:%llu",
-                      main.c_str(), mesh.c_str(), material.c_str(),
-                      (unsigned long long)player_.world.world,
-                      (unsigned long long)player_.world.worldGeneration);
-        r = RecordDiagnostic("Sandbox.ResourceProbe", text);
-        if (!r)
-            return r;
-        std::snprintf(
-            text, sizeof(text),
-            "event=final;cycles=%u;tuples=%u;meshes=%u;materials=%u;textures=%u;claims=%u;scopes=%u;demands=%u;requests=%u;plan=%llu;gpu=%llu;retiring=%llu",
-            cycle_, stats.tuples, stats.meshes, stats.materials, stats.textures, stats.claims,
-            stats.scopes, stats.demands, stats.requests, (unsigned long long)stats.planCurrent,
-            (unsigned long long)stats.gpuAllocated, (unsigned long long)stats.gpuRetiring);
-        finished_ = true;
-        return RecordDiagnostic("Sandbox.ResourceProbe", text);
+        if (phase_ == 1)
+            return AdvanceProbePhase1(levels, world);
+        if (phase_ == 2 || phase_ == 4)
+            return AdvanceProbePhase2And4(levels);
+        return FinalizeProbe(levels, world);
     }
     Core::RuntimeResult LegacyProbeFrame() {
 
@@ -660,7 +662,7 @@ private:
             if (!found || !found.borrow)
                 return Core::RuntimeResult::Success();
             GameFramework::PlayVisualStatus visual;
-            auto used = found.borrow.Use([&](SceneFramework::SceneObject& object) {
+            auto used = found.With([&](SceneFramework::SceneObject& object) {
                 return object.GetVisualStatus(visual);
             });
             if (!used)

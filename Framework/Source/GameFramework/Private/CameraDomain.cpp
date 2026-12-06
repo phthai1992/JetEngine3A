@@ -275,6 +275,37 @@ Core::RuntimeResult PlayWorld::SetCamera(PlayComponentRef ref) const {
                   : Detail::PlayAccessArena::Result(Core::RuntimeResultCode::InvalidTransition);
 }
 
+Core::RuntimeResult PlayWorld::SetActiveCamera(PlayComponentRef cameraComp) const {
+    return SetCamera(cameraComp);
+}
+
+Core::RuntimeResult PlayWorld::SetActiveCamera(PlayObjectRef cameraOwner) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* world = Detail::PlayWorldState::ResolveKey(Detail::PlayInternalAccess::Key(*this),
+                                                     Detail::Operation::Mutate, result);
+    if (!world) {
+        return result;
+    }
+    if (!cameraOwner.IsValid()) {
+        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                            "Play.Camera", "Camera owner reference is invalid.");
+    }
+    PlayComponentRef refs[16]{};
+    auto listed = world->ListComponents(cameraOwner, CameraComponent::StaticClass(), refs, 16);
+    if (!listed) {
+        return listed.result;
+    }
+    for (std::size_t i = 0; i < listed.written; ++i) {
+        auto inspected =
+            world->InspectComponent(cameraOwner, refs[i], &CameraComponent::StaticClass());
+        if (inspected && inspected.state == PlayReferenceState::Ready) {
+            return SetCamera(refs[i]);
+        }
+    }
+    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound, "Play.Camera",
+                                        "Camera owner has no ready CameraComponent.");
+}
+
 Core::RuntimeResult PlayWorld::ClearCamera() const {
     return ClearViewpoint();
 }

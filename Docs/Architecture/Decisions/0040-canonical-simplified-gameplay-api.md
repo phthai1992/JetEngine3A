@@ -14,7 +14,7 @@ Standardize the user-facing gameplay API around the "Simplified Unreal — Max 1
    - Automatically register the 7 built-in `GameFramework` components during session initialization.
    - Keep `RegisterComponent<T>` idempotent so existing explicit registration calls remain safe no-ops, while `PlayGame::OnConfigure` is reserved for custom game components.
 2. **Unified Level Control and Value-Type Tracking**:
-   - Consolidate level loading, unloading, and switching into `Framework/Source/GameFramework/Public/PlayLevelManager.h`, supporting both `AssetId` and string `slotKey` addressing via `PlayWorld::Levels()`.
+   - Consolidate level loading, unloading, and switching into `Framework/Source/GameFramework/Public/PlayLevelManager.h`, supporting both `AssetId` and string `slotKey` addressing via `GetLevelManager()` / `Levels()` on `PlayGame`, `PlayObject`, and `PlayComponent`.
    - Provide value-type state tracking helpers in `PlayLevelHelpers.h` so multi-phase streaming workflows require zero heap allocations or manual state machines.
 3. **Ergonomic Scoped Borrowing, Fluent Hierarchy Building, Unified Camera & Input**:
    - Add 1-line `With` and `WithComponent` borrow helpers accepting both `void` and `RuntimeResult`-returning lambdas under existing epoch/SafePoint checks.

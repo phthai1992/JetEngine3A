@@ -17,6 +17,9 @@ public:
     PlayGame& operator=(PlayGame&&) = delete;
     PlayWorld GetWorld() const noexcept;
     PlayLevelManager GetLevelManager() const noexcept;
+    PlayLevelManager Levels() const noexcept {
+        return GetLevelManager();
+    }
     Core::RuntimeResult RequestLevel(PlayLevelDesc);
     // Session-only recovery is available in safe Preparing/Failed frames.
     PlayContentResult OpenWorld(Asset::AssetId);

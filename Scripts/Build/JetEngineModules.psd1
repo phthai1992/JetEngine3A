@@ -323,7 +323,8 @@
             'Framework/Source/GameFramework/Private/StaticMeshDomainHelpers.cpp',
             'Framework/Source/GameFramework/Private/StaticMeshSectionOps.cpp',
             'Framework/Source/GameFramework/Private/CameraDomain.cpp', 'Framework/Source/GameFramework/Private/LightDomain.cpp',
-            'Framework/Source/GameFramework/Private/SkyLightDomain.cpp')
+            'Framework/Source/GameFramework/Private/SkyLightDomain.cpp',
+            'Framework/Source/GameFramework/Private/PlayInputBindings.cpp')
             }
             Platform=@{Windows=@{};Android=@{}}
         }
@@ -376,6 +377,7 @@
                     'Framework/Source/GameFramework/Tests/PlayVisualStatusTests.cpp'
                     'Framework/Source/GameFramework/Tests/PreparedModelTests.cpp'
                     'Framework/Source/GameFramework/Tests/ComponentDomainTests.cpp'
+                    'Framework/Source/GameFramework/Tests/PlayErgonomicsApiTests.cpp'
                 )
             }
             Platform=@{

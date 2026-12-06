@@ -50,7 +50,7 @@ Core::RuntimeResult ExerciseAll(PlayLevelManager levels, ManagerProbe& p, Manage
         JET_CHECK(levels.UnloadStreamLevel(ManagerAsset(5)).disposition ==
                   PlayContentDisposition::AlreadyAtTarget);
         status.code = Code::CapacityExceeded;
-        JET_CHECK(levels.LevelStatus({}, status).Code() == Code::InvalidArgument &&
+        JET_CHECK(levels.LevelStatus(Asset::AssetId{}, status).Code() == Code::InvalidArgument &&
                   status.code == Code::CapacityExceeded);
         JET_CHECK(levels.LevelStatus(ManagerAsset(6), status).Code() == Code::InvalidArgument &&
                   status.code == Code::CapacityExceeded);

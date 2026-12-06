@@ -97,6 +97,7 @@ public:
     void Unbind() noexcept;
     PlayWorld IssuedView() const noexcept;
     Core::RuntimeResult RegisterType(const ObjectRuntime::ClassInfo&, bool component = false);
+    Core::RuntimeResult RegisterBuiltInComponentType(const ObjectRuntime::ClassInfo&);
     using Factory = Core::Owned<ObjectRuntime::Object> (*)(void*);
     PlayComponentCreateResult CreateComponent(PlayObjectRef, const ObjectRuntime::ClassInfo&,
                                               std::size_t, const ComponentSpawnDesc&, Factory,
@@ -246,7 +247,9 @@ public:
     Core::Owned<std::uint32_t[]> order_;
     Core::Owned<Command[]> commands_;
     Core::Owned<const ObjectRuntime::ClassInfo*[]> types_;
-    std::uint32_t orderCount_ = 0, commandCount_ = 0, typeCount_ = 0, pendingCount_ = 0;
+    std::array<const ObjectRuntime::ClassInfo*, 8> builtInTypes_{};
+    std::uint32_t orderCount_ = 0, commandCount_ = 0, typeCount_ = 0, builtInTypeCount_ = 0,
+                  pendingCount_ = 0;
     std::uint32_t reservedModelComponents_ = 0;
     std::size_t nativeBytes_ = 0, metadataBytes_ = 0, reservedModelBytes_ = 0;
     bool inModelComposition_ = false, inCreateModel_ = false;

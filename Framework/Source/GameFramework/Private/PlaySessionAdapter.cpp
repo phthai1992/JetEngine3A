@@ -8,6 +8,12 @@
 #include "StaticMeshDomain.h"
 #include "ClassRegistry.h"
 #include "SceneComponent.h"
+#include "StaticMeshComponent.h"
+#include "CameraComponent.h"
+#include "DirectionalLightComponent.h"
+#include "PointLightComponent.h"
+#include "SpotLightComponent.h"
+#include "SkyLightComponent.h"
 #include "EngineRuntime.h"
 #include "FrameTime.h"
 #include <cmath>
@@ -171,6 +177,13 @@ Core::RuntimeResult PlayWorldState::RegisterType(const ObjectRuntime::ClassInfo&
             return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
                                            "Play.Register");
     }
+    for (std::uint32_t i = 0; i < builtInTypeCount_; ++i) {
+        if (builtInTypes_[i] == &info)
+            return Core::RuntimeResult::Success();
+        if (std::strcmp(builtInTypes_[i]->name, info.name) == 0)
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                           "Play.Register");
+    }
     if (typeCount_ == limits_.maxTypes)
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded, "Play.Register");
     try {
@@ -181,6 +194,38 @@ Core::RuntimeResult PlayWorldState::RegisterType(const ObjectRuntime::ClassInfo&
         return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded, "Play.Register");
     }
     types_[typeCount_++] = &info;
+    return Core::RuntimeResult::Success();
+}
+Core::RuntimeResult
+PlayWorldState::RegisterBuiltInComponentType(const ObjectRuntime::ClassInfo& info) {
+    const auto& base = PlayComponent::StaticClass();
+    if (!info.name || !*info.name || info.size < sizeof(PlayComponent) || &info == &base ||
+        !ObjectRuntime::ClassDescendsFrom(&info, base))
+        return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument, "Play.Register");
+    for (std::uint32_t i = 0; i < typeCount_; ++i) {
+        if (types_[i] == &info)
+            return Core::RuntimeResult::Success();
+        if (std::strcmp(types_[i]->name, info.name) == 0)
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                           "Play.Register");
+    }
+    for (std::uint32_t i = 0; i < builtInTypeCount_; ++i) {
+        if (builtInTypes_[i] == &info)
+            return Core::RuntimeResult::Success();
+        if (std::strcmp(builtInTypes_[i]->name, info.name) == 0)
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                           "Play.Register");
+    }
+    if (builtInTypeCount_ == builtInTypes_.size())
+        return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded, "Play.Register");
+    try {
+        if (!EngineRuntime::SessionClasses(*engine_).Register(info))
+            return PlayAccessArena::Result(Core::RuntimeResultCode::InvalidArgument,
+                                           "Play.Register");
+    } catch (...) {
+        return PlayAccessArena::Result(Core::RuntimeResultCode::CapacityExceeded, "Play.Register");
+    }
+    builtInTypes_[builtInTypeCount_++] = &info;
     return Core::RuntimeResult::Success();
 }
 Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstanceContext& context) {
@@ -217,6 +262,21 @@ Core::RuntimeResult PlaySessionAdapter::OnInit(const EngineRuntime::GameInstance
         // Built-in root metadata consumes the same shared type allowance.
         if (configured)
             configured = world_.RegisterType(SceneComponent::StaticClass(), true);
+        if (configured) {
+            const ObjectRuntime::ClassInfo* builtIns[] = {
+                &StaticMeshComponent::StaticClass(),
+                &CameraComponent::StaticClass(),
+                &DirectionalLightComponent::StaticClass(),
+                &PointLightComponent::StaticClass(),
+                &SpotLightComponent::StaticClass(),
+                &SkyLightComponent::StaticClass(),
+            };
+            for (const auto* info : builtIns) {
+                configured = world_.RegisterBuiltInComponentType(*info);
+                if (!configured)
+                    break;
+            }
+        }
         return configured;
     });
     if (!result) {

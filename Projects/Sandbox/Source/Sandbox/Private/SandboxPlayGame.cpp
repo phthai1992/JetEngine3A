@@ -1,6 +1,7 @@
 #include "SandboxComponents.h"
 #include "SandboxPlayGame.h"
 #include "PlayInput.h"
+#include "PlayInputBindings.h"
 #include <cmath>
 #include <cstdio>
 namespace JetEngine::Sandbox {
@@ -19,8 +20,9 @@ public:
 
 protected:
     Core::RuntimeResult OnUpdate(float delta) override {
+        auto view = Input();
         Application::InputSnapshot input;
-        auto result = Input().ReadSnapshot(input);
+        auto result = view.ReadSnapshot(input);
         if (!result)
             return result;
         sample = input.sampleSequence;
@@ -31,22 +33,21 @@ protected:
         result = GetTransform(local);
         if (!result)
             return result;
-        float x = 0, y = 0;
+        PlayInputBindings bindings;
+        (void)bindings.BindAction("ascend", Application::InputButton::Space);
+        (void)bindings.BindAction("drag", Application::InputButton::MouseLeft);
+        (void)bindings.BindAxis("move_x", Application::InputButton::D, Application::InputButton::A);
+        (void)bindings.BindAxis("move_y", Application::InputButton::W, Application::InputButton::S);
+        float x = bindings.Axis("move_x", view) * 0.35f * delta;
+        float y = bindings.Axis("move_y", view) * 0.35f * delta;
+        if (bindings.ActionDown("ascend", view))
+            y += 0.12f * delta;
+        if (bindings.ActionDown("drag", view)) {
+            const Math::Vec2 ptr = view.PointerDelta();
+            x += ptr.x * 0.001f;
+            y -= ptr.y * 0.001f;
+        }
         if (input.focused) {
-            if (input.IsDown(Application::InputButton::Space))
-                y += 0.12f * delta;
-            if (input.IsDown(Application::InputButton::MouseLeft)) {
-                x += input.pointerDeltaX * 0.001f;
-                y -= input.pointerDeltaY * 0.001f;
-            }
-            if (input.IsDown(Application::InputButton::D))
-                x += 0.35f * delta;
-            if (input.IsDown(Application::InputButton::A))
-                x -= 0.35f * delta;
-            if (input.IsDown(Application::InputButton::W))
-                y += 0.35f * delta;
-            if (input.IsDown(Application::InputButton::S))
-                y -= 0.35f * delta;
             for (std::uint32_t i = 0; i < input.contactCount; ++i) {
                 x += input.contacts[i].deltaX * 0.001f;
                 y -= input.contacts[i].deltaY * 0.001f;
@@ -133,7 +134,7 @@ Core::RuntimeResult SandboxPlayManager::Step(PlayGame& game) {
                                                 "Sandbox.Manager",
                                                 "Probe was not prepared at the next boundary.");
         auto visited =
-            found.borrow.Use([](SandboxStill& object) { return object.SetVisible(false); });
+            found.With([](SandboxStill& object) { return object.SetVisible(false); });
         if (!visited)
             return visited;
         auto removed = world_.RequestDestroy(probe_);
@@ -228,7 +229,7 @@ Core::RuntimeResult SandboxPlayGame::OnFrame(float) {
     if (!mover)
         return mover.result;
     if (mover.borrow) {
-        result = mover.borrow.Use([&](SandboxInputMover& object) {
+        result = mover.With([&](SandboxInputMover& object) {
             PlayVisualStatus status;
             auto read = object.GetVisualStatus(status);
             if (!read)
@@ -262,7 +263,7 @@ Core::RuntimeResult SandboxPlayGame::OnFrame(float) {
         if (!target)
             return target.result;
         if (target.borrow)
-            return target.borrow.Use([&](SandboxTimeTarget& object) {
+            return target.With([&](SandboxTimeTarget& object) {
                 auto local = Math::Transform::Identity();
                 auto read = object.GetTransform(local);
                 if (!read)

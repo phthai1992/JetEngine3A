@@ -221,6 +221,60 @@ PlayContentResult PlayLevelManager::PreloadStreamLevel(Asset::AssetId asset) con
 PlayContentResult PlayLevelManager::UnloadStreamLevel(Asset::AssetId asset) const {
     return RequestStream(asset, PlayLevelState::Unloaded);
 }
+Core::RuntimeResult PlayLevelManager::ResolveLevelSlot(std::string_view slotKey,
+                                                       Asset::AssetId& outId) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return result;
+    if (!adapter->world_.streaming_)
+        return Fail(Code::Unsupported);
+    if (slotKey.empty() || slotKey.size() > 64)
+        return Fail(Code::InvalidArgument);
+    const auto& set = adapter->activeDeclarations_;
+    for (std::uint32_t i = 0; i < set.count; ++i) {
+        if (slotKey == set.levels[i].key.data()) {
+            if (!set.levels[i].asset.IsValid())
+                return Fail(Code::NotFound);
+            outId = set.levels[i].asset;
+            return Core::RuntimeResult::Success();
+        }
+    }
+    return Fail(Code::NotFound);
+}
+PlayContentResult PlayLevelManager::LoadStreamLevel(std::string_view slotKey) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return {result};
+    if (adapter->boot_.rootKind == EngineRuntime::ContentRootKind::WorldDocument)
+        return adapter->world_.RequestContent(slotKey, EngineRuntime::LevelTarget::Active);
+    Asset::AssetId id{};
+    result = ResolveLevelSlot(slotKey, id);
+    return result ? LoadStreamLevel(id) : PlayContentResult{result};
+}
+PlayContentResult PlayLevelManager::PreloadStreamLevel(std::string_view slotKey) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return {result};
+    if (adapter->boot_.rootKind == EngineRuntime::ContentRootKind::WorldDocument)
+        return adapter->world_.RequestContent(slotKey, EngineRuntime::LevelTarget::Loaded);
+    Asset::AssetId id{};
+    result = ResolveLevelSlot(slotKey, id);
+    return result ? PreloadStreamLevel(id) : PlayContentResult{result};
+}
+PlayContentResult PlayLevelManager::UnloadStreamLevel(std::string_view slotKey) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return {result};
+    if (adapter->boot_.rootKind == EngineRuntime::ContentRootKind::WorldDocument)
+        return adapter->world_.RequestContent(slotKey, EngineRuntime::LevelTarget::Unloaded);
+    Asset::AssetId id{};
+    result = ResolveLevelSlot(slotKey, id);
+    return result ? UnloadStreamLevel(id) : PlayContentResult{result};
+}
 Core::RuntimeResult PlayLevelManager::LevelStatus(Asset::AssetId asset,
                                                   PlayLevelStatus& out) const {
     auto result = Core::RuntimeResult::Success();
@@ -231,6 +285,18 @@ Core::RuntimeResult PlayLevelManager::LevelStatus(Asset::AssetId asset,
     if (!result)
         return result;
     return adapter->world_.AssetContentStatus(asset, out);
+}
+Core::RuntimeResult PlayLevelManager::LevelStatus(std::string_view slotKey,
+                                                  PlayLevelStatus& out) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return result;
+    if (adapter->boot_.rootKind == EngineRuntime::ContentRootKind::WorldDocument)
+        return adapter->world_.ContentStatus(slotKey, out);
+    Asset::AssetId id{};
+    result = ResolveLevelSlot(slotKey, id);
+    return result ? LevelStatus(id, out) : result;
 }
 Core::RuntimeResult PlayLevelManager::RequestStatus(PlayContentRequestId id,
                                                     PlayLevelStatus& out) const {
@@ -294,6 +360,59 @@ Core::RuntimeResult PlayLevelManager::SetLevelVisible(Asset::AssetId asset, bool
     PlayLevel level;
     auto r = GetLevel(asset, level);
     return r ? level.SetVisible(visible) : r;
+}
+Core::RuntimeResult PlayLevelManager::GetLevel(std::string_view slotKey, PlayLevel& out) const {
+    auto result = Core::RuntimeResult::Success();
+    auto* adapter = Resolve(result, true);
+    if (!adapter)
+        return result;
+    if (adapter->boot_.rootKind == EngineRuntime::ContentRootKind::WorldDocument) {
+        std::uint32_t slot = 0;
+        result = adapter->world_.DeclaredSlot(slotKey, slot);
+        if (!result)
+            return result;
+        const auto asset = adapter->levelInfo_[slot].levelAsset;
+        if (asset.IsValid() && !AllowsTarget(*adapter, asset))
+            return Fail(Code::InvalidTransition);
+        auto& world = adapter->world_;
+        const auto id = world.NativeLevel(adapter->levelInfo_[slot].instance);
+        if (!id.IsValid() || !world.native_->IsLevelOpen(id))
+            return Fail(Code::NotFound);
+        out = world.LevelView(id, key_);
+        return Core::RuntimeResult::Success();
+    }
+    Asset::AssetId id{};
+    result = ResolveLevelSlot(slotKey, id);
+    return result ? GetLevel(id, out) : result;
+}
+Core::RuntimeResult PlayLevelManager::SetLevelVisible(std::string_view slotKey,
+                                                      bool visible) const {
+    PlayLevel level;
+    auto r = GetLevel(slotKey, level);
+    return r ? level.SetVisible(visible) : r;
+}
+bool PlayLevelManager::IsLevelReady(Asset::AssetId id, bool requireVisualReady) const noexcept {
+    PlayLevelStatus status;
+    if (!LevelStatus(id, status))
+        return false;
+    if (status.code != Core::RuntimeResultCode::Success)
+        return false;
+    return requireVisualReady
+               ? status.actual == PlayLevelState::Active
+               : (status.actual == PlayLevelState::Active ||
+                  status.actual == PlayLevelState::Loaded);
+}
+bool PlayLevelManager::IsLevelReady(std::string_view slotKey,
+                                    bool requireVisualReady) const noexcept {
+    PlayLevelStatus status;
+    if (!LevelStatus(slotKey, status))
+        return false;
+    if (status.code != Core::RuntimeResultCode::Success)
+        return false;
+    return requireVisualReady
+               ? status.actual == PlayLevelState::Active
+               : (status.actual == PlayLevelState::Active ||
+                  status.actual == PlayLevelState::Loaded);
 }
 Core::RuntimeResult PlayLevelManager::TrimContentCache() const {
     auto r = Core::RuntimeResult::Success();

@@ -63,6 +63,31 @@ public:
             },
             const_cast<void*>(static_cast<const void*>(std::addressof(visitor))));
     }
+    template <class Fn> Core::RuntimeResult With(Fn&& fn) const {
+        using FnType = typename std::remove_reference<Fn>::type;
+        using Ret = std::invoke_result_t<Fn, T&>;
+        if constexpr (std::is_pointer<FnType>::value || std::is_member_pointer<FnType>::value) {
+            if (!fn)
+                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
+                                                    "Play.Borrow", "Visitor is empty.");
+        }
+        if constexpr (std::is_void_v<Ret>) {
+            return UseErased(
+                +[](ObjectRuntime::Object& object, void* state) -> Core::RuntimeResult {
+                    std::invoke(*static_cast<FnType*>(state), static_cast<T&>(object));
+                    return Core::RuntimeResult::Success();
+                },
+                const_cast<void*>(static_cast<const void*>(std::addressof(fn))));
+        } else {
+            static_assert(std::is_same_v<Ret, Core::RuntimeResult>,
+                          "With callback must return void or Core::RuntimeResult.");
+            return UseErased(
+                +[](ObjectRuntime::Object& object, void* state) -> Core::RuntimeResult {
+                    return std::invoke(*static_cast<FnType*>(state), static_cast<T&>(object));
+                },
+                const_cast<void*>(static_cast<const void*>(std::addressof(fn))));
+        }
+    }
 
 private:
     explicit PlayObjectBorrow(Detail::PlayBorrowAccess&& access) noexcept
@@ -76,6 +101,14 @@ template <class T> struct PlayLookup final {
     PlayObjectBorrow<T> borrow;
     explicit operator bool() const noexcept {
         return result.Succeeded();
+    }
+    template <class Fn> Core::RuntimeResult With(Fn&& fn) const {
+        if (!result)
+            return result;
+        if (!borrow)
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidTransition,
+                                                "Play.Borrow", "Object is not ready.");
+        return borrow.With(std::forward<Fn>(fn));
     }
 };
 } // namespace JetEngine::GameFramework

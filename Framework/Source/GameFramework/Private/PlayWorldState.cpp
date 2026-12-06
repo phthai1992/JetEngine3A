@@ -389,6 +389,38 @@ Core::RuntimeResult PlayInputView::ReadSnapshot(Application::InputSnapshot& out)
     out = *slot->input;
     return Core::RuntimeResult::Success();
 }
+bool PlayInputView::IsDown(Application::InputButton button, bool requireFocus) const noexcept {
+    Application::InputSnapshot snapshot{};
+    if (!ReadSnapshot(snapshot))
+        return false;
+    if (requireFocus && !snapshot.focused)
+        return false;
+    return snapshot.IsDown(button);
+}
+bool PlayInputView::WasPressed(Application::InputButton button, bool requireFocus) const noexcept {
+    Application::InputSnapshot snapshot{};
+    if (!ReadSnapshot(snapshot))
+        return false;
+    if (requireFocus && !snapshot.focused)
+        return false;
+    return snapshot.WasPressed(button);
+}
+bool PlayInputView::WasReleased(Application::InputButton button, bool requireFocus) const noexcept {
+    Application::InputSnapshot snapshot{};
+    if (!ReadSnapshot(snapshot))
+        return false;
+    if (requireFocus && !snapshot.focused)
+        return false;
+    return snapshot.WasReleased(button);
+}
+Math::Vec2 PlayInputView::PointerDelta(bool requireFocus) const noexcept {
+    Application::InputSnapshot snapshot{};
+    if (!ReadSnapshot(snapshot))
+        return Math::Vec2{0.0f, 0.0f};
+    if (requireFocus && !snapshot.focused)
+        return Math::Vec2{0.0f, 0.0f};
+    return Math::Vec2{snapshot.pointerDeltaX, snapshot.pointerDeltaY};
+}
 Detail::PlayBorrowAccess::PlayBorrowAccess(PlayBorrowAccess&& other) noexcept {
     *this = std::move(other);
 }

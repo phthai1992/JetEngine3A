@@ -420,10 +420,6 @@ class SandboxMeshModelProbeGame final : public PlayGame {
         if (r)
             r = types.Register<CohortAnchorObject>();
         if (r)
-            r = types.RegisterComponent<StaticMeshComponent>();
-        if (r)
-            r = types.RegisterComponent<CameraComponent>();
-        if (r)
             r = types.RegisterComponent<MeshModelHookWitness>();
         return r ? types.RegisterComponent<LaterCohortWitness>() : r;
     }
@@ -474,14 +470,7 @@ class SandboxMeshModelProbeGame final : public PlayGame {
         return Core::RuntimeResult::Success();
     }
 
-    Core::RuntimeResult OnFrame(float) override {
-        auto world = GetWorld();
-        auto levels = GetLevelManager();
-        if (!world.IsOpen() || !mainBound_ || step_ == Step::Done)
-            return Core::RuntimeResult::Success();
-        if (++frames_ > 60000)
-            return RequireProbe(false, "MeshModelProbe timed out before completion");
-
+    Core::RuntimeResult StepBaselineAndStreamLoad(PlayWorld world, PlayLevelManager levels) {
         if (step_ == Step::WaitMainReady) {
             std::uint64_t surf = 0, dev = 0;
             if (!AllVisualReady(world, mainRt_[0], &surf, &dev) ||
@@ -500,7 +489,6 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = Step::FreezeBaseline;
             return Core::RuntimeResult::Success();
         }
-
         if (step_ == Step::FreezeBaseline) {
             if (auto r = CaptureMainSurvivors(); !r)
                 return r;
@@ -524,7 +512,6 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             return Emit("event=baseline;comp=%u;m=%u;mat=%u;tex=%u;tup=%u;clm=%u", baseComponents_,
                         baseMeshes_, baseMaterials_, baseTextures_, baseTuples_, baseClaims_);
         }
-
         if (step_ == Step::LoadStream) {
             auto req = levels.LoadStreamLevel(streamId_);
             if (!req)
@@ -533,37 +520,30 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = Step::WaitStreamReady;
             return Core::RuntimeResult::Success();
         }
-
-        if (step_ == Step::WaitStreamReady) {
-            PlayLevelStatus status{};
-            if (auto sr = levels.RequestStatus(op_, status); !sr)
-                return sr;
-            if (status.state == PlayContentState::Failed ||
-                status.state == PlayContentState::Cancelled) {
-                return RequireProbe(false, "ModelsStream load failed");
-            }
-            if (status.state != PlayContentState::Succeeded)
-                return Core::RuntimeResult::Success();
-            if (!AllVisualReady(world, streamRt_[0]) || !AllVisualReady(world, streamRt_[1])) {
-                return Core::RuntimeResult::Success();
-            }
-            step_ = Step::VerifyAndMutate;
+        PlayLevelStatus status{};
+        if (auto sr = levels.RequestStatus(op_, status); !sr)
+            return sr;
+        if (status.state == PlayContentState::Failed ||
+            status.state == PlayContentState::Cancelled) {
+            return RequireProbe(false, "ModelsStream load failed");
+        }
+        if (status.state != PlayContentState::Succeeded)
+            return Core::RuntimeResult::Success();
+        if (!AllVisualReady(world, streamRt_[0]) || !AllVisualReady(world, streamRt_[1])) {
             return Core::RuntimeResult::Success();
         }
+        step_ = Step::VerifyAndMutate;
+        return Core::RuntimeResult::Success();
+    }
 
+    Core::RuntimeResult StepVerifyAndCohort(PlayWorld world, PlayLevelManager levels) {
         if (step_ == Step::VerifyAndMutate) {
             if (auto vr = VerifyMainSurvivors(); !vr)
                 return vr;
             if (auto mr = RunSlotPivotVisibilityChecks(); !mr)
                 return mr;
-
-            // Exercise post-Ready later-cohort component addition cleanly without owner hook replay.
             if (cycle_ == 0 || cycle_ == 25 || cycle_ == 50 || cycle_ == 75) {
-                auto hf = world.Find<PlayObject>(cohortHost_);
-                auto mf = world.Find<PlayObject>(mainRt_[0]);
-                if (!hf || !hf.borrow || !mf || !mf.borrow)
-                    return RequireProbe(false, "Cohort target missing");
-                auto r1 = hf.borrow.Use([&](PlayObject& o) {
+                auto r1 = world.With<PlayObject>(cohortHost_, [&](PlayObject& o) {
                     ComponentSpawnDesc hd{};
                     hd.key = "later_hp";
                     auto m1 = o.AddComponent<SandboxHealthComponent>(hd, 77);
@@ -580,7 +560,7 @@ class SandboxMeshModelProbeGame final : public PlayGame {
                 });
                 if (!r1)
                     return r1;
-                auto r2 = mf.borrow.Use([&](PlayObject& o) {
+                auto r2 = world.With<PlayObject>(mainRt_[0], [&](PlayObject& o) {
                     ComponentSpawnDesc md{};
                     md.key = "later_mhp";
                     auto m3 = o.AddComponent<SandboxHealthComponent>(md, 88);
@@ -602,7 +582,6 @@ class SandboxMeshModelProbeGame final : public PlayGame {
                 step_ = Step::WaitCohortReady;
                 return Core::RuntimeResult::Success();
             }
-
             if (cycle_ == 0) {
                 holdFrames_ = 0;
                 step_ = Step::HoldVisualCapture;
@@ -615,23 +594,20 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = (cycle_ == 50 && !surfaceReloaded_) ? Step::NeedSurface : Step::UnloadStream;
             return Core::RuntimeResult::Success();
         }
-
         if (step_ == Step::WaitCohortReady) {
-            auto hf = world.Find<PlayObject>(cohortHost_);
-            auto mf = world.Find<PlayObject>(mainRt_[0]);
-            if (!hf || !hf.borrow || !mf || !mf.borrow)
-                return RequireProbe(false, "Cohort target expired");
             bool hReady = false, mReady = false;
-            (void)hf.borrow.Use([&](PlayObject& o) {
-                hReady = (o.InspectComponent(hostHealth_).state == PlayReferenceState::Ready) &&
-                         (o.InspectComponent(hostLater_).state == PlayReferenceState::Ready);
-                return Core::RuntimeResult::Success();
-            });
-            (void)mf.borrow.Use([&](PlayObject& o) {
-                mReady = (o.InspectComponent(mainHealth_).state == PlayReferenceState::Ready) &&
-                         (o.InspectComponent(mainLater_).state == PlayReferenceState::Ready);
-                return Core::RuntimeResult::Success();
-            });
+            if (auto r1 = world.With<PlayObject>(cohortHost_, [&](PlayObject& o) {
+                    hReady = (o.InspectComponent(hostHealth_).state == PlayReferenceState::Ready) &&
+                             (o.InspectComponent(hostLater_).state == PlayReferenceState::Ready);
+                });
+                !r1)
+                return RequireProbe(false, "Cohort target expired");
+            if (auto r2 = world.With<PlayObject>(mainRt_[0], [&](PlayObject& o) {
+                    mReady = (o.InspectComponent(mainHealth_).state == PlayReferenceState::Ready) &&
+                             (o.InspectComponent(mainLater_).state == PlayReferenceState::Ready);
+                });
+                !r2)
+                return RequireProbe(false, "Cohort target expired");
             if (!hReady || !mReady)
                 return Core::RuntimeResult::Success();
             if (laterStarts_ != expectedLaterStarts_)
@@ -641,14 +617,14 @@ class SandboxMeshModelProbeGame final : public PlayGame {
                 return RequireProbe(
                     false, "Owner or sibling hooks replayed on post-Ready cohort addition");
             }
-            if (auto hr = hf.borrow.Use([&](PlayObject& o) {
+            if (auto hr = world.With<PlayObject>(cohortHost_, [&](PlayObject& o) {
                     auto a = o.RequestRemoveComponent(hostHealth_);
                     auto b = o.RequestRemoveComponent(hostLater_);
                     return !a ? a.result : b.result;
                 });
                 !hr)
                 return hr;
-            if (auto mr = mf.borrow.Use([&](PlayObject& o) {
+            if (auto mr = world.With<PlayObject>(mainRt_[0], [&](PlayObject& o) {
                     auto a = o.RequestRemoveComponent(mainHealth_);
                     auto b = o.RequestRemoveComponent(mainLater_);
                     return !a ? a.result : b.result;
@@ -658,91 +634,85 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = Step::CleanupCohort;
             return Core::RuntimeResult::Success();
         }
-
-        if (step_ == Step::CleanupCohort) {
-            PlayContentStatistics st{};
-            if (auto sr = levels.ContentStatistics(st); !sr)
-                return sr;
-            if (st.pendingComponents || st.endingComponents || st.retiringComponents ||
-                st.componentCommands) {
-                return Core::RuntimeResult::Success();
-            }
-            cohortActive_ = false;
-            if (cycle_ == 0) {
-                holdFrames_ = 0;
-                step_ = Step::HoldVisualCapture;
-                return Emit("event=visual_ready;cycle=0;instances=12;m=%u;mat=%u;tup=%u;unused=0",
-                            st.meshes, st.materials, st.tuples);
-            }
-            step_ = (cycle_ == 50 && !surfaceReloaded_) ? Step::NeedSurface : Step::UnloadStream;
+        PlayContentStatistics st{};
+        if (auto sr = levels.ContentStatistics(st); !sr)
+            return sr;
+        if (st.pendingComponents || st.endingComponents || st.retiringComponents ||
+            st.componentCommands) {
             return Core::RuntimeResult::Success();
         }
+        cohortActive_ = false;
+        if (cycle_ == 0) {
+            holdFrames_ = 0;
+            step_ = Step::HoldVisualCapture;
+            return Emit("event=visual_ready;cycle=0;instances=12;m=%u;mat=%u;tup=%u;unused=0",
+                        st.meshes, st.materials, st.tuples);
+        }
+        step_ = (cycle_ == 50 && !surfaceReloaded_) ? Step::NeedSurface : Step::UnloadStream;
+        return Core::RuntimeResult::Success();
+    }
 
+    Core::RuntimeResult StepCaptureAndSurface(PlayWorld world) {
         if (step_ == Step::HoldVisualCapture) {
             if (HoldForCaptureRequested() && ++holdFrames_ < 4500) {
                 return Core::RuntimeResult::Success();
             }
-            if (auto f0 = world.Find<PlayObject>(mainRt_[0]); f0 && f0.borrow) {
-                if (auto r = f0.borrow.Use([&](PlayObject& o0) {
-                        if (auto sh = o0.FindComponentByKey<StaticMeshComponent>("shell");
-                            sh && sh.borrow) {
-                            if (auto rr = sh.borrow.Use([&](StaticMeshComponent& c) {
+            if (world.Inspect(mainRt_[0]).state == PlayReferenceState::Ready) {
+                auto r = world.With<PlayObject>(mainRt_[0], [&](PlayObject& o0) {
+                    if (o0.FindComponentByKey<StaticMeshComponent>("shell").borrow) {
+                        if (auto rr = o0.WithComponent<StaticMeshComponent>(
+                                "shell", [&](StaticMeshComponent& c) {
                                     return c.ResetMaterialOverride("wall");
                                 });
-                                !rr)
-                                return rr;
-                        }
-                        if (auto tr = o0.FindComponentByKey<StaticMeshComponent>("trim");
-                            tr && tr.borrow) {
-                            if (auto vr = tr.borrow.Use(
-                                    [&](StaticMeshComponent& c) { return c.SetVisible(false); });
-                                !vr)
-                                return vr;
-                        }
-                        return Core::RuntimeResult::Success();
-                    });
-                    !r)
+                            !rr)
+                            return rr;
+                    }
+                    if (o0.FindComponentByKey<StaticMeshComponent>("trim").borrow) {
+                        if (auto vr = o0.WithComponent<StaticMeshComponent>(
+                                "trim", [&](StaticMeshComponent& c) { return c.SetVisible(false); });
+                            !vr)
+                            return vr;
+                    }
+                    return Core::RuntimeResult::Success();
+                });
+                if (!r)
                     return r;
             }
             step_ = Step::UnloadStream;
             return Core::RuntimeResult::Success();
         }
-
         if (step_ == Step::NeedSurface) {
             step_ = Step::WaitSurface;
             return Emit("event=need_surface;n=%u;surface=%llu", cycle_,
                         (unsigned long long)currentSurface_);
         }
-
-        if (step_ == Step::WaitSurface) {
-            std::uint64_t surf = 0, dev = 0;
-            if (!AllVisualReady(world, mainRt_[0], &surf, &dev) ||
-                !AllVisualReady(world, mainRt_[1]))
-                return Core::RuntimeResult::Success();
-            if (surf > initialSurface_ || dev > currentDevice_) {
-                currentSurface_ = surf;
-                currentDevice_ = dev;
-                surfaceReloaded_ = true;
-                if (auto vr = VerifyMainSurvivors(); !vr)
-                    return vr;
-                step_ = Step::UnloadStream;
-                return Emit("event=surface_ok;n=%u;g=%llu", cycle_,
-                            (unsigned long long)currentSurface_);
-            }
+        std::uint64_t surf = 0, dev = 0;
+        if (!AllVisualReady(world, mainRt_[0], &surf, &dev) || !AllVisualReady(world, mainRt_[1]))
             return Core::RuntimeResult::Success();
+        if (surf > initialSurface_ || dev > currentDevice_) {
+            currentSurface_ = surf;
+            currentDevice_ = dev;
+            surfaceReloaded_ = true;
+            if (auto vr = VerifyMainSurvivors(); !vr)
+                return vr;
+            step_ = Step::UnloadStream;
+            return Emit("event=surface_ok;n=%u;g=%llu", cycle_,
+                        (unsigned long long)currentSurface_);
         }
+        return Core::RuntimeResult::Success();
+    }
 
+    Core::RuntimeResult StepUnloadAndDrain(PlayWorld world, PlayLevelManager levels) {
         if (step_ == Step::UnloadStream) {
-            if (auto f0 = world.Find<PlayObject>(mainRt_[0]); f0 && f0.borrow) {
-                if (auto r = f0.borrow.Use([&](PlayObject& o0) {
-                        if (auto tr = o0.FindComponentByKey<StaticMeshComponent>("trim");
-                            tr && tr.borrow) {
-                            return tr.borrow.Use(
-                                [&](StaticMeshComponent& c) { return c.SetVisible(false); });
-                        }
-                        return Core::RuntimeResult::Success();
-                    });
-                    !r)
+            if (world.Inspect(mainRt_[0]).state == PlayReferenceState::Ready) {
+                auto r = world.With<PlayObject>(mainRt_[0], [&](PlayObject& o0) {
+                    if (o0.FindComponentByKey<StaticMeshComponent>("trim").borrow) {
+                        return o0.WithComponent<StaticMeshComponent>(
+                            "trim", [&](StaticMeshComponent& c) { return c.SetVisible(false); });
+                    }
+                    return Core::RuntimeResult::Success();
+                });
+                if (!r)
                     return r;
             }
             for (auto& obj : streamRt_) {
@@ -759,7 +729,6 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = Step::WaitStreamUnloaded;
             return Core::RuntimeResult::Success();
         }
-
         if (step_ == Step::WaitStreamUnloaded) {
             PlayLevelStatus status{};
             if (auto sr = levels.RequestStatus(op_, status); !sr)
@@ -799,47 +768,72 @@ class SandboxMeshModelProbeGame final : public PlayGame {
             step_ = Step::CloseRuntime;
             return Core::RuntimeResult::Success();
         }
-
         if (step_ == Step::CloseRuntime) {
             finalDrainTarget_ = 0;
             step_ = Step::Drain;
             return Core::RuntimeResult::Success();
         }
-
-        if (step_ == Step::Drain) {
-            if (auto tr = levels.TrimContentCache(); !tr)
-                return tr;
-            PlayContentStatistics st{};
-            if (auto sr = levels.ContentStatistics(st); !sr)
-                return sr;
-            if (!finalDrainTarget_) {
-                finalDrainTarget_ = st.submitted;
-                return Emit("event=drain_target;submitted=%llu",
-                            (unsigned long long)finalDrainTarget_);
-            }
-            if (st.pendingComponents || st.endingComponents || st.retiringComponents ||
-                st.componentCommands || st.pending || st.heldPackets || st.gpuRetiring ||
-                st.planCurrent != basePlan_ || st.completed < finalDrainTarget_ ||
-                st.components != baseComponents_) {
-                return Core::RuntimeResult::Success();
-            }
-            if (auto vr = VerifyMainSurvivors(); !vr)
-                return vr;
-            if (ownerHooks_.prepare != 1 || ownerHooks_.start != 1 || siblingHooks_.prepare != 1 ||
-                siblingHooks_.start != 1) {
-                return RequireProbe(false, "Final owner/sibling hook replay detected");
-            }
-            if (auto r =
-                    Emit("event=final;cycles=100;instances=12;base=%u;end=%u;plan=0;ret=0;unused=0",
-                         baseComponents_, st.components);
-                !r) {
-                return r;
-            }
-            step_ = Step::Done;
-            return Emit("event=done;cycles=100;surface=%llu;replays=0",
-                        (unsigned long long)currentSurface_);
+        if (auto tr = levels.TrimContentCache(); !tr)
+            return tr;
+        PlayContentStatistics st{};
+        if (auto sr = levels.ContentStatistics(st); !sr)
+            return sr;
+        if (!finalDrainTarget_) {
+            finalDrainTarget_ = st.submitted;
+            return Emit("event=drain_target;submitted=%llu", (unsigned long long)finalDrainTarget_);
         }
-        return Core::RuntimeResult::Success();
+        if (st.pendingComponents || st.endingComponents || st.retiringComponents ||
+            st.componentCommands || st.pending || st.heldPackets || st.gpuRetiring ||
+            st.planCurrent != basePlan_ || st.completed < finalDrainTarget_ ||
+            st.components != baseComponents_) {
+            return Core::RuntimeResult::Success();
+        }
+        if (auto vr = VerifyMainSurvivors(); !vr)
+            return vr;
+        if (ownerHooks_.prepare != 1 || ownerHooks_.start != 1 || siblingHooks_.prepare != 1 ||
+            siblingHooks_.start != 1) {
+            return RequireProbe(false, "Final owner/sibling hook replay detected");
+        }
+        if (auto r =
+                Emit("event=final;cycles=100;instances=12;base=%u;end=%u;plan=0;ret=0;unused=0",
+                     baseComponents_, st.components);
+            !r) {
+            return r;
+        }
+        step_ = Step::Done;
+        return Emit("event=done;cycles=100;surface=%llu;replays=0",
+                    (unsigned long long)currentSurface_);
+    }
+
+    Core::RuntimeResult OnFrame(float) override {
+        auto world = GetWorld();
+        auto levels = Levels();
+        if (!world.IsOpen() || !mainBound_ || step_ == Step::Done)
+            return Core::RuntimeResult::Success();
+        if (++frames_ > 60000)
+            return RequireProbe(false, "MeshModelProbe timed out before completion");
+        switch (step_) {
+        case Step::WaitMainReady:
+        case Step::FreezeBaseline:
+        case Step::LoadStream:
+        case Step::WaitStreamReady:
+            return StepBaselineAndStreamLoad(world, levels);
+        case Step::VerifyAndMutate:
+        case Step::WaitCohortReady:
+        case Step::CleanupCohort:
+            return StepVerifyAndCohort(world, levels);
+        case Step::HoldVisualCapture:
+        case Step::NeedSurface:
+        case Step::WaitSurface:
+            return StepCaptureAndSurface(world);
+        case Step::UnloadStream:
+        case Step::WaitStreamUnloaded:
+        case Step::CloseRuntime:
+        case Step::Drain:
+            return StepUnloadAndDrain(world, levels);
+        default:
+            return Core::RuntimeResult::Success();
+        }
     }
 };
 

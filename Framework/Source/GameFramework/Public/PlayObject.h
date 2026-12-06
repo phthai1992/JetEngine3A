@@ -18,6 +18,9 @@ public:
     PlayWorld GetWorld() const noexcept;
     PlayLevel GetLevel() const noexcept;
     PlayLevelManager GetLevelManager() const noexcept;
+    PlayLevelManager Levels() const noexcept {
+        return GetLevelManager();
+    }
     PlayRequestResult RequestDestroy();
     Core::RuntimeResult SetUpdateEnabled(bool);
     Core::RuntimeResult SetVisible(bool);
@@ -59,6 +62,14 @@ public:
     }
     template <class T> PlayComponentLookup<T> FindComponentByKey(std::string_view key) const {
         return ComponentLookup<T>({}, key, true);
+    }
+    template <class T, class Fn>
+    Core::RuntimeResult WithComponent(PlayComponentRef ref, Fn&& fn) const {
+        return FindComponent<T>(ref).With(std::forward<Fn>(fn));
+    }
+    template <class T, class Fn>
+    Core::RuntimeResult WithComponent(std::string_view key, Fn&& fn) const {
+        return FindComponentByKey<T>(key).With(std::forward<Fn>(fn));
     }
     template <class T>
     PlayComponentListResult FindComponents(PlayComponentRef* out, std::size_t capacity) const {

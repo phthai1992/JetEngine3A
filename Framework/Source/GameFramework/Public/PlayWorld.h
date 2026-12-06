@@ -64,6 +64,9 @@ public:
             result.borrow = PlayObjectBorrow<T>(std::move(access));
         return result;
     }
+    template <class T, class Fn> Core::RuntimeResult With(PlayObjectRef ref, Fn&& fn) const {
+        return Find<T>(ref).With(std::forward<Fn>(fn));
+    }
     PlayRequestResult RequestDestroy(PlayObjectRef) const;
     Core::RuntimeResult StartupVisual(PlayVisual& out) const;
     Core::RuntimeResult AvailableVisuals(PlayVisualChoices&) const;
@@ -73,6 +76,8 @@ public:
     // Candidate/cleanup callbacks cannot change the global view. ClearCamera
     // clears either lane; adding/configuring a camera never selects it.
     Core::RuntimeResult SetCamera(PlayComponentRef) const;
+    Core::RuntimeResult SetActiveCamera(PlayComponentRef cameraComp) const;
+    Core::RuntimeResult SetActiveCamera(PlayObjectRef cameraOwner) const;
     Core::RuntimeResult ClearCamera() const;
 
 private:

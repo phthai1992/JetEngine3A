@@ -61,6 +61,9 @@ public:
             result.borrow = PlayObjectBorrow<T>(std::move(access));
         return result;
     }
+    template <class T, class Fn> Core::RuntimeResult With(PlayObjectRef ref, Fn&& fn) const {
+        return Find<T>(ref).With(std::forward<Fn>(fn));
+    }
 
 private:
     using Factory = Core::Owned<ObjectRuntime::Object> (*)(void*);

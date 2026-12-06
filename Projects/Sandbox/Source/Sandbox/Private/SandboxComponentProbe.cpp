@@ -144,10 +144,6 @@ class ComponentProbeGame final : public PlayGame {
     }
     Core::RuntimeResult OnConfigure(PlayTypeRegistry& types) override {
         auto r = RegisterSandboxComponents(types);
-        if (r)
-            r = types.RegisterComponent<StaticMeshComponent>();
-        if (r)
-            r = types.RegisterComponent<CameraComponent>();
         return r ? types.RegisterComponent<ComponentWitness>() : r;
     }
     Core::RuntimeResult OnLevelInstanceSetup(PlayLevel level,
@@ -186,12 +182,7 @@ class ComponentProbeGame final : public PlayGame {
         readyParts_ = 0;
         return Owner(0, [&](PlayObject& o) {
             for (unsigned i = 0; i < 4; ++i) {
-                auto mesh = o.FindComponent<StaticMeshComponent>(parts_[i]);
-                if (!mesh)
-                    return mesh.result;
-                if (!mesh.borrow)
-                    return Require(false, "Mesh identity expired");
-                auto r = mesh.borrow.Use([&](StaticMeshComponent& m) {
+                auto r = o.WithComponent<StaticMeshComponent>(parts_[i], [&](StaticMeshComponent& m) {
                     PlayVisualStatus status;
                     auto result = m.GetVisualStatus(status);
                     if (!result)
@@ -220,20 +211,10 @@ class ComponentProbeGame final : public PlayGame {
             return Core::RuntimeResult::Success();
         });
     }
-    Core::RuntimeResult OnFrame(float) override {
-        if (!GetWorld().IsOpen() || !mainBound_ || step_ == Step::Done)
-            return Core::RuntimeResult::Success();
-        if (++waitFrames_ > 36000)
-            return Require(false, "Probe did not progress within its bounded observation window");
-        if (step_ != Step::Rig && step_ != Step::WaitRig && step_ != Step::Drain) {
-            auto r = ObserveSurface();
-            if (!r)
-                return r;
-        }
-        switch (step_) {
-        case Step::Rig: {
+    Core::RuntimeResult StepRig() {
+        if (step_ == Step::Rig) {
             PlayContentStatistics stats;
-            auto r = GetLevelManager().ContentStatistics(stats);
+            auto r = Levels().ContentStatistics(stats);
             if (!r)
                 return r;
             baseline_ = stats.components;
@@ -282,17 +263,17 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::WaitRig;
             return Census("rig_pending");
         }
-        case Step::WaitRig: {
-            auto r = ObserveSurface();
-            if (!r || readyParts_ != 4)
-                return r;
-            r = GetWorld().SetCamera(camera_);
-            if (!r)
-                return r;
-            step_ = Step::Add;
-            return Event("event=camera_selected;which=first;ready_parts=4");
-        }
-        case Step::Add: {
+        auto r = ObserveSurface();
+        if (!r || readyParts_ != 4)
+            return r;
+        r = GetWorld().SetActiveCamera(camera_);
+        if (!r)
+            return r;
+        step_ = Step::Add;
+        return Event("event=camera_selected;which=first;ready_parts=4");
+    }
+    Core::RuntimeResult StepLifecycleCycle() {
+        if (step_ == Step::Add) {
             auto r = Owner(cycle_ % 2, [&](PlayObject& o) {
                 if (previous_.IsValid() && previous_.Owner() == owners_[cycle_ % 2] &&
                     o.InspectComponent(previous_).state != PlayReferenceState::Expired)
@@ -319,7 +300,7 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::Ready;
             return State("Pending");
         }
-        case Step::Ready: {
+        if (step_ == Step::Ready) {
             auto r = Owner(cycle_ % 2, [&](PlayObject& o) {
                 auto found = o.FindComponent<SandboxHealthComponent>(member_);
                 if (!found || !found.borrow)
@@ -327,7 +308,7 @@ class ComponentProbeGame final : public PlayGame {
                 auto observed = State("Ready");
                 if (!observed)
                     return observed;
-                auto used = found.borrow.Use([](SandboxHealthComponent& health) {
+                auto used = found.With([](SandboxHealthComponent& health) {
                     if (health.Maximum() != 17 || health.Current() != 17)
                         return Require(false, "Health settings changed");
                     health.ApplyDamage(7);
@@ -344,7 +325,7 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::Ending;
             return Core::RuntimeResult::Success();
         }
-        case Step::Ending: {
+        if (step_ == Step::Ending) {
             if (!hooks_.endingObserved)
                 return Core::RuntimeResult::Success();
             auto r = Owner(cycle_ % 2, [&](PlayObject& o) {
@@ -355,38 +336,38 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::Expired;
             return State("Ending");
         }
-        case Step::Expired: {
-            bool expired = false;
-            auto r = Owner(cycle_ % 2, [&](PlayObject& o) {
-                expired = o.InspectComponent(member_).state == PlayReferenceState::Expired &&
-                          o.InspectComponent(witness_).state == PlayReferenceState::Expired;
-                return Core::RuntimeResult::Success();
-            });
-            if (!r || !expired)
-                return r;
-            r = State("Expired");
-            if (!r)
-                return r;
-            ++cycle_;
-            previous_ = member_;
-            if (hooks_.prepare != cycle_ || hooks_.start != cycle_ || hooks_.stop != cycle_ ||
-                hooks_.release != cycle_)
-                return Require(false, "Witness lifecycle replay or omission");
-            r = Emit("event=hooks;n=%u;p=%u;s=%u;t=%u;r=%u", cycle_, hooks_.prepare, hooks_.start,
-                     hooks_.stop, hooks_.release);
-            if (!r)
-                return r;
-            PlayContentStatistics stats;
-            r = GetLevelManager().ContentStatistics(stats);
-            if (!r)
-                return r;
-            if (stats.components != baseline_ + 5 || stats.pendingComponents ||
-                stats.endingComponents || stats.retiringComponents || stats.componentCommands)
-                return Require(false, "Cycle census did not return to live rig");
-            step_ = cycle_ < 100 ? Step::Add : Step::CameraAdd;
+        bool expired = false;
+        auto r = Owner(cycle_ % 2, [&](PlayObject& o) {
+            expired = o.InspectComponent(member_).state == PlayReferenceState::Expired &&
+                      o.InspectComponent(witness_).state == PlayReferenceState::Expired;
             return Core::RuntimeResult::Success();
-        }
-        case Step::CameraAdd: {
+        });
+        if (!r || !expired)
+            return r;
+        r = State("Expired");
+        if (!r)
+            return r;
+        ++cycle_;
+        previous_ = member_;
+        if (hooks_.prepare != cycle_ || hooks_.start != cycle_ || hooks_.stop != cycle_ ||
+            hooks_.release != cycle_)
+            return Require(false, "Witness lifecycle replay or omission");
+        r = Emit("event=hooks;n=%u;p=%u;s=%u;t=%u;r=%u", cycle_, hooks_.prepare, hooks_.start,
+                 hooks_.stop, hooks_.release);
+        if (!r)
+            return r;
+        PlayContentStatistics stats;
+        r = Levels().ContentStatistics(stats);
+        if (!r)
+            return r;
+        if (stats.components != baseline_ + 5 || stats.pendingComponents ||
+            stats.endingComponents || stats.retiringComponents || stats.componentCommands)
+            return Require(false, "Cycle census did not return to live rig");
+        step_ = cycle_ < 100 ? Step::Add : Step::CameraAdd;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult StepCameraCycle() {
+        if (step_ == Step::CameraAdd) {
             auto r = Owner(0, [&](PlayObject& o) {
                 ComponentSpawnDesc d;
                 d.key = "second_camera";
@@ -401,14 +382,14 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::CameraReady;
             return Event("event=camera_added;selection=unchanged");
         }
-        case Step::CameraReady: {
-            auto r = GetWorld().SetCamera(secondCamera_);
+        if (step_ == Step::CameraReady) {
+            auto r = GetWorld().SetActiveCamera(secondCamera_);
             if (!r)
                 return r;
             step_ = Step::CameraRemove;
             return Event("event=camera_selected;which=second");
         }
-        case Step::CameraRemove: {
+        if (step_ == Step::CameraRemove) {
             auto r = Owner(
                 0, [&](PlayObject& o) { return o.RequestRemoveComponent(secondCamera_).result; });
             if (!r)
@@ -416,26 +397,27 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::CameraRestore;
             return Event("event=camera_removed;expected_view=empty");
         }
-        case Step::CameraRestore: {
-            if (++emptyFrames_ <= 32)
-                return Core::RuntimeResult::Success();
-            auto r = GetWorld().SetCamera(camera_);
-            if (!r)
-                return r;
-            step_ = Step::StreamLoad;
-            return Event("event=camera_selected;which=first");
-        }
-        case Step::StreamLoad: {
-            auto request = GetLevelManager().LoadStreamLevel(stream_);
+        if (++emptyFrames_ <= 32)
+            return Core::RuntimeResult::Success();
+        auto r = GetWorld().SetActiveCamera(camera_);
+        if (!r)
+            return r;
+        step_ = Step::StreamLoad;
+        return Event("event=camera_selected;which=first");
+    }
+    Core::RuntimeResult StepStreamCycle() {
+        auto levels = Levels();
+        if (step_ == Step::StreamLoad) {
+            auto request = levels.LoadStreamLevel(stream_);
             if (!request)
                 return request.result;
             operation_ = request.operation;
             step_ = Step::StreamReady;
             return Event("event=stream_load");
         }
-        case Step::StreamReady: {
+        if (step_ == Step::StreamReady) {
             PlayLevelStatus status;
-            auto r = GetLevelManager().RequestStatus(operation_, status);
+            auto r = levels.RequestStatus(operation_, status);
             if (!r)
                 return r;
             if (status.state == PlayContentState::Failed ||
@@ -443,10 +425,7 @@ class ComponentProbeGame final : public PlayGame {
                 return Require(false, "Stream load failed");
             if (status.state != PlayContentState::Succeeded)
                 return Core::RuntimeResult::Success();
-            auto owner = GetWorld().Find<PlayObject>(streamOwner_);
-            if (!owner || !owner.borrow)
-                return Require(false, "Stream owner missing");
-            r = owner.borrow.Use([&](PlayObject& o) {
+            r = GetWorld().With<PlayObject>(streamOwner_, [&](PlayObject& o) {
                 auto member = o.FindComponentByKey<SandboxHealthComponent>("health");
                 if (!member || !member.borrow)
                     return Require(false, "Stream health missing");
@@ -463,31 +442,30 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::StreamUnload;
             return Census("stream_ready");
         }
-        case Step::StreamUnload: {
-            auto request = GetLevelManager().UnloadStreamLevel(stream_);
+        if (step_ == Step::StreamUnload) {
+            auto request = levels.UnloadStreamLevel(stream_);
             if (!request)
                 return request.result;
             operation_ = request.operation;
             step_ = Step::StreamGone;
             return Core::RuntimeResult::Success();
         }
-        case Step::StreamGone: {
-            PlayLevelStatus status;
-            auto r = GetLevelManager().RequestStatus(operation_, status);
-            if (!r)
-                return r;
-            if (status.state == PlayContentState::Failed ||
-                status.state == PlayContentState::Cancelled)
-                return Require(false, "Stream unload failed");
-            if (status.state != PlayContentState::Succeeded)
-                return Core::RuntimeResult::Success();
-            if (GetWorld().Inspect(streamOwner_).state != PlayReferenceState::Expired)
-                return Require(false, "Stream identity survived unload");
-            step_ = Step::WaitSurface;
-            return Census("stream_gone");
-        }
-        case Step::WaitSurface: {
-            // A real host reload must occur. Waiting does not manufacture one.
+        PlayLevelStatus status;
+        auto r = levels.RequestStatus(operation_, status);
+        if (!r)
+            return r;
+        if (status.state == PlayContentState::Failed ||
+            status.state == PlayContentState::Cancelled)
+            return Require(false, "Stream unload failed");
+        if (status.state != PlayContentState::Succeeded)
+            return Core::RuntimeResult::Success();
+        if (GetWorld().Inspect(streamOwner_).state != PlayReferenceState::Expired)
+            return Require(false, "Stream identity survived unload");
+        step_ = Step::WaitSurface;
+        return Census("stream_gone");
+    }
+    Core::RuntimeResult StepSurfaceAndClose() {
+        if (step_ == Step::WaitSurface) {
             if (!surface_ || !surfaceChanged_ || readyParts_ != 4)
                 return Core::RuntimeResult::Success();
             for (unsigned i = 0; i < 2; ++i) {
@@ -505,7 +483,7 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::Close;
             return Core::RuntimeResult::Success();
         }
-        case Step::Close: {
+        if (step_ == Step::Close) {
             auto r = GetWorld().ClearCamera();
             if (!r)
                 return r;
@@ -517,42 +495,70 @@ class ComponentProbeGame final : public PlayGame {
             step_ = Step::Drain;
             return Event("event=owners_closing");
         }
-        case Step::Drain: {
-            auto r = GetLevelManager().TrimContentCache();
-            if (!r)
-                return r;
-            PlayContentStatistics stats;
-            r = GetLevelManager().ContentStatistics(stats);
-            if (!r)
-                return r;
-            for (auto owner : owners_)
-                if (GetWorld().Inspect(owner).state != PlayReferenceState::Expired)
-                    return Core::RuntimeResult::Success();
-            // Capture the close watermark once; later empty frames keep submitting.
-            // Packet/retiring checks below still require real ownership drain.
-            if (!drainSubmitted_) {
-                drainSubmitted_ = stats.submitted;
-                return Emit("event=drain_target;submitted=%llu",
-                            (unsigned long long)drainSubmitted_);
-            }
-            if (stats.pendingComponents || stats.endingComponents || stats.retiringComponents ||
-                stats.componentCommands || stats.pending || stats.heldPackets ||
-                stats.gpuRetiring || stats.completed < drainSubmitted_)
+        auto levels = Levels();
+        auto r = levels.TrimContentCache();
+        if (!r)
+            return r;
+        PlayContentStatistics stats;
+        r = levels.ContentStatistics(stats);
+        if (!r)
+            return r;
+        for (auto owner : owners_)
+            if (GetWorld().Inspect(owner).state != PlayReferenceState::Expired)
                 return Core::RuntimeResult::Success();
-            // Two owners, their two roots/defaults, plus the live rig were owned
-            // by this probe. Authored main members remain and are counted.
-            if (stats.components != baseline_ - 4 || stats.nativeRequested >= baselineNative_)
-                return Require(false, "Final actual census retained probe population");
-            r = Census("final");
-            if (!r)
-                return r;
-            r = Emit("event=fences;submitted=%llu;completed=%llu",
-                     (unsigned long long)drainSubmitted_, (unsigned long long)stats.completed);
-            if (!r)
-                return r;
-            step_ = Step::Done;
-            return Emit("event=done;cycles=%u;surface=1", cycle_);
+        if (!drainSubmitted_) {
+            drainSubmitted_ = stats.submitted;
+            return Emit("event=drain_target;submitted=%llu", (unsigned long long)drainSubmitted_);
         }
+        if (stats.pendingComponents || stats.endingComponents || stats.retiringComponents ||
+            stats.componentCommands || stats.pending || stats.heldPackets || stats.gpuRetiring ||
+            stats.completed < drainSubmitted_)
+            return Core::RuntimeResult::Success();
+        if (stats.components != baseline_ - 4 || stats.nativeRequested >= baselineNative_)
+            return Require(false, "Final actual census retained probe population");
+        r = Census("final");
+        if (!r)
+            return r;
+        r = Emit("event=fences;submitted=%llu;completed=%llu", (unsigned long long)drainSubmitted_,
+                 (unsigned long long)stats.completed);
+        if (!r)
+            return r;
+        step_ = Step::Done;
+        return Emit("event=done;cycles=%u;surface=1", cycle_);
+    }
+    Core::RuntimeResult OnFrame(float) override {
+        if (!GetWorld().IsOpen() || !mainBound_ || step_ == Step::Done)
+            return Core::RuntimeResult::Success();
+        if (++waitFrames_ > 36000)
+            return Require(false, "Probe did not progress within its bounded observation window");
+        if (step_ != Step::Rig && step_ != Step::WaitRig && step_ != Step::Drain) {
+            auto r = ObserveSurface();
+            if (!r)
+                return r;
+        }
+        switch (step_) {
+        case Step::Rig:
+        case Step::WaitRig:
+            return StepRig();
+        case Step::Add:
+        case Step::Ready:
+        case Step::Ending:
+        case Step::Expired:
+            return StepLifecycleCycle();
+        case Step::CameraAdd:
+        case Step::CameraReady:
+        case Step::CameraRemove:
+        case Step::CameraRestore:
+            return StepCameraCycle();
+        case Step::StreamLoad:
+        case Step::StreamReady:
+        case Step::StreamUnload:
+        case Step::StreamGone:
+            return StepStreamCycle();
+        case Step::WaitSurface:
+        case Step::Close:
+        case Step::Drain:
+            return StepSurfaceAndClose();
         default:
             return Core::RuntimeResult::Success();
         }

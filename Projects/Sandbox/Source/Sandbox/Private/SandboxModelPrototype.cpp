@@ -19,10 +19,7 @@ class SandboxModelCamera final : public PlayObject {
     JET_OBJECT_BODY(SandboxModelCamera, PlayObject)
 protected:
     Core::RuntimeResult OnCompose(ComponentBuilder& b) override {
-        ComponentSpawnDesc d{};
-        d.key = "camera";
-        d.scene = ScenePlacementDesc{};
-        return b.AddComponent<CameraComponent>(d).result;
+        return b.AddRoot<CameraComponent>("camera").result;
     }
 };
 JET_OBJECT_IMPL(SandboxModelCamera, PlayObject)
@@ -35,39 +32,29 @@ public:
 
 protected:
     Core::RuntimeResult OnCompose(ComponentBuilder& b) override {
-        ComponentSpawnDesc pivotDesc{};
-        pivotDesc.key = "pivot";
-        pivotDesc.scene = ScenePlacementDesc{};
-        auto pivot = b.AddComponent<SceneComponent>(pivotDesc);
+        auto pivot = b.AddRoot<SceneComponent>("pivot");
         if (!pivot)
             return pivot.result;
 
-        ComponentSpawnDesc shellDesc{};
-        shellDesc.key = "shell";
-        shellDesc.scene = ScenePlacementDesc{pivot.component, Math::Transform::Identity()};
-        auto shell = b.AddComponent<StaticMeshComponent>(
-            shellDesc, StaticMeshSettings{{specs_.bodyMesh, specs_.shellMat}, true});
+        auto shell = b.AddChild<StaticMeshComponent>(
+            pivot.component, "shell", Math::Transform::Identity(),
+            StaticMeshSettings{{specs_.bodyMesh, specs_.shellMat}, true});
         if (!shell)
             return shell.result;
 
-        ComponentSpawnDesc roofDesc{};
-        roofDesc.key = "roof";
-        ScenePlacementDesc roofPlace{pivot.component, Math::Transform::Identity()};
-        roofPlace.local.translation = Math::Vec3(0.f, 1.5f, 0.f);
-        roofDesc.scene = roofPlace;
-        auto roof = b.AddComponent<StaticMeshComponent>(
-            roofDesc, StaticMeshSettings{{specs_.roofMesh, specs_.roofMat}, true});
+        Math::Transform roofLocal = Math::Transform::Identity();
+        roofLocal.translation = Math::Vec3(0.f, 1.5f, 0.f);
+        auto roof = b.AddChild<StaticMeshComponent>(
+            pivot.component, "roof", roofLocal,
+            StaticMeshSettings{{specs_.roofMesh, specs_.roofMat}, true});
         if (!roof)
             return roof.result;
 
-        ComponentSpawnDesc porchDesc{};
-        porchDesc.key = "porch";
-        ScenePlacementDesc porchPlace{b.Root(), Math::Transform::Identity()};
-        porchPlace.local.translation = Math::Vec3(2.f, 0.f, 0.f);
-        porchDesc.scene = porchPlace;
+        Math::Transform porchLocal = Math::Transform::Identity();
+        porchLocal.translation = Math::Vec3(2.f, 0.f, 0.f);
         return b
-            .AddComponent<StaticMeshComponent>(
-                porchDesc, StaticMeshSettings{{specs_.bodyMesh, specs_.porchMat}, true})
+            .AddToRoot<StaticMeshComponent>(
+                "porch", porchLocal, StaticMeshSettings{{specs_.bodyMesh, specs_.porchMat}, true})
             .result;
     }
 
@@ -82,11 +69,7 @@ protected:
         auto r = RegisterSandboxComponents(types);
         if (r)
             r = types.Register<SandboxModelCamera>();
-        if (r)
-            r = types.Register<SandboxModelHouse>();
-        if (r)
-            r = types.RegisterComponent<StaticMeshComponent>();
-        return r ? types.RegisterComponent<CameraComponent>() : r;
+        return r ? types.Register<SandboxModelHouse>() : r;
     }
     Core::RuntimeResult OnLevelInstanceSetup(PlayLevel level,
                                              const PlayLevelInstanceInfo& info) override {
@@ -127,45 +110,23 @@ protected:
         return RecordDiagnostic("Sandbox.ModelPrototype", "event=setup;instances=3;nodesPerModel=4",
                                 true);
     }
-    Core::RuntimeResult OnFrame(float) override {
-        auto world = GetWorld();
-        if (!world.IsOpen())
+    Core::RuntimeResult StepWaitReady(PlayWorld world) {
+        if (!cameraSet_) {
+            if (world.Inspect(cameraOwner_).state != PlayReferenceState::Ready)
+                return Core::RuntimeResult::Success();
+            if (auto sr = world.SetActiveCamera(cameraOwner_); !sr)
+                return sr;
+            cameraSet_ = true;
             return Core::RuntimeResult::Success();
-        if (step_ == 0) {
-            auto cam = world.Find<SandboxModelCamera>(cameraOwner_);
-            if (!cam || !cam.borrow)
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (world.Inspect(houses_[i]).state != PlayReferenceState::Ready)
                 return Core::RuntimeResult::Success();
-            if (!cameraSet_) {
-                PlayComponentRef camComp{};
-                auto cr = cam.borrow.Use([&](SandboxModelCamera& owner) {
-                    auto found = owner.FindComponentByKey<CameraComponent>("camera");
-                    if (!found)
-                        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                            "Sandbox.ModelPrototype",
-                                                            "Missing camera");
-                    camComp = found.component;
-                    return Core::RuntimeResult::Success();
-                });
-                if (!cr)
-                    return cr;
-                if (auto sr = world.SetCamera(camComp); !sr)
-                    return sr;
-                cameraSet_ = true;
-                return Core::RuntimeResult::Success();
-            }
-            for (std::size_t i = 0; i < 3; ++i) {
-                auto h = world.Find<SandboxModelHouse>(houses_[i]);
-                if (!h || !h.borrow)
-                    return Core::RuntimeResult::Success();
-                bool ready = true;
-                auto r = h.borrow.Use([&](SandboxModelHouse& owner) {
-                    for (const char* key : {"shell", "roof", "porch"}) {
-                        auto part = owner.FindComponentByKey<StaticMeshComponent>(key);
-                        if (!part || !part.borrow)
-                            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                                "Sandbox.ModelPrototype",
-                                                                "Missing part");
-                        auto pr = part.borrow.Use([&](StaticMeshComponent& c) {
+            bool ready = true;
+            auto r = world.With<SandboxModelHouse>(houses_[i], [&](SandboxModelHouse& owner) {
+                for (const char* key : {"shell", "roof", "porch"}) {
+                    auto pr = owner.WithComponent<StaticMeshComponent>(
+                        key, [&](StaticMeshComponent& c) {
                             PlayVisualStatus vs{};
                             if (auto gr = c.GetVisualStatus(vs); !gr)
                                 return gr;
@@ -178,94 +139,70 @@ protected:
                                 ready = false;
                             return Core::RuntimeResult::Success();
                         });
-                        if (!pr)
-                            return pr;
-                    }
-                    return Core::RuntimeResult::Success();
-                });
-                if (!r)
-                    return r;
-                if (!ready)
-                    return Core::RuntimeResult::Success();
-            }
-            step_ = 1;
-            return Core::RuntimeResult::Success();
-        }
-        if (step_ == 1) {
-            auto h1 = world.Find<SandboxModelHouse>(houses_[1]);
-            if (!h1 || !h1.borrow)
-                return Core::RuntimeResult::Success();
-            auto r = h1.borrow.Use([&](SandboxModelHouse& owner) {
-                auto porch = owner.FindComponentByKey<StaticMeshComponent>("porch");
-                if (!porch || !porch.borrow) {
-                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                        "Sandbox.ModelPrototype", "Missing porch");
+                    if (!pr)
+                        return pr;
                 }
-                if (auto mr = porch.borrow.Use(
-                        [&](StaticMeshComponent& c) { return c.SetMaterial(specs_.altMat); });
-                    !mr)
-                    return mr;
-                auto roof = owner.FindComponentByKey<StaticMeshComponent>("roof");
-                if (!roof || !roof.borrow)
-                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                        "Sandbox.ModelPrototype", "Missing roof");
-                return roof.borrow.Use([&](StaticMeshComponent& c) {
-                    Math::Transform t = Math::Transform::Identity();
-                    t.translation = Math::Vec3(0.f, 2.25f, 0.f);
-                    auto tr = c.SetLocalTransform(t);
-                    return tr ? c.SetVisible(false) : tr;
-                });
+                return Core::RuntimeResult::Success();
             });
             if (!r)
                 return r;
-            step_ = 2;
-            return Core::RuntimeResult::Success();
-        }
-        if (step_ == 2) {
-            bool h1Ready = false;
-            auto h1 = world.Find<SandboxModelHouse>(houses_[1]);
-            if (!h1 || !h1.borrow)
-                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                    "Sandbox.ModelPrototype", "Missing house 1");
-            if (auto r1 = h1.borrow.Use([&](SandboxModelHouse& owner) {
-                    auto porch = owner.FindComponentByKey<StaticMeshComponent>("porch");
-                    if (!porch || !porch.borrow)
-                        return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
-                                                            "Sandbox.ModelPrototype",
-                                                            "Missing h1 porch");
-                    return porch.borrow.Use([&](StaticMeshComponent& c) {
-                        PlayVisualStatus vs{};
-                        if (auto gr = c.GetVisualStatus(vs); !gr)
-                            return gr;
-                        if (vs.state == PlayVisualState::Failed)
-                            return Core::RuntimeResult::Failure(
-                                Core::RuntimeResultCode::DataInvalid, "Sandbox.ModelPrototype",
-                                "Overridden porch failed");
-                        h1Ready = vs.state == PlayVisualState::Ready;
-                        PlayVisual v{};
-                        if (auto vr = c.GetVisual(v); !vr)
-                            return vr;
-                        if (v.material != specs_.altMat)
-                            return Core::RuntimeResult::Failure(
-                                Core::RuntimeResultCode::DataInvalid, "Sandbox.ModelPrototype",
-                                "Override material mismatch");
-                        return Core::RuntimeResult::Success();
-                    });
-                });
-                !r1)
-                return r1;
-            if (!h1Ready)
+            if (!ready)
                 return Core::RuntimeResult::Success();
-
-            for (std::size_t i : {std::size_t(0), std::size_t(2)}) {
-                auto h = world.Find<SandboxModelHouse>(houses_[i]);
-                if (!h || !h.borrow)
-                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::NotFound,
+        }
+        step_ = 1;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult StepApplyOverride(PlayWorld world) {
+        if (world.Inspect(houses_[1]).state != PlayReferenceState::Ready)
+            return Core::RuntimeResult::Success();
+        auto r = world.With<SandboxModelHouse>(houses_[1], [&](SandboxModelHouse& owner) {
+            auto mr = owner.WithComponent<StaticMeshComponent>(
+                "porch", [&](StaticMeshComponent& c) { return c.SetMaterial(specs_.altMat); });
+            if (!mr)
+                return mr;
+            return owner.WithComponent<StaticMeshComponent>("roof", [&](StaticMeshComponent& c) {
+                Math::Transform t = Math::Transform::Identity();
+                t.translation = Math::Vec3(0.f, 2.25f, 0.f);
+                auto tr = c.SetLocalTransform(t);
+                return tr ? c.SetVisible(false) : tr;
+            });
+        });
+        if (!r)
+            return r;
+        step_ = 2;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult StepVerifyOverrides(PlayWorld world) {
+        bool h1Ready = false;
+        auto r1 = world.With<SandboxModelHouse>(houses_[1], [&](SandboxModelHouse& owner) {
+            return owner.WithComponent<StaticMeshComponent>("porch", [&](StaticMeshComponent& c) {
+                PlayVisualStatus vs{};
+                if (auto gr = c.GetVisualStatus(vs); !gr)
+                    return gr;
+                if (vs.state == PlayVisualState::Failed)
+                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
                                                         "Sandbox.ModelPrototype",
-                                                        "Missing sibling");
-                auto r = h.borrow.Use([&](SandboxModelHouse& owner) {
-                    auto porch = owner.FindComponentByKey<StaticMeshComponent>("porch");
-                    auto rp = porch.borrow.Use([&](StaticMeshComponent& c) {
+                                                        "Overridden porch failed");
+                h1Ready = vs.state == PlayVisualState::Ready;
+                PlayVisual v{};
+                if (auto vr = c.GetVisual(v); !vr)
+                    return vr;
+                if (v.material != specs_.altMat)
+                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
+                                                        "Sandbox.ModelPrototype",
+                                                        "Override material mismatch");
+                return Core::RuntimeResult::Success();
+            });
+        });
+        if (!r1)
+            return r1;
+        if (!h1Ready)
+            return Core::RuntimeResult::Success();
+
+        for (std::size_t i : {std::size_t(0), std::size_t(2)}) {
+            auto r = world.With<SandboxModelHouse>(houses_[i], [&](SandboxModelHouse& owner) {
+                auto rp = owner.WithComponent<StaticMeshComponent>(
+                    "porch", [&](StaticMeshComponent& c) {
                         PlayVisual v{};
                         if (auto gr = c.GetVisual(v); !gr)
                             return gr;
@@ -276,10 +213,10 @@ protected:
                         }
                         return Core::RuntimeResult::Success();
                     });
-                    if (!rp)
-                        return rp;
-                    auto roof = owner.FindComponentByKey<StaticMeshComponent>("roof");
-                    return roof.borrow.Use([&](StaticMeshComponent& c) {
+                if (!rp)
+                    return rp;
+                return owner.WithComponent<StaticMeshComponent>(
+                    "roof", [&](StaticMeshComponent& c) {
                         Math::Transform lt{};
                         if (auto gr = c.GetLocalTransform(lt); !gr)
                             return gr;
@@ -290,51 +227,62 @@ protected:
                         }
                         return Core::RuntimeResult::Success();
                     });
-                });
-                if (!r)
-                    return r;
-            }
-            PlayContentStatistics stats{};
-            auto sr = GetLevelManager().ContentStatistics(stats);
-            if (!sr)
-                return sr;
-            if (stats.meshes < 2 || stats.materials < 4) {
-                return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
-                                                    "Sandbox.ModelPrototype",
-                                                    "Expected >=2 meshes and >=4 materials");
-            }
-            char buf[160]{};
-            std::snprintf(buf, sizeof(buf),
-                          "event=verified;meshes=%u;materials=%u;tuples=%u;components=%u",
-                          stats.meshes, stats.materials, stats.tuples, stats.components);
-            auto dr = RecordDiagnostic("Sandbox.ModelPrototype", buf, true);
-            if (!dr)
-                return dr;
-            if (auto rem = world.RequestDestroy(houses_[2]); !rem)
-                return rem.result;
-            step_ = 3;
+            });
+            if (!r)
+                return r;
+        }
+        PlayContentStatistics stats{};
+        auto sr = Levels().ContentStatistics(stats);
+        if (!sr)
+            return sr;
+        if (stats.meshes < 2 || stats.materials < 4) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
+                                                "Sandbox.ModelPrototype",
+                                                "Expected >=2 meshes and >=4 materials");
+        }
+        char buf[160]{};
+        std::snprintf(buf, sizeof(buf),
+                      "event=verified;meshes=%u;materials=%u;tuples=%u;components=%u",
+                      stats.meshes, stats.materials, stats.tuples, stats.components);
+        auto dr = RecordDiagnostic("Sandbox.ModelPrototype", buf, true);
+        if (!dr)
+            return dr;
+        if (auto rem = world.RequestDestroy(houses_[2]); !rem)
+            return rem.result;
+        step_ = 3;
+        return Core::RuntimeResult::Success();
+    }
+    Core::RuntimeResult StepVerifyCleanup(PlayWorld world) {
+        if (world.Inspect(houses_[2]).state != PlayReferenceState::Expired)
             return Core::RuntimeResult::Success();
+        if (world.Inspect(houses_[0]).state != PlayReferenceState::Ready ||
+            world.Inspect(houses_[1]).state != PlayReferenceState::Ready) {
+            return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
+                                                "Sandbox.ModelPrototype",
+                                                "Sibling died on destroy");
         }
-        if (step_ == 3) {
-            if (world.Inspect(houses_[2]).state == PlayReferenceState::Expired) {
-                if (world.Inspect(houses_[0]).state != PlayReferenceState::Ready ||
-                    world.Inspect(houses_[1]).state != PlayReferenceState::Ready) {
-                    return Core::RuntimeResult::Failure(Core::RuntimeResultCode::DataInvalid,
-                                                        "Sandbox.ModelPrototype",
-                                                        "Sibling died on destroy");
-                }
-                PlayContentStatistics stats{};
-                if (auto sr = GetLevelManager().ContentStatistics(stats); !sr)
-                    return sr;
-                char buf[160]{};
-                std::snprintf(buf, sizeof(buf),
-                              "event=done;meshes=%u;materials=%u;components=%u;native=%llu",
-                              stats.meshes, stats.materials, stats.components,
-                              (unsigned long long)stats.nativeRequested);
-                step_ = 4;
-                return RecordDiagnostic("Sandbox.ModelPrototype", buf, true);
-            }
-        }
+        PlayContentStatistics stats{};
+        if (auto sr = Levels().ContentStatistics(stats); !sr)
+            return sr;
+        char buf[160]{};
+        std::snprintf(buf, sizeof(buf),
+                      "event=done;meshes=%u;materials=%u;components=%u;native=%llu", stats.meshes,
+                      stats.materials, stats.components, (unsigned long long)stats.nativeRequested);
+        step_ = 4;
+        return RecordDiagnostic("Sandbox.ModelPrototype", buf, true);
+    }
+    Core::RuntimeResult OnFrame(float) override {
+        auto world = GetWorld();
+        if (!world.IsOpen())
+            return Core::RuntimeResult::Success();
+        if (step_ == 0)
+            return StepWaitReady(world);
+        if (step_ == 1)
+            return StepApplyOverride(world);
+        if (step_ == 2)
+            return StepVerifyOverrides(world);
+        if (step_ == 3)
+            return StepVerifyCleanup(world);
         return Core::RuntimeResult::Success();
     }
 

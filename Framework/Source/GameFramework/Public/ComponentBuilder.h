@@ -34,6 +34,27 @@ public:
             &values);
     }
     PlayComponentRef Root() const noexcept;
+    template <class T, class... Args>
+    PlayComponentCreateResult AddRoot(std::string_view key, Args&&... args) {
+        ComponentSpawnDesc desc{};
+        desc.key = key;
+        return AddComponent<T>(desc, std::forward<Args>(args)...);
+    }
+    template <class T, class... Args>
+    PlayComponentCreateResult AddChild(PlayComponentRef parent, std::string_view key,
+                                       const Math::Transform& localTransform, Args&&... args) {
+        ComponentSpawnDesc desc{};
+        desc.key = key;
+        desc.scene = ScenePlacementDesc{parent, localTransform};
+        return AddComponent<T>(desc, std::forward<Args>(args)...);
+    }
+    template <class T, class... Args>
+    PlayComponentCreateResult AddToRoot(std::string_view key,
+                                        const Math::Transform& localTransform =
+                                            Math::Transform::Identity(),
+                                        Args&&... args) {
+        return AddChild<T>(Root(), key, localTransform, std::forward<Args>(args)...);
+    }
     Core::RuntimeResult ReferenceByKey(std::string_view, PlayComponentRef&) const;
     Core::RuntimeResult SetScenePlacement(PlayComponentRef, const ScenePlacementDesc&);
 
