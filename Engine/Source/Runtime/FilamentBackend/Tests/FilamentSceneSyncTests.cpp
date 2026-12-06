@@ -393,18 +393,37 @@ JET_TEST("FilamentBackend rejects non-FILA ShaderPackageDesc and handles draw cu
         RenderBackend::MaterialInstanceHandle inst{};
         JET_CHECK(backend->Resources().CreateMaterialInstance(tmpl, nullptr, 0, inst));
 
-        RenderBackend::MaterialParameterBlock params{};
-        JET_CHECK(params.Set(RenderBackend::MaterialParamValue::MakeFloat("nonExistentParam", 0.5F)));
-        JET_CHECK(params.Set(RenderBackend::MaterialParamValue::MakeVec4(
-            "baseColor", Math::Vec4(1.0F, 0.5F, 0.25F, 1.0F))));
+        RenderBackend::MaterialParameterBlock paramsRed{};
+        JET_CHECK(paramsRed.Set(
+            RenderBackend::MaterialParamValue::MakeFloat("nonExistentParam", 0.5F)));
+        JET_CHECK(paramsRed.Set(RenderBackend::MaterialParamValue::MakeVec4(
+            "baseColor", Math::Vec4(1.0F, 0.0F, 0.0F, 1.0F))));
 
-        RenderBackend::RenderDrawItem item{};
-        item.objectId = 999;
-        item.mesh = mesh;
-        item.materials = &inst;
-        item.materialCount = 1;
-        item.customParams = params.params.data();
-        item.customParamCount = params.count;
+        RenderBackend::MaterialParameterBlock paramsBlue{};
+        JET_CHECK(paramsBlue.Set(RenderBackend::MaterialParamValue::MakeVec4(
+            "baseColor", Math::Vec4(0.0F, 0.0F, 1.0F, 1.0F))));
+
+        std::array<RenderBackend::RenderDrawItem, 3> items{};
+        items[0].objectId = 1001;
+        items[0].mesh = mesh;
+        items[0].materials = &inst;
+        items[0].materialCount = 1;
+        items[0].customParams = paramsRed.params.data();
+        items[0].customParamCount = paramsRed.count;
+
+        items[1].objectId = 1002;
+        items[1].mesh = mesh;
+        items[1].materials = &inst;
+        items[1].materialCount = 1;
+        items[1].customParams = paramsBlue.params.data();
+        items[1].customParamCount = paramsBlue.count;
+
+        items[2].objectId = 1003;
+        items[2].mesh = mesh;
+        items[2].materials = &inst;
+        items[2].materialCount = 1;
+        items[2].customParams = nullptr;
+        items[2].customParamCount = 0;
 
         RenderBackend::RenderFrameView view{};
         view.viewportWidth = 64;
@@ -415,11 +434,23 @@ JET_TEST("FilamentBackend rejects non-FILA ShaderPackageDesc and handles draw cu
 
         std::uint64_t serial = 0;
         auto submit = backend->Submitter().SubmitScene(
-            RenderBackend::RenderSceneSubmission{view, &item, 1, nullptr, 0}, serial);
+            RenderBackend::RenderSceneSubmission{view, items.data(), items.size(), nullptr, 0},
+            serial);
         JET_CHECK(submit.status == RenderBackend::SubmitStatus::Submitted && serial == 1);
 
-        // Detach before destroying resources
+        // Clear customParams on overridden entities to verify clean revert and override teardown.
+        items[0].customParams = nullptr;
+        items[0].customParamCount = 0;
+        items[1].customParams = nullptr;
+        items[1].customParamCount = 0;
         view.frameNumber = 2;
+        submit = backend->Submitter().SubmitScene(
+            RenderBackend::RenderSceneSubmission{view, items.data(), items.size(), nullptr, 0},
+            serial);
+        JET_CHECK(submit.status == RenderBackend::SubmitStatus::Submitted && serial == 2);
+
+        // Detach before destroying resources
+        view.frameNumber = 3;
         JET_CHECK(backend->Submitter()
                       .SubmitScene(RenderBackend::RenderSceneSubmission{view, nullptr, 0, nullptr, 0},
                                    serial)

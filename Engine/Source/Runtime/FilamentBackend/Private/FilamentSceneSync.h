@@ -83,6 +83,7 @@ public:
     [[nodiscard]] std::uint64_t RetainedLightObjectId(std::size_t index) const noexcept {
         return index < retainedLightCount_ ? retainedLights_[index].objectId : 0;
     }
+    [[nodiscard]] std::size_t ActiveMaterialOverrideCount() const noexcept;
 
 private:
     struct RetainedEntity final {
@@ -90,6 +91,7 @@ private:
         Math::Mat4 lastTransform = Math::Mat4::Identity();
         RenderBackend::MeshHandle mesh{};
         std::vector<RenderBackend::MaterialInstanceHandle> materials;
+        std::vector<filament::MaterialInstance*> overrideInstances;
         std::uint64_t lastSeenTick = 0;
         bool hasTransform = false;
     };
@@ -105,6 +107,10 @@ private:
     };
 
     void DestroyEntity(RetainedEntity& entry) noexcept;
+    void DestroyEntityOverrides(RetainedEntity& entry) noexcept;
+    void SyncEntityMaterialOverrides(RetainedEntity& entry,
+                                     const RenderBackend::RenderDrawItem& item,
+                                     filament::Engine* engine) noexcept;
     void DestroyLight(RetainedLight& entry) noexcept;
     void ClearAllLights() noexcept;
     void ReconcileLights(filament::Engine* engine, filament::Scene* scene,

@@ -16,7 +16,10 @@ struct PlayStreamTracker final {
     }
     PlayContentResult StartLoad(PlayLevelManager levels, std::string_view slotKey) {
         Asset::AssetId resolved{};
-        (void)levels.ResolveLevelSlot(slotKey, resolved);
+        const auto res = levels.ResolveLevelSlot(slotKey, resolved);
+        if (res.Succeeded() && resolved.IsValid()) {
+            return Track(levels.LoadStreamLevel(resolved), resolved, PlayLevelState::Active);
+        }
         return Track(levels.LoadStreamLevel(slotKey), resolved, PlayLevelState::Active);
     }
     PlayContentResult StartPreload(PlayLevelManager levels, Asset::AssetId id) {
@@ -24,7 +27,10 @@ struct PlayStreamTracker final {
     }
     PlayContentResult StartPreload(PlayLevelManager levels, std::string_view slotKey) {
         Asset::AssetId resolved{};
-        (void)levels.ResolveLevelSlot(slotKey, resolved);
+        const auto res = levels.ResolveLevelSlot(slotKey, resolved);
+        if (res.Succeeded() && resolved.IsValid()) {
+            return Track(levels.PreloadStreamLevel(resolved), resolved, PlayLevelState::Loaded);
+        }
         return Track(levels.PreloadStreamLevel(slotKey), resolved, PlayLevelState::Loaded);
     }
     PlayContentResult StartUnload(PlayLevelManager levels, Asset::AssetId id) {
@@ -32,7 +38,10 @@ struct PlayStreamTracker final {
     }
     PlayContentResult StartUnload(PlayLevelManager levels, std::string_view slotKey) {
         Asset::AssetId resolved{};
-        (void)levels.ResolveLevelSlot(slotKey, resolved);
+        const auto res = levels.ResolveLevelSlot(slotKey, resolved);
+        if (res.Succeeded() && resolved.IsValid()) {
+            return Track(levels.UnloadStreamLevel(resolved), resolved, PlayLevelState::Unloaded);
+        }
         return Track(levels.UnloadStreamLevel(slotKey), resolved, PlayLevelState::Unloaded);
     }
 

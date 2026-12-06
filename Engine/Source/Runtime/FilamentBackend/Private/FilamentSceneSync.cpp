@@ -6,6 +6,7 @@
 #include <filament/Camera.h>
 #include <filament/IndirectLight.h>
 #include <filament/LightManager.h>
+#include <filament/MaterialInstance.h>
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
@@ -32,7 +33,74 @@ FilamentSceneSync::~FilamentSceneSync() {
     ClearAllEntities();
 }
 
+void FilamentSceneSync::DestroyEntityOverrides(RetainedEntity& entry) noexcept {
+    if (filament::Engine* engine = device_.Engine()) {
+        for (filament::MaterialInstance* mi : entry.overrideInstances) {
+            if (mi != nullptr) {
+                engine->destroy(mi);
+            }
+        }
+    }
+    entry.overrideInstances.clear();
+}
+
+void FilamentSceneSync::SyncEntityMaterialOverrides(
+    RetainedEntity& entry, const RenderBackend::RenderDrawItem& item,
+    filament::Engine* engine) noexcept {
+    auto& rm = engine->getRenderableManager();
+    const auto ri = rm.getInstance(entry.entity);
+    if (!ri) {
+        return;
+    }
+
+    if (item.customParams != nullptr && item.customParamCount > 0) {
+        if (entry.overrideInstances.size() != item.materialCount) {
+            DestroyEntityOverrides(entry);
+            entry.overrideInstances.resize(item.materialCount, nullptr);
+        }
+        for (std::uint32_t s = 0; s < item.materialCount; ++s) {
+            filament::MaterialInstance* baseMi =
+                resources_.ResolveMaterialInstance(item.materials[s]);
+            if (!baseMi) {
+                continue;
+            }
+            if (!entry.overrideInstances[s]) {
+                entry.overrideInstances[s] = filament::MaterialInstance::duplicate(baseMi);
+                if (entry.overrideInstances[s]) {
+                    rm.setMaterialInstanceAt(ri, s, entry.overrideInstances[s]);
+                }
+            }
+            if (entry.overrideInstances[s]) {
+                FilamentTextureMaterialPool::ApplyMaterialParams(
+                    entry.overrideInstances[s], item.customParams, item.customParamCount);
+            }
+        }
+    } else if (!entry.overrideInstances.empty()) {
+        for (std::uint32_t s = 0; s < item.materialCount; ++s) {
+            filament::MaterialInstance* baseMi =
+                resources_.ResolveMaterialInstance(item.materials[s]);
+            if (baseMi) {
+                rm.setMaterialInstanceAt(ri, s, baseMi);
+            }
+        }
+        DestroyEntityOverrides(entry);
+    }
+}
+
+std::size_t FilamentSceneSync::ActiveMaterialOverrideCount() const noexcept {
+    std::size_t count = 0;
+    for (const auto& kv : entities_) {
+        for (const filament::MaterialInstance* mi : kv.second.overrideInstances) {
+            if (mi != nullptr) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 void FilamentSceneSync::DestroyEntity(RetainedEntity& entry) noexcept {
+    DestroyEntityOverrides(entry);
     filament::Engine* engine = device_.Engine();
     filament::Scene* scene = device_.Scene();
     if (!entry.entity.isNull()) {
@@ -523,8 +591,11 @@ RenderBackend::SubmitResult FilamentSceneSync::SyncRenderableItems(
         }
 
         if (geometryOrMaterialChanged) {
-            if (!isNew && rm.hasComponent(entry.entity)) {
-                rm.destroy(entry.entity);
+            if (!isNew) {
+                DestroyEntityOverrides(entry);
+                if (rm.hasComponent(entry.entity)) {
+                    rm.destroy(entry.entity);
+                }
             }
             filament::RenderableManager::Builder builder(meshRec.sectionCount);
             builder.boundingBox(meshRec.bounds)
@@ -577,14 +648,7 @@ RenderBackend::SubmitResult FilamentSceneSync::SyncRenderableItems(
 
         entry.lastSeenTick = syncTick_;
 
-        if (item.customParams && item.customParamCount > 0) {
-            for (std::uint32_t s = 0; s < item.materialCount; ++s) {
-                filament::MaterialInstance* mi = resources_.ResolveMaterialInstance(item.materials[s]);
-                if (mi) {
-                    FilamentTextureMaterialPool::ApplyMaterialParams(mi, item.customParams, item.customParamCount);
-                }
-            }
-        }
+        SyncEntityMaterialOverrides(entry, item, engine);
     }
 
     // Remove entities absent from this frame's RenderDrawItem list.

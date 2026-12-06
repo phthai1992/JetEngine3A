@@ -370,4 +370,117 @@ JET_TEST("WP4 PlayLevelManager slotKey streaming and PlayStreamTracker work end-
     JET_CHECK(runtime.FinalizeShutdown());
 }
 
+class AxisIdempotencyActor final : public PlayObject {
+    JET_OBJECT_BODY(AxisIdempotencyActor, PlayObject)
+public:
+    PlayInputBindings bindings{};
+    bool repeatedBindOk = false;
+    bool accumulatedClampedPosOk = false;
+    bool updatedScaleOk = false;
+    bool accumulatedClampedNegOk = false;
+    int frameIndex = 0;
+
+protected:
+    Core::RuntimeResult OnStart() override {
+        using Btn = Application::InputButton;
+        auto r1 = bindings.BindAxis("MoveForward", Btn::W, Btn::S, 1.0f);
+        auto r2 = bindings.BindAxis("MoveForward", Btn::Up, Btn::Down, 1.0f);
+        bool allOk = r1.Succeeded() && r2.Succeeded();
+        for (std::size_t i = 0; i < PlayInputBindings::kMaxAxisBindings + 4; ++i) {
+            if (!bindings.BindAxis("MoveForward", Btn::W, Btn::S, 0.5f).Succeeded()) {
+                allOk = false;
+                break;
+            }
+        }
+        repeatedBindOk = allOk;
+        return Core::RuntimeResult::Success();
+    }
+
+    Core::RuntimeResult OnUpdate(float) override {
+        const float val = bindings.Axis("MoveForward", Input());
+        if (frameIndex == 0) {
+            accumulatedClampedPosOk = std::fabs(val - 1.0f) < 1e-4f;
+        } else if (frameIndex == 1) {
+            updatedScaleOk = std::fabs(val - 0.5f) < 1e-4f;
+        } else if (frameIndex == 2) {
+            accumulatedClampedNegOk = std::fabs(val + 1.0f) < 1e-4f;
+        }
+        ++frameIndex;
+        return Core::RuntimeResult::Success();
+    }
+};
+JET_OBJECT_IMPL_NO_FACTORY(AxisIdempotencyActor, PlayObject)
+
+class AxisIdempotencyGame final : public PlayGame {
+public:
+    PlayObjectRef actorRef{};
+    bool repeatedBindOk = false;
+    bool accumulatedClampedPosOk = false;
+    bool updatedScaleOk = false;
+    bool accumulatedClampedNegOk = false;
+
+protected:
+    Core::RuntimeResult OnConfigure(PlayTypeRegistry& types) override {
+        return types.Register<AxisIdempotencyActor>();
+    }
+
+    Core::RuntimeResult OnLevelSetup(PlayWorld world) override {
+        PlaySpawnDesc desc{};
+        desc.updateEnabled = true;
+        auto created = world.Create<AxisIdempotencyActor>(desc);
+        if (!created)
+            return created.result;
+        actorRef = created.object;
+        return Core::RuntimeResult::Success();
+    }
+
+    Core::RuntimeResult OnFrame(float) override {
+        return GetWorld().With<AxisIdempotencyActor>(actorRef, [&](AxisIdempotencyActor& a) {
+            repeatedBindOk = a.repeatedBindOk;
+            accumulatedClampedPosOk = a.accumulatedClampedPosOk;
+            updatedScaleOk = a.updatedScaleOk;
+            accumulatedClampedNegOk = a.accumulatedClampedNegOk;
+        });
+    }
+};
+
+AxisIdempotencyGame* gAxisGame = nullptr;
+Core::Owned<PlayGame> MakeAxisIdempotencyGame() {
+    auto g = std::make_unique<AxisIdempotencyGame>();
+    gAxisGame = g.get();
+    return g;
+}
+
+JET_TEST("WP5.1 PlayInputBindings::BindAxis is idempotent per button pair and clamps distinct pairs") {
+    gAxisGame = nullptr;
+    GameFrameworkFixture fixture;
+    JET_CHECK(fixture.Open(&MakeAxisIdempotencyGame));
+
+    using Btn = Application::InputButton;
+    Application::InputSnapshot snap{};
+    snap.focused = true;
+
+    snap.sampleSequence = 1;
+    snap.down = Application::ToInputButtonMask(Btn::W) | Application::ToInputButtonMask(Btn::Up);
+    JET_CHECK(fixture.Host().Tick(0.016, snap));
+
+    snap.sampleSequence = 2;
+    snap.down = Application::ToInputButtonMask(Btn::W);
+    JET_CHECK(fixture.Host().Tick(0.016, snap));
+
+    snap.sampleSequence = 3;
+    snap.down = Application::ToInputButtonMask(Btn::S) | Application::ToInputButtonMask(Btn::Down);
+    JET_CHECK(fixture.Host().Tick(0.016, snap));
+
+    snap.sampleSequence = 4;
+    JET_CHECK(fixture.Host().Tick(0.016, snap));
+
+    JET_CHECK(gAxisGame != nullptr);
+    JET_CHECK(gAxisGame->repeatedBindOk);
+    JET_CHECK(gAxisGame->accumulatedClampedPosOk);
+    JET_CHECK(gAxisGame->updatedScaleOk);
+    JET_CHECK(gAxisGame->accumulatedClampedNegOk);
+    JET_CHECK(fixture.Close());
+}
+
 } // namespace

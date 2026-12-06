@@ -63,6 +63,13 @@ Core::RuntimeResult PlayInputBindings::BindAxis(std::string_view name,
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::InvalidArgument,
                                             "Play.InputBindings", "Invalid axis binding.");
     }
+    for (std::uint8_t i = 0; i < axisCount_; ++i) {
+        if (axes_[i].name.View() == key.View() && axes_[i].positive == positive &&
+            axes_[i].negative == negative) {
+            axes_[i].scale = scale;
+            return Core::RuntimeResult::Success();
+        }
+    }
     if (axisCount_ >= kMaxAxisBindings) {
         return Core::RuntimeResult::Failure(Core::RuntimeResultCode::CapacityExceeded,
                                             "Play.InputBindings",

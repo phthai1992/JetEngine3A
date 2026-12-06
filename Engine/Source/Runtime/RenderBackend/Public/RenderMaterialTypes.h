@@ -111,7 +111,7 @@ struct MaterialParameterBlock final {
             return false;
         }
         for (std::uint32_t i = 0; i < count; ++i) {
-            if (std::strcmp(params[i].name, value.name) == 0) {
+            if (params[i].name != nullptr && std::strcmp(params[i].name, value.name) == 0) {
                 params[i] = value;
                 return true;
             }
