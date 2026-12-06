@@ -1,5 +1,5 @@
 # ADR-0040: Canonical Simplified Gameplay API
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05
 - Owners: GameFramework, SceneFramework, Sandbox
 - Supersedes: none

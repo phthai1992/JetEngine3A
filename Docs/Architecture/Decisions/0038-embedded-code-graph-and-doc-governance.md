@@ -1,5 +1,5 @@
 # ADR-0038: Embedded Code Property Graph and Header Documentation Governance
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05
 - Owners: Tools, Tests/Architecture, Tests/Documentation
 - Supersedes: none

@@ -1,5 +1,5 @@
 # ADR-0039: Backend-Neutral Shader Packages and Zero-Alloc Draw Material Parameters
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05
 - Owners: Asset, AssetCooker, RenderBackend, RenderCore, FilamentBackend
 - Supersedes: none

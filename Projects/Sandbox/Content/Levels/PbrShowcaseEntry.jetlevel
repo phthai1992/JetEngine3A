@@ -147,11 +147,12 @@ scale = [ 12.0, 0.2, 12.0 ]
 [[objects.components]]
 key = 'floor'
 type = 'jet.mesh'
-dataVersion = 1
+dataVersion = 2
 [objects.components.data]
 mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
-material = 'Content/Materials/M_PbrFloor.jetmat'
 visible = true
+[objects.components.data.materials]
+CrateMat = 'Content/Materials/M_PbrFloor.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320716'
@@ -185,11 +186,12 @@ scale = [ 1.0, 1.0, 1.0 ]
 [[objects.components]]
 key = 'metal'
 type = 'jet.mesh'
-dataVersion = 1
+dataVersion = 2
 [objects.components.data]
 mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
-material = 'Content/Materials/M_PbrMetalOpaque.jetmat'
 visible = true
+[objects.components.data.materials]
+CrateMat = 'Content/Materials/M_PbrMetalOpaque.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320718'
@@ -207,11 +209,12 @@ scale = [ 1.0, 1.0, 1.0 ]
 [[objects.components]]
 key = 'masked'
 type = 'jet.mesh'
-dataVersion = 1
+dataVersion = 2
 [objects.components.data]
 mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
-material = 'Content/Materials/M_PbrMasked.jetmat'
 visible = true
+[objects.components.data.materials]
+CrateMat = 'Content/Materials/M_PbrMasked.jetmat'
 
 [[objects]]
 id = '71b70d5a-30b8-49dc-bb48-97cc3c320719'
@@ -229,8 +232,9 @@ scale = [ 1.0, 1.0, 1.0 ]
 [[objects.components]]
 key = 'translucent'
 type = 'jet.mesh'
-dataVersion = 1
+dataVersion = 2
 [objects.components.data]
 mesh = 'Content/Gltf/SingleCrate/SingleCrate.jetmesh'
-material = 'Content/Materials/M_PbrTranslucent.jetmat'
 visible = true
+[objects.components.data.materials]
+CrateMat = 'Content/Materials/M_PbrTranslucent.jetmat'
