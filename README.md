@@ -1,6 +1,11 @@
-# JetEngine
+# JetEngine (`JetEngine3A`)
 
-A native C++17/20 game engine targeting **Windows (x64)** and **Android (arm64-v8a)** with strict L0–L7 module layering, explicit ownership and lifetime contracts, pure C++ Right-Handed math (`OpenGL NDC z in [-1, 1]`), native Win32/Android NDK platform hosting, and a **Google Filament (Vulkan-only / headless NOOP)** render backend.
+![C++17/20](https://img.shields.io/badge/C%2B%2B-17%2F20-00599C?logo=cplusplus&logoColor=white)
+![Renderer](https://img.shields.io/badge/Renderer-Google%20Filament%20%28Vulkan%29-EA4335?logo=vulkan&logoColor=white)
+![Platforms](https://img.shields.io/badge/Platforms-Windows%20x64%20%7C%20Android%20arm64--v8a-2EA44F)
+![Repository](https://img.shields.io/badge/GitHub-phthai1992%2FJetEngine3A-181717?logo=github)
+
+**JetEngine (JetEngine3A)** is a native C++17/20 3D game engine targeting **Windows (x64)** and **Android (arm64-v8a)** with strict L0–L7 module layering, explicit ownership and lifetime contracts, pure C++ Right-Handed math (`OpenGL NDC z in [-1, 1]`), native Win32/Android NDK platform hosting, and a **Google Filament (Vulkan-only / headless NOOP)** PBR render backend.
 
 ## Architecture Highlights
 
@@ -9,9 +14,12 @@ A native C++17/20 game engine targeting **Windows (x64)** and **Android (arm64-v
 - **L2–L3 Runtime Services**: handle-based `ObjectRuntime`, versioned cooked `Asset` + `.mat`/`.filamat` material pipeline, ISP `RenderBackend`, private `FilamentBackend`, `RenderCore`, and `Renderer`.
 - **L4–L7 Simulation & Gameplay**: `EngineRuntime` + `Launcher` Composition Root, slot-based `World` + extraction, checked `GameFramework`/`SceneFramework` (`PlayObject`, `PlayComponent`, `StaticMeshComponent`, `CameraComponent`, sectioned `JETMESH2` meshes, `.jetmodel` composition, Level streaming), and the canonical `Sandbox` game project (`Projects/Sandbox`, 4-cell build matrix: `Binaries/Win64/{Debug,Release}` and `Binaries/Android/arm64-v8a/{Debug,Release}/JetEngineSandbox.apk`).
 
-## Quick Verification
+## Quick Start & Verification
 
 ```powershell
+git clone https://github.com/phthai1992/JetEngine3A.git
+cd JetEngine3A
+
 # Fast module inner loop (10–30s)
 powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier Fast -Module FilamentBackend
 

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JetEngine (JetEngine3A) — Native C++17/20 Vulkan &amp; Google Filament Game Engine</title>
+  <meta name="description" content="JetEngine (JetEngine3A) is a native C++17/20 3D game engine targeting Windows x64 and Android arm64-v8a with strict L0–L7 module layering and a Google Filament Vulkan render backend." />
+  <meta name="keywords" content="JetEngine, JetEngine3A, C++ game engine, Vulkan, Google Filament, Android NDK, Win32, 3D rendering, PBR, game engine architecture" />
+  <link rel="canonical" href="https://phthai1992.github.io/JetEngine3A/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="JetEngine (JetEngine3A) — Native C++ Game Engine" />
+  <meta property="og:description" content="Native C++17/20 game engine for Windows (x64) and Android (arm64-v8a) built with Google Filament (Vulkan) and strict L0–L7 module layering." />
+  <meta property="og:url" content="https://phthai1992.github.io/JetEngine3A/" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "JetEngine (JetEngine3A)",
+    "description": "A native C++17/20 3D game engine targeting Windows (x64) and Android (arm64-v8a) with strict L0-L7 module layering and a Google Filament Vulkan render backend.",
+    "codeRepository": "https://github.com/phthai1992/JetEngine3A",
+    "programmingLanguage": "C++",
+    "operatingSystem": "Windows, Android",
+    "url": "https://phthai1992.github.io/JetEngine3A/"
+  }
+  </script>
+
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    h1 { font-size: 2.2rem; margin: 0 0 12px; }
+    h2 { font-size: 1.35rem; margin-top: 32px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    p, li { color: var(--muted); }
+    strong { color: var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .cta {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 10px 18px;
+      background: #238636;
+      color: #ffffff;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .cta:hover { background: #2ea043; text-decoration: none; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+      margin-top: 16px;
+    }
+    pre {
+      background: #010409;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px;
+      overflow-x: auto;
+      color: var(--text);
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>JetEngine (JetEngine3A)</h1>
+    <p>
+      A native <strong>C++17/20</strong> 3D game engine targeting <strong>Windows (x64)</strong> and
+      <strong>Android (arm64-v8a)</strong>, featuring strict <strong>L0–L7 module layering</strong>,
+      explicit ownership and lifetime contracts, pure C++ STL math, native Win32/Android NDK hosting,
+      and a <strong>Google Filament (Vulkan / headless NOOP)</strong> render backend.
+    </p>
+    <a class="cta" href="https://github.com/phthai1992/JetEngine3A">View Source on GitHub &rarr;</a>
+
+    <h2>Architecture Highlights</h2>
+    <div class="card">
+      <ul>
+        <li><strong>L0 Foundation</strong>: Google Filament (Vulkan + headless NOOP) and native Win32 / Android NDK hosting.</li>
+        <li><strong>L1 Core &amp; Platform</strong>: pure C++ STL-only <code>Core</code> (Right-Handed math, OpenGL NDC), normalized input/time, and private OS/NDK bridges.</li>
+        <li><strong>L2–L3 Runtime Services</strong>: handle-based <code>ObjectRuntime</code>, cooked <code>Asset</code> &amp; material pipeline, ISP <code>RenderBackend</code>, <code>FilamentBackend</code>, and <code>Renderer</code>.</li>
+        <li><strong>L4–L7 Simulation &amp; Gameplay</strong>: <code>EngineRuntime</code>, slot-based <code>World</code>, <code>GameFramework</code>/<code>SceneFramework</code>, <code>JETMESH2</code>/<code>.jetmodel</code> content, and the <code>Sandbox</code> project.</li>
+      </ul>
+    </div>
+
+    <h2>Quick Start</h2>
+    <pre><code>git clone https://github.com/phthai1992/JetEngine3A.git
+cd JetEngine3A
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify.ps1 -Tier PR</code></pre>
+
+    <h2>Documentation</h2>
+    <ul>
+      <li><a href="https://github.com/phthai1992/JetEngine3A/blob/main/README.md">README</a></li>
+      <li><a href="https://github.com/phthai1992/JetEngine3A/blob/main/Docs/Architecture/ARCHITECTURE.md">Architecture Overview</a></li>
+      <li><a href="https://github.com/phthai1992/JetEngine3A/blob/main/Docs/Build/BUILD.md">Build &amp; Verification Guide (Windows &amp; Android)</a></li>
+      <li><a href="https://github.com/phthai1992/JetEngine3A/blob/main/Docs/Guides/authoring.md">Content &amp; Gameplay Authoring</a></li>
+    </ul>
+  </main>
+</body>
+</html>
